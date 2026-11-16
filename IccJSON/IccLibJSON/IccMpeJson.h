@@ -305,6 +305,8 @@ public:
                    icUInt32Number nDepth = 0);
 
 protected:
+  bool ParseImportWithBudget(const IccJson &j, std::string importPath, std::string &parseStr,
+                             icUInt32Number nDepth, size_t &remainingImportBytes);
   void clean();
   static bool validNameChar(char c, bool bFirst);
   static bool validName(const char *szName);
