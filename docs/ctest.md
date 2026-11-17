@@ -389,15 +389,6 @@ LeakSanitizer-capable platforms; mixed correctness/leak regressions retain
 their correctness checks without forcing leak detection on MSVC or Apple
 builds.
 
-For issue #1948 `CIccIO` strict-aliasing writer divergence, use the manual
-registered `.github/workflows/ci-afl-issue-1677-repro.yml` workflow. The same
-reproduction logic is also kept in
-`.github/workflows/ci-issue-1948-segmented-curve-repro.yml` for direct
-issue-specific review. These workflows compare Linux clang Release/LTO output
-with clang `-fno-strict-aliasing` and gcc output for
-`Testing/Calc/RGBWProjector.xml`, then record Windows MSVC readback counts in
-the workflow summary for platform discussion.
-
 Feature-disabled Windows builds register the tests whose targets are available.
 For example, `mingw-core-x64` does not build XML conversion tools, so it skips
 the batch-backed generated-profile suites and can still run the dump-profile

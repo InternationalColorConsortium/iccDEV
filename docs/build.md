@@ -12,6 +12,10 @@ listed below. Maintainer-level sanitizer, Docker, and CMake policy details live 
 | Clang | 10 | 14+ |
 | MSVC | VS 2022 17.0 | VS 2022 17.10+ |
 
+On Linux, `IccProfLibConf.h` selects byte order from the compiler's target
+macros. Cross-builds use the target architecture's byte order. Compilation
+stops if the target byte order cannot be determined.
+
 ## Dependencies
 
 | Platform | Packages |
