@@ -120,6 +120,7 @@ function(iccdev_add_check_dependencies)
       iccApplyProfiles
       iccApplySearch
       iccApplyToLink
+      iccDescribeSinkTest
       iccDumpProfile
       iccPawgReport
       iccFromCube
@@ -146,6 +147,9 @@ function(iccdev_add_check_dependencies)
 endfunction()
 
 iccdev_add_check_dependencies()
+if(TARGET iccDescribeSinkTest)
+  add_dependencies(build-test-binaries iccDescribeSinkTest)
+endif()
 
 find_program(ICCDEV_GPROF_EXECUTABLE gprof)
 if(ENABLE_PROFILING AND TARGET iccDumpProfile AND ICCDEV_GPROF_EXECUTABLE AND
@@ -440,6 +444,57 @@ function(iccdev_add_iccconnect_config_parser_test)
     endforeach()
     set_tests_properties(iccdev.iccconnect-config-parser PROPERTIES
       ENVIRONMENT_MODIFICATION "${_iccconnect_config_windows_env_mods}"
+    )
+  endif()
+endfunction()
+
+# #3066: CIccProfile::calc{Norm,Lum}IlluminantXYZ() left their output unwritten when
+# the viewing conditions had no illuminant data, and CIccCfgColorData::fromLegacy()
+# read past a short first line and an unwritten sscanf() buffer (MemorySanitizer).
+function(iccdev_add_illuminant_fallback_legacy_header_test)
+  if(NOT DEFINED TARGET_LIB_ICCCONNECT OR NOT TARGET "${TARGET_LIB_ICCCONNECT}")
+    return()
+  endif()
+
+  iccdev_add_regression_executable(iccIlluminantFallbackLegacyHeaderTest
+    "${ICCDEV_REPO_ROOT}/.github/ci/regression/illuminant-fallback-legacy-header.cpp"
+  )
+  target_compile_features(iccIlluminantFallbackLegacyHeaderTest PRIVATE cxx_std_17)
+  target_link_libraries(iccIlluminantFallbackLegacyHeaderTest PRIVATE ${TARGET_LIB_ICCCONNECT})
+
+  add_dependencies(check iccIlluminantFallbackLegacyHeaderTest)
+
+  if(WIN32)
+    add_test(
+      NAME iccdev.illuminant-fallback-legacy-header
+      COMMAND "$<TARGET_FILE:iccIlluminantFallbackLegacyHeaderTest>"
+    )
+  else()
+    add_test(
+      NAME iccdev.illuminant-fallback-legacy-header
+      COMMAND
+        "${CMAKE_COMMAND}" -E env
+        ${ICCDEV_TEST_ENV}
+        "$<TARGET_FILE:iccIlluminantFallbackLegacyHeaderTest>"
+    )
+  endif()
+  set_tests_properties(iccdev.illuminant-fallback-legacy-header PROPERTIES
+    WORKING_DIRECTORY "${ICCDEV_TEST_OUTDIR}"
+    TIMEOUT 60
+    LABELS "iccdev;iccconnect;pcc;msan;issue-3066;issue-3099;regression"
+  )
+  if(WIN32)
+    set(_illum_legacy_windows_env_mods
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccIlluminantFallbackLegacyHeaderTest>"
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCCONNECT}>"
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
+    )
+    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
+      list(APPEND _illum_legacy_windows_env_mods
+        "PATH=path_list_prepend:${_runtime_path}")
+    endforeach()
+    set_tests_properties(iccdev.illuminant-fallback-legacy-header PROPERTIES
+      ENVIRONMENT_MODIFICATION "${_illum_legacy_windows_env_mods}"
     )
   endif()
 endfunction()
@@ -3676,6 +3731,56 @@ function(iccdev_add_json_import_opener_test)
   endif()
 endfunction()
 
+function(iccdev_add_json_reader_strictness_test)
+  if(NOT TARGET "${TARGET_LIB_ICCJSON}" OR NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
+    return()
+  endif()
+
+  iccdev_add_regression_executable(iccJsonReaderStrictnessTest
+    "${ICCDEV_REPO_ROOT}/.github/ci/regression/json-reader-strictness.cpp"
+  )
+  target_compile_features(iccJsonReaderStrictnessTest PRIVATE cxx_std_17)
+  target_include_directories(iccJsonReaderStrictnessTest PRIVATE
+    "${ICCDEV_REPO_ROOT}/IccJSON/IccLibJSON"
+    "${ICCDEV_REPO_ROOT}/IccProfLib"
+  )
+  target_link_libraries(iccJsonReaderStrictnessTest PRIVATE
+    ${TARGET_LIB_ICCJSON} ${TARGET_LIB_ICCPROFLIB})
+  add_dependencies(check iccJsonReaderStrictnessTest)
+
+  if(WIN32)
+    add_test(
+      NAME iccdev.json-reader-strictness
+      COMMAND "$<TARGET_FILE:iccJsonReaderStrictnessTest>"
+    )
+  else()
+    add_test(
+      NAME iccdev.json-reader-strictness
+      COMMAND
+        "${CMAKE_COMMAND}" -E env
+        ${ICCDEV_TEST_ENV}
+        "$<TARGET_FILE:iccJsonReaderStrictnessTest>"
+    )
+  endif()
+  set_tests_properties(iccdev.json-reader-strictness PROPERTIES
+    TIMEOUT 60
+    LABELS "iccdev;json;parser-symmetry;issue-2674;issue-2695;issue-2697;issue-3092;regression"
+  )
+  if(WIN32)
+    set(_iccjsonreaderstrictnesstest_env_mods
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccJsonReaderStrictnessTest>"
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCJSON}>"
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
+    )
+    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
+      list(APPEND _iccjsonreaderstrictnesstest_env_mods
+        "PATH=path_list_prepend:${_runtime_path}")
+    endforeach()
+    set_tests_properties(iccdev.json-reader-strictness PROPERTIES
+      ENVIRONMENT_MODIFICATION "${_iccjsonreaderstrictnesstest_env_mods}"
+    )
+  endif()
+endfunction()
 # #2454: icJsonEscape() appended well-formed UTF-8 unchanged, so --json and
 # --evidence-json emitted live U+202E and the C1 controls while the text sink
 # escaped the same string.  Twelve hand-written cases, not an exhaustive walk:
@@ -6586,6 +6691,50 @@ function(iccdev_add_fileio_reopen_nonregular_test)
   else()
     set_tests_properties(iccdev.fileio-reopen-nonregular PROPERTIES
       ENVIRONMENT "${ICCDEV_TEST_ENV}"
+    )
+  endif()
+endfunction()
+
+# Guards the strict-aliasing fix in CIccIO::Write16/Write32/Write64 (#1948).
+# Those writers used to load the caller's buffer through the wide integer type,
+# which is undefined behaviour when the buffer holds floats -- as it does on
+# every WriteFloat32Float() call. Under -flto (ENABLE_LTO defaults to ON) clang
+# at -O3 dropped the caller's store, so segmented-curve breakpoints reached the
+# file as 0.0 and the resulting curve sets could not be applied. The test drives
+# CIccSegmentedCurve::Write and inspects the emitted bytes. Core IccProfLib
+# only, so no extra include dirs are needed.
+function(iccdev_add_iccio_write_float_aliasing_test)
+  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
+    return()
+  endif()
+
+  iccdev_add_regression_executable(iccIoWriteFloatAliasingTest
+    "${ICCDEV_REPO_ROOT}/.github/ci/regression/iccio-write-float-aliasing.cpp"
+  )
+  target_link_libraries(iccIoWriteFloatAliasingTest PRIVATE ${TARGET_LIB_ICCPROFLIB})
+  add_dependencies(check iccIoWriteFloatAliasingTest)
+
+  add_test(
+    NAME iccdev.iccio-write-float-aliasing
+    COMMAND
+      "$<TARGET_FILE:iccIoWriteFloatAliasingTest>"
+  )
+  set_tests_properties(iccdev.iccio-write-float-aliasing PROPERTIES
+    WORKING_DIRECTORY "${ICCDEV_TEST_OUTDIR}"
+    TIMEOUT 60
+    LABELS "iccdev;fileio;curves;issue-1948;regression"
+  )
+  if(WIN32)
+    set(_iccio_aliasing_env_mods
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccIoWriteFloatAliasingTest>"
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
+    )
+    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
+      list(APPEND _iccio_aliasing_env_mods
+        "PATH=path_list_prepend:${_runtime_path}")
+    endforeach()
+    set_tests_properties(iccdev.iccio-write-float-aliasing PROPERTIES
+      ENVIRONMENT_MODIFICATION "${_iccio_aliasing_env_mods}"
     )
   endif()
 endfunction()
@@ -12617,6 +12766,7 @@ if(WIN32)
   iccdev_add_iccconnect_htos_selector_test()
   iccdev_add_clut_avx512_sixteen_output_test()
   iccdev_add_iccconnect_config_parser_test()
+  iccdev_add_illuminant_fallback_legacy_header_test()
   iccdev_add_createsearch_embedded_profile_test()
   iccdev_add_cmm_htos_selection_test()
   iccdev_add_mru_apply_ownership_test()
@@ -12634,6 +12784,7 @@ if(WIN32)
   iccdev_add_fileio_seek_tell_test()
   iccdev_add_lab_to_xyz_noclip_test()
   iccdev_add_fileio_reopen_nonregular_test()
+  iccdev_add_iccio_write_float_aliasing_test()
   iccdev_add_tagdata_zlib_roundtrip_test()
   iccdev_add_ziputf8_settext_contract_test()
   iccdev_add_ziputf8_read_inflate_contract_test()
@@ -12703,6 +12854,7 @@ if(WIN32)
   iccdev_add_named_colour_signature_v5_test()
   iccdev_add_mid_mlnk_header_checks_test()
   iccdev_add_mcs_subset_connect_test()
+  iccdev_add_json_reader_strictness_test()
   iccdev_add_json_calc_var_size_tint_type_test()
   iccdev_add_json_import_opener_test()
   iccdev_add_json_escape_codepoint_test()
@@ -13171,6 +13323,7 @@ iccdev_add_iccconnect_htos_selector_test()
 iccdev_add_taint_trace_memory_state_probe()
 iccdev_add_clut_avx512_sixteen_output_test()
 iccdev_add_iccconnect_config_parser_test()
+iccdev_add_illuminant_fallback_legacy_header_test()
 iccdev_add_createsearch_embedded_profile_test()
 iccdev_add_cmm_htos_selection_test()
 iccdev_add_mru_apply_ownership_test()
@@ -13188,6 +13341,7 @@ iccdev_add_same_file_identity_test()
 iccdev_add_fileio_seek_tell_test()
 iccdev_add_lab_to_xyz_noclip_test()
 iccdev_add_fileio_reopen_nonregular_test()
+iccdev_add_iccio_write_float_aliasing_test()
 iccdev_add_tagdata_zlib_roundtrip_test()
 iccdev_add_ziputf8_settext_contract_test()
 iccdev_add_ziputf8_read_inflate_contract_test()
@@ -13317,6 +13471,7 @@ iccdev_add_chromaticity_validate_test()
 iccdev_add_xml_float_array_strict_test()
 iccdev_add_cicp_copy_ctor_test()
 iccdev_add_pcc_standard_observer_and_illuminant_test()
+iccdev_add_json_reader_strictness_test()
 iccdev_add_json_calc_var_size_tint_type_test()
 iccdev_add_json_import_opener_test()
 iccdev_add_json_escape_codepoint_test()
@@ -13755,6 +13910,29 @@ if(TARGET iccFromJson)
   )
 endif()
 
+
+iccdev_add_script_test(
+  iccdev.mluc-setter-regressions
+  300
+  "iccdev;mluc;regression;asan"
+  "${ICCDEV_REPO_ROOT}"
+  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-mluc-setter-regression-tests.sh"
+)
+set_tests_properties(iccdev.mluc-setter-regressions PROPERTIES
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
+)
+
+
+iccdev_add_script_test(
+  iccdev.mluc-iso-code-regressions
+  300
+  "iccdev;mluc;iso;regression;asan"
+  "${ICCDEV_REPO_ROOT}"
+  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-mluc-iso-code-regression-tests.sh"
+)
+set_tests_properties(iccdev.mluc-iso-code-regressions PROPERTIES
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
+)
 
 iccdev_add_script_test(
   iccdev.pcc-zero-illuminant-regressions
@@ -14295,6 +14473,27 @@ if(TARGET iccApplyToLink AND TARGET iccFromCube AND TARGET iccFromXml)
     "iccdev;tools;applytolink;fromcube;issue-2837;issue-2847;regression"
     "${ICCDEV_REPO_ROOT}"
     "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2837-cube-header-lines-regression.sh"
+  )
+endif()
+
+# Describe sink + options API smoke test. Verifies byte-equivalence
+# between the legacy std::string Describe() and the new
+# Describe(IDescribeSink&, const DescribeOptions&) virtual, plus
+# truncation/suppression honouring of the structured options.
+# Uses the always-shipped sRGB v4 profile from Testing/.
+if(TARGET iccDescribeSinkTest)
+  add_test(
+    NAME iccdev.describe-sink-api
+    COMMAND
+      "${CMAKE_COMMAND}" -E env
+      "LD_LIBRARY_PATH=${ICCDEV_SHARED_LIBRARY_PATH}:$ENV{LD_LIBRARY_PATH}"
+      "DYLD_LIBRARY_PATH=${ICCDEV_SHARED_LIBRARY_PATH}:$ENV{DYLD_LIBRARY_PATH}"
+      $<TARGET_FILE:iccDescribeSinkTest>
+      "${ICCDEV_TESTING_DIR}/sRGB_v4_ICC_preference.icc"
+  )
+  set_tests_properties(iccdev.describe-sink-api PROPERTIES
+    TIMEOUT 60
+    LABELS  "iccdev;describe;api;sink;options"
   )
 endif()
 
