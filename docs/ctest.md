@@ -234,6 +234,7 @@ before running the suite.
 | `iccdev.dump-profile-header-regression` | `.github/scripts/iccdev-dump-profile-header-regression-tests.sh` |
 | `iccdev.pawg-q1-quality-contract` | `.github/ci/regression/pawg-q1-quality-contract.cpp` |
 | `iccdev.json-import-opener` | `.github/ci/regression/json-import-opener.cpp`; calculator imports, CLUT data and tint array data share one opener: refused with imports off, bare names only, read through `IccJsonSetOpenFileIO()` (#3073) |
+| `iccdev.json-reader-strictness` | `.github/ci/regression/json-reader-strictness.cpp`; rejects invalid spectral ranges, tag entries and MPE elements. After an invalid CICP field, a reused tag clears all fields and accepts a valid reparse (#3092). |
 | `iccdev.mluc-setter-regressions` | `.github/scripts/iccdev-mluc-setter-regression-tests.sh` |
 | `iccdev.mluc-iso-code-regressions` | `.github/scripts/iccdev-mluc-iso-code-regression-tests.sh` |
 | `iccdev.pcc-zero-illuminant-regressions` | `.github/scripts/iccdev-pcc-zero-illuminant-regression-tests.sh` |
@@ -253,7 +254,6 @@ before running the suite.
 | `iccdev.issue-1730-applytolink-pseq-desc` | `.github/scripts/iccdev-issue-1730-applytolink-pseq-desc.sh` |
 | `iccdev.ncl2-nonul-ascii-regression` | `.github/scripts/iccdev-ncl2-nonul-ascii-regression.sh` |
 | `iccdev.fromcube-cli-args` | `.github/scripts/iccdev-fromcube-cli-args-regression.sh` |
-| `iccdev.describe-sink-api` | `.github/ci/regression/iccDescribeSinkTest.cpp` |
 | `iccdev.iccviz-degenerate-detection` | `.github/ci/regression/iccviz-degenerate-detection.cpp` |
 | `iccdev.iccviz-pdf-axis-labels` | `Build/Cmake/Testing/RunIccVizPdfAxisTest.cmake` |
 

@@ -105,6 +105,32 @@ Known malformed Calculator under-stack fixtures are reported as expected
 failures. A profile rejected by either JSON tool is a skip; size differences
 outside `CalcTest` fail the script.
 
+## Authored XML and JSON Fixtures
+
+From the repository root with the iccDEV tools on `PATH`, convert either
+`metadata-numeric-coverage` fixture and inspect its `ufix` tag. Both inputs
+contain the unsigned 16.16 values 32768 and 65535.5.
+
+```sh
+iccFromXml Testing/Format/metadata-numeric-coverage.xml Build/metadata-xml.icc
+iccDumpProfile -v Build/metadata-xml.icc ufix
+iccFromJson Testing/Format/metadata-numeric-coverage.json Build/metadata-json.icc
+iccDumpProfile -v Build/metadata-json.icc ufix
+```
+
+To exercise the writers, take the XML-derived profile through JSON or the
+JSON-derived profile through XML.
+
+```sh
+iccToJson Build/metadata-xml.icc Build/metadata-returned.json
+iccFromJson Build/metadata-returned.json Build/metadata-via-json.icc
+iccToXml Build/metadata-json.icc Build/metadata-returned.xml
+iccFromXml Build/metadata-returned.xml Build/metadata-via-xml.icc
+```
+
+For a color-transform round trip on the same display profile, run
+`iccRoundTrip Build/metadata-xml.icc`.
+
 ## Specialized Profile Lanes
 
 | Scripts | Working directory | Purpose |
@@ -186,6 +212,11 @@ scripts check for the inputs it produces.
   (#2804); moving to 0.04045 would change all four.
 - [`Encoding`](Encoding) contains three-channel encoding-class profiles,
   including name-only and fully specified variants.
+- [`Format`](Format) contains hand-authored XML/JSON pairs for format-level
+  parser and writer symmetry, including date-time, CICP, UTF-16, and numeric
+  array coverage. `metadata-numeric-coverage` pins the issue #3092
+  `u16Fixed16ArrayType` XML factory extension and unsigned writer path with
+  values above 32767, and also covers 64-bit integers above 32 bits.
 - [`Named`](Named) contains named-color profiles with tints, spectral
   reflectance, fluorescence, and sparse notation.
 - [`PCC`](PCC) contains abstract Profile Connection Condition profiles for

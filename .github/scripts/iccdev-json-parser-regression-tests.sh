@@ -37,6 +37,8 @@ fi
 TOJSON="$TOOLS_DIR/IccToJson/iccToJson"
 FROMJSON="$TOOLS_DIR/IccFromJson/iccFromJson"
 FROMXML="$TOOLS_DIR/IccFromXml/iccFromXml"
+TOXML="$TOOLS_DIR/IccToXml/iccToXml"
+DUMP="$TOOLS_DIR/IccDumpProfile/iccDumpProfile"
 BUILD_ROOT="$(cd "$TOOLS_DIR/.." 2>/dev/null && pwd)"
 
 export ASAN_OPTIONS="${ASAN_OPTIONS:-halt_on_error=0,detect_leaks=0}"
@@ -557,8 +559,147 @@ run_large_indented_roundtrip_test() {
   rm -f "$output_file"
 }
 
-if [ ! -x "$TOJSON" ] || [ ! -x "$FROMJSON" ] || [ ! -x "$FROMXML" ]; then
-  echo "ERROR: IccToJson, IccFromJson, and IccFromXml are required"
+run_authored_pair_test() {
+  local name="$1"
+  local xml_source="$TESTING_DIR/Format/$name.xml"
+  local json_source="$TESTING_DIR/Format/$name.json"
+  local xml_icc="$OUTDIR/$name-xml.icc"
+  local json_icc="$OUTDIR/$name-json.icc"
+  local returned_xml="$OUTDIR/$name-returned.xml"
+  local returned_json="$OUTDIR/$name-returned.json"
+  local returned_xml_icc="$OUTDIR/$name-returned-xml.icc"
+  local returned_json_icc="$OUTDIR/$name-returned-json.icc"
+  local logfile="$OUTDIR/$name.log"
+  local validation_log="$OUTDIR/$name-validation.log"
+  local exit_code=0
+  local validation_rc=0
+
+  TOTAL=$((TOTAL + 1))
+  rm -f "$xml_icc" "$json_icc" "$returned_xml" "$returned_json" \
+    "$returned_xml_icc" "$returned_json_icc" "$logfile" "$validation_log"
+
+  timeout 30 "$FROMXML" "$xml_source" "$xml_icc" > "$logfile" 2>&1 &&
+  timeout 30 "$FROMJSON" "$json_source" "$json_icc" >> "$logfile" 2>&1 &&
+  timeout 30 "$TOXML" "$xml_icc" "$returned_xml" >> "$logfile" 2>&1 &&
+  timeout 30 "$TOJSON" "$json_icc" "$returned_json" >> "$logfile" 2>&1 &&
+  timeout 30 "$FROMXML" "$returned_xml" "$returned_xml_icc" >> "$logfile" 2>&1 &&
+  timeout 30 "$FROMJSON" "$returned_json" "$returned_json_icc" >> "$logfile" 2>&1 || exit_code=$?
+
+  if ! check_sanitizers "$name" "$logfile"; then
+    FAIL=$((FAIL + 1))
+    return
+  fi
+
+  if [ "$exit_code" -ne 0 ]; then
+    echo "  [FAIL] $name -- parser or writer exited with code $exit_code"
+    sed -n '1,10p' "$logfile"
+    FAIL=$((FAIL + 1))
+    return
+  fi
+
+  if ! cmp -s "$xml_icc" "$json_icc" ||
+     ! cmp -s "$xml_icc" "$returned_xml_icc" ||
+     ! cmp -s "$xml_icc" "$returned_json_icc"; then
+    echo "  [FAIL] $name -- authored or returned ICC payloads differ"
+    sed -n '1,10p' "$logfile"
+    FAIL=$((FAIL + 1))
+    return
+  fi
+
+  # A byte-identical writer round trip can still preserve a non-compliant
+  # profile. The XML and JSON ICCs are equal above, so validate one payload.
+  timeout 30 "$DUMP" -v "$xml_icc" > "$validation_log" 2>&1 || validation_rc=$?
+  if ! check_sanitizers "$name-validation" "$validation_log"; then
+    FAIL=$((FAIL + 1))
+    return
+  fi
+  if [ "$validation_rc" -ne 0 ] ||
+     ! grep -Eq '^Profile is valid for version [0-9]+\.[0-9]+$' "$validation_log"; then
+    echo "  [FAIL] $name -- ICC validation did not report a valid profile (exit=$validation_rc)"
+    tail -12 "$validation_log"
+    FAIL=$((FAIL + 1))
+    return
+  fi
+
+  echo "  [PASS] $name (XML/JSON byte-equivalent; ICC valid)"
+  PASS=$((PASS + 1))
+}
+
+
+# ICC.1:2022 4.7 and 10.25/Table 79 define uf32 as reserved-zero bytes
+# followed by unsigned 16.16 words. The ufix and uflf tag signatures are
+# test-only private extensions; this oracle checks the type encoding, not
+# registration or full profile conformance. It also pins the XML wrapper's
+# precision at one LSB and at the maximum representable word (#3092/#2095).
+run_u16fixed16_xml_precision_test() {
+  local name="u16fixed16-xml-precision-coverage"
+  local xml_source="$TESTING_DIR/Format/$name.xml"
+  local xml_icc="$OUTDIR/$name.icc"
+  local returned_xml="$OUTDIR/$name-returned.xml"
+  local returned_icc="$OUTDIR/$name-returned.icc"
+  local logfile="$OUTDIR/$name.log"
+  local exit_code=0
+
+  TOTAL=$((TOTAL + 1))
+  rm -f "$xml_icc" "$returned_xml" "$returned_icc" "$logfile"
+  timeout 30 "$FROMXML" "$xml_source" "$xml_icc" > "$logfile" 2>&1 &&
+  timeout 30 "$TOXML" "$xml_icc" "$returned_xml" >> "$logfile" 2>&1 &&
+  timeout 30 "$FROMXML" "$returned_xml" "$returned_icc" >> "$logfile" 2>&1 ||
+    exit_code=$?
+
+  if ! check_sanitizers "$name" "$logfile"; then
+    FAIL=$((FAIL + 1))
+    return
+  fi
+  if [ "$exit_code" -ne 0 ] || [ ! -s "$xml_icc" ] ||
+     [ ! -s "$returned_xml" ] || [ ! -s "$returned_icc" ] ||
+     ! cmp -s "$xml_icc" "$returned_icc"; then
+    echo "  [FAIL] $name -- XML conversion or byte round-trip failed (exit=$exit_code)"
+    sed -n '1,12p' "$logfile"
+    FAIL=$((FAIL + 1))
+    return
+  fi
+
+  if ! python3 - "$xml_icc" >> "$logfile" 2>&1 <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+profile = Path(sys.argv[1]).read_bytes()
+if len(profile) < 132:
+    raise SystemExit("ICC profile is shorter than the tag table")
+count = struct.unpack_from(">I", profile, 128)[0]
+if 132 + count * 12 > len(profile):
+    raise SystemExit("ICC tag table exceeds the profile")
+tags = {b"ufix": [], b"uflf": []}
+for i in range(count):
+    sig, offset, size = struct.unpack_from(">4sII", profile, 132 + i * 12)
+    if sig in tags:
+        if offset % 4 or offset + size > len(profile):
+            raise SystemExit(f"{sig!r} tag is unaligned or out of bounds")
+        tags[sig].append(profile[offset:offset + size])
+expected_words = (
+    0x00000000, 0x00000001, 0x00018000, 0x80000000,
+    0xFFFE0000, 0xFFFF8000, 0xFFFFFFFF,
+)
+expected = b"uf32" + b"\0" * 4 + struct.pack(">7I", *expected_words)
+if tags != {b"ufix": [expected], b"uflf": [expected]}:
+    raise SystemExit(f"uf32 bytes differ: got {tags!r}")
+PY
+  then
+    echo "  [FAIL] $name -- text or <f> uf32 signature, reserved bytes, or exact words differ"
+    tail -12 "$logfile"
+    FAIL=$((FAIL + 1))
+    return
+  fi
+
+  echo "  [PASS] $name (text and <f> ICC.1 uf32 words exact; XML byte round-trip)"
+  PASS=$((PASS + 1))
+}
+
+if [ ! -x "$TOJSON" ] || [ ! -x "$FROMJSON" ] || [ ! -x "$FROMXML" ] ||
+   [ ! -x "$TOXML" ] || [ ! -x "$DUMP" ]; then
+  echo "ERROR: IccToJson, IccFromJson, IccFromXml, IccToXml, and IccDumpProfile are required"
   exit 1
 fi
 
@@ -1086,11 +1227,13 @@ import json
 import os
 import sys
 
-source_path, base_path, outdir = sys.argv[1:4]
+source_path, base_path, outdir, format_path = sys.argv[1:5]
 with open(source_path, encoding="utf-8") as source:
     control = json.load(source)
 with open(base_path, encoding="utf-8") as source:
     base = json.load(source)
+with open(format_path, encoding="utf-8") as source:
+    format_control = json.load(source)
 
 def save(name, document):
     with open(os.path.join(outdir, name + ".json"), "w", encoding="utf-8") as output:
@@ -1145,7 +1288,21 @@ chroma("three-coordinates", [[0.64, 0.33, 0.03], [0.3, 0.6], [0.15, 0.06]])
 chroma("one-coordinate", [[0.64], [0.3, 0.6], [0.15, 0.06]])
 chroma("nonnumeric-coordinate", [[0.64, "0.33"], [0.3, 0.6], [0.15, 0.06]])
 chroma("xy-object", [{"x": 0.64, "y": 0.33}, [0.3, 0.6], [0.15, 0.06]])
-' "$REPO_ROOT/.github/ci/test-data/json-colorant-table-complete-pcs.json" "$BASE_JSON" "$OUTDIR"
+
+def cicp(name, field=None, value=None):
+    document = copy.deepcopy(format_control)
+    for entry in document["IccProfile"]["Tags"]:
+        if "cicpTag" in entry:
+            entry["cicpTag"]["data"][field] = value
+            break
+    else:
+        raise SystemExit("format feature control has no cicpTag")
+    save("cicp-" + name, document)
+
+for field in ("colourPrimaries", "transferCharacteristics", "matrixCoefficients", "videoFullRangeFlag"):
+    cicp(field + "-overflow", field, 265)
+' "$REPO_ROOT/.github/ci/test-data/json-colorant-table-complete-pcs.json" "$BASE_JSON" "$OUTDIR" \
+  "$TESTING_DIR/Format/format-feature-coverage.json"
 
 echo "Using base profile: $PROFILE"
 echo "Using XML profile:  $XML_PROFILE"
@@ -1185,6 +1342,18 @@ run_reject_test "chromaticity-three-coordinates" "$OUTDIR/chromaticity-three-coo
 run_reject_test "chromaticity-one-coordinate" "$OUTDIR/chromaticity-one-coordinate.json" "chromaticityType channel must be a pair of numbers"
 run_reject_test "chromaticity-nonnumeric-coordinate" "$OUTDIR/chromaticity-nonnumeric-coordinate.json" "chromaticityType channel must be a pair of numbers"
 run_reject_test "chromaticity-xy-object" "$OUTDIR/chromaticity-xy-object.json" "chromaticityType channel must be a pair of numbers"
+run_reject_test "cicp-colourPrimaries-overflow" "$OUTDIR/cicp-colourPrimaries-overflow.json" "Invalid colourPrimaries in cicpType"
+run_reject_test "cicp-transferCharacteristics-overflow" "$OUTDIR/cicp-transferCharacteristics-overflow.json" "Invalid transferCharacteristics in cicpType"
+run_reject_test "cicp-matrixCoefficients-overflow" "$OUTDIR/cicp-matrixCoefficients-overflow.json" "Invalid matrixCoefficients in cicpType"
+run_reject_test "cicp-videoFullRangeFlag-overflow" "$OUTDIR/cicp-videoFullRangeFlag-overflow.json" "Invalid videoFullRangeFlag in cicpType"
+run_authored_pair_test "format-feature-coverage"
+run_authored_pair_test "metadata-numeric-coverage"
+run_u16fixed16_xml_precision_test
+run_authored_pair_test "compressed-text-coverage"
+run_authored_pair_test "sequence-metadata-coverage"
+run_authored_pair_test "dict-localization-coverage"
+run_authored_pair_test "response-curve-coverage"
+run_authored_pair_test "acs-bookends-coverage"
 
 # The control runs first and must convert. The 65535-entry boundary must pass the
 # array-size guard and reach entry validation; 65536 must fail at the size guard.

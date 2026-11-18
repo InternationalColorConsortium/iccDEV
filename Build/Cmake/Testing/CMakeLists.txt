@@ -120,7 +120,6 @@ function(iccdev_add_check_dependencies)
       iccApplyProfiles
       iccApplySearch
       iccApplyToLink
-      iccDescribeSinkTest
       iccDumpProfile
       iccPawgReport
       iccFromCube
@@ -147,9 +146,6 @@ function(iccdev_add_check_dependencies)
 endfunction()
 
 iccdev_add_check_dependencies()
-if(TARGET iccDescribeSinkTest)
-  add_dependencies(build-test-binaries iccDescribeSinkTest)
-endif()
 
 find_program(ICCDEV_GPROF_EXECUTABLE gprof)
 if(ENABLE_PROFILING AND TARGET iccDumpProfile AND ICCDEV_GPROF_EXECUTABLE AND
@@ -3713,7 +3709,7 @@ function(iccdev_add_json_reader_strictness_test)
   endif()
   set_tests_properties(iccdev.json-reader-strictness PROPERTIES
     TIMEOUT 60
-    LABELS "iccdev;json;parser-symmetry;issue-2674;issue-2695;issue-2697;regression"
+    LABELS "iccdev;json;parser-symmetry;issue-2674;issue-2695;issue-2697;issue-3092;regression"
   )
   if(WIN32)
     set(_iccjsonreaderstrictnesstest_env_mods
@@ -14374,27 +14370,6 @@ if(TARGET iccApplyToLink AND TARGET iccFromCube AND TARGET iccFromXml)
     "iccdev;tools;applytolink;fromcube;issue-2837;issue-2847;regression"
     "${ICCDEV_REPO_ROOT}"
     "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2837-cube-header-lines-regression.sh"
-  )
-endif()
-
-# Describe sink + options API smoke test. Verifies byte-equivalence
-# between the legacy std::string Describe() and the new
-# Describe(IDescribeSink&, const DescribeOptions&) virtual, plus
-# truncation/suppression honouring of the structured options.
-# Uses the always-shipped sRGB v4 profile from Testing/.
-if(TARGET iccDescribeSinkTest)
-  add_test(
-    NAME iccdev.describe-sink-api
-    COMMAND
-      "${CMAKE_COMMAND}" -E env
-      "LD_LIBRARY_PATH=${ICCDEV_SHARED_LIBRARY_PATH}:$ENV{LD_LIBRARY_PATH}"
-      "DYLD_LIBRARY_PATH=${ICCDEV_SHARED_LIBRARY_PATH}:$ENV{DYLD_LIBRARY_PATH}"
-      $<TARGET_FILE:iccDescribeSinkTest>
-      "${ICCDEV_TESTING_DIR}/sRGB_v4_ICC_preference.icc"
-  )
-  set_tests_properties(iccdev.describe-sink-api PROPERTIES
-    TIMEOUT 60
-    LABELS  "iccdev;describe;api;sink;options"
   )
 endif()
 

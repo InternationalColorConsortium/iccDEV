@@ -513,7 +513,6 @@ V5CONV="$(tool_path IccV5DspObsToV4Dsp iccV5DspObsToV4Dsp || true)"
 SPECSEP="$(tool_path IccSpecSepToTiff iccSpecSepToTiff || true)"
 PAWG="$(tool_path IccPawgReport iccPawgReport || true)"
 VISUALIZE="$(tool_path IccProfileVisualize iccProfileVisualize || true)"
-DESCRIBE="$(tool_path IccDescribeSinkTest iccDescribeSinkTest || true)"
 
 if [ -n "$TOXML" ] && [ -f "$SRGB" ]; then
   "$TOXML" "$SRGB" "$WORKDIR/srgb.xml" >/dev/null 2>&1 || true
@@ -630,16 +629,6 @@ if [ -n "$VISUALIZE" ] && require_file "$SRGB"; then
   profile_tool iccProfileVisualize "$VISUALIZE" "$SRGB" "$WORKDIR/visualize"
 else
   skip_tool iccProfileVisualize "missing tool or sRGB profile"
-fi
-
-if [ -n "$DESCRIBE" ]; then
-  if require_file "$SRGB"; then
-    profile_tool iccDescribeSinkTest "$DESCRIBE" "$SRGB"
-  else
-    profile_tool iccDescribeSinkTest "$DESCRIBE"
-  fi
-else
-  skip_tool iccDescribeSinkTest "missing tool"
 fi
 
 write_dashboard

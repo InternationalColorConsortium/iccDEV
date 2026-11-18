@@ -589,12 +589,50 @@ bool CIccTagJsonCicp::ToJson(IccJson &j)
   return true;
 }
 
-bool CIccTagJsonCicp::ParseJson(const IccJson &j, std::string & /*parseStr*/)
+static bool icJsonParseCicpField(const IccJson &j, const char *name,
+                                icUInt8Number &value, std::string &parseStr)
 {
-  m_nColorPrimaries = 0;          jGetValue(j, "colourPrimaries",         m_nColorPrimaries);
-  m_nTransferCharacteristics = 0; jGetValue(j, "transferCharacteristics", m_nTransferCharacteristics);
-  m_nMatrixCoefficients = 0;      jGetValue(j, "matrixCoefficients",      m_nMatrixCoefficients);
-  m_nVideoFullRangeFlag = 0;      jGetValue(j, "videoFullRangeFlag",      m_nVideoFullRangeFlag);
+  value = 0;
+  if (!j.contains(name))
+    return true;
+
+  int parsed = 0;
+  if (!j[name].is_number_integer() || !jGetValue(j, name, parsed) ||
+      parsed < 0 || parsed > 255) {
+    parseStr += "Invalid ";
+    parseStr += name;
+    parseStr += " in cicpType\n";
+    return false;
+  }
+
+  value = (icUInt8Number)parsed;
+  return true;
+}
+
+bool CIccTagJsonCicp::ParseJson(const IccJson &j, std::string &parseStr)
+{
+  // Clear all four fields before the first fallible read.  Parsing directly
+  // into the members and short-circuiting on an invalid early field otherwise
+  // retains later values when callers reuse a tag after a failed parse.
+  m_nColorPrimaries = 0;
+  m_nTransferCharacteristics = 0;
+  m_nMatrixCoefficients = 0;
+  m_nVideoFullRangeFlag = 0;
+
+  icUInt8Number colorPrimaries = 0;
+  icUInt8Number transferCharacteristics = 0;
+  icUInt8Number matrixCoefficients = 0;
+  icUInt8Number videoFullRangeFlag = 0;
+  if (!icJsonParseCicpField(j, "colourPrimaries", colorPrimaries, parseStr) ||
+      !icJsonParseCicpField(j, "transferCharacteristics", transferCharacteristics, parseStr) ||
+      !icJsonParseCicpField(j, "matrixCoefficients", matrixCoefficients, parseStr) ||
+      !icJsonParseCicpField(j, "videoFullRangeFlag", videoFullRangeFlag, parseStr))
+    return false;
+
+  m_nColorPrimaries = colorPrimaries;
+  m_nTransferCharacteristics = transferCharacteristics;
+  m_nMatrixCoefficients = matrixCoefficients;
+  m_nVideoFullRangeFlag = videoFullRangeFlag;
   return true;
 }
 
@@ -1542,7 +1580,7 @@ bool CIccTagJsonFixedNum<T, Tsig>::ToJson(IccJson &j)
   }
   else {
     for (icUInt32Number i = 0; i < this->m_nSize; i++)
-      arr.push_back(icUFtoD(this->m_Num[i]));
+      arr.push_back(icUFtoD64(this->m_Num[i]));
   }
   j["values"] = std::move(arr);
   return true;
@@ -1560,17 +1598,13 @@ bool CIccTagJsonFixedNum<T, Tsig>::ParseJson(const IccJson &j, std::string & /*p
       double value = 0.0;
       if (!jsonToValue(arr[i], value))
         return false;
-      // #2085: the reader mirrors the writer's branch above, and the XML reader's
-      // (CIccTagXmlFixedNum::ParseXml). icDtoF clamps its input at 32767.0
-      // (IccUtil.cpp:569), so parsing a u16Fixed16 through it truncates everything
-      // above that -- a lower threshold than the writer's, which only misreads from
-      // 32768 up. Note icDtoUF has a ceiling of its own at 65535.0, so the last
-      // 1/65536 of the type is unreachable either way; that is a separate question
-      // in IccProfLib, filed as #2095 and left alone here.
+      // #2085: signed and unsigned arrays need separate conversions. The
+      // unsigned path uses double precision to preserve every 16.16 raw word,
+      // including the fractional range above 65535 (#2095).
       if (Tsig == icSigS15Fixed16ArrayType)
         this->m_Num[i] = icDtoF(value);
       else
-        this->m_Num[i] = icDtoUF(value);
+        this->m_Num[i] = icDtoUF64(value);
     }
   }
   return true;
