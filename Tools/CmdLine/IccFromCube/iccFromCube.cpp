@@ -199,10 +199,14 @@ public:
           return false;
         }
       }
-      else if (line.substr(0, 18) == "LUT_IN_VIDEO_RANGE")
-        m_bLutInVideoRange = true;
-      else if (line.substr(0, 19) == "LUT_OUT_VIDEO_RANGE")
-        m_bLutOutVideoRange = true;
+      else if (line.substr(0, 18) == "LUT_IN_VIDEO_RANGE") {
+        printf("Unsupported LUT_IN_VIDEO_RANGE: video-range scaling is not implemented\n");
+        return false;
+      }
+      else if (line.substr(0, 19) == "LUT_OUT_VIDEO_RANGE") {
+        printf("Unsupported LUT_OUT_VIDEO_RANGE: video-range scaling is not implemented\n");
+        return false;
+      }
       else {
         // A line of the .cube FILE, not an argv operand -- the stronger vector of
         // the two, because a downloaded LUT is not something the caller typed.
@@ -545,8 +549,6 @@ protected:
   std::string m_title;
   std::string m_comments;
 
-  bool m_bLutInVideoRange = false;
-  bool m_bLutOutVideoRange = false;
 };
 
 int main(int argc, char* argv[])

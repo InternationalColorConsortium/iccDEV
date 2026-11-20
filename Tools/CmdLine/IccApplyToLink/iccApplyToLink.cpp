@@ -206,6 +206,8 @@ public:
 
   virtual void setCmm(CIccCmm *pCmm) = 0;
 
+  virtual void setRenderingIntent(icRenderingIntent nIntent) = 0;
+
   virtual bool setLutSize(icUInt8Number nGridSize) = 0;
 
   virtual void setInputRange(icFloatNumber fMinInput, icFloatNumber fMaxInput) = 0;
@@ -250,11 +252,26 @@ public:
   virtual void setTitle(const char* szTitle)
   {
     m_title = icSanitizeTagText( szTitle );
+
+    // Adobe Cube 1.0 does not define an escape for the TITLE delimiter and
+    // excludes a double quote from title text. Preserve a visible, parseable
+    // representation instead of closing the title early and emitting invalid
+    // trailing text.
+    size_t pos = 0;
+    while ((pos = m_title.find('"', pos)) != std::string::npos) {
+      m_title.replace(pos, 1, "\\x22");
+      pos += 4;
+    }
   }
 
   virtual void setCmm(CIccCmm* pCmm)
   {
     m_pCmm = pCmm;
+  }
+
+  virtual void setRenderingIntent(icRenderingIntent /* nIntent */)
+  {
+    // Cube files do not have an ICC profile-header rendering-intent field.
   }
 
   virtual bool setLutSize(icUInt8Number nGridSize)
@@ -306,8 +323,13 @@ public:
     if (m_fMinInput != 0.0f || m_fMaxInput != 1.0f) {
       // iccFromCube checks the bounds as doubles before converting to float.
       // Round-trip the promoted values so even FLT_MAX passes that check.
-      constexpr int digits = std::numeric_limits<double>::max_digits10;
-      fprintf(m_f, "LUT_3D_INPUT_RANGE %.*g %.*g\n", digits, m_fMinInput, digits, m_fMaxInput);
+      constexpr int rangePrecision = std::numeric_limits<double>::max_digits10;
+      fprintf(m_f, "DOMAIN_MIN %.*g %.*g %.*g\n", rangePrecision,
+              (double)m_fMinInput, rangePrecision, (double)m_fMinInput,
+              rangePrecision, (double)m_fMinInput);
+      fprintf(m_f, "DOMAIN_MAX %.*g %.*g %.*g\n", rangePrecision,
+              (double)m_fMaxInput, rangePrecision, (double)m_fMaxInput,
+              rangePrecision, (double)m_fMaxInput);
     }
 
     fprintf(m_f, "\n");
@@ -410,6 +432,11 @@ public:
     m_pCmm = pCmm;
   }
 
+  virtual void setRenderingIntent(icRenderingIntent nIntent)
+  {
+    m_nRenderingIntent = nIntent;
+  }
+
   virtual bool setLutSize(icUInt8Number nGridSize)
   {
     m_grid = nGridSize;
@@ -455,6 +482,11 @@ public:
     m_pProfile->m_Header.colorSpace = srcSpace;
     m_pProfile->m_Header.pcs = dstSpace;
     m_pProfile->m_Header.deviceClass = icSigLinkClass;
+    // ICC.1:2022 7.2.15/8.6 and ICC.2:2023 7.2.17/8.6 require a
+    // DeviceLink header to identify the rendering intent used to construct
+    // its single AToB0 transform. main() guarantees that every stage has the
+    // same base intent before passing it to the writer.
+    m_pProfile->m_Header.renderingIntent = m_nRenderingIntent;
 
     //Add description Tag
     CIccTagMultiLocalizedUnicode* pTextTag = new CIccTagMultiLocalizedUnicode();
@@ -476,7 +508,7 @@ public:
       //Create A2B0 Tag with LUT
       CIccTagMultiProcessElement* pTag = new CIccTagMultiProcessElement(nSrcSamples, nDstSamples);
 
-      if (!icIsNear(m_fMinInput, 0.0) || !icIsNear(m_fMaxInput, 1.0)) {
+      if (m_fMinInput != 0.0f || m_fMaxInput != 1.0f) {
         CIccMpeCurveSet* pCurves = new CIccMpeCurveSet(nSrcSamples);
         CIccSingleSampledCurve* pCurve0 = new CIccSingleSampledCurve(m_fMinInput, m_fMaxInput);
 
@@ -555,43 +587,33 @@ public:
         m_pTagSeq = nullptr;
       }
 
-      if (icIsSpaceCLR(srcSpace) && m_pFirstProfile) {
-        if (m_pFirstProfile->m_Header.version < icVersionNumberV5) {
-          const CIccTag* pTagColor = m_pFirstProfile->FindTagConst(icSigColorantTableTag);
-          if (pTagColor) {
-            m_pProfile->AttachTag(icSigColorantTableTag, pTagColor->NewCopy());
-          }
+      // A V4 DeviceLink with an xCLR endpoint needs the matching colorant
+      // table even when the source profile is V5 and also carries V5 naming.
+      // Refuse the output if no V4 table can be copied rather than write a
+      // DeviceLink that validates as missing a required ICC.1 tag.
+      if (icIsSpaceCLR(srcSpace)) {
+        const CIccTag* pTagColor = m_pFirstProfile
+          ? m_pFirstProfile->FindTagConst(icSigColorantTableTag) : nullptr;
+        if (!pTagColor) {
+          printf("V4 DeviceLink with xCLR input requires a colorantTableTag in the first profile\n");
+          return false;
         }
-        else if (m_pFirstProfile->m_Header.version >= icVersionNumberV5) {
-          // V5+ source profiles carry colorant naming through the V5 machinery
-          // rather than the legacy colorantTable tag, so there is nothing to
-          // copy across for the CLR input space here.
-        }
+        m_pProfile->AttachTag(icSigColorantTableTag, pTagColor->NewCopy());
       }
 
-      if (icIsSpaceCLR(dstSpace) && m_pLastProfile) {
-        if (m_pLastProfile->m_Header.deviceClass == icSigLinkClass) {
-          if (m_pLastProfile->m_Header.version < icVersionNumberV5) {
-            const CIccTag* pTagColor = m_pLastProfile->FindTagConst(icSigColorantTableOutTag);
-            if (pTagColor) {
-              m_pProfile->AttachTag(icSigColorantTableTag, pTagColor->NewCopy());
-            }
-          }
-          else if (m_pLastProfile->m_Header.version >= icVersionNumberV5) {
-            // V5+ destination DeviceLink: no legacy colorantTableOut tag to copy;
-            // V5 colorant naming is handled through the V5 machinery elsewhere.
-          }
+      if (icIsSpaceCLR(dstSpace)) {
+        const CIccTag* pTagColor = nullptr;
+        if (m_pLastProfile) {
+          const icSignature sourceTag =
+            m_pLastProfile->m_Header.deviceClass == icSigLinkClass
+              ? icSigColorantTableOutTag : icSigColorantTableTag;
+          pTagColor = m_pLastProfile->FindTagConst(sourceTag);
         }
-        else if (m_pLastProfile->m_Header.version < icVersionNumberV5) {
-          const CIccTag* pTagColor = m_pLastProfile->FindTagConst(icSigColorantTableTag);
-          if (pTagColor) {
-            m_pProfile->AttachTag(icSigColorantTableOutTag, pTagColor->NewCopy());
-          }
+        if (!pTagColor) {
+          printf("V4 DeviceLink with xCLR output requires a colorant table in the last profile\n");
+          return false;
         }
-        else if (m_pLastProfile->m_Header.version >= icVersionNumberV5) {
-          // V5+ destination profile: no legacy colorantTable tag to copy; V5
-          // colorant naming is handled through the V5 machinery elsewhere.
-        }
+        m_pProfile->AttachTag(icSigColorantTableOutTag, pTagColor->NewCopy());
       }
 
       CIccTagLutAtoB* pTagLut = new CIccTagLutAtoB();
@@ -655,30 +677,12 @@ public:
           psd.m_attributes = pProfile->m_Header.attributes;
           psd.m_technology = icSigUndefined;
 
-          // Populate the profileSequenceDesc device-description sub-tags with
-          // valid default mluc text up front. When a source profile carried no
-          // deviceMfgDesc/deviceModelDesc tag these were left unset, and writing
-          // a V4 device link then serialized empty descriptions -- the pseq
-          // write failed and iccApplyToLink exited 255 (#1730). The real dmnd/
-          // dmdd values below overwrite these defaults when present.
+          // ICC.1:2022 10.19 calls for an empty mluc placeholder when a source
+          // profile has no deviceMfgDesc/deviceModelDesc tag. Set the tag type
+          // up front so the pseq writer has a complete embedded tag (#1730),
+          // but leave its name count at zero unless source text exists.
           psd.m_deviceMfgDesc.SetType(icSigMultiLocalizedUnicodeType);
-          CIccTagMultiLocalizedUnicode* pMfgDesc =
-            (CIccTagMultiLocalizedUnicode*)psd.m_deviceMfgDesc.GetTag();
-          if (pMfgDesc)
-            pMfgDesc->SetText("Unknown device manufacturer");
-
           psd.m_deviceModelDesc.SetType(icSigMultiLocalizedUnicodeType);
-          CIccTagMultiLocalizedUnicode* pModelDesc =
-            (CIccTagMultiLocalizedUnicode*)psd.m_deviceModelDesc.GetTag();
-          if (pModelDesc) {
-            // The profile description is the best available model text when dmdd is absent.
-            std::string profileDesc;
-            const CIccTag* pDesc = pProfile->FindTagConst(icSigProfileDescriptionTag);
-            if (pDesc && icGetTagText(pDesc, profileDesc))
-              pModelDesc->SetText(profileDesc.c_str());
-            else
-              pModelDesc->SetText("Unknown device model");
-          }
 
           const CIccTag* pTag = pProfile->FindTagConst(icSigTechnologyTag);
           if (pTag && pTag->GetType() == icSigSignatureType) {
@@ -690,12 +694,16 @@ public:
           pTag = pProfile->FindTagConst(icSigDeviceMfgDescTag);
           if (pTag) {
             if (pTag->GetType() == icSigTextDescriptionType) {
-              const CIccTagTextDescription* pTextTag = (const CIccTagTextDescription*)pTag;
-
-              psd.m_deviceMfgDesc.SetType(icSigTextDescriptionType);
-              CIccTagTextDescription* pText = (CIccTagTextDescription*)psd.m_deviceMfgDesc.GetTag();
-              if (pText)
-                *pText = *pTextTag;
+              // Legacy textDescriptionType sizes are not necessarily a
+              // multiple of four. Copying one verbatim before an mluc model
+              // description placed that second embedded tag off a 4-byte
+              // boundary, and the generated profile failed its own pseq
+              // validation. Normalize legacy text into the V4 mluc form.
+              std::string text;
+              CIccTagMultiLocalizedUnicode* pText =
+                (CIccTagMultiLocalizedUnicode*)psd.m_deviceMfgDesc.GetTag();
+              if (pText && icGetTagText(pTag, text))
+                pText->SetText(text.c_str());
             }
             else if (pTag->GetType() == icSigMultiLocalizedUnicodeType) {
               const CIccTagMultiLocalizedUnicode* pTextTag = (const CIccTagMultiLocalizedUnicode*)pTag;
@@ -714,12 +722,11 @@ public:
           pTag = pProfile->FindTagConst(icSigDeviceModelDescTag);
           if (pTag) {
             if (pTag->GetType() == icSigTextDescriptionType) {
-              const CIccTagTextDescription* pTextTag = (const CIccTagTextDescription*)pTag;
-
-              psd.m_deviceModelDesc.SetType(icSigTextDescriptionType);
-              CIccTagTextDescription* pText = (CIccTagTextDescription*)psd.m_deviceModelDesc.GetTag();
-              if (pText)
-                *pText = *pTextTag;
+              std::string text;
+              CIccTagMultiLocalizedUnicode* pText =
+                (CIccTagMultiLocalizedUnicode*)psd.m_deviceModelDesc.GetTag();
+              if (pText && icGetTagText(pTag, text))
+                pText->SetText(text.c_str());
             }
             else if (pTag->GetType() == icSigMultiLocalizedUnicodeType) {
               const CIccTagMultiLocalizedUnicode* pTextTag = (const CIccTagMultiLocalizedUnicode*)pTag;
@@ -779,6 +786,7 @@ protected:
   icUInt16Number m_nOutSamples;
 
   CIccProfile* m_pProfile = nullptr;
+  icRenderingIntent m_nRenderingIntent = icPerceptual;
 
   //For establishing the profile sequence description and color order tags for v4
   const CIccProfile* m_pFirstProfile = nullptr;
@@ -791,8 +799,8 @@ void Usage(FILE* stream)
 {
   fprintf(stream, "iccApplyToLink built with IccProfLib version " ICCPROFLIBVER "\n\n");
   fprintf(stream, "Usage: iccApplyToLink dst_link_file link_type lut_size option title range_min range_max first_transform interp {{-ENV:sig value} profile_file_path rendering_intent {-PCC connection_conditions_path}}\n\n");
-  fprintf(stream, "  Global options may appear in any order. Legacy single-dash forms remain accepted.\n");
 #ifdef ICCDEV_TELEMETRY
+  fprintf(stream, "  Global options may appear in any order. Legacy single-dash forms remain accepted.\n");
   fprintf(stream, "  Optional telemetry: --telemetry=off|human|jsonl --telemetry-file FILE --evidence-file FILE\n");
   fprintf(stream, "  --telemetry=jsonl requires --telemetry-file. --telemetry=human writes to stderr.\n\n");
 #endif
@@ -805,10 +813,10 @@ void Usage(FILE* stream)
   fprintf(stream, "  Where lut_size represents the number of grid entries for each lut dimension.\n\n");
   
   fprintf(stream, "  For option when link_type is 0:\n");
-  fprintf(stream, "    0 - version 4 profile with 16-bit table\n");
+  fprintf(stream, "    0 - version 4.3 profile with a 2-byte mAB CLUT\n");
   fprintf(stream, "    1 - version 5 profile\n\n");
   fprintf(stream, "  For option when link_type is 1:\n");
-  fprintf(stream, "    option sets the decimal places for .cube table rows\n\n");
+  fprintf(stream, "    0 through 20 - digits after the decimal point for .cube LUT samples\n\n");
 
   fprintf(stream, "  title is the title/description for the dest_link_file\n\n");
 
@@ -823,8 +831,8 @@ void Usage(FILE* stream)
   fprintf(stream, "    1 - use source transform from first profile\n\n");
 
   fprintf(stream, "  For interp:\n");
-  fprintf(stream, "    0 - linear interpolation\n");
-  fprintf(stream, "    1 - tetrahedral interpolation\n\n");
+  fprintf(stream, "    0 - linear interpolation while sampling the input transforms\n");
+  fprintf(stream, "    1 - tetrahedral interpolation while sampling the input transforms\n\n");
 
   fprintf(stream, "  For rendering_intent:\n");
   fprintf(stream, "    0 - Perceptual\n");
@@ -871,8 +879,12 @@ void Usage(FILE* stream)
   fprintf(stream, "    60 + Intent - BRDF Direct\n");
   fprintf(stream, "    70 + Intent - BRDF MCS Parameters\n");
   fprintf(stream, "    80 + Intent - MCS connection (Intent applies to MToS/MToB only)\n");
+  fprintf(stream, "    90 + Intent - Colorimetric Only\n");
   fprintf(stream, "  +100 - Use Luminance based PCS adjustment\n");
   fprintf(stream, " +1000 - Use V5 sub-profile if present\n");
+  fprintf(stream, "  These are canonical flag values; legacy non-zero flag magnitudes remain accepted.\n");
+  fprintf(stream, "  These modifier columns are specific to iccApplyToLink and are not interchangeable with config-driven Apply tool codes.\n");
+  fprintf(stream, "  DeviceLink stages must use one base intent (0 through 3); mixed base intents are available only for .cube output.\n");
 }
 
 //===================================================
@@ -914,6 +926,84 @@ static bool ParseFloatArg(const char *arg, icFloatNumber &value)
 
   value = (icFloatNumber)parsed;
   return std::isfinite(value);
+}
+
+static bool IsEnvArg(const char *arg)
+{
+  if (!arg)
+    return false;
+#if defined(_WIN32) || defined(_WIN64)
+  return !strnicmp(arg, "-ENV:", 5);
+#else
+  return !strncasecmp(arg, "-ENV:", 5);
+#endif
+}
+
+// Validate the control-token state before opening profiles or constructing a
+// CMM. The processing loop below advances in pairs, which by itself cannot
+// distinguish a valid stage from leading/duplicate -PCC pairs or a trailing
+// -ENV pair. Accept exactly the documented repeated stage form (#3096):
+//
+//   {-ENV:cccc value} profile intent {-PCC profile}
+//
+// Environment signatures are ICC signatures and therefore exactly four
+// characters. This also keeps icGetSigVal() from reading past a short argv
+// string or silently truncating a long one.
+static bool ValidateProfileSequenceArgs(int argc, icChar *argv[], int firstArg)
+{
+  int arg = firstArg;
+  int nProfiles = 0;
+
+  while (arg < argc) {
+    while (arg < argc && IsEnvArg(argv[arg])) {
+      if (strlen(argv[arg] + 5) != 4) {
+        fprintf(stderr,
+                "Invalid environment signature '%s': expected exactly four characters after -ENV:\n",
+                icSanitizeConsoleText(argv[arg]).c_str());
+        return false;
+      }
+      if (arg + 1 >= argc) {
+        fprintf(stderr, "Missing value for environment option '%s'\n",
+                icSanitizeConsoleText(argv[arg]).c_str());
+        return false;
+      }
+      arg += 2;
+    }
+
+    if (arg >= argc) {
+      fprintf(stderr,
+              "Environment options must be followed by a profile and rendering intent\n");
+      return false;
+    }
+
+    if (!stricmp(argv[arg], "-PCC")) {
+      fprintf(stderr, "-PCC must immediately follow a profile and rendering intent\n");
+      return false;
+    }
+    if (arg + 1 >= argc) {
+      fprintf(stderr, "Profile '%s' is missing its rendering intent\n",
+              icSanitizeConsoleText(argv[arg]).c_str());
+      return false;
+    }
+
+    nProfiles++;
+    arg += 2;
+
+    if (arg < argc && !stricmp(argv[arg], "-PCC")) {
+      if (arg + 1 >= argc) {
+        fprintf(stderr, "Missing connection-conditions path after -PCC\n");
+        return false;
+      }
+      arg += 2;
+    }
+  }
+
+  if (!nProfiles) {
+    fprintf(stderr, "Missing profile sequence: expected at least one profile and rendering intent\n");
+    return false;
+  }
+
+  return true;
 }
 
 //===================================================
@@ -1045,7 +1135,7 @@ int main(int argc, icChar* argv[])
     fprintf(stderr, "Missing arguments: expected at least %d, received %d.\n",
             minargs - 1, argc > 0 ? argc - 1 : 0);
     Usage(stderr);
-    return -1;
+    return EXIT_FAILURE;
   }
 
 #ifdef ICCDEV_TELEMETRY
@@ -1058,21 +1148,29 @@ int main(int argc, icChar* argv[])
   }
 #endif
 
-  int nNumProfiles, temp;
-  temp = argc - minargs;
-
-  //remaining arguments must be in pairs
-  if(temp%2 != 0) {
-    fprintf(stderr, "\nMissing arguments!\n");
-    Usage(stderr);
-    return -1;
+  int nFirstTransform = 0;
+  if (!ParseIntArg(argv[8], 0, 1, nFirstTransform)) {
+    fprintf(stderr, "Invalid first_transform '%s': expected 0 or 1\n",
+            icSanitizeConsoleText(argv[8]).c_str());
+    return EXIT_FAILURE;
+  }
+  int nInterpVal = 0;
+  if (!ParseIntArg(argv[9], 0, 1, nInterpVal)) {
+    fprintf(stderr, "Invalid interp '%s': expected 0 (linear) or 1 (tetrahedral)\n",
+            icSanitizeConsoleText(argv[9]).c_str());
+    return EXIT_FAILURE;
   }
 
-  nNumProfiles = temp/2;
+  if (!ValidateProfileSequenceArgs(argc, argv, minargs))
+    return EXIT_FAILURE;
+
+  int nNumProfiles = (argc - minargs) / 2;
 
   int nLinkType = 0;
   if (!ParseIntArg(argv[2], 0, 1, nLinkType)) {
-    printf("Invalid link_type '%s': expected 0 (Device Link) or 1 (.cube text file)\n", icSanitizeConsoleText(argv[2]).c_str());
+    fprintf(stderr,
+            "Invalid link_type '%s': expected 0 (Device Link) or 1 (.cube text file)\n",
+            icSanitizeConsoleText(argv[2]).c_str());
     return 1;
   }
 
@@ -1095,7 +1193,8 @@ int main(int argc, icChar* argv[])
 
   int nLutSize = 0;
   if (!ParseIntArg(argv[3], 2, 255, nLutSize)) {
-    printf("Invalid LUT size '%s': expected an integer between 2 and 255\n", icSanitizeConsoleText(argv[3]).c_str());
+    fprintf(stderr, "Invalid LUT size '%s': expected an integer between 2 and 255\n",
+            icSanitizeConsoleText(argv[3]).c_str());
     return EXIT_FAILURE;
   }
   
@@ -1104,13 +1203,17 @@ int main(int argc, icChar* argv[])
   int nOption = 0;
   if (nLinkType == 0) {
     if (!ParseIntArg(argv[4], 0, 1, nOption)) {
-      printf("Invalid option '%s': DeviceLink option must be 0 (v4) or 1 (v5)\n", icSanitizeConsoleText(argv[4]).c_str());
+      fprintf(stderr,
+              "Invalid option '%s': DeviceLink option must be 0 (v4) or 1 (v5)\n",
+              icSanitizeConsoleText(argv[4]).c_str());
       return 1;
     }
   }
   else {
     if (!ParseIntArg(argv[4], 0, 20, nOption)) {
-      printf("Invalid option '%s': .cube precision must be between 0 and 20\n", icSanitizeConsoleText(argv[4]).c_str());
+      fprintf(stderr,
+              "Invalid option '%s': .cube precision must be between 0 and 20\n",
+              icSanitizeConsoleText(argv[4]).c_str());
       return 1;
     }
   }
@@ -1121,13 +1224,13 @@ int main(int argc, icChar* argv[])
   icFloatNumber loRange;
   icFloatNumber hiRange;
   if (!ParseFloatArg(argv[6], loRange) || !ParseFloatArg(argv[7], hiRange)) {
-    printf("Invalid input range: range_min and range_max must be finite numbers\n");
+    fprintf(stderr, "Invalid input range: range_min and range_max must be finite numbers\n");
     return 1;
   }
   icFloatNumber sizeRange = hiRange - loRange;
   PrintRangeDiagnostic(loRange, hiRange, sizeRange);
   if (!std::isfinite(loRange) || !std::isfinite(hiRange) || !std::isfinite(sizeRange)) {
-    printf("Invalid input range: range_min and range_max must be finite numbers\n");
+    fprintf(stderr, "Invalid input range: range_min and range_max must be finite numbers\n");
     return 1;
   }
 
@@ -1148,13 +1251,14 @@ int main(int argc, icChar* argv[])
   // grid generation to produce a link nobody asked for. Requiring strictly
   // increasing bounds satisfies both.
   if (!(loRange < hiRange)) {
-    printf("Invalid input range: range_max (%g) must be greater than range_min (%g)\n",
-           (double)hiRange, (double)loRange);
+    fprintf(stderr,
+            "Invalid input range: range_max (%g) must be greater than range_min (%g)\n",
+            (double)hiRange, (double)loRange);
     return 1;
   }
 
   // Recording the input domain in the output is something only two of the
-  // three writers can do: the .cube writer emits a LUT_3D_INPUT_RANGE line,
+  // three writers can do: the .cube writer emits DOMAIN_MIN/DOMAIN_MAX lines,
   // and the V5 device-link branch attaches a CIccSingleSampledCurve spanning
   // [range_min, range_max]. The V4 branch of CDevLinkWriter::begin() writes
   // identity A-curves and never reads m_fMinInput/m_fMaxInput at all, so a V4
@@ -1164,26 +1268,17 @@ int main(int argc, icChar* argv[])
   // combination rather than emit a link whose declared domain is wrong; the
   // identical range on option 1 or link_type 1 is unaffected.
   if (nLinkType == 0 && nOption == 0 &&
-      (!icIsNear(loRange, 0.0f) || !icIsNear(hiRange, 1.0f))) {
-    printf("V4 device links cannot record a non-default input range; "
-           "use option 1 (V5) or link_type 1 (.cube), or use range 0 1\n");
+      (loRange != 0.0f || hiRange != 1.0f)) {
+    fprintf(stderr,
+            "V4 device links cannot record a non-default input range; "
+            "use option 1 (V5) or link_type 1 (.cube), or use range 0 1\n");
     return 1;
   }
 
   pWriter->setInputRange(loRange, hiRange);
 
-  //Retrieve command line arguments
-  int nFirstTransform = 0;
-  if (!ParseIntArg(argv[8], 0, 1, nFirstTransform)) {
-    printf("Invalid first_transform '%s': expected 0 or 1\n", icSanitizeConsoleText(argv[8]).c_str());
-    return 1;
-  }
+  //Use the validated transform controls to construct the CMM.
   bool bFirstTransform = nFirstTransform != 0;
-  int nInterpVal = 0;
-  if (!ParseIntArg(argv[9], 0, 1, nInterpVal)) {
-    printf("Invalid interp '%s': expected 0 (linear) or 1 (tetrahedral)\n", icSanitizeConsoleText(argv[9]).c_str());
-    return 1;
-  }
   icXformInterp nInterp = (nInterpVal == 0) ? icInterpLinear : icInterpTetrahedral;
 
   int nIntent, nType, nLuminance;
@@ -1202,19 +1297,19 @@ int main(int argc, icChar* argv[])
   icStatusCMM stat;       //status variable for CMM operations
   icCmmEnvSigMap sigMap;  //Keep track of CMM Environment for each profile
   bool bUseSubProfile;
+  int nDeviceLinkIntent = -1;
 
   //Remaining arguments define a sequence of profiles to be applied.  
   //Add them to theCmm one at a time providing CMM environment variables and PCC overrides as provided.
   for(i = 0, nCount=minargs; i<nNumProfiles; i++, nCount+=2) {
-#if defined(_WIN32) || defined(_WIN64)
-    if (!strnicmp(argv[nCount], "-ENV:", 5)) {  //check for -ENV: to allow for CMM Environment variables to be defined for next transform
-#else
-    if (!strncasecmp(argv[nCount], "-ENV:", 5)) {
-#endif
+    if (IsEnvArg(argv[nCount])) {  //check for -ENV: to allow for CMM Environment variables to be defined for next transform
       icSignature sig = icGetSigVal(argv[nCount]+5);
       icFloatNumber val;
       if (!ParseFloatArg(argv[nCount+1], val)) {
-        printf("Invalid environment value '%s' for %s: expected a finite number\n", icSanitizeConsoleText(argv[nCount+1]).c_str(), icSanitizeConsoleText(argv[nCount]).c_str());
+        fprintf(stderr,
+                "Invalid environment value '%s' for %s: expected a finite number\n",
+                icSanitizeConsoleText(argv[nCount+1]).c_str(),
+                icSanitizeConsoleText(argv[nCount]).c_str());
         releasePccList(pccList);
         return 1;
       }
@@ -1224,7 +1319,8 @@ int main(int argc, icChar* argv[])
     else if (stricmp(argv[nCount], "-PCC")) { //Attach profile while ignoring -PCC (this are handled below as profiles are attached)
       bUseD2BxB2DxTags = true;
       if (!ParseIntArg(argv[nCount+1], INT_MIN, INT_MAX, nIntent)) {
-        printf("Invalid rendering intent '%s': expected an integer code\n", icSanitizeConsoleText(argv[nCount+1]).c_str());
+        fprintf(stderr, "Invalid rendering intent '%s': expected an integer code\n",
+                icSanitizeConsoleText(argv[nCount+1]).c_str());
         releasePccList(pccList);
         return 1;
       }
@@ -1237,8 +1333,9 @@ int main(int argc, icChar* argv[])
       // Same gap and same remedy as CIccCfgProfileSequence::fromArgs()
       // (IccCmmConfig.cpp, #2190); refused here so the two tools agree (#2268).
       if (nIntent < 0) {
-        printf("Invalid rendering intent '%s': a negative intent code is not a"
-               " valid form\n", icSanitizeConsoleText(argv[nCount+1]).c_str());
+        fprintf(stderr,
+                "Invalid rendering intent '%s': a negative intent code is not a valid form\n",
+                icSanitizeConsoleText(argv[nCount+1]).c_str());
         releasePccList(pccList);
         return 1;
       }
@@ -1273,9 +1370,30 @@ int main(int argc, icChar* argv[])
       // guard there, removed in #2267; adding the guard here without removing
       // this term would file the alert a second time (#2268).
       if (nIntent > (int)icAbsoluteColorimetric) {
-        printf("Invalid rendering intent '%s': decoded intent is out of range\n", icSanitizeConsoleText(argv[nCount+1]).c_str());
+        fprintf(stderr,
+                "Invalid rendering intent '%s': decoded intent is out of range\n",
+                icSanitizeConsoleText(argv[nCount+1]).c_str());
         releasePccList(pccList);
         return 1;
+      }
+
+      // A DeviceLink has one AToB0 transform and one header intent. Mixed base
+      // intents cannot be represented truthfully by that profile structure
+      // (ICC.1:2022 8.6; ICC.2:2023 8.6). Cube output has no such header and
+      // continues to support mixed-intent transform chains.
+      if (nLinkType == 0) {
+        if (nDeviceLinkIntent < 0) {
+          nDeviceLinkIntent = nIntent;
+        }
+        else if (nIntent != nDeviceLinkIntent) {
+          fprintf(stderr,
+                  "DeviceLink profiles require one base rendering intent for all stages; "
+                  "expected %d but '%s' selects %d (use link_type 1 for a mixed-intent Cube)\n",
+                  nDeviceLinkIntent,
+                  icSanitizeConsoleText(argv[nCount+1]).c_str(), nIntent);
+          releasePccList(pccList);
+          return 1;
+        }
       }
       
       // No transform-type range test here: neither bound can be crossed, and the
@@ -1363,6 +1481,10 @@ int main(int argc, icChar* argv[])
       sigMap.clear();
 
     }
+  }
+
+  if (nLinkType == 0) {
+    pWriter->setRenderingIntent((icRenderingIntent)nDeviceLinkIntent);
   }
 
   //All profiles have been added to CMM.  Tell CMM that we are ready to begin applying colors/pixels
@@ -1466,7 +1588,7 @@ int main(int argc, icChar* argv[])
     telemetry.Emit("run_failed",
                    "\"status\":\"tool_failure\",\"reason\":\"unable_to_begin_writing_lut\"");
 #endif
-    return -1;
+    return EXIT_FAILURE;
   }
 
   // Avoid vector(size, value) here: libstdc++ 15's fill_n countdown trips
