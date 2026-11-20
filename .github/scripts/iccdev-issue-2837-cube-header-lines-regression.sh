@@ -140,7 +140,8 @@ TITLE=$'foo\nLUT_3D_SIZE 999'
 SRGB="$REPO_ROOT/Testing/sRGB_v4_ICC_preference.icc"
 if make_cube title 0 "$TITLE" 0.125 0.875 1 0 "$SRGB" 1 "$SRGB" 1; then
   CUBE="$OUTDIR/title.cube"
-  grep -Fxq 'LUT_3D_INPUT_RANGE 0.125 0.875' "$CUBE" || fail "title: fractional input range lost at precision 0"
+  grep -Fxq 'DOMAIN_MIN 0.125 0.125 0.125' "$CUBE" || fail "title: fractional domain minimum lost at precision 0"
+  grep -Fxq 'DOMAIN_MAX 0.875 0.875 0.875' "$CUBE" || fail "title: fractional domain maximum lost at precision 0"
   if grep -q '^LUT_3D_SIZE 999' "$CUBE"; then
     fail "title: the text after the line break was written as a keyword line"
   fi

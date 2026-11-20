@@ -66,6 +66,13 @@ set. Every `qa_run` also writes a sibling `.cmd` file with the exact tool argc
 and shell-escaped argv. Set `QA_TIMEOUT_SECONDS` to override the 30-second
 per-command limit.
 
+The ApplyToLink check also round-trips its Cube output through `iccFromCube`.
+It checks red-fastest row order, quoted titles, and the precision of
+`DOMAIN_MIN` and `DOMAIN_MAX` independently of LUT sample precision. It
+verifies that the writer preserves a `5e-9` domain minimum. Reader checks
+import `test-near-default-domain.cube` and a legacy `LUT_3D_INPUT_RANGE`
+fixture, and verify rejection of unsupported input and output video ranges.
+
 The ApplyProfiles quick check also verifies the headless receipt contract. It
 requires JSONL telemetry with monotonic event sequence numbers, one terminal
 `run_completed` event, a final JSON evidence receipt with the output digest,

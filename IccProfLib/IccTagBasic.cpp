@@ -10724,10 +10724,8 @@ bool CIccProfileDescText::Read(icUInt32Number size, CIccIO *pIO)
   //Check for description tag type signature
   size_t nPos = pIO->Tell();
 
-  // Set both ways: CIccTagProfileSeqDesc::Read reuses one CIccProfileDescStruct
-  // for every entry, so a flag that was only ever set marked every entry after
-  // the first unaligned description as non-aligned too.
-  m_bNeedsPading = ((nPos&0x03) != 0);
+  if ((nPos&0x03) != 0)
+    m_bNeedsPading = true;
 
   if (!pIO->Read32(&sig))
     return false;
@@ -10919,64 +10917,10 @@ CIccTagProfileSeqDesc::~CIccTagProfileSeqDesc()
 }
 
 
-// The smallest profile description structure that ICC.1:2022 Table 70 allows:
-// 20 bytes of fixed fields (manufacturer, model, attributes, technology) and
-// two complete embedded tags.  The smallest embedded tag is the 10.19
-// "placeholder", a multiLocalizedUnicodeType with no records, which is 16
-// bytes (type signature, reserved, record count, record size).
-static const icUInt32Number kProfSeqDescFixedBytes = 20;
-static const icUInt32Number kProfSeqDescMinBytesPerEntry = kProfSeqDescFixedBytes + 2*16;
-
-// True when the four bytes at nPos are a type that CIccProfileDescText can hold.
-// Leaves the IO positioned where it found it.
-static bool icProfSeqDescTextTypeAt(CIccIO *pIO, int64_t nPos, int64_t nEnd)
-{
-  icTagTypeSignature sig;
-  int64_t nSave = pIO->Tell();
-  bool bFound = false;
-
-  if (nPos >= 0 && nPos + 4 <= nEnd && pIO->Seek(nPos, icSeekSet) == nPos && pIO->Read32(&sig))
-    bFound = (sig == icSigMultiLocalizedUnicodeType || sig == icSigTextDescriptionType);
-
-  pIO->Seek(nSave, icSeekSet);
-  return bFound;
-}
-
-// Step over the pad bytes that follow an embedded description tag, if there are any.
-//
-// CIccProfileDescText::Write follows every multiLocalizedUnicodeType with
-// Align32(), the rule ICC.1:2022 7.4 gives top-level tag data, so an mluc whose
-// strings leave it 2 bytes short of a 4-byte boundary is followed by 2 pad bytes.
-// 10.19 says nothing about padding inside the tag either way.  The reader used
-// to continue straight after the mluc.  For a manufacturer description,
-// CIccProfileDescText::Read found the model description anyway by re-syncing, but
-// left m_bNeedsPading set, so Validate() called the writer's own correct output
-// "non-aligned".  After a model description nothing re-synced: the next entry's
-// fixed fields were read 2 bytes early, giving manufacturer '??AB' for 'ABCD'
-// (#3127).
-//
-// Not every writer pads, so the position is chosen by what follows rather than
-// assumed: the next embedded tag sits nAhead bytes on, and its type signature
-// has to be one CIccProfileDescText accepts.  The padded position wins when only
-// it has one; otherwise the stream is left where the description ended, which
-// keeps unpadded data readable and still reported as non-aligned.
-static void icSkipProfSeqDescPadding(CIccIO *pIO, int64_t nStart, int64_t nEnd, icUInt32Number nAhead)
-{
-  int64_t nPos = pIO->Tell();
-  int64_t nPad = (4 - ((nPos - nStart) & 3)) & 3;
-
-  if (!nPad)
-    return;
-
-  if (!icProfSeqDescTextTypeAt(pIO, nPos + nAhead, nEnd) &&
-      icProfSeqDescTextTypeAt(pIO, nPos + nPad + nAhead, nEnd))
-    pIO->Seek(nPos + nPad, icSeekSet);
-}
-
 /**
  ****************************************************************************
  * Name: CIccTagProfileSeqDesc::Read
- *
+ * 
  * Purpose: Read in the tag contents into a data block
  * 
  * Args:
@@ -10992,17 +10936,16 @@ bool CIccTagProfileSeqDesc::Read(icUInt32Number size, CIccIO *pIO)
   icTagTypeSignature sig;
   icUInt32Number nCount;
 
-  if (!pIO) {
-    return false;
-  }
+  size_t nEnd = pIO->Tell() + size;
 
-  size_t nStart = pIO->Tell();
-  size_t nEnd = nStart + size;
-
-  if (sizeof(icTagTypeSignature) +
+  if (sizeof(icTagTypeSignature) + 
       sizeof(icUInt32Number)*2 > size)
     return false;
 
+  if (!pIO) {
+    return false;
+  }
+ 
   if (!pIO->Read32(&sig) ||
       !pIO->Read32(&m_nReserved) ||
       !pIO->Read32(&nCount))
@@ -11011,24 +10954,22 @@ bool CIccTagProfileSeqDesc::Read(icUInt32Number size, CIccIO *pIO)
   if (!nCount)
     return true;
 
-  // #3128: this compared size against sizeof(CIccProfileDescStruct), the size of
-  // the C++ object (88 bytes on x86-64), not of the encoded structure.  A one-entry
-  // tag holding two placeholder descriptions is 12 + 52 = 64 bytes, which Tables
-  // 69 and 70 allow and which Little CMS writes for its built-in links, and it was
-  // refused as "Tag has invalid structure".
-  if (sizeof(icTagTypeSignature) +
-    sizeof(icUInt32Number)*2 +
-    kProfSeqDescMinBytesPerEntry > size)
-    return false;
-
   icUInt32Number i;
   size_t nPos;
   CIccProfileDescStruct ProfileDescStruct;
 
-  // Reject counts that can't possibly fit a bare-minimum record per
-  // entry. Without this, a crafted nCount of ~40,000 drives ~1M nested
-  // MLU allocations before per-iteration Read*() finally fails on EOF.
-  if (nCount > (size - sizeof(icTagTypeSignature) - sizeof(icUInt32Number)*2) / kProfSeqDescMinBytesPerEntry)
+  // ICC.1:2022 10.19 serializes each entry as 20 fixed bytes followed by
+  // two complete description tags. The smallest permitted description is a
+  // 16-byte mluc with zero name records, so a serialized entry needs at least
+  // 52 bytes. Do not use sizeof(CIccProfileDescStruct) here: that in-memory
+  // C++ type contains pointer-owning wrapper objects and its ABI size has no
+  // relationship to the profile byte layout. The sizeof check rejected the
+  // specification's exact empty-placeholder form written by iccApplyToLink.
+  static const icUInt32Number kProfSeqDescHeaderBytes = 12;
+  static const icUInt32Number kProfSeqDescMinBytesPerEntry = 52;
+  if (size < kProfSeqDescHeaderBytes ||
+      nCount > (size - kProfSeqDescHeaderBytes) /
+                 kProfSeqDescMinBytesPerEntry)
     return false;
 
   for (i=0; i<nCount; i++) {
@@ -11051,18 +10992,11 @@ bool CIccTagProfileSeqDesc::Read(icUInt32Number size, CIccIO *pIO)
     if (!ProfileDescStruct.m_deviceMfgDesc.Read((icUInt32Number)(nEnd - nPos), pIO))
       return false;
 
-    // The model description follows directly.
-    icSkipProfSeqDescPadding(pIO, (int64_t)nStart, (int64_t)nEnd, 0);
-
     nPos = pIO->Tell();
     if (nPos >= nEnd)
       return false;
     if (!ProfileDescStruct.m_deviceModelDesc.Read((icUInt32Number)(nEnd - nPos), pIO))
       return false;
-
-    // The next entry's manufacturer description follows its fixed fields.
-    if (i + 1 < nCount)
-      icSkipProfSeqDescPadding(pIO, (int64_t)nStart, (int64_t)nEnd, kProfSeqDescFixedBytes);
 
     m_Descriptions->push_back(ProfileDescStruct);
   }
@@ -11259,35 +11193,28 @@ icValidateStatus CIccTagProfileSeqDesc::Validate(std::string sigPath, std::strin
       rv = icMaxStatus(rv, icValidateNonCompliant);
     }
 
-    // #3128: ICC.1:2022 10.19 asks for a "placeholder" when a component profile has
-    // no deviceMfgDescTag or deviceModelDescTag: a multiLocalizedUnicodeType with 0 in
-    // the number of names and no records.  CIccTagMultiLocalizedUnicode::Validate
-    // warns "Empty tag!" on exactly that, so a sequence following the spec was
-    // reported with one warning per placeholder.  A placeholder has no records, so
-    // the only other check that Validate() makes on it is the base class's
-    // reserved-field check, which still runs.
-    CIccProfileDescText *descs[2] = { &i->m_deviceMfgDesc, &i->m_deviceModelDesc };
-    const char *descNames[2] = { "deviceMfgDesc", "deviceModelDesc" };
-    for (int d = 0; d < 2; d++) {
-      CIccTag *pDesc = descs[d]->GetTag();
-      std::string sDescPath = sigPath+icGetSigPath(GetType());
-      if (!pDesc) {
-        // Read() never leaves a description empty, but other builders can (the
-        // JSON reader sets one only when its key is present), and Write() then
-        // fails.  This used to dereference the null pointer.
-        sReport += icMsgValidateCriticalError;
-        sReport += sSigPathName;
-        sReport += " - Missing ";
-        sReport += descNames[d];
-        sReport += " text tag.\n";
-        rv = icMaxStatus(rv, icValidateCriticalError);
-        continue;
-      }
-      if (pDesc->GetType() == icSigMultiLocalizedUnicodeType &&
-          !((CIccTagMultiLocalizedUnicode*)pDesc)->m_Strings->size())
-        rv = icMaxStatus(rv, pDesc->CIccTag::Validate(sDescPath, sReport, pProfile));
-      else
-        rv = icMaxStatus(rv, pDesc->Validate(sDescPath, sReport, pProfile));
+    const std::string descPath = sigPath + icGetSigPath(GetType());
+    const CIccTag* pMfgDesc = i->m_deviceMfgDesc.GetTag();
+    const CIccTag* pModelDesc = i->m_deviceModelDesc.GetTag();
+
+    // ICC.1:2022 10.19 explicitly defines a zero-name mluc as the placeholder
+    // for an absent component-profile description. The general mluc validator
+    // warns for an empty standalone tag, but that warning is incorrect in this
+    // embedding context. Still run the base reserved-field validation.
+    if (pMfgDesc->GetType() == icSigMultiLocalizedUnicodeType &&
+        !static_cast<const CIccTagMultiLocalizedUnicode*>(pMfgDesc)->m_Strings->size()) {
+      rv = icMaxStatus(rv, pMfgDesc->CIccTag::Validate(descPath, sReport, pProfile));
+    }
+    else {
+      rv = icMaxStatus(rv, pMfgDesc->Validate(descPath, sReport, pProfile));
+    }
+
+    if (pModelDesc->GetType() == icSigMultiLocalizedUnicodeType &&
+        !static_cast<const CIccTagMultiLocalizedUnicode*>(pModelDesc)->m_Strings->size()) {
+      rv = icMaxStatus(rv, pModelDesc->CIccTag::Validate(descPath, sReport, pProfile));
+    }
+    else {
+      rv = icMaxStatus(rv, pModelDesc->Validate(descPath, sReport, pProfile));
     }
   }  
 
