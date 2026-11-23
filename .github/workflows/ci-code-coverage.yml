@@ -492,6 +492,31 @@ jobs:
             exit 1
           fi
 
+      - name: "Inspect hybrid profiles with direct CLI checks"
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
+
+          export PATH="${tool_path_dirs}${PATH}"
+          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
+          export LLVM_PROFILE_FILE="${WORKSPACE_DIR}/profraw/hybrid-validation-%4m.profraw"
+
+          # The final profile is expected to be noncompliant; iccDumpProfile
+          # reports that in its output but returns zero for this severity.
+          "${tool_path}" -v 1 Testing/hybrid/ICC/LCDDisplay.icc
+          "${tool_path}" -v 1 Testing/hybrid/ICC/CMYK-W_Overprint_Profile.icc
+          "${tool_path}" -v 1 Testing/hybrid/ICC/MultSpectralRGB.icc
+
+          # Authored XML controls reach the child-only Abstract transform,
+          # colorantInfoTag order, and ICC.1-child rejection paths.
+          iccFromXml Testing/Profile/Source/Xml/abstract-child-d2b0.xml "${RUNNER_TEMP}/iccdev-embedded-abstract-child-d2b0.icc"
+          if iccFromXml Testing/Profile/Source/Xml/abstract-host-d2b0-only.xml "${RUNNER_TEMP}/iccdev-embedded-abstract-host-d2b0-only.icc"; then exit 1; else test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-abstract-host-d2b0-only.icc"; fi
+          if iccFromXml Testing/Profile/Source/Xml/clin-swapped.xml "${RUNNER_TEMP}/iccdev-embedded-clin-swapped.icc"; then exit 1; else test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-clin-swapped.icc"; fi
+          if iccFromXml Testing/Profile/Source/Xml/v4-embedded-child.xml "${RUNNER_TEMP}/iccdev-embedded-v4-child.icc"; then exit 1; else test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-v4-child.icc"; fi
+          iccFromXml Testing/Profile/Source/Xml/clin-ordered.xml "${RUNNER_TEMP}/iccdev-embedded-clin-ordered.icc"
+
       - name: "Exercise profiles with iccDumpProfile"
         run: |
           set -euo pipefail

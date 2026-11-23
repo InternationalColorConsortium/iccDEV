@@ -1,0 +1,188 @@
+<?xml version='1.0' encoding='utf-8'?>
+<IccProfile>
+  <Header>
+    <ProfileVersion>4.40</ProfileVersion>
+    <ProfileDeviceClass>scnr</ProfileDeviceClass>
+    <DataColourSpace>4CLR</DataColourSpace>
+    <PCS>Lab </PCS>
+    <CreationDateTime>2025-12-10T12:00:00</CreationDateTime>
+    <ProfileFlags EmbeddedInFile="false" UseWithEmbeddedDataOnly="false" />
+    <RenderingIntent>Perceptual</RenderingIntent>
+    <PCSIlluminant>
+      <XYZNumber X="0.964202880859375" Y="1.0" Z="0.8249053955078125" />
+    </PCSIlluminant>
+  </Header>
+  <Tags>
+    <profileDescriptionTag>
+      <multiLocalizedUnicodeType>
+        <LocalizedText LanguageCountry="enUS">Four named inks</LocalizedText>
+      </multiLocalizedUnicodeType>
+    </profileDescriptionTag>
+    <copyrightTag>
+      <multiLocalizedUnicodeType>
+        <LocalizedText LanguageCountry="enUS">Local review</LocalizedText>
+      </multiLocalizedUnicodeType>
+    </copyrightTag>
+    <mediaWhitePointTag>
+      <XYZArrayType>
+        <XYZNumber X="0.964202880859375" Y="1.0" Z="0.8249053955078125" />
+      </XYZArrayType>
+    </mediaWhitePointTag>
+    <AToB0Tag>
+      <lutAtoBType>
+        <Channels InputChannels="4" OutputChannels="3" />
+        <ACurves>
+          <Curve IdentitySize="2" />
+          <Curve IdentitySize="2" />
+          <Curve IdentitySize="2" />
+          <Curve IdentitySize="2" />
+        </ACurves>
+        <CLUT>
+          <GridPoints>2 2 2 2</GridPoints>
+          <TableData>0 0 0 32768 32768 32768 0 0 32768 32768 32768 65535 0 32768 0 32768 65535 32768 0 32768 32768 32768 65535 65535 32768 0 0 65535 32768 32768 32768 0 32768 65535 32768 65535 32768 32768 0 65535 65535 32768 32768 32768 32768 65535 65535 65535</TableData>
+        </CLUT>
+        <BCurves>
+          <Curve IdentitySize="2" />
+          <Curve IdentitySize="2" />
+          <Curve IdentitySize="2" />
+        </BCurves>
+      </lutAtoBType>
+    </AToB0Tag>
+    <colorantTableTag>
+      <colorantTableType>
+        <ColorantTable>
+          <Colorant Name="Orange" Channel1="70" Channel2="30" Channel3="60" />
+          <Colorant Name="Green" Channel1="60" Channel2="-45" Channel3="30" />
+          <Colorant Name="Violet" Channel1="47" Channel2="42" Channel3="-60" />
+          <Colorant Name="Silver" Channel1="68" Channel2="0" Channel3="2" />
+        </ColorantTable>
+      </colorantTableType>
+    </colorantTableTag>
+    <embeddedV5ProfileTag>
+      <embeddedProfileType>
+        <IccProfile>
+          <Header>
+            <ProfileVersion>5.10</ProfileVersion>
+            <ProfileDeviceClass>scnr</ProfileDeviceClass>
+            <DataColourSpace>nc0005</DataColourSpace>
+            <PCS>Lab </PCS>
+            <CreationDateTime>2025-12-10T12:00:00</CreationDateTime>
+            <ProfileFlags EmbeddedInFile="true" UseWithEmbeddedDataOnly="false" />
+            <RenderingIntent>Perceptual</RenderingIntent>
+            <PCSIlluminant>
+              <XYZNumber X="0.964202880859375" Y="1.0" Z="0.8249053955078125" />
+            </PCSIlluminant>
+          </Header>
+          <Tags>
+            <profileDescriptionTag>
+              <multiLocalizedUnicodeType>
+                <LocalizedText LanguageCountry="enUS">Five named inks</LocalizedText>
+              </multiLocalizedUnicodeType>
+            </profileDescriptionTag>
+            <copyrightTag>
+              <multiLocalizedUnicodeType>
+                <LocalizedText LanguageCountry="enUS">Local review</LocalizedText>
+              </multiLocalizedUnicodeType>
+            </copyrightTag>
+            <mediaWhitePointTag>
+              <XYZArrayType>
+                <XYZNumber X="0.964202880859375" Y="1.0" Z="0.8249053955078125" />
+              </XYZArrayType>
+            </mediaWhitePointTag>
+            <AToB0Tag>
+              <multiProcessElementType>
+                <MultiProcessElements InputChannels="5" OutputChannels="3">
+                  <MatrixElement InputChannels="5" OutputChannels="3">
+                    <MatrixData>0.25 0.25 0.25 0.125 0.125 0.5 0.25 0.125 0.125 0 0.125 0.125 0.5 0.125 0.125</MatrixData>
+                  </MatrixElement>
+                </MultiProcessElements>
+              </multiProcessElementType>
+            </AToB0Tag>
+            <colorantInfoTag>
+              <tagArrayType>
+                <ArraySignature>cinf</ArraySignature>
+                <ArrayTags>
+                  <tagStructureType>
+                    <StructureSignature>cinf</StructureSignature>
+                    <MemberTags>
+                      <cinfNameMbr>
+                        <utf8TextType>
+                          <TextData>Orange</TextData>
+                        </utf8TextType>
+                      </cinfNameMbr>
+                      <cinfPcsDataMbr>
+                        <float32ArrayType>
+                          <Data>70 30 60</Data>
+                        </float32ArrayType>
+                      </cinfPcsDataMbr>
+                    </MemberTags>
+                  </tagStructureType>
+                  <tagStructureType>
+                    <StructureSignature>cinf</StructureSignature>
+                    <MemberTags>
+                      <cinfNameMbr>
+                        <utf8TextType>
+                          <TextData>Green</TextData>
+                        </utf8TextType>
+                      </cinfNameMbr>
+                      <cinfPcsDataMbr>
+                        <float32ArrayType>
+                          <Data>60 -45 30</Data>
+                        </float32ArrayType>
+                      </cinfPcsDataMbr>
+                    </MemberTags>
+                  </tagStructureType>
+                  <tagStructureType>
+                    <StructureSignature>cinf</StructureSignature>
+                    <MemberTags>
+                      <cinfNameMbr>
+                        <utf8TextType>
+                          <TextData>Violet</TextData>
+                        </utf8TextType>
+                      </cinfNameMbr>
+                      <cinfPcsDataMbr>
+                        <float32ArrayType>
+                          <Data>47 42 -60</Data>
+                        </float32ArrayType>
+                      </cinfPcsDataMbr>
+                    </MemberTags>
+                  </tagStructureType>
+                  <tagStructureType>
+                    <StructureSignature>cinf</StructureSignature>
+                    <MemberTags>
+                      <cinfNameMbr>
+                        <utf8TextType>
+                          <TextData>Silver</TextData>
+                        </utf8TextType>
+                      </cinfNameMbr>
+                      <cinfPcsDataMbr>
+                        <float32ArrayType>
+                          <Data>68 0 2</Data>
+                        </float32ArrayType>
+                      </cinfPcsDataMbr>
+                    </MemberTags>
+                  </tagStructureType>
+                  <tagStructureType>
+                    <StructureSignature>cinf</StructureSignature>
+                    <MemberTags>
+                      <cinfNameMbr>
+                        <utf8TextType>
+                          <TextData>White</TextData>
+                        </utf8TextType>
+                      </cinfNameMbr>
+                      <cinfPcsDataMbr>
+                        <float32ArrayType>
+                          <Data>95 0 0</Data>
+                        </float32ArrayType>
+                      </cinfPcsDataMbr>
+                    </MemberTags>
+                  </tagStructureType>
+                </ArrayTags>
+              </tagArrayType>
+            </colorantInfoTag>
+          </Tags>
+        </IccProfile>
+      </embeddedProfileType>
+    </embeddedV5ProfileTag>
+  </Tags>
+</IccProfile>

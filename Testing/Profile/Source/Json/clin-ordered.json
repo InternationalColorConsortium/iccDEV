@@ -1,0 +1,437 @@
+{
+  "IccProfile": {
+    "Header": {
+      "ProfileVersion": "4.40",
+      "ProfileDeviceClass": "scnr",
+      "DataColourSpace": "4CLR",
+      "PCS": "Lab ",
+      "CreationDateTime": "2025-12-10T12:00:00",
+      "CMMFlags": {
+        "EmbeddedInFile": false,
+        "UseWithEmbeddedDataOnly": false
+      },
+      "RenderingIntent": "Perceptual",
+      "PCSIlluminant": [
+        0.964202880859375,
+        1.0,
+        0.8249053955078125
+      ]
+    },
+    "Tags": [
+      {
+        "profileDescriptionTag": {
+          "data": {
+            "type": "multiLocalizedUnicodeType",
+            "localizedStrings": [
+              {
+                "language": "en",
+                "country": "US",
+                "text": "Four named inks"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "copyrightTag": {
+          "data": {
+            "type": "multiLocalizedUnicodeType",
+            "localizedStrings": [
+              {
+                "language": "en",
+                "country": "US",
+                "text": "Local review"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "mediaWhitePointTag": {
+          "data": {
+            "type": "XYZArrayType",
+            "XYZ": [
+              [
+                0.964202880859375,
+                1.0,
+                0.8249053955078125
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "AToB0Tag": {
+          "data": {
+            "type": "lutAtoBType",
+            "inputChannels": 4,
+            "outputChannels": 3,
+            "aCurves": [
+              {
+                "type": "Curve",
+                "curveType": "identity",
+                "size": 2
+              },
+              {
+                "type": "Curve",
+                "curveType": "identity",
+                "size": 2
+              },
+              {
+                "type": "Curve",
+                "curveType": "identity",
+                "size": 2
+              },
+              {
+                "type": "Curve",
+                "curveType": "identity",
+                "size": 2
+              }
+            ],
+            "bCurves": [
+              {
+                "type": "Curve",
+                "curveType": "identity",
+                "size": 2
+              },
+              {
+                "type": "Curve",
+                "curveType": "identity",
+                "size": 2
+              },
+              {
+                "type": "Curve",
+                "curveType": "identity",
+                "size": 2
+              }
+            ],
+            "clut": {
+              "gridPoints": [
+                2,
+                2,
+                2,
+                2
+              ],
+              "precision": 2,
+              "data": [
+                0,
+                0,
+                0,
+                32768,
+                32768,
+                32768,
+                0,
+                0,
+                32768,
+                32768,
+                32768,
+                65535,
+                0,
+                32768,
+                0,
+                32768,
+                65535,
+                32768,
+                0,
+                32768,
+                32768,
+                32768,
+                65535,
+                65535,
+                32768,
+                0,
+                0,
+                65535,
+                32768,
+                32768,
+                32768,
+                0,
+                32768,
+                65535,
+                32768,
+                65535,
+                32768,
+                32768,
+                0,
+                65535,
+                65535,
+                32768,
+                32768,
+                32768,
+                32768,
+                65535,
+                65535,
+                65535
+              ]
+            }
+          }
+        }
+      },
+      {
+        "colorantTableTag": {
+          "data": {
+            "type": "colorantTableType",
+            "pcsEncoding": "Lab",
+            "colorantTable": [
+              {
+                "name": "Orange",
+                "pcs": [
+                  70,
+                  30,
+                  60
+                ]
+              },
+              {
+                "name": "Green",
+                "pcs": [
+                  60,
+                  -45,
+                  30
+                ]
+              },
+              {
+                "name": "Violet",
+                "pcs": [
+                  47,
+                  42,
+                  -60
+                ]
+              },
+              {
+                "name": "Silver",
+                "pcs": [
+                  68,
+                  0,
+                  2
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "embeddedV5ProfileTag": {
+          "data": {
+            "type": "embeddedProfileType",
+            "IccProfile": {
+              "Header": {
+                "ProfileVersion": "5.10",
+                "ProfileDeviceClass": "scnr",
+                "DataColourSpace": "nc0005",
+                "PCS": "Lab ",
+                "CreationDateTime": "2025-12-10T12:00:00",
+                "CMMFlags": {
+                  "EmbeddedInFile": true,
+                  "UseWithEmbeddedDataOnly": false
+                },
+                "RenderingIntent": "Perceptual",
+                "PCSIlluminant": [
+                  0.964202880859375,
+                  1.0,
+                  0.8249053955078125
+                ]
+              },
+              "Tags": [
+                {
+                  "profileDescriptionTag": {
+                    "data": {
+                      "type": "multiLocalizedUnicodeType",
+                      "localizedStrings": [
+                        {
+                          "language": "en",
+                          "country": "US",
+                          "text": "Five named inks"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "copyrightTag": {
+                    "data": {
+                      "type": "multiLocalizedUnicodeType",
+                      "localizedStrings": [
+                        {
+                          "language": "en",
+                          "country": "US",
+                          "text": "Local review"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "mediaWhitePointTag": {
+                    "data": {
+                      "type": "XYZArrayType",
+                      "XYZ": [
+                        [
+                          0.964202880859375,
+                          1.0,
+                          0.8249053955078125
+                        ]
+                      ]
+                    }
+                  }
+                },
+                {
+                  "AToB0Tag": {
+                    "data": {
+                      "type": "multiProcessElementType",
+                      "inputChannels": 5,
+                      "outputChannels": 3,
+                      "elements": [
+                        {
+                          "type": "MatrixElement",
+                          "inputChannels": 5,
+                          "outputChannels": 3,
+                          "matrix": [
+                            0.25,
+                            0.25,
+                            0.25,
+                            0.125,
+                            0.125,
+                            0.5,
+                            0.25,
+                            0.125,
+                            0.125,
+                            0,
+                            0.125,
+                            0.125,
+                            0.5,
+                            0.125,
+                            0.125
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "colorantInfoTag": {
+                    "data": {
+                      "type": "tagArrayType",
+                      "arrayType": "colorantInfoArray",
+                      "arrayTags": [
+                        {
+                          "type": "tagStructureType",
+                          "structureType": "colorantInfoStructure",
+                          "memberTags": [
+                            {
+                              "cinfNameMbr": {
+                                "type": "utf8TextType",
+                                "text": "Orange"
+                              }
+                            },
+                            {
+                              "cinfPcsDataMbr": {
+                                "type": "float32ArrayType",
+                                "values": [
+                                  70,
+                                  30,
+                                  60
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "tagStructureType",
+                          "structureType": "colorantInfoStructure",
+                          "memberTags": [
+                            {
+                              "cinfNameMbr": {
+                                "type": "utf8TextType",
+                                "text": "Green"
+                              }
+                            },
+                            {
+                              "cinfPcsDataMbr": {
+                                "type": "float32ArrayType",
+                                "values": [
+                                  60,
+                                  -45,
+                                  30
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "tagStructureType",
+                          "structureType": "colorantInfoStructure",
+                          "memberTags": [
+                            {
+                              "cinfNameMbr": {
+                                "type": "utf8TextType",
+                                "text": "Violet"
+                              }
+                            },
+                            {
+                              "cinfPcsDataMbr": {
+                                "type": "float32ArrayType",
+                                "values": [
+                                  47,
+                                  42,
+                                  -60
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "tagStructureType",
+                          "structureType": "colorantInfoStructure",
+                          "memberTags": [
+                            {
+                              "cinfNameMbr": {
+                                "type": "utf8TextType",
+                                "text": "Silver"
+                              }
+                            },
+                            {
+                              "cinfPcsDataMbr": {
+                                "type": "float32ArrayType",
+                                "values": [
+                                  68,
+                                  0,
+                                  2
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "tagStructureType",
+                          "structureType": "colorantInfoStructure",
+                          "memberTags": [
+                            {
+                              "cinfNameMbr": {
+                                "type": "utf8TextType",
+                                "text": "White"
+                              }
+                            },
+                            {
+                              "cinfPcsDataMbr": {
+                                "type": "float32ArrayType",
+                                "values": [
+                                  95,
+                                  0,
+                                  0
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

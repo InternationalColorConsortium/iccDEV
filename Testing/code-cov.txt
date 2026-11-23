@@ -1,0 +1,41 @@
+# Run manually from Testing with iccFromXml and iccDumpProfile on PATH:
+#   cd Testing && bash code-cov.txt
+# The XML includes resolve from hybrid/. Inspect every exit and printed verdict.
+# Generated ICC files go to /tmp, outside repository-wide profile sweeps.
+cd hybrid || exit 1
+#
+# Valid RGB host and RGB child: the child flags have bit 0 set and bit 1 clear.
+iccFromXml LCDDisplay.xml /tmp/iccdev-embedded-LCDDisplay.icc
+# Expected: "Profile is valid" after reloading the generated ICC profile.
+iccDumpProfile -v 1 /tmp/iccdev-embedded-LCDDisplay.icc
+# Valid CMYK host and named-color superset child, with the same flag bits.
+iccFromXml CMYK-W_Overprint_Profile.xml /tmp/iccdev-embedded-CMYK-W_Overprint_Profile.icc
+# Expected: "Profile is valid" after reloading the generated ICC profile.
+iccDumpProfile -v 1 /tmp/iccdev-embedded-CMYK-W_Overprint_Profile.icc
+# Invalid RGB host and eight-channel child without its own colorant tags.
+# Expected: a nonzero iccFromXml exit and a written ICC profile for inspection.
+iccFromXml MultSpectralRGB.xml /tmp/iccdev-embedded-MultSpectralRGB.icc
+# Expected: "Profile violates ICC specification" when reloaded.
+iccDumpProfile -v 1 /tmp/iccdev-embedded-MultSpectralRGB.icc
+#
+# Abstract with a child-local spectral DToB0: valid.
+iccFromXml ../Profile/Source/Xml/abstract-child-d2b0.xml /tmp/iccdev-embedded-abstract-child-d2b0.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-abstract-child-d2b0.icc
+# Abstract with DToB0 only in the ICC.1 host: critical missing child tag.
+iccFromXml ../Profile/Source/Xml/abstract-host-d2b0-only.xml /tmp/iccdev-embedded-abstract-host-d2b0-only.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-abstract-host-d2b0-only.icc
+# Swapped child colorantInfoTag order: noncompliant, even if the child clrt matches.
+iccFromXml ../Profile/Source/Xml/clin-swapped.xml /tmp/iccdev-embedded-clin-swapped.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-clin-swapped.icc
+# ICC.1 child in ICC5: critical embedded-profile version error.
+iccFromXml ../Profile/Source/Xml/v4-embedded-child.xml /tmp/iccdev-embedded-v4-embedded-child.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-v4-embedded-child.icc
+# Named-color superset with a matching child colorantInfoTag order: valid.
+iccFromXml ../Profile/Source/Xml/clin-ordered.xml /tmp/iccdev-embedded-clin-ordered.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-clin-ordered.icc
+# iccDumpProfile returns zero for noncompliance and 255 for critical errors;
+# read its printed verdict. Abstract and scanner controls lack round-trip
+# transforms; run eligible RoundTrip, PAWG, and format checks separately with
+# profile-fidelity.txt.
+# Coverage limit: these controls do not recreate the removed CTest's three
+# wrong-flag combinations or its GRAY case. The complete CI delta is unmeasured.

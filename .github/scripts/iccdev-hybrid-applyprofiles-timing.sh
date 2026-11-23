@@ -153,30 +153,16 @@ if [ "${#TIMING_CASES[@]}" -eq 0 ]; then
   exit 1
 fi
 
-build_expected_invalid_profile()
-{
-  local xml="$1"
-  local output="$2"
-  local log="$3"
-  local status=0
-
-  "$ICC_FROM_XML" "$xml" "$output" > "$log" 2>&1 || status=$?
-  if [ "$status" -ne 1 ] || [ ! -s "$output" ] ||
-     ! grep -Fq 'Profile parsed.  Profile is invalid, but saved correctly' "$log" ||
-     ! grep -Fq 'Embedded profile device space' "$log"; then
-    echo "[FAIL] unexpected iccFromXml result for $xml (exit=$status)" >&2
-    cat "$log" >&2
-    return 1
-  fi
-}
-
 FIXTURE_DIR="$(mktemp -d "$OUTDIR/fixture.XXXXXX")"
 cp -a "$ICCDEV_TESTING/hybrid" "$FIXTURE_DIR/hybrid"
 (
   cd "$FIXTURE_DIR/hybrid"
   mkdir -p ICC Results config
-  build_expected_invalid_profile CMYK-S_Overprint_Profile.xml \
-    ICC/CMYK-S_Overprint_Profile.icc "$OUTDIR/CMYK-S_Overprint_Profile.fromxml.log"
+  "$ICC_FROM_XML" CMYK-S_Overprint_Profile.xml ICC/CMYK-S_Overprint_Profile.icc >/dev/null
+  if [ ! -s ICC/CMYK-S_Overprint_Profile.icc ]; then
+    echo "[FAIL] iccFromXml did not create CMYK-S_Overprint_Profile.icc" >&2
+    exit 1
+  fi
   "$ICC_FROM_XML" MS-Mid_Overprint.xml ICC/MS-Mid_Overprint.icc >/dev/null
 )
 for timing_case in "${TIMING_CASES[@]}"; do
