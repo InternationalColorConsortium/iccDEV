@@ -1,0 +1,89 @@
+<?xml version='1.0' encoding='utf-8'?>
+<IccProfile>
+  <Header>
+    <ProfileVersion>4.3</ProfileVersion>
+    <ProfileDeviceClass>abst</ProfileDeviceClass>
+    <DataColourSpace>XYZ </DataColourSpace>
+    <PCS>XYZ </PCS>
+    <CreationDateTime>2026-01-02T03:04:05</CreationDateTime>
+    <ProfileFlags EmbeddedInFile="false" UseWithEmbeddedDataOnly="false" />
+    <RenderingIntent>Perceptual</RenderingIntent>
+    <PCSIlluminant>
+      <XYZNumber X="0.964202880859375" Y="1" Z="0.8249053955078125" />
+    </PCSIlluminant>
+  </Header>
+  <Tags>
+    <profileDescriptionTag>
+      <multiLocalizedUnicodeType>
+        <LocalizedText LanguageCountry="enUS">Abstract D2B0 transform control</LocalizedText>
+      </multiLocalizedUnicodeType>
+    </profileDescriptionTag>
+    <copyrightTag>
+      <multiLocalizedUnicodeType>
+        <LocalizedText LanguageCountry="enUS">Public domain</LocalizedText>
+      </multiLocalizedUnicodeType>
+    </copyrightTag>
+    <mediaWhitePointTag>
+      <XYZArrayType>
+        <XYZNumber X="0.964202880859375" Y="1" Z="0.8249053955078125" />
+      </XYZArrayType>
+    </mediaWhitePointTag>
+    <AToB0Tag>
+      <lutAtoBType>
+        <Channels InputChannels="3" OutputChannels="3" />
+        <BCurves>
+          <Curve IdentitySize="2" />
+          <Curve IdentitySize="2" />
+          <Curve IdentitySize="2" />
+        </BCurves>
+      </lutAtoBType>
+    </AToB0Tag>
+    <DToB0Tag>
+      <multiProcessElementType>
+        <MultiProcessElements InputChannels="3" OutputChannels="3">
+          <MatrixElement InputChannels="3" OutputChannels="3">
+            <MatrixData>1 0 0 0 1 0 0 0 1</MatrixData>
+          </MatrixElement>
+        </MultiProcessElements>
+      </multiProcessElementType>
+    </DToB0Tag>
+    <embeddedV5ProfileTag>
+      <embeddedProfileType>
+        <IccProfile>
+          <Header>
+            <ProfileVersion>5.1</ProfileVersion>
+            <ProfileDeviceClass>abst</ProfileDeviceClass>
+            <DataColourSpace>XYZ </DataColourSpace>
+            <CreationDateTime>2026-01-02T03:04:05</CreationDateTime>
+            <ProfileFlags EmbeddedInFile="true" UseWithEmbeddedDataOnly="false" />
+            <RenderingIntent>Perceptual</RenderingIntent>
+            <PCSIlluminant>
+              <XYZNumber X="0.964202880859375" Y="1" Z="0.8249053955078125" />
+            </PCSIlluminant>
+            <SpectralPCS>rs001f</SpectralPCS>
+            <SpectralRange>
+              <Wavelengths start="400" end="700" steps="31" />
+            </SpectralRange>
+          </Header>
+          <Tags>
+            <profileDescriptionTag>
+              <multiLocalizedUnicodeType>
+                <LocalizedText LanguageCountry="enUS">Abstract D2B0 transform control</LocalizedText>
+              </multiLocalizedUnicodeType>
+            </profileDescriptionTag>
+            <copyrightTag>
+              <multiLocalizedUnicodeType>
+                <LocalizedText LanguageCountry="enUS">Public domain</LocalizedText>
+              </multiLocalizedUnicodeType>
+            </copyrightTag>
+            <spectralWhitePointTag>
+              <float16ArrayType>
+                <Data>1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1</Data>
+              </float16ArrayType>
+            </spectralWhitePointTag>
+          </Tags>
+        </IccProfile>
+      </embeddedProfileType>
+    </embeddedV5ProfileTag>
+  </Tags>
+</IccProfile>

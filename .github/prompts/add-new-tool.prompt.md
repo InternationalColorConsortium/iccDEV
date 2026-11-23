@@ -122,11 +122,11 @@ LD_LIBRARY_PATH=IccProfLib:IccXML \
 
 ## Step 6: Add to Testing
 
-Prefer a focused CTest registration in
-`Build/Cmake/Testing/CMakeLists.txt`, add the target to the relevant build-test
-dependency list, and document the selector in `docs/ctest.md`. CTest and
-workflow changes are maintainer-owned, so coordinate those edits with an
-iccDEV maintainer.
+Start with a direct iccDEV CLI one-liner, a fixture, and the expected exit
+status and printed output for maintainer review. Prefer extending an existing
+regression. Add a focused CTest only when the measured incremental coverage
+and severity criteria in `AGENTS.md` are met. CTest and workflow changes are
+maintainer-owned, so coordinate those edits with an iccDEV maintainer.
 
 If the tool also belongs in the legacy profile sweep, add equivalent validation
 to both `Testing/RunTests.sh` and `Testing/RunTests.bat`:
@@ -144,7 +144,7 @@ Add the same to `Testing/RunTests.bat` for Windows.
 - Add tool description and example to `docs/tools-cli-reference.md`
 - Confirm `.github/ci/doxygen/Doxyfile` includes Markdown so `Tools/CmdLine/*/Readme.md` files are generated
 - Keep tool and reference links Doxygen-safe: if a link points outside the Doxygen INPUT tree, use an explicit HTML anchor (`<a href="...">...</a>`) instead of a Markdown link that will trigger warning-only docs failures
-- Run `doxygen .github/ci/doxygen/Doxyfile` and require an empty `docs/generated/doxygen-warnings.log`; do not add generated Doxygen output or warning logs
+- Run the bounded graph-light check in `docs/documentation-maintenance.md` and require an empty `docs/generated/doxygen-warnings.log`; do not add generated Doxygen output or warning logs
 - Add tool description to `docs/index.md` under "Tools based upon these libraries"
 - Add to `docs/install.md` Docker examples if applicable
 - Update `.github/prompts/contributor-onboarding.prompt.md` when the repository map changes
@@ -163,7 +163,7 @@ Add the same to `Testing/RunTests.bat` for Windows.
 - [ ] Emscripten `if(EMSCRIPTEN)` guard for WASM
 - [ ] Builds clean with `clang++ -Wall -Wextra`
 - [ ] 0 ASan/UBSan findings on test profiles
-- [ ] Added to focused CTest coverage and, if applicable, both legacy RunTests scripts
+- [ ] Direct CLI reproduction and expected output reviewed; focused CTest added only if `AGENTS.md` criteria are met
 - [ ] Tool `Readme.md`, `docs/tools-cli-reference.md`, and `docs/index.md` updated
 - [ ] If core tool: added to `_core_tools` in `ports/iccdev/portfile.cmake`
 - [ ] If core tool: added to verify step in `.github/workflows/ci-vcpkg-ports.yml`

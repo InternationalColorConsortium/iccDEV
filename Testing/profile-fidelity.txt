@@ -1,0 +1,26 @@
+# Run after code-cov.txt, with the iccDEV tools on PATH:
+#   cd Testing && bash profile-fidelity.txt
+# Inspect the output and returned documents; commands do not assert verdicts.
+cd hybrid || exit 1
+# Eligible display and Output profiles: inspect both Delta E maxima.
+iccRoundTrip /tmp/iccdev-embedded-LCDDisplay.icc 1 0
+iccRoundTrip /tmp/iccdev-embedded-CMYK-W_Overprint_Profile.icc 1 0
+# Compare PAWG C1/C4 and detailed dump verdicts. Q4 lacks characterization data.
+iccPawgReport /tmp/iccdev-embedded-CMYK-W_Overprint_Profile.icc
+iccPawgReport /tmp/iccdev-embedded-clin-swapped.icc
+# Paired authored clin JSON documents should match the XML-to-ICC verdicts.
+iccFromJson ../Profile/Source/Json/clin-swapped.json /tmp/iccdev-embedded-clin-swapped-from-json.icc
+iccFromJson ../Profile/Source/Json/clin-ordered.json /tmp/iccdev-embedded-clin-ordered-from-json.icc
+# Return both clin ICCs to XML and JSON, then rebuild their ICC blobs.
+iccToXml /tmp/iccdev-embedded-clin-swapped.icc /tmp/iccdev-embedded-clin-swapped-returned.xml
+iccToJson /tmp/iccdev-embedded-clin-swapped.icc /tmp/iccdev-embedded-clin-swapped-returned.json
+iccFromXml /tmp/iccdev-embedded-clin-swapped-returned.xml /tmp/iccdev-embedded-clin-swapped-via-xml.icc
+iccFromJson /tmp/iccdev-embedded-clin-swapped-returned.json /tmp/iccdev-embedded-clin-swapped-via-json.icc
+iccToXml /tmp/iccdev-embedded-clin-ordered.icc /tmp/iccdev-embedded-clin-ordered-returned.xml
+iccToJson /tmp/iccdev-embedded-clin-ordered.icc /tmp/iccdev-embedded-clin-ordered-returned.json
+iccFromXml /tmp/iccdev-embedded-clin-ordered-returned.xml /tmp/iccdev-embedded-clin-ordered-via-xml.icc
+iccFromJson /tmp/iccdev-embedded-clin-ordered-returned.json /tmp/iccdev-embedded-clin-ordered-via-json.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-clin-ordered-via-json.icc
+# Compare original versus returned XML/JSON and ICC bytes manually.
+# Returned documents use canonical formatting and can differ textually from
+# the authored originals even when ICC bytes and validation verdicts agree.

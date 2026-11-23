@@ -202,6 +202,19 @@ image workflow. Run them from `Testing/hybrid`:
 BuildAndTest.bat
 ```
 
+For a short, manual check of embedded-profile validation, run
+`cd Testing && bash code-cov.txt` with `iccFromXml` and `iccDumpProfile` on
+`PATH`. [code-cov.txt](code-cov.txt) contains direct CLI commands and expected
+verdicts; inspect their output. Its tracked XML covers the valid child flags,
+but not the removed CTest's wrong-flag or GRAY cases. Authored controls live
+under `Testing/Profile/Source/Xml` and `Testing/Profile/Source/Json`.
+After generating the ICC files, run `cd Testing && bash profile-fidelity.txt`
+for eligible `iccRoundTrip`, PAWG, and XML/JSON return checks.
+For a decisive status summary, run `python3 Testing/profile-qa-review.py` from
+the repository root with the tools on `PATH`. It prints each native command and
+its complete output, then writes `results.tsv` and individual logs in a fresh
+temporary directory. RoundTrip metrics and format deltas still need manual review.
+
 They create `ICC/`, `Results/`, and `config/`, then execute these phases:
 
 1. Build hybrid CMYK, multi-spectral RGB, observer, PCC, and overprint profiles

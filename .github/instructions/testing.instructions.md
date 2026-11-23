@@ -153,7 +153,7 @@ in the same change.
 2. Add the `iccFromXml <Name>.xml <Name>.icc` command to
    `CreateAllProfiles.sh` and `CreateAllProfiles.bat`.
 3. Add validation commands to `RunTests.sh` and `RunTests.bat` as needed:
-   `iccDumpProfile -v`, `iccRoundTrip`, or `iccApplyNamedCmm`.
+   `iccDumpProfile -v`, `iccRoundTrip`, `iccPawgReport`, or `iccApplyNamedCmm`.
 4. Add regression PoCs under `.github/ci/regression/` only when they should run
    in automated CI.
 5. If the profile affects automated coverage, update any scoped fixture or
@@ -179,6 +179,15 @@ CTest or workflow infrastructure directly.
    it as a durable expectation.
 
 ## Validation Output
+
+For manual profile QA, run each native CLI command separately and review both
+its exit status and full printed verdict. Pair `iccDumpProfile -v` with
+`iccRoundTrip` when the profile has suitable transforms, and with
+`iccPawgReport` to compare checklist findings. For authored XML or JSON,
+convert to ICC, inspect the binary with the relevant tools, then convert back
+and compare the returned documents and profile semantics. Keep the original
+and returned results distinct. A zero exit from `iccDumpProfile -v` can still
+print `NonCompliant!`.
 
 `iccDumpProfile -v` validation messages use these prefixes:
 
