@@ -179,6 +179,7 @@ before running the suite.
 | `iccdev.same-file-identity` | `.github/ci/regression/same-file-identity.cpp`; `icIsSameFile()` compares file identity, not spelling, for issue #2692: the same path, `./`, a hard link and a symlink match, a byte-for-byte copy does not. Registered for Windows too, so the Win32 half runs in CI |
 | `iccdev.cmm-htos-selection` | `.github/ci/regression/cmm-htos-selection.cpp`; ICC.2:2023 HDR-to-SDR tag selection: the intent's tag, then H2S0, H2S1 and H2S3 (8.14.2), and H2S0 only for an abstract profile (8.14.3), including which tag wins when several are present (#2983, #2984) |
 | `iccdev.iccconnect-config-parser` | `.github/ci/regression/iccconnect-config-parser.cpp`; fail-closed JSON/argv parsing and the ApplySearch initializer/profile-stage BPC boundary |
+| `iccdev.illuminant-fallback-legacy-header` | `.github/ci/regression/illuminant-fallback-legacy-header.cpp`; viewing conditions without illuminant data report the spectral viewing conditions' illuminantXYZ, as getNormIlluminantXYZ()/getLumIlluminantXYZ() do, and legacy data files with a short first line, a blank encoding line or a signature not in matching quotes are refused (#3066); combined connection conditions with no viewing conditions to combine report the conditions they forward, instead of unwritten values (#3099); profile-backed transforms reject missing profile state before reading the PCS/illuminant header fields defined by ICC.1:2022 7.2.7/7.2.16 and ICC.2:2023 7.2.9/7.2.18 (#3104) |
 | `iccdev.iccconnect-threaded-cmm` | `.github/ci/regression/iccconnect-threaded-cmm.cpp` |
 | `iccdev.createsearch-embedded-profile` | `.github/ci/regression/createsearch-embedded-profile.cpp`; embedded/file search parity, optional initializer, the initializer's own interpolation (#2978) and PCS-luminance hint (#2979), and per-stage BPC/PCS-luminance hints on file-backed stages (#2980) |
 | `iccdev.namedcmm-sample-guards` | `.github/ci/regression/namedcmm-sample-guards.cpp`; `CIccNamedColorCmm::Begin()` refuses a spectral source or destination that a colorimetric AToB3/BToA3 fallback cannot serve, as `CIccCmm::Begin()` does, for issue #2704 |
@@ -234,6 +235,8 @@ before running the suite.
 | `iccdev.dump-profile-header-regression` | `.github/scripts/iccdev-dump-profile-header-regression-tests.sh` |
 | `iccdev.pawg-q1-quality-contract` | `.github/ci/regression/pawg-q1-quality-contract.cpp` |
 | `iccdev.json-import-opener` | `.github/ci/regression/json-import-opener.cpp`; calculator imports, CLUT data and tint array data share one opener: refused with imports off, bare names only, read through `IccJsonSetOpenFileIO()` (#3073) |
+| `iccdev.mluc-setter-regressions` | `.github/scripts/iccdev-mluc-setter-regression-tests.sh` |
+| `iccdev.mluc-iso-code-regressions` | `.github/scripts/iccdev-mluc-iso-code-regression-tests.sh` |
 | `iccdev.pcc-zero-illuminant-regressions` | `.github/scripts/iccdev-pcc-zero-illuminant-regression-tests.sh` |
 | `iccdev.iccconnect-htos-selector` | `.github/ci/regression/iccconnect-htos-selector.cpp`; the IccConnect `useHToS` control is on unless a configuration sets it false (ICC.2:2023 K.2.9), and false stops the HDR-to-SDR transform in standard and search chains (#2981) |
 | `iccdev.lut16-zero-curve-regressions` | `.github/scripts/iccdev-lut16-zero-curve-regression-tests.sh` |
@@ -251,6 +254,7 @@ before running the suite.
 | `iccdev.issue-1730-applytolink-pseq-desc` | `.github/scripts/iccdev-issue-1730-applytolink-pseq-desc.sh` |
 | `iccdev.ncl2-nonul-ascii-regression` | `.github/scripts/iccdev-ncl2-nonul-ascii-regression.sh` |
 | `iccdev.fromcube-cli-args` | `.github/scripts/iccdev-fromcube-cli-args-regression.sh` |
+| `iccdev.describe-sink-api` | `.github/ci/regression/iccDescribeSinkTest.cpp` |
 | `iccdev.iccviz-degenerate-detection` | `.github/ci/regression/iccviz-degenerate-detection.cpp` |
 | `iccdev.iccviz-pdf-axis-labels` | `Build/Cmake/Testing/RunIccVizPdfAxisTest.cmake` |
 
@@ -385,6 +389,15 @@ LeakSanitizer-capable platforms; mixed correctness/leak regressions retain
 their correctness checks without forcing leak detection on MSVC or Apple
 builds.
 
+For issue #1948 `CIccIO` strict-aliasing writer divergence, use the manual
+registered `.github/workflows/ci-afl-issue-1677-repro.yml` workflow. The same
+reproduction logic is also kept in
+`.github/workflows/ci-issue-1948-segmented-curve-repro.yml` for direct
+issue-specific review. These workflows compare Linux clang Release/LTO output
+with clang `-fno-strict-aliasing` and gcc output for
+`Testing/Calc/RGBWProjector.xml`, then record Windows MSVC readback counts in
+the workflow summary for platform discussion.
+
 Feature-disabled Windows builds register the tests whose targets are available.
 For example, `mingw-core-x64` does not build XML conversion tools, so it skips
 the batch-backed generated-profile suites and can still run the dump-profile
@@ -508,12 +521,6 @@ discovery, or regression execution. Expected skips should be explicit in the
 script output and still leave a deterministic pass/fail condition.
 
 ## CI Coverage
-
-The Describe API and JSON reader strictness CTests have been retired. This
-removes dedicated coverage of the `IDescribeSink` and `DescribeOptions` API,
-spectral step-count boundaries, the single-member rule for JSON tag entries,
-and the handling of missing, empty or unknown multi-process elements. The
-recent-test selector uses a mock inventory to check which tests it selects.
 
 The `ci-json-python` orchestrator calls the reusable Unix and Windows build
 workflows. The Windows reusable workflow serially builds its CTest helper
