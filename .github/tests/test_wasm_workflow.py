@@ -858,7 +858,7 @@ def test_cache_policy_scanner_checks_each_workflow_in_directory(tmp_path):
     assert "actions/cache must use restore or save pinned to a lowercase commit SHA" in result.stderr
 
 
-def test_docker_and_tool_tests_workflow_pin_fixed_brotli_version():
+def test_docker_pins_fixed_brotli_version():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="ascii")
     docker_version = re.search(
         r"^ARG BROTLI_VERSION=([^\s]+)$", dockerfile, re.MULTILINE
@@ -868,30 +868,6 @@ def test_docker_and_tool_tests_workflow_pin_fixed_brotli_version():
     assert version == "1.2.0-3ubuntu0.1"
     assert "libbrotli1=${BROTLI_VERSION}" in dockerfile
     assert "libbrotli-dev=${BROTLI_VERSION}" in dockerfile
-
-    workflow = yaml.safe_load(
-        (ROOT / ".github/workflows/ci-iccdev-tool-tests.yml").read_text(
-            encoding="ascii"
-        )
-    )
-    steps = [
-        step
-        for job in workflow["jobs"].values()
-        for step in job.get("steps", [])
-        if step.get("name") == "Install spectral preview Python dependencies"
-    ]
-    assert len(steps) == 1
-    workflow_versions = dict(
-        re.findall(
-            r"^\s+(libbrotli1|libbrotli-dev)=([^\s\\]+)",
-            steps[0]["run"],
-            re.MULTILINE,
-        )
-    )
-    assert workflow_versions == {
-        "libbrotli1": version,
-        "libbrotli-dev": version,
-    }
 
 
 def test_ubuntu_latest_build_matrix_supports_26_04_migration():

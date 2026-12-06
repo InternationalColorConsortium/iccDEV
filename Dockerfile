@@ -41,9 +41,9 @@ RUN for attempt in 1 2 3; do \
     afl++=4.33c-1.1ubuntu1 \
     apt=3.2.1ubuntu0.1 \
     bash=5.3-2ubuntu1 \
-    binutils=2.46-3ubuntu2 \
+    binutils=2.46-3ubuntu2.1 \
     build-essential=12.12ubuntu2.26.04.2 \
-    ca-certificates=20260816ubuntu0.26.04.2 \
+    ca-certificates=20261130ubuntu0.26.04.1 \
     clang-21=1:21.1.8-6ubuntu1 \
     clang-22=1:22.1.2-1ubuntu1 \
     clang-tidy-22=1:22.1.2-1ubuntu1 \
@@ -62,12 +62,12 @@ RUN for attempt in 1 2 3; do \
     gdb=17.1-2ubuntu1 \
     gdbserver=17.1-2ubuntu1 \
     gh=2.46.0-4 \
-    git=1:2.53.0-1ubuntu1.1 \
+    git=1:2.53.0-1ubuntu1.2 \
     gcovr=7.2+really-2 \
     graphviz=14.1.2-1ubuntu1 \
     grep=3.12-1 \
     gpgv=2.4.8-4ubuntu3.1 \
-    jq=1.8.1-4ubuntu2 \
+    jq=1.8.1-4ubuntu2.1 \
     libapt-pkg7.0=3.2.1ubuntu0.1 \
     libbrotli-dev=${BROTLI_VERSION} \
     libbrotli1=${BROTLI_VERSION} \
@@ -76,15 +76,15 @@ RUN for attempt in 1 2 3; do \
     libheif-dev=1.21.2-3ubuntu0.7 \
     libjpeg-dev=8c-2ubuntu12 \
     libjson-xs-perl=4.040-1 \
-    libtiff-tools=4.7.0-3ubuntu5 \
+    libtiff-tools=4.7.0-3ubuntu5.2 \
     liblzma-dev=5.8.3-1ubuntu0.1 \
     libpng-dev=1.6.57-1ubuntu0.1 \
     libcurl3t64-gnutls=${CURL_VERSION} \
     libcurl4t64=${CURL_VERSION} \
     libfreetype-dev=2.14.2+dfsg-1ubuntu0.2 \
-    libssl-dev=3.5.5-1ubuntu3.7 \
-    libssl3t64=3.5.5-1ubuntu3.7 \
-    libtiff-dev=4.7.0-3ubuntu5 \
+    libssl-dev=3.5.5-1ubuntu3.8 \
+    libssl3t64=3.5.5-1ubuntu3.8 \
+    libtiff-dev=4.7.0-3ubuntu5.2 \
     libwxgtk3.2-dev=3.2.9+dfsg-1 \
     zlib1g=1:1.3.dfsg+really1.3.1-1ubuntu3.2 \
     lld-22=1:22.1.2-1ubuntu1 \
@@ -101,8 +101,8 @@ RUN for attempt in 1 2 3; do \
     nano=8.7.1-1ubuntu0.1 \
     nlohmann-json3-dev=3.12.0.really.3.12.0.really.3.11.3-3build1 \
     ninja-build=1.13.2-1 \
-    openssl=3.5.5-1ubuntu3.7 \
-    openssl-provider-legacy=3.5.5-1ubuntu3.7 \
+    openssl=3.5.5-1ubuntu3.8 \
+    openssl-provider-legacy=3.5.5-1ubuntu3.8 \
     pkg-config=2.5.1-4 \
     python3=3.14.3-0ubuntu2 \
     python3-dev=3.14.3-0ubuntu2 \
@@ -170,7 +170,6 @@ ENV CC=clang \
     ICCDEV_MCP_PYTHON=/opt/iccdev-mcp/bin/python \
     ICCDEV_WORKFLOW_QA_PYTHON=/opt/iccdev-workflow-qa/bin/python \
     ICCDEV_MSAN_LIBCXX_DIR=/opt/iccdev-msan-libcxx \
-    ICCDEV_SPECTRAL_PREVIEW_PYTHON=/opt/iccdev-spectral-preview/bin/python \
     ICCDEV_VALGRIND_SOURCE_DIR=/workspace/iccDEV \
     ICCDEV_VALGRIND_BUILD_DIR=/workspace/valgrind/build \
     ICCDEV_VALGRIND_OUTPUT_DIR=/workspace/valgrind/output \
@@ -189,28 +188,6 @@ RUN install -d -m 0755 /usr/share/doc/iccdev
 COPY --chmod=0644 LICENSE.md /usr/share/doc/iccdev/copyright
 COPY --chmod=0644 Build/Cmake/Packaging/THIRD-PARTY-NOTICES.md /usr/share/doc/iccdev/THIRD-PARTY-NOTICES.md
 COPY --chown=iccdev-ci:iccdev-ci .github/ci/requirements /workspace/iccDEV/.github/ci/requirements
-
-RUN python3 -m venv /opt/iccdev-spectral-preview \
- && /opt/iccdev-spectral-preview/bin/python -m pip install \
-      --resume-retries 5 \
-      --upgrade \
-      'pip>=25.1.1' \
-      'setuptools>=78.1.1' \
-      --quiet \
- && IMAGECODECS_ONLY=imcd /opt/iccdev-spectral-preview/bin/python -m pip install \
-      --resume-retries 5 \
-      --no-binary=pillow,imagecodecs \
-      --no-cache-dir \
-      -r /workspace/iccDEV/.github/ci/requirements/docker-spectral-preview.txt \
-      --quiet \
- && /opt/iccdev-spectral-preview/bin/python -m pip check \
- && /opt/iccdev-spectral-preview/bin/python -c 'import imagecodecs,importlib.util; data=b"iccdev-lzw-check"; assert imagecodecs.lzw_decode(imagecodecs.lzw_encode(data)) == data; assert importlib.util.find_spec("imagecodecs._brotli") is None' \
- && test -z "$(find /opt/iccdev-spectral-preview/lib/python*/site-packages -name 'libbrotlidec*' -print -quit)" \
- && /opt/iccdev-spectral-preview/bin/python -c 'import imagecodecs,numpy,PIL,tifffile; print(f"imagecodecs {imagecodecs.__version__}"); print(f"numpy {numpy.__version__}"); print(f"pillow {PIL.__version__}"); print(f"tifffile {tifffile.__version__}")' \
- && rm -rf \
-      /opt/iccdev-spectral-preview/bin/pip* \
-      /opt/iccdev-spectral-preview/lib/python*/site-packages/pip \
-      /opt/iccdev-spectral-preview/lib/python*/site-packages/pip-*.dist-info
 
 RUN hadolint_version="2.15.1" \
  && case "$TARGETARCH" in \

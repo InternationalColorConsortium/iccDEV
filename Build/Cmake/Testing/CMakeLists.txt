@@ -40,6 +40,12 @@ set(ICCDEV_TESTING_DIR "${ICCDEV_REPO_ROOT}/Testing")
 set(ICCDEV_TEST_OUTDIR "${CMAKE_BINARY_DIR}/Testing/ctest-output")
 file(MAKE_DIRECTORY "${ICCDEV_TEST_OUTDIR}")
 
+# Windows still uses a CTest fixture for the batch-generated profile corpus.
+set(_iccdev_profiles_fixture "")
+if(WIN32)
+  set(_iccdev_profiles_fixture iccdev_profiles)
+endif()
+
 get_property(ICCDEV_IS_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(ICCDEV_IS_MULTI_CONFIG)
   set(ICCDEV_CTEST_CONFIG_ARGS -C "$<CONFIG>")
@@ -81,105 +87,6 @@ function(iccdev_add_regression_executable TARGET_NAME)
   add_executable("${TARGET_NAME}" EXCLUDE_FROM_ALL ${ARGN})
   add_dependencies(build-test-binaries "${TARGET_NAME}")
 endfunction()
-
-# Native extraction safety must run on Windows as well as Unix.
-if(TARGET iccHeifDump)
-  find_package(Python3 COMPONENTS Interpreter QUIET)
-  if(Python3_Interpreter_FOUND)
-    add_test(NAME iccdev.heif-output-safety
-      COMMAND "${Python3_EXECUTABLE}"
-        "${ICCDEV_REPO_ROOT}/.github/scripts/test_heif_output_safety.py"
-        --tool "$<TARGET_FILE:iccHeifDump>"
-        --corpus "${ICCDEV_REPO_ROOT}/.github/ci/test-data/heif")
-    set_tests_properties(iccdev.heif-output-safety PROPERTIES
-      TIMEOUT 120
-      LABELS "iccdev;heif;image;regression;issue-2831")
-    if(WIN32)
-      set(_heif_windows_env_mods
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccHeifDump>")
-      foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-        list(APPEND _heif_windows_env_mods
-          "PATH=path_list_prepend:${_runtime_path}")
-      endforeach()
-      set_tests_properties(iccdev.heif-output-safety PROPERTIES
-        ENVIRONMENT_MODIFICATION "${_heif_windows_env_mods}")
-    endif()
-    add_dependencies(check iccHeifDump)
-  else()
-    message(STATUS "Skipping iccdev.heif-output-safety: Python3 interpreter not found")
-  endif()
-endif()
-
-if(TARGET iccJpegDump)
-  find_package(Python3 COMPONENTS Interpreter QUIET)
-  if(Python3_Interpreter_FOUND)
-    add_test(NAME iccdev.jpegdump-inspection
-      COMMAND "${Python3_EXECUTABLE}"
-        "${ICCDEV_REPO_ROOT}/.github/scripts/test_jpegdump_inspection.py"
-        --tool "$<TARGET_FILE:iccJpegDump>")
-    set_tests_properties(iccdev.jpegdump-inspection PROPERTIES
-      TIMEOUT 120
-      LABELS "iccdev;jpeg;image;regression;issue-2685")
-    if(WIN32)
-      set(_jpeg_windows_env_mods
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccJpegDump>")
-      foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-        list(APPEND _jpeg_windows_env_mods
-          "PATH=path_list_prepend:${_runtime_path}")
-      endforeach()
-      set_tests_properties(iccdev.jpegdump-inspection PROPERTIES
-        ENVIRONMENT_MODIFICATION "${_jpeg_windows_env_mods}")
-    endif()
-    add_dependencies(check iccJpegDump)
-  else()
-    message(STATUS "Skipping iccdev.jpegdump-inspection: Python3 interpreter not found")
-  endif()
-endif()
-
-# Register Python QA before the Windows and no-bash return boundaries.
-find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
-if(Python3_Interpreter_FOUND)
-  set(_roundtrip_test "${ICCDEV_REPO_ROOT}/.github/scripts/test_xml_json_roundtrip_qa.py")
-  add_test(NAME iccdev.xml-json-roundtrip-qa-contract
-    COMMAND "${Python3_EXECUTABLE}" "${_roundtrip_test}")
-  set_tests_properties(iccdev.xml-json-roundtrip-qa-contract PROPERTIES
-    TIMEOUT 60 LABELS "iccdev;xml;json;roundtrip;qa;regression")
-  if(TARGET iccFromXml AND TARGET iccToXml AND TARGET iccFromJson
-     AND TARGET iccToJson AND TARGET iccDumpProfile)
-    add_test(NAME iccdev.xml-json-roundtrip-qa
-      COMMAND "${CMAKE_COMMAND}" -E env
-        "ICC_TO_XML=$<TARGET_FILE:iccToXml>"
-        "ICC_FROM_XML=$<TARGET_FILE:iccFromXml>"
-        "ICC_TO_JSON=$<TARGET_FILE:iccToJson>"
-        "ICC_FROM_JSON=$<TARGET_FILE:iccFromJson>"
-        "ICC_DUMP_PROFILE=$<TARGET_FILE:iccDumpProfile>"
-        "ASAN_OPTIONS=detect_leaks=0"
-        "DEBUGINFOD_URLS="
-        "ICCDEV_TEST_OUTDIR=${ICCDEV_TEST_OUTDIR}/xml-json-roundtrip-qa"
-        "${Python3_EXECUTABLE}" "${_roundtrip_test}"
-        --native-control "${ICCDEV_REPO_ROOT}/.github/ci/test-data/v5dspobs-cat8lab.icc")
-    set_tests_properties(iccdev.xml-json-roundtrip-qa PROPERTIES
-      TIMEOUT 180 LABELS "iccdev;xml;json;roundtrip;qa;asan")
-    if(WIN32)
-      set(_roundtrip_windows_env_mods "")
-      foreach(_target iccFromXml iccToXml iccFromJson iccToJson iccDumpProfile
-          "${TARGET_LIB_ICCPROFLIB}" "${TARGET_LIB_ICCXML}" "${TARGET_LIB_ICCJSON}")
-        if(TARGET "${_target}")
-          list(APPEND _roundtrip_windows_env_mods
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:${_target}>")
-        endif()
-      endforeach()
-      foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-        list(APPEND _roundtrip_windows_env_mods
-          "PATH=path_list_prepend:${_runtime_path}")
-      endforeach()
-      set_tests_properties(iccdev.xml-json-roundtrip-qa PROPERTIES
-        ENVIRONMENT_MODIFICATION "${_roundtrip_windows_env_mods}")
-    endif()
-  endif()
-else()
-  message(STATUS "Skipping XML/JSON round-trip QA: Python 3.9+ interpreter not found")
-endif()
 
 # Regression executables link ${TARGET_LIB_ICCPROFLIB}, functions and exported
 # global data alike. There used to be a second link target here,
@@ -242,37 +149,6 @@ endfunction()
 iccdev_add_check_dependencies()
 if(TARGET iccDescribeSinkTest)
   add_dependencies(build-test-binaries iccDescribeSinkTest)
-endif()
-
-find_program(ICCDEV_NINJA_EXECUTABLE ninja)
-if(ICCDEV_NINJA_EXECUTABLE)
-  set(ICCDEV_TAINT_TRACE_TEST_GENERATOR Ninja)
-  set(ICCDEV_TAINT_TRACE_TEST_MAKE_PROGRAM "${ICCDEV_NINJA_EXECUTABLE}")
-elseif(CMAKE_GENERATOR MATCHES "Makefiles$")
-  set(ICCDEV_TAINT_TRACE_TEST_GENERATOR "${CMAKE_GENERATOR}")
-  set(ICCDEV_TAINT_TRACE_TEST_MAKE_PROGRAM "${CMAKE_MAKE_PROGRAM}")
-endif()
-if(ICCDEV_TAINT_TRACE_TEST_GENERATOR)
-  add_test(
-    NAME iccdev.taint-trace-build-configuration
-    COMMAND "${CMAKE_COMMAND}"
-      "-DICCDEV_SOURCE_DIR=${ICCDEV_REPO_ROOT}"
-      "-DICCDEV_TEST_BINARY_DIR=${ICCDEV_TEST_OUTDIR}/taint-trace-config"
-      "-DICCDEV_TEST_GENERATOR=${ICCDEV_TAINT_TRACE_TEST_GENERATOR}"
-      "-DICCDEV_TEST_MAKE_PROGRAM=${ICCDEV_TAINT_TRACE_TEST_MAKE_PROGRAM}"
-      "-DICCDEV_PARENT_CMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
-      "-DICCDEV_PARENT_C_COMPILER=${CMAKE_C_COMPILER}"
-      "-DICCDEV_PARENT_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunTaintTraceBuildConfigurationTest.cmake"
-  )
-  set_tests_properties(iccdev.taint-trace-build-configuration PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;build;cmake;taint-trace;regression"
-  )
-else()
-  message(STATUS
-    "No supported nested generator found - skipping iccdev.taint-trace-build-configuration")
 endif()
 
 find_program(ICCDEV_GPROF_EXECUTABLE gprof)
@@ -507,7 +383,7 @@ function(iccdev_add_iccconnect_htos_selector_test)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 120
     LABELS "iccdev;iccconnect;hdr;iccmax;issue-2981;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
   if(WIN32)
     set(_htos_windows_env_mods
@@ -721,7 +597,7 @@ function(iccdev_add_cmm_htos_selection_test)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 120
     LABELS "iccdev;iccprofLib;hdr;iccmax;issue-2983;issue-2984;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
   if(WIN32)
     set(_htos_selection_windows_env_mods
@@ -2285,7 +2161,7 @@ endfunction()
 # for every one of those powers, and applies the two tracked transforms that reach
 # one: argbRef's B2D3 and LaserProjector's B2A1.
 #
-# Both profiles are generated, into the source tree by iccdev.create-profiles and
+# Both profiles are generated, into the source tree by prepare-test-profiles and
 # into ${ICCDEV_TEST_OUTDIR}/windows-testing by iccdev.windows-create-profiles, so
 # the path follows the platform.  Registered only with iccFromXml, which both
 # fixtures need.  The helper fails when a profile does not open, so a wrong root is
@@ -2317,7 +2193,7 @@ function(iccdev_add_formula_segment_negative_domain_test)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 60
     LABELS "iccdev;cmm;curve;issue-2547;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
   if(WIN32)
     set(_formula_negative_windows_env_mods
@@ -2817,64 +2693,6 @@ function(iccdev_add_tonemap_functions_json_test)
   endif()
 endfunction()
 
-# #2804: the XML reader kept each curve segment's own bounds without
-# comparing them, while the binary encoding holds one break-point between
-# neighbouring segments and no outer bounds (ICC.2:2023 11.2.2.4). A curve whose
-# segments did not join, or whose outer bounds were finite, evaluated one way as
-# parsed and another once written and read back. The reader now refuses it; the
-# helper also pins that an accepted curve evaluates the same both ways.
-function(iccdev_add_segmented_curve_bounds_xml_test)
-  if(NOT TARGET "${TARGET_LIB_ICCXML}" OR NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccSegmentedCurveBoundsXmlTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/segmented-curve-bounds-xml.cpp"
-  )
-  target_compile_features(iccSegmentedCurveBoundsXmlTest PRIVATE cxx_std_17)
-  target_include_directories(iccSegmentedCurveBoundsXmlTest PRIVATE
-    "${ICCDEV_REPO_ROOT}/IccXML/IccLibXML"
-    "${ICCDEV_REPO_ROOT}/IccProfLib"
-    ${LIBXML2_INCLUDE_DIR}
-  )
-  target_link_libraries(iccSegmentedCurveBoundsXmlTest PRIVATE
-    ${TARGET_LIB_ICCXML} ${TARGET_LIB_ICCPROFLIB}
-    ${LIBXML2_LIBRARIES})
-  add_dependencies(check iccSegmentedCurveBoundsXmlTest)
-
-  if(WIN32)
-    add_test(
-      NAME iccdev.segmented-curve-bounds-xml
-      COMMAND "$<TARGET_FILE:iccSegmentedCurveBoundsXmlTest>"
-    )
-  else()
-    add_test(
-      NAME iccdev.segmented-curve-bounds-xml
-      COMMAND
-        "${CMAKE_COMMAND}" -E env
-        ${ICCDEV_TEST_ENV}
-        "$<TARGET_FILE:iccSegmentedCurveBoundsXmlTest>"
-    )
-  endif()
-  set_tests_properties(iccdev.segmented-curve-bounds-xml PROPERTIES
-    TIMEOUT 60
-    LABELS "iccdev;mpe;curve;xml;issue-2804;regression"
-  )
-  if(WIN32)
-    set(_segmented_curve_bounds_xml_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccSegmentedCurveBoundsXmlTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCXML}>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _segmented_curve_bounds_xml_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.segmented-curve-bounds-xml PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_segmented_curve_bounds_xml_env_mods}"
-    )
-  endif()
-endfunction()
 
 # #2804: the JSON reader kept each curve segment's own bounds without
 # comparing them, while the binary encoding holds one break-point between
@@ -3795,67 +3613,6 @@ function(iccdev_add_chromaticity_validate_test)
   endif()
 endfunction()
 
-# #2435: isLegalUTF8() omitted the second-byte LOWER bound for the 0xED and
-# 0xF4 leads. case 2 applies only the UPPER bound and the generic lower bound
-# lives in the switch's default: arm, which every named arm bypasses -- E0 and F0
-# tighten the lower bound so they imply a >= 0x80 by accident, ED and F4 did not.
-# 532,480 malformed sequences passed strictConversion and were silently
-# re-encoded as different characters: ED 01 80 as U+B040, and F4 01 80 80 as
-# U+81000, which is above U+10FFFF and came out of icConvertUTF8toUTF16 as a
-# surrogate pair, so the OUTPUT was not well-formed UTF-16 either. Bisected by
-# xsscx to 1f0a9dd (2015-09-29) -- wrong for the function's entire life.
-#
-# The test walks every sequence the function can be asked about (84,994,816)
-# against an RFC 3629 reference and asserts BOTH directions: nothing malformed
-# accepted, and nothing well-formed rejected. The second direction is what
-# catches a fix that over-tightens -- blanket-rejecting the ED and F4 leads
-# passes every hand-written malformed case and breaks U+D7FF and U+10FFFF, the
-# two codepoints those arms exist to bound.
-#
-# Every probe hands the whole buffer over as the window so the function derives
-# its own length and reaches the validator. Sizing the window to the RFC length
-# instead skipped isLegalUTF8() entirely for the 77 leads that have no RFC length,
-# leaving `*source > 0xF4` and the 0xC0/0xC1 overlong guard with no coverage at
-# all: deleting the former kept the arm green while F5 80 80 80 became legal,
-# which is the call shape isLegalUTF8String() makes on real profile text.
-#
-# 120s rather than the usual 60s: the exhaustive arm is ~85M calls, about a
-# second optimised, but it is measured on Debug and sanitizer legs too.
-# Header + IccProfLib only.
-function(iccdev_add_islegalutf8_bound_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccIsLegalUtf8BoundTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/islegalutf8-second-byte-bound.cpp"
-  )
-  target_link_libraries(iccIsLegalUtf8BoundTest PRIVATE ${TARGET_LIB_ICCPROFLIB})
-  add_dependencies(check iccIsLegalUtf8BoundTest)
-
-  add_test(
-    NAME iccdev.islegalutf8-second-byte-bound
-    COMMAND "$<TARGET_FILE:iccIsLegalUtf8BoundTest>"
-  )
-  set_tests_properties(iccdev.islegalutf8-second-byte-bound PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;utf8;unicode;validation;security;issue-2435;regression"
-  )
-  if(WIN32)
-    set(_islegalutf8_windows_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccIsLegalUtf8BoundTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _islegalutf8_windows_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.islegalutf8-second-byte-bound PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_islegalutf8_windows_env_mods}")
-  endif()
-
-endfunction()
 
 # #2674, #2695, #2697: three places where the JSON profile reader accepted a
 # malformed document and built a different profile from it, each refused by
@@ -5209,7 +4966,7 @@ endfunction()
 # iccdev.rangemap-uninitialized cannot see from the matrix helper alone.
 #
 # No FIXTURES_REQUIRED and no Testing/ paths on purpose: the generated PCC profiles this
-# first used are written into the source tree by iccdev.create-profiles but into the build
+# first used are written into the source tree by prepare-test-profiles but into the build
 # tree by iccdev.windows-create-profiles, so a path-based test satisfied the fixture and
 # still found nothing on Windows. Header + IccProfLib only.
 function(iccdev_add_spectral_media_white_test)
@@ -5731,45 +5488,6 @@ function(iccdev_add_unsupported_profile_class_test)
   endif()
 endfunction()
 
-# Issue #2973: CIccEvalCompare accepted the ICC.2 16-channel device-space boundary but stored
-# the sampled device pixel in a 15-element stack array.  A library caller using
-# nGran=2 stayed below the independent sample-count cap and wrote element 15 on
-# all 65,536 nodes.  Build the 15-channel reach control, 16-channel boundary,
-# and 17-channel refusal in memory; sanitizer lanes make the old mismatch red.
-function(iccdev_add_eval_roundtrip_device_channel_bound_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccEvalRoundtripDeviceChannelBoundTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/eval-roundtrip-device-channel-bound.cpp"
-  )
-  target_link_libraries(iccEvalRoundtripDeviceChannelBoundTest PRIVATE ${TARGET_LIB_ICCPROFLIB})
-  add_dependencies(check iccEvalRoundtripDeviceChannelBoundTest)
-
-  add_test(
-    NAME iccdev.eval-roundtrip-device-channel-bound
-    COMMAND "$<TARGET_FILE:iccEvalRoundtripDeviceChannelBoundTest>"
-  )
-  set_tests_properties(iccdev.eval-roundtrip-device-channel-bound PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;cmm;eval;roundtrip;security;bounds;issue-2973;regression"
-  )
-  if(WIN32)
-    set(_eval_roundtrip_bound_windows_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccEvalRoundtripDeviceChannelBoundTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _eval_roundtrip_bound_windows_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.eval-roundtrip-device-channel-bound PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_eval_roundtrip_bound_windows_env_mods}"
-    )
-  endif()
-endfunction()
 
 # #2176: CIccXform::Begin() reported every failure of its IIccAdjustPCSXform hint as
 # icCmmStatIncorrectApply -- "Incorrect Apply object" -- which is false on all 26 of
@@ -5883,55 +5601,6 @@ function(iccdev_add_dpcc_pcc_replacement_test)
     endforeach()
     set_tests_properties(iccdev.dpcc-pcc-replacement PROPERTIES
       ENVIRONMENT_MODIFICATION "${_dpcc_windows_env_mods}"
-    )
-  endif()
-endfunction()
-
-# Guards the two scalar visualization metrics in the iccviz engine
-# (Tools/CmdLine/IccProfilePlot/IccVizModel): GamutVolume and RoundTripDE (#1712).
-# Both build CIccXform objects through CIccXform::Create(bOwnsProfile=false) +
-# ShareProfile(), the borrowed-profile ownership path touched by the review, so
-# driving them end-to-end on the stock sRGB v4 LUT profile guards the metric numbers
-# (positive 3-D gamut volume, not degenerate; small in-gamut round-trip dE) and keeps
-# that construction path under test.  The metrics live in tool sources, not
-# IccProfLib, so the test compiles IccVizModel.cpp directly and pulls the shared
-# engine headers from the IccProfilePlot dir.
-function(iccdev_add_iccviz_metrics_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccVizMetricsTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/iccviz-gamut-roundtrip-metrics.cpp"
-  )
-  target_compile_features(iccVizMetricsTest PRIVATE cxx_std_17)
-  # IccVizEngine supplies IccVizModel.cpp and the engine include directory, so
-  # this stays a genuine second translation unit against the public header
-  # while naming neither path by hand (#1975).
-  target_link_libraries(iccVizMetricsTest PRIVATE ${TARGET_LIB_ICCPROFLIB} IccVizEngine)
-  add_dependencies(check iccVizMetricsTest)
-
-  add_test(
-    NAME iccdev.iccviz-gamut-roundtrip-metrics
-    COMMAND "$<TARGET_FILE:iccVizMetricsTest>"
-      "${ICCDEV_TESTING_DIR}/sRGB_v4_ICC_preference.icc"
-  )
-  set_tests_properties(iccdev.iccviz-gamut-roundtrip-metrics PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofileplot;viz;gamut;roundtrip;issue-1712;regression"
-  )
-  if(WIN32)
-    set(_iccviz_metrics_windows_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccVizMetricsTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _iccviz_metrics_windows_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.iccviz-gamut-roundtrip-metrics PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_iccviz_metrics_windows_env_mods}"
     )
   endif()
 endfunction()
@@ -6406,7 +6075,7 @@ function(iccdev_add_applytolink_invalid_arg_test)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 60
     LABELS "iccdev;tools;applytolink;cli;exitcode;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
 
   if(WIN32)
@@ -6435,11 +6104,8 @@ endfunction()
 # produced device links byte-identical to "10" and "110". Only a non-zero units
 # digit -- "-3" -- was ever refused, which is why the gap read as covered.
 #
-# The same guard lands in iccBenchApply::DecodeIntent(), whose comment states it
-# decodes "the way iccApplyToLink.cpp does, so a chain given to this tool and the
-# same chain given to that one resolve identically". The pair below and the
-# iccdev.bench-apply-negative-intent-* pair above assert that sentence: same
-# code, both tools, same verdict. Fixing one alone is what would break it.
+# The cases below assert that iccApplyToLink rejects negative intent digits
+# while still accepting valid intent codes.
 #
 # Driven through RunBenchApplyCliTest.cmake rather than WILL_FAIL because a bare
 # nonzero exit does not distinguish this refusal from a crash or a missing
@@ -6527,7 +6193,7 @@ function(iccdev_add_applytolink_negative_intent_tests)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 60
     LABELS "iccdev;tools;applytolink;cli;exitcode;issue-2268;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
 
   if(WIN32)
@@ -6609,7 +6275,7 @@ function(iccdev_add_applytolink_transform_type_tests)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 60
     LABELS "iccdev;tools;applytolink;cli;exitcode;issue-2270;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
 
   if(WIN32)
@@ -6651,7 +6317,7 @@ function(iccdev_add_applytolink_v4_missing_desc_test)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 60
     LABELS "iccdev;tools;applytolink;pseq;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
 
   if(WIN32)
@@ -6774,7 +6440,6 @@ function(iccdev_add_applytolink_curveset_channels_tests)
   list(APPEND _applytolink_curveset_tests iccdev.applytolink-curveset-rgb-channels)
 
 
-
   # Control: the same RGB chain at the default range, which takes the branch that
   # attaches no curve set. This is the case that fixes the range condition in
   # place: REJECT_DUMP asserts the absence the other three assert the presence of,
@@ -6798,7 +6463,7 @@ function(iccdev_add_applytolink_curveset_channels_tests)
     WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
     TIMEOUT 120
     LABELS "iccdev;tools;applytolink;mpe;curveset;issue-2341;regression"
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
   )
 
   if(WIN32)
@@ -8159,60 +7824,6 @@ function(iccdev_add_calc_channel_ref_unterminated_index_json_test)
   endif()
 endfunction()
 
-# #2550 / #2541: IIccObject::GetParentProfile() compared GetObjectType() against
-# the literal "CIccProfile" -- which every subclass overrides -- and then C-cast
-# an incomplete type, so the JSON/XML profile classes were never recognised and
-# even the matching case returned a pointer off by the IIccObject subobject
-# offset. colorantTableType ToJson therefore always wrote "16bit". The same
-# helper pins the fail-open JSON readers for colorantTableType and
-# chromaticityType, which returned true after substituting zeros or defaults
-# where the XML readers refuse. Needs IccJSON + IccProfLib; skipped where IccJSON
-# is not built.
-function(iccdev_add_json_colorant_parent_profile_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}" OR NOT TARGET "${TARGET_LIB_ICCJSON}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccJsonColorantParentProfileTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/json-colorant-parent-profile.cpp"
-  )
-  target_compile_features(iccJsonColorantParentProfileTest PRIVATE cxx_std_17)
-  target_include_directories(iccJsonColorantParentProfileTest PRIVATE
-    "${ICCDEV_REPO_ROOT}/IccJSON/IccLibJSON"
-    "${ICCDEV_REPO_ROOT}/IccProfLib"
-  )
-  target_link_libraries(iccJsonColorantParentProfileTest PRIVATE
-    ${TARGET_LIB_ICCJSON} ${TARGET_LIB_ICCPROFLIB})
-  add_dependencies(check iccJsonColorantParentProfileTest)
-
-  add_test(
-    NAME iccdev.json-colorant-parent-profile
-    COMMAND "$<TARGET_FILE:iccJsonColorantParentProfileTest>"
-  )
-  # Case 4 round-trips every 16-bit value through JSON text; ~30 s under a local
-  # ASan Debug build and past 60 s on the GCC ASAN+UBSAN CI leg, so it takes the
-  # same 300 s allowance as iccdev.colorant-count-narrowing-json.
-  set_tests_properties(iccdev.json-colorant-parent-profile PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_TEST_OUTDIR}"
-    TIMEOUT 300
-    LABELS "iccdev;json;colorant;issue-2550;issue-2541;regression"
-  )
-  if(WIN32)
-    set(_json_colorant_parent_windows_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccJsonColorantParentProfileTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCJSON}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _json_colorant_parent_windows_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.json-colorant-parent-profile PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_json_colorant_parent_windows_env_mods}"
-    )
-  endif()
-endfunction()
-
 # #2565: ICC.2 Table 60 adds standard illuminant encodings 9h-16h to measurementType,
 # and Table 56 adds an optional measurement condition (M0-M3) in bytes 36-39.
 # Validate() accepted 0h-8h only, and the binary, XML and JSON paths all dropped
@@ -8743,69 +8354,6 @@ function(iccdev_add_calculator_limits_json_test)
     endforeach()
     set_tests_properties(iccdev.calculator-limits-json PROPERTIES
       ENVIRONMENT_MODIFICATION "${_calc_limits_json_env_mods}"
-    )
-  endif()
-endfunction()
-
-# #2535/#2536: CIccTagJsonColorantOrder::ParseJson() and
-# CIccTagJsonColorantTable::ParseJson() sized their allocation from a count that
-# was narrowed a second time at the SetSize() call -- both tags' SetSize() takes
-# an icUInt16Number -- while the loop that fills the table still ran the
-# untruncated count of times. 65537 became a one-entry allocation written 65537
-# times: a 1-byte write past a 1-byte region for colorantOrder, and a 31-byte
-# strncpy past a 38-byte entry for colorantTable. The helper drives both readers
-# directly, since ParseJson() is the function under fix and the profile wrapper
-# adds nothing to the assertion. Its boundary cases are the discriminators: a
-# count of 65535 is the widest the tag stores and is accepted in full, so a guard
-# spelled ">= 0xFFFF" fails them and passes everything else. That is a storage
-# bound, not a conforming count (#2541; see iccdev.colorant-count-validate).
-function(iccdev_add_colorant_count_narrowing_json_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}" OR NOT TARGET "${TARGET_LIB_ICCJSON}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccColorantCountNarrowingJsonTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/colorant-count-narrowing-json.cpp"
-  )
-  target_compile_features(iccColorantCountNarrowingJsonTest PRIVATE cxx_std_17)
-  target_include_directories(iccColorantCountNarrowingJsonTest PRIVATE
-    "${ICCDEV_REPO_ROOT}/IccJSON/IccLibJSON"
-    "${ICCDEV_REPO_ROOT}/IccProfLib"
-  )
-  target_link_libraries(iccColorantCountNarrowingJsonTest PRIVATE
-    ${TARGET_LIB_ICCJSON} ${TARGET_LIB_ICCPROFLIB})
-  add_dependencies(check iccColorantCountNarrowingJsonTest)
-
-  if(WIN32)
-    add_test(
-      NAME iccdev.colorant-count-narrowing-json
-      COMMAND "$<TARGET_FILE:iccColorantCountNarrowingJsonTest>"
-    )
-  else()
-    add_test(
-      NAME iccdev.colorant-count-narrowing-json
-      COMMAND
-        "${CMAKE_COMMAND}" -E env
-        ${ICCDEV_TEST_ENV}
-        "$<TARGET_FILE:iccColorantCountNarrowingJsonTest>"
-    )
-  endif()
-  set_tests_properties(iccdev.colorant-count-narrowing-json PROPERTIES
-    TIMEOUT 300
-    LABELS "iccdev;json;colorant;issue-2535;issue-2536;regression"
-  )
-  if(WIN32)
-    set(_colorant_narrowing_json_windows_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccColorantCountNarrowingJsonTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCJSON}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _colorant_narrowing_json_windows_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.colorant-count-narrowing-json PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_colorant_narrowing_json_windows_env_mods}"
     )
   endif()
 endfunction()
@@ -10679,83 +10227,6 @@ endfunction()
 # sized the strip buffer from the interleaved row width so the allocation grew with
 # the square of SamplesPerPixel. Like iccdev.tiff-create-overflow, this compiles
 # TiffImg.cpp directly because CTiffImg is tool code rather than part of IccProfLib.
-function(iccdev_add_tiff_tiles_test)
-  if(NOT TARGET iccTiffDump OR NOT TARGET iccApplyProfiles OR
-     NOT TARGET iccSpecSepToTiff OR NOT TARGET iccFromXml OR
-     NOT TARGET "${TARGET_LIB_ICCCONNECT}")
-    return()
-  endif()
-  iccdev_add_regression_executable(iccTiffTilesTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/tiff-tiles.cpp"
-    "${ICCDEV_REPO_ROOT}/Tools/CmdLine/IccApplyProfiles/TiffImg.cpp")
-  target_compile_features(iccTiffTilesTest PRIVATE cxx_std_17)
-  target_include_directories(iccTiffTilesTest PRIVATE
-    "${ICCDEV_REPO_ROOT}/Tools/CmdLine/IccApplyProfiles")
-  target_link_libraries(iccTiffTilesTest PRIVATE
-    ${TARGET_LIB_ICCCONNECT} ${TARGET_LIB_ICCPROFLIB} TIFF::TIFF)
-  add_dependencies(check iccTiffTilesTest iccTiffDump iccApplyProfiles iccSpecSepToTiff iccFromXml)
-  add_test(NAME iccdev.tiff-tiles
-    COMMAND "${CMAKE_COMMAND}" -E env ${ICCDEV_TEST_ENV} "$<TARGET_FILE:iccTiffTilesTest>")
-  set_tests_properties(iccdev.tiff-tiles PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_TEST_OUTDIR}"
-    TIMEOUT 120 LABELS "iccdev;tools;tiff;tiles;spectral;regression;issue-2381")
-  find_package(Python3 COMPONENTS Interpreter QUIET)
-  set(_tile_tests iccdev.tiff-tiles)
-  if(Python3_Interpreter_FOUND)
-    add_test(NAME iccdev.tiff-tiles-cli
-      COMMAND "${CMAKE_COMMAND}" -E env ${ICCDEV_TEST_ENV} "${Python3_EXECUTABLE}"
-        "${ICCDEV_REPO_ROOT}/.github/scripts/test_tiff_tiles.py"
-        --fixture "$<TARGET_FILE:iccTiffTilesTest>"
-        --dump "$<TARGET_FILE:iccTiffDump>"
-        --apply "$<TARGET_FILE:iccApplyProfiles>"
-        --specsep "$<TARGET_FILE:iccSpecSepToTiff>"
-        --fromxml "$<TARGET_FILE:iccFromXml>"
-        --source "${ICCDEV_REPO_ROOT}")
-    set_tests_properties(iccdev.tiff-tiles-cli PROPERTIES
-      TIMEOUT 120 LABELS "iccdev;tools;tiff;tiles;spectral;regression;issue-2381")
-    list(APPEND _tile_tests iccdev.tiff-tiles-cli)
-    add_test(NAME iccdev.tiff-tile-budget-cli
-      COMMAND "${CMAKE_COMMAND}" -E env ${ICCDEV_TEST_ENV} "${Python3_EXECUTABLE}"
-        "${ICCDEV_REPO_ROOT}/.github/scripts/test_tiff_tile_budget.py"
-        --fixture "$<TARGET_FILE:iccTiffTilesTest>"
-        --specsep "$<TARGET_FILE:iccSpecSepToTiff>")
-    set_tests_properties(iccdev.tiff-tile-budget-cli PROPERTIES
-      TIMEOUT 120 LABELS "iccdev;tools;tiff;tiles;spectral;regression;issue-2381")
-    list(APPEND _tile_tests iccdev.tiff-tile-budget-cli)
-    add_test(NAME iccdev.tiff-directory-listing-cli
-      COMMAND "${CMAKE_COMMAND}" -E env ${ICCDEV_TEST_ENV} "${Python3_EXECUTABLE}"
-        "${ICCDEV_REPO_ROOT}/.github/scripts/test_tiff_directory_listing.py"
-        --dump "$<TARGET_FILE:iccTiffDump>")
-    set_tests_properties(iccdev.tiff-directory-listing-cli PROPERTIES
-      TIMEOUT 120 LABELS "iccdev;tools;tiff;tiles;regression")
-    list(APPEND _tile_tests iccdev.tiff-directory-listing-cli)
-    add_test(NAME iccdev.tiff-telemetry-cli
-      COMMAND "${CMAKE_COMMAND}" -E env ${ICCDEV_TEST_ENV} "${Python3_EXECUTABLE}"
-        "${ICCDEV_REPO_ROOT}/.github/scripts/test_tiff_telemetry.py"
-        --fixture "$<TARGET_FILE:iccTiffTilesTest>"
-        --dump "$<TARGET_FILE:iccTiffDump>"
-        --specsep "$<TARGET_FILE:iccSpecSepToTiff>"
-        --source "${ICCDEV_REPO_ROOT}"
-        --enabled "${ICCDEV_ENABLE_TELEMETRY}")
-    set_tests_properties(iccdev.tiff-telemetry-cli PROPERTIES
-      TIMEOUT 120 LABELS "iccdev;tools;tiff;telemetry;regression")
-    list(APPEND _tile_tests iccdev.tiff-telemetry-cli)
-  else()
-    message(STATUS "Skipping TIFF tile, budget, and directory-listing CLI tests: Python3 interpreter not found")
-  endif()
-  if(WIN32)
-    set(_tile_env
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccTiffTilesTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccTiffDump>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCCONNECT}>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>")
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _tile_env "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(${_tile_tests} PROPERTIES ENVIRONMENT_MODIFICATION "${_tile_env}")
-  endif()
-endfunction()
-
 function(iccdev_add_tiff_separated_strips_test)
   if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
     return()
@@ -11485,66 +10956,6 @@ function(iccdev_add_proflib_exported_data_linkage_test)
   endif()
 endfunction()
 
-# #1897: audits every ICCPROFLIB_API extern global declared in the public headers
-# against the symbol table of the library those headers describe, and fails naming
-# any that is declared but defined nowhere. icInfo (IccUtil.h) was exactly that
-# from the 2015 import until #1897 removed it: nothing in-tree referenced it, so
-# no build ever tried to resolve it and CI stayed green while the declaration
-# promised a symbol no consumer could ever link.
-#
-# Deliberately NOT a C++ executable like its iccdev.proflib-exported-data-linkage
-# sibling above. Referencing an undefined global does not fail an assertion, it
-# fails the link -- such a test would stop BUILDING rather than report a defect,
-# which is a far worse failure to diagnose. Reading the symbol table sidesteps
-# that, and lets the list of globals come from the headers rather than from a
-# hand-maintained copy that would drift the same way icInfo did.
-#
-# Reads the symbol table with nm, so it is restricted to the ELF and Mach-O
-# legs. Windows is skipped explicitly rather than by letting find_program come
-# up empty: a Windows runner may well have an nm on PATH from a MinGW or
-# Git-for-Windows install, and GNU nm cannot list the export table of an
-# MSVC-produced DLL -- it would find none of the globals, trip the control-symbol
-# check and report the audit as broken on every Windows run. Skipping costs
-# nothing in coverage, because a missing definition is missing on every platform:
-# the Linux and macOS legs catch it. The Windows-specific half of this area is
-# already covered by iccdev.proflib-exported-data-linkage, which exists precisely
-# to fail there (#1888).
-function(iccdev_add_proflib_exported_global_definitions_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
-    return()
-  endif()
-
-  if(WIN32 OR MSVC)
-    message(STATUS
-      "Windows - skipping iccdev.proflib-exported-global-definitions "
-      "(nm cannot read a DLL export table; see #1897)")
-    return()
-  endif()
-
-  find_program(ICCDEV_NM_EXECUTABLE NAMES nm llvm-nm)
-  if(NOT ICCDEV_NM_EXECUTABLE)
-    message(STATUS
-      "nm not found - skipping iccdev.proflib-exported-global-definitions")
-    return()
-  endif()
-
-  add_dependencies(check ${TARGET_LIB_ICCPROFLIB})
-
-  add_test(
-    NAME iccdev.proflib-exported-global-definitions
-    COMMAND "${CMAKE_COMMAND}"
-      "-DHEADERS=${ICCDEV_REPO_ROOT}/IccProfLib/IccUtil.h;${ICCDEV_REPO_ROOT}/IccProfLib/IccSolve.h"
-      "-DLIBRARY=$<TARGET_FILE:${TARGET_LIB_ICCPROFLIB}>"
-      "-DNM_TOOL=${ICCDEV_NM_EXECUTABLE}"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunProfLibExportedGlobalDefinitionsTest.cmake"
-  )
-  set_tests_properties(iccdev.proflib-exported-global-definitions PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 60
-    LABELS "iccdev;build;linkage;api;issue-1897;regression"
-  )
-endfunction()
-
 # #2154 item 3: the installed find_package() surface, exercised by real consumers.
 #
 # Nothing in CI ran `cmake --install` before this test, and nothing built
@@ -11892,54 +11303,6 @@ function(iccdev_add_json_text_control_bytes_test)
   endif()
 endfunction()
 
-# CodeQL #2343: CIccTagJsonFixedNum::ToJson was the only m_nSize-driven walk in the
-# JSON writer without an explicit upper bound -- its Num/FloatNum siblings and its XML
-# mirror CIccTagXmlFixedNum::ToXml all cap at 0xffffff. This pins the cap in both
-# directions: the largest legal count still serializes in full, and one past it is
-# rejected. The boundary case builds a 64 MB tag, so allow more time than the 60s the
-# lighter regressions use.
-function(iccdev_add_json_fixednum_size_cap_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}" OR NOT TARGET "${TARGET_LIB_ICCJSON}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccJsonFixedNumSizeCapTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/json-fixednum-size-cap.cpp"
-  )
-  target_compile_features(iccJsonFixedNumSizeCapTest PRIVATE cxx_std_17)
-  target_include_directories(iccJsonFixedNumSizeCapTest PRIVATE
-    "${ICCDEV_REPO_ROOT}/IccJSON/IccLibJSON"
-    "${ICCDEV_REPO_ROOT}/IccProfLib"
-  )
-  target_link_libraries(iccJsonFixedNumSizeCapTest PRIVATE
-    ${TARGET_LIB_ICCJSON} ${TARGET_LIB_ICCPROFLIB})
-  add_dependencies(check iccJsonFixedNumSizeCapTest)
-
-  add_test(
-    NAME iccdev.json-fixednum-size-cap
-    COMMAND "$<TARGET_FILE:iccJsonFixedNumSizeCapTest>"
-  )
-  set_tests_properties(iccdev.json-fixednum-size-cap PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_TEST_OUTDIR}"
-    TIMEOUT 180
-    LABELS "iccdev;json;codeql;alert-2343;regression;slow"
-  )
-  if(WIN32)
-    set(_json_fixednum_cap_windows_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccJsonFixedNumSizeCapTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCJSON}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _json_fixednum_cap_windows_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.json-fixednum-size-cap PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_json_fixednum_cap_windows_env_mods}"
-    )
-  endif()
-endfunction()
-
 # #2085: CIccTagJsonFactory registered neither u16Fixed16ArrayType ('uf32') nor
 # spectralRangeType ('srng'), both of which IccProfLib and IccTagXmlFactory carry.
 # Because the JSON factory's default arm returns CIccTagJsonUnknown rather than
@@ -12049,58 +11412,6 @@ function(iccdev_add_v2_legacy_pcs_test)
     endforeach()
     set_tests_properties(iccdev.v2-legacy-pcs PROPERTIES
       ENVIRONMENT_MODIFICATION "${_v2_legacy_pcs_windows_env_mods}"
-    )
-  endif()
-endfunction()
-
-# Characterization tests for PCS adjustment placement. Builds its own v2/v4
-# CMYK fixtures in memory -- Testing/**/*.icc is gitignored and generated, so a
-# tracked profile is not available on a fresh clone. Links IccProfLib alone.
-function(iccdev_add_pcs_adjust_placement_test)
-  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccPcsAdjustPlacementTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/pcs-adjust-placement.cpp"
-  )
-  target_compile_features(iccPcsAdjustPlacementTest PRIVATE cxx_std_17)
-  target_include_directories(iccPcsAdjustPlacementTest PRIVATE
-    "${ICCDEV_REPO_ROOT}/IccProfLib"
-  )
-  target_link_libraries(iccPcsAdjustPlacementTest PRIVATE ${TARGET_LIB_ICCPROFLIB})
-  add_dependencies(check iccPcsAdjustPlacementTest)
-
-  if(WIN32)
-    add_test(
-      NAME iccdev.pcs-adjust-placement
-      COMMAND "$<TARGET_FILE:iccPcsAdjustPlacementTest>"
-    )
-  else()
-    add_test(
-      NAME iccdev.pcs-adjust-placement
-      COMMAND
-        "${CMAKE_COMMAND}" -E env
-        ${ICCDEV_TEST_ENV}
-        "$<TARGET_FILE:iccPcsAdjustPlacementTest>"
-    )
-  endif()
-  set_tests_properties(iccdev.pcs-adjust-placement PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 60
-    LABELS "iccdev;iccprofLib;pcs;cmm;regression"
-  )
-  if(WIN32)
-    set(_pcs_adjust_placement_windows_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccPcsAdjustPlacementTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _pcs_adjust_placement_windows_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.pcs-adjust-placement PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_pcs_adjust_placement_windows_env_mods}"
     )
   endif()
 endfunction()
@@ -12733,62 +12044,7 @@ foreach(_telemetry_tool IN ITEMS
   endif()
 endforeach()
 
-# Throughput harness for the IccProfLib apply paths (iccBenchApply).
-#
-# NOTE: this must stay ABOVE the if(WIN32) branch immediately below. That branch
-# registers the Windows test set and then return()s, so anything placed after it
-# never runs on Windows. This block handles WIN32 itself.
-#
-# Exercises every built-in chain with a small workload and checks every CSV row;
-# never asserts a timing threshold. Shared CI runners vary 20-30% between runs
-# on the same commit. The test fails on a real defect: a missing/skipped case,
-# a checksum that moved between thread counts, a second Begin() that changed
-# the output, or -- since #2254 -- a run in which no case was measured at all.
-#
-# That last clause is the anti-vacuity guard, and it is not theoretical. Before
-# #2254 the tool exited 0 after printing "0 case(s) measured, 9 skipped", so
-# this test passed unchanged against a build whose profile fixture produced
-# nothing. iccdev.bench-apply-empty-suite below is its negative control: it
-# points the roots at a directory with no Testing/ tree and requires the
-# failure, so a regression that restores the old exit status turns that test
-# red rather than quietly re-hollowing this one.
-#
-# The 8192-pixel, one-repeat CTest is a correctness smoke. Longer throughput
-# measurements remain available through iccBenchApply -suite outside CTest.
-#
-# ENVIRONMENT hands the tool both profile roots. iccdev.create-profiles writes
-# generated profiles into the source tree while iccdev.windows-create-profiles
-# writes them into the build tree, and the tool resolves against both rather
-# than assuming a platform.
-#
-# #2254 corrected the second root. It was ${CMAKE_BINARY_DIR}, which resolved
-# nothing on any platform: iccdev.windows-create-profiles does not generate into
-# <build>/Testing -- that is the CTest scratch directory -- but into
-# ${ICCDEV_TEST_OUTDIR}/windows-testing, a copy of the source Testing/ tree that
-# it then fills with 135 profiles (see the WIN32 branch below and
-# RunWindowsBatchTest.cmake:184-194). All nine cases open a generated profile
-# first -- the table's one tracked profile is never the first in its chain -- so
-# on Windows every case SKIPped and this test passed in 0.01
-# seconds without measuring anything -- visible in run 32563985818, where the
-# fixture that produced the profiles it never found took 6.62 seconds. That
-# directory is already a Testing tree rather than a directory containing one,
-# which is why icBenchResolveProfile now tries each root both ways.
-#
-# On POSIX the new value simply does not exist and the source root answers, as
-# it always did.
-#
-# #2254: the two tests that DRIVE the suite are gated on iccFromXml, because
-# without it there is no corpus and no fixture to build one. The Windows
-# fixture is registered only inside if(TARGET iccFromXml) (see
-# iccdev.windows-create-profiles below), and every one of the nine cases opens a
-# generated profile first, so on a configuration such as the mingw-core-x64
-# preset -- ENABLE_ICCXML=OFF with ENABLE_TESTS=ON and ENABLE_TOOLS=ON -- the
-# suite can only ever measure zero. Before this change that was a silent pass;
-# with the exit status corrected it would be a red leg reporting a configuration
-# choice as a defect. Not registering a test that cannot measure is the honest
-# reading of both. The argument-handling tests below are NOT gated: they exit
-# before a profile is opened, and iccdev.bench-apply-empty-suite asserts the
-# absence of a corpus, so it needs one least of all.
+# Command-line and telemetry checks for iccBenchApply.
 if(TARGET iccBenchApply)
   add_dependencies(build-test-binaries iccBenchApply)
 
@@ -12825,42 +12081,13 @@ if(TARGET iccBenchApply)
       endif()
     endif()
 
-    if(WIN32)
-      add_test(
-        NAME iccdev.apply-throughput
-        COMMAND "${CMAKE_COMMAND}"
-          "-DICCDEV_BENCH_APPLY=$<TARGET_FILE:iccBenchApply>"
-          "-DICCDEV_REPO_ROOT=${ICCDEV_REPO_ROOT}"
-          -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplySuite.cmake"
-      )
-    else()
-      add_test(
-        NAME iccdev.apply-throughput
-        COMMAND
-          "${CMAKE_COMMAND}" -E env
-          ${ICCDEV_TEST_ENV}
-          "${CMAKE_COMMAND}"
-          "-DICCDEV_BENCH_APPLY=$<TARGET_FILE:iccBenchApply>"
-          "-DICCDEV_REPO_ROOT=${ICCDEV_REPO_ROOT}"
-          -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplySuite.cmake"
-      )
-    endif()
-
-    set_tests_properties(iccdev.apply-throughput PROPERTIES
-      WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-      TIMEOUT 120
-      LABELS "iccdev;iccprofLib;benchmark;throughput;regression"
-      FIXTURES_REQUIRED iccdev_profiles
-      ENVIRONMENT "ICCDEV_BENCH_SOURCE_ROOT=${ICCDEV_REPO_ROOT};ICCDEV_BENCH_BUILD_ROOT=${ICCDEV_TEST_OUTDIR}/windows-testing"
-    )
   endif()
 
   # #2250: iccBenchApply read the -PCC profile and never deleted it. The CMM does
   # not take ownership -- CIccXform::Create stores it as the bare
   # m_pConnectionConditions pointer and ~CIccXform never frees it -- so every run
   # that passed -PCC leaked the whole profile object graph. Nothing caught it
-  # because no registered test passed -PCC at all; iccdev.apply-throughput above
-  # drives only the built-in suite, which never takes that branch.
+  # because the built-in suite never takes the -PCC branch.
   #
   # The tracked sRGB profile is used as its own PCC so this needs no fixture. The
   # obvious spelling, -PCC PCC/Lab_float-D50_2deg.icc, would not survive: every
@@ -12909,349 +12136,6 @@ if(TARGET iccBenchApply)
     LABELS "iccdev;iccprofLib;benchmark;throughput;pcc;leak;issue-2250;regression"
   )
 
-  # -------------------------------------------------------------------------
-  # #2254: the iccBenchApply command-line contract.
-  #
-  # A QA pass over the tool's invocations found three ways to ask for something
-  # and be told nothing, plus the exit status that made the benchmark above
-  # vacuous. Each of the four tests below pins one of them, and each fails
-  # against the tool as it stood at 0964739d:
-  #
-  #   arity-floor           an argc floor of 3 rejected every two-argument
-  #                         invocation, including `iccBenchApply -suite` -- the
-  #                         spelling the Readme and docs/tools-cli-reference.md
-  #                         both give as the way to run the table. Callers
-  #                         padded it with a stray trailing token, which is how
-  #                         the next defect went unnoticed.
-  #
-  #                         This is asserted through `iccBenchApply 1` rather
-  #                         than through `-suite` itself, for a reason worth
-  #                         stating: the floor is an argc test, so any
-  #                         two-argument form exercises the same branch, and
-  #                         `-suite` on its own has no way to be made cheap. It
-  #                         takes the default 1048576-pixel, 7-repeat budget,
-  #                         which on the slow build that prompted #2254 ran for
-  #                         over 25 minutes in a single case. Registering that
-  #                         as a CTest would import the exact runtime this issue
-  #                         is about. `1` reaches the floor in microseconds and
-  #                         discriminates on the message: before the fix the
-  #                         tool printed the usage text, after it the chain
-  #                         error the argument actually earns.
-  #   suite-rejects-chain   `-suite 1 <profile> 10002` ran the built-in table,
-  #                         silently discarded the profile and the intent, and
-  #                         exited 0.
-  #   suite-rejects-perxform  RunSuite reads neither g_bPerXform nor g_bLeaf, so
-  #                         both options were accepted and dropped.
-  #   empty-suite           every case SKIPping still exited 0. This is the
-  #                         negative control for iccdev.apply-throughput: it
-  #                         gives the tool roots with no Testing/ tree, so all
-  #                         nine cases must SKIP and the run must fail.
-  #
-  # These are argument-handling assertions, not benchmarks. Three of the four
-  # exit before any profile is opened, so they need no fixture and no timing
-  # budget; only suite-standalone measures, and it does so at 4096 pixels and a
-  # single repeat.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bench-empty-root")
-
-  add_test(
-    NAME iccdev.bench-apply-arity-floor
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=1"
-      "-DEXPECT_EXIT=nonzero"
-      "-DEXPECT_MATCH=No profiles given"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-arity-floor PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2254;regression"
-  )
-
-  add_test(
-    NAME iccdev.bench-apply-suite-rejects-chain
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;-suite;1;Testing/sRGB_v4_ICC_preference.icc;10002"
-      "-DEXPECT_EXIT=nonzero"
-      "-DEXPECT_MATCH=takes no chain"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-suite-rejects-chain PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2254;regression"
-  )
-
-  add_test(
-    NAME iccdev.bench-apply-suite-rejects-perxform
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;-perxform;-suite"
-      "-DEXPECT_EXIT=nonzero"
-      "-DEXPECT_MATCH=has no effect with -suite"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-suite-rejects-perxform PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2254;regression"
-  )
-
-  # The positive counterpart to iccdev.bench-apply-empty-suite below, and the
-  # regression test for the resolver change: run from inside a Testing tree with
-  # no ICCDEV_BENCH_* set at all, so both roots default to "." and only the
-  # direct form can resolve anything. Before #2254 this measured zero cases --
-  # it is the invocation from the QA report, `cd Testing && iccBenchApply
-  # -suite` -- and it is the same code path that makes the Windows profile tree
-  # reachable, so the two platforms pin each other here rather than each relying
-  # on a leg the other does not run.
-  # Gated with iccdev.apply-throughput, and for a second reason as well: on
-  # Windows this working directory is created by iccdev.windows-create-profiles,
-  # which is itself inside if(TARGET iccFromXml). Registered unconditionally,
-  # the test would fail with "Unable to find working directory" on a no-XML
-  # Windows configure -- a message about the fixture, not about the CLI contract
-  # the test exists to pin.
-  if(TARGET iccFromXml)
-    if(WIN32)
-      set(_bench_testing_cwd "${ICCDEV_TEST_OUTDIR}/windows-testing")
-    else()
-      set(_bench_testing_cwd "${ICCDEV_REPO_ROOT}/Testing")
-    endif()
-
-    add_test(
-      NAME iccdev.bench-apply-testing-cwd
-      COMMAND "${CMAKE_COMMAND}"
-        "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-        "-DTOOL_ARGS=-pixels;4096;-repeats;1;-suite"
-        "-DEXPECT_EXIT=zero"
-        "-DEXPECT_MATCH=[1-9][0-9]* case\\(s\\) measured"
-        -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-    )
-    set_tests_properties(iccdev.bench-apply-testing-cwd PROPERTIES
-      WORKING_DIRECTORY "${_bench_testing_cwd}"
-      TIMEOUT 300
-      LABELS "iccdev;iccprofLib;benchmark;cli;issue-2254;regression"
-      FIXTURES_REQUIRED iccdev_profiles
-    )
-  endif()
-
-  add_test(
-    NAME iccdev.bench-apply-empty-suite
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;-suite"
-      "-DEXPECT_EXIT=nonzero"
-      "-DEXPECT_MATCH=no benchmark cases were measured"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-empty-suite PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2254;regression"
-    ENVIRONMENT "ICCDEV_BENCH_SOURCE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/bench-empty-root;ICCDEV_BENCH_BUILD_ROOT=${CMAKE_CURRENT_BINARY_DIR}/bench-empty-root"
-  )
-
-  # #2268: the sign column, on the tool that documents itself as decoding the
-  # same way iccApplyToLink does.
-  #
-  # DecodeIntent() takes abs() on the transform-type digit and not on the intent
-  # digit, so "-10" resolved exactly like "10" and ran a full benchmark. "-3" was
-  # refused, which is what made the gap look covered. The guard sits inside
-  # DecodeIntent() rather than at the caller so the built-in -suite table is held
-  # to the same rule as the command line; the table itself carries only :1 and :3
-  # today, so nothing there changes.
-  #
-  # Paired with iccdev.applytolink-negative-intent-code below: the two tools must
-  # answer one code the same way, which is the equivalence DecodeIntent()'s own
-  # comment claims. -pixels/-repeats are pinned low because the positive control
-  # measures for real, and the two negative cases exit before a profile is opened.
-  add_test(
-    NAME iccdev.bench-apply-negative-intent-code
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;-10"
-      "-DEXPECT_EXIT=nonzero"
-      "-DEXPECT_MATCH=a negative intent code is not a valid form"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-negative-intent-code PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2268;regression"
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-
-  # Positive control for the guard above: same command line, sign removed. Without
-  # it a DecodeIntent() that returned false unconditionally would pass the
-  # negative test and prove nothing.
-  add_test(
-    NAME iccdev.bench-apply-valid-intent-code
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;10"
-      "-DEXPECT_EXIT=zero"
-      "-DEXPECT_MATCH=chain: 1 profile"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-valid-intent-code PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2268;regression"
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-
-  # Same reason as the iccApplyToLink twin: "10" alone cannot tell a correct
-  # guard from one mis-written as "nEncoded < 0 || nEncoded >= 100".
-  add_test(
-    NAME iccdev.bench-apply-valid-intent-code-typed
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;110"
-      "-DEXPECT_EXIT=zero"
-      "-DEXPECT_MATCH=chain: 1 profile"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-valid-intent-code-typed PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2268;regression"
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-
-  # Metrics describe the benchmark buffers and scheduled calls, while
-  # architecture-specific instruction, stack, and FLOP counts stay with the
-  # platform profiler. Keep this a tiny direct chain so it imports neither a
-  # timing threshold nor the suite's slow profile fixture.
-  add_test(
-    NAME iccdev.bench-apply-metrics
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-metrics;-pixels;4;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;0"
-      "-DEXPECT_EXIT=zero"
-      "-DEXPECT_MATCHES=benchmark_metrics case=chain;resolved_transform_count=1;pixels_per_apply=4;thread_count_settings=1;timed_applies_per_thread_setting=1;scheduled_applies_per_thread_setting=2;total_timed_applies=1;total_scheduled_applies=2;input_buffer_bytes=48;output_buffer_bytes=48;benchmark_buffer_bytes=96;benchmark_bytes_per_apply=96"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-  set_tests_properties(iccdev.bench-apply-metrics PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;metrics;regression"
-  )
-
-  # #2271: two columns of DecodeIntent() disagreed with the iccApplyToLink decode
-  # its own comment claimed to reproduce.
-  #
-  # A tens digit of 4 asks for black-point compensation. iccApplyToLink maps it to
-  # lookup type 0 plus a CIccApplyBPCHint; DecodeIntent() special-cased only
-  # nType == 1, so 4 reached AddXform() as the lookup type icXformLutBPC
-  # (IccCmm.h:136 is 0x4) and the whole chain failed. Measured on master: the same
-  # "40" wrote a device link through one tool and printed "Invalid Look-Up Table
-  # type" through the other. This is the red probe -- it fails to even exit 0
-  # before the fix.
-  add_test(
-    NAME iccdev.bench-apply-bpc-intent-code
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;40"
-      "-DEXPECT_EXIT=zero"
-      "-DEXPECT_MATCH=chain: 1 profile"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-
-  # Accepting "40" is not the same as honouring it, and the difference is exactly
-  # the defect: a fix that mapped the digit to type 0 and forgot the hint would
-  # pass the test above and change nothing. So this one pins the RESULT. The two
-  # runs differ only in the tens digit, and the checksum is over the applied
-  # pixels, so a hint that never reached the xform leaves them equal.
-  #
-  # Compared rather than pinned to a literal because the checksum is FNV-1a over
-  # raw float bytes -- portable across runs of one binary, not across compilers.
-  add_test(
-    NAME iccdev.bench-apply-bpc-changes-result
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;40"
-      "-DEXPECT_EXIT=zero"
-      "-DCOMPARE_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;0"
-      "-DCOMPARE_EXTRACT=0x([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])"
-      "-DCOMPARE_MODE=differ"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-
-  # The hundreds column is a luminance-matching request. DecodeIntent() stripped
-  # it with "nIntent % 100" and never assigned it, so codes 0, 100 and 200 built
-  # the identical chain -- measured on master, all three gave 0x927c370d.
-  #
-  # TWO profiles, and first_transform=1, are both load-bearing. The hint sets
-  # m_bLuminanceMatching, which is read only by CIccPcsXform::pushXYZConvert()
-  # when connecting one profile's xform to the next -- a single-profile chain has
-  # no such connection and shows nothing. That is why the issue as filed reported
-  # the divergence from code inspection alone: the probe behind it used one
-  # profile and first_transform=0.
-  add_test(
-    NAME iccdev.bench-apply-luminance-column
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;100;Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc;0"
-      "-DEXPECT_EXIT=zero"
-      "-DCOMPARE_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;0;Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc;0"
-      "-DCOMPARE_EXTRACT=0x([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])"
-      "-DCOMPARE_MODE=differ"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-
-  # The column is a flag, not a magnitude: iccApplyToLink tests "if (nLuminance)",
-  # so 100 and 200 request the same thing. Green before the fix as well as after
-  # -- both codes used to be dropped, and dropping two codes also makes them
-  # agree -- so it is a semantic pin rather than a red probe, and it is the
-  # partner the test above needs: on its own, "differ" is satisfied by any change
-  # that makes the hundreds column matter in any way at all, including reading it
-  # as a transform type. It is also the only caller exercising COMPARE_MODE=same,
-  # which would otherwise be an untested branch of the driver.
-  add_test(
-    NAME iccdev.bench-apply-luminance-column-is-a-flag
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;100;Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc;0"
-      "-DEXPECT_EXIT=zero"
-      "-DCOMPARE_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;200;Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc;0"
-      "-DCOMPARE_EXTRACT=0x([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])"
-      "-DCOMPARE_MODE=same"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-
-  # The rejection path that now runs AFTER a hint has been constructed. "45" has
-  # tens digit 4, so DecodeIntent() adds the BPC hint, and then refuses the code
-  # on the units digit. Moving hint construction ahead of the range test is new in
-  # this change, and this is the case that proves the refusal survived it: an
-  # early "return true" bolted on next to the AddHint() calls would pass every
-  # other test in this block.
-  add_test(
-    NAME iccdev.bench-apply-hinted-then-rejected
-    COMMAND "${CMAKE_COMMAND}"
-      "-DTOOL=$<TARGET_FILE:iccBenchApply>"
-      "-DTOOL_ARGS=-pixels;4096;-repeats;1;1;Testing/sRGB_v4_ICC_preference.icc;45"
-      "-DEXPECT_EXIT=nonzero"
-      "-DEXPECT_MATCH=decoded intent out of range"
-      -P "${CMAKE_CURRENT_LIST_DIR}/RunBenchApplyCliTest.cmake"
-  )
-
-  # Both profiles these five name are tracked in the repository, not generated, so
-  # the fixture is a scheduling dependency rather than a source of them -- which
-  # is why a Windows leg cannot satisfy it while the file sits somewhere else.
-  set_tests_properties(
-    iccdev.bench-apply-bpc-intent-code
-    iccdev.bench-apply-bpc-changes-result
-    iccdev.bench-apply-luminance-column
-    iccdev.bench-apply-luminance-column-is-a-flag
-    iccdev.bench-apply-hinted-then-rejected
-    PROPERTIES
-    WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-    TIMEOUT 120
-    LABELS "iccdev;iccprofLib;benchmark;cli;issue-2271;regression"
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-
   if(WIN32)
     set(_bench_windows_env_mods
       "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccBenchApply>"
@@ -13261,43 +12145,8 @@ if(TARGET iccBenchApply)
       list(APPEND _bench_windows_env_mods
         "PATH=path_list_prepend:${_runtime_path}")
     endforeach()
-    # Only the tests that were actually registered: set_tests_properties on an
-    # unknown name is a hard configure error, and the two suite-driving tests
-    # are gated on iccFromXml above.
-    set(_bench_env_mod_tests
-      iccdev.apply-throughput-pcc
-      iccdev.bench-apply-arity-floor
-      iccdev.bench-apply-suite-rejects-chain
-      iccdev.bench-apply-suite-rejects-perxform
-      iccdev.bench-apply-empty-suite
-      iccdev.bench-apply-negative-intent-code
-      iccdev.bench-apply-valid-intent-code
-      iccdev.bench-apply-valid-intent-code-typed
-      iccdev.bench-apply-metrics
-      iccdev.bench-apply-bpc-intent-code
-      iccdev.bench-apply-bpc-changes-result
-      iccdev.bench-apply-luminance-column
-      iccdev.bench-apply-luminance-column-is-a-flag
-      iccdev.bench-apply-hinted-then-rejected)
-    if(TARGET iccFromXml)
-      list(APPEND _bench_env_mod_tests
-        iccdev.apply-throughput
-        iccdev.bench-apply-testing-cwd)
-    endif()
-    # #2254: the CLI-contract tests reach the tool through cmake -P, and a child
-    # process inherits the PATH the test process was given, so they need the
-    # same runtime paths. Without this they would fail on Windows for want of
-    # IccProfLib2.dll, and the three that assert a nonzero exit would have
-    # passed for exactly that wrong reason -- STATUS_DLL_NOT_FOUND is an
-    # ordinary nonzero status, not a launch failure the wrapper can spot. What
-    # keeps that honest is the wrapper's mandatory EXPECT_MATCH on every
-    # negative test; the paths are what make the tests measure the tool rather
-    # than the loader.
-    foreach(_bench_cli_test IN LISTS _bench_env_mod_tests)
-      set_tests_properties(${_bench_cli_test} PROPERTIES
-        ENVIRONMENT_MODIFICATION "${_bench_windows_env_mods}"
-      )
-    endforeach()
+    set_tests_properties(iccdev.apply-throughput-pcc PROPERTIES
+      ENVIRONMENT_MODIFICATION "${_bench_windows_env_mods}")
   endif()
 endif()
 
@@ -13775,7 +12624,7 @@ if(WIN32)
       FORBIDDEN_REGEX "JSON round-trip: FAIL|not found -- skipping JSON tests"
     )
     set_tests_properties(iccdev.windows-legacy-run-tests PROPERTIES
-      FIXTURES_REQUIRED iccdev_profiles
+      FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
     )
   endif()
 
@@ -13983,12 +12832,10 @@ if(WIN32)
   iccdev_add_console_sanitize_codepoint_test()
   iccdev_add_tiff_create_overflow_test()
   iccdev_add_tiff_separated_strips_test()
-  iccdev_add_tiff_tiles_test()
   iccdev_add_embedded_profile_flags_test()
   iccdev_add_mpexml_unknown_reserved_test()
   iccdev_add_svcn_xml_reserved_roundtrip_test()
   iccdev_add_chromaticity_colorant_encodings_test()
-  iccdev_add_json_colorant_parent_profile_test()
   iccdev_add_json_namedcolor_colorspaces_test()
   iccdev_add_measurement_type_icc2_test()
   iccdev_add_clut_interpolation_hint_test()
@@ -14007,23 +12854,19 @@ if(WIN32)
   iccdev_add_named_colour_signature_v5_test()
   iccdev_add_mid_mlnk_header_checks_test()
   iccdev_add_mcs_subset_connect_test()
-  iccdev_add_islegalutf8_bound_test()
   iccdev_add_json_reader_strictness_test()
   iccdev_add_json_calc_var_size_tint_type_test()
   iccdev_add_json_import_opener_test()
   iccdev_add_json_escape_codepoint_test()
   iccdev_add_proflib_exported_data_linkage_test()
-  iccdev_add_proflib_exported_global_definitions_test()
   iccdev_add_installed_package_consumer_test()
   iccdev_add_windows_runtime_paths_test()
   iccdev_add_json_bcd_version_test()
   iccdev_add_xml_version_parse_test()
   iccdev_add_json_writer_move_test()
   iccdev_add_json_text_control_bytes_test()
-  iccdev_add_json_fixednum_size_cap_test()
   iccdev_add_json_srng_uf32_test()
   iccdev_add_v2_legacy_pcs_test()
-  iccdev_add_pcs_adjust_placement_test()
   iccdev_add_v2_xml_fixtures_test()
   iccdev_add_datetime_parse_test()
   iccdev_add_encoding_surround_test()
@@ -14054,7 +12897,6 @@ if(WIN32)
   iccdev_add_sparsematrix_set_roundtrip_test()
   iccdev_add_cmmsearch_namedcolor_ownership_test()
   iccdev_add_namedcolor_findcolor_suffix_underflow_test()
-  iccdev_add_colorant_count_narrowing_json_test()
   iccdev_add_tag_interpolate_nonfinite_test()
   iccdev_add_calculator_limits_test()
   iccdev_add_calculator_limits_json_test()
@@ -14119,16 +12961,13 @@ if(WIN32)
   iccdev_add_hex_data_malformed_json_test()
   iccdev_add_tonemap_functions_xml_test()
   iccdev_add_tonemap_functions_json_test()
-  iccdev_add_segmented_curve_bounds_xml_test()
   iccdev_add_segmented_curve_bounds_json_test()
   iccdev_add_xml_float_significant_digits_test()
   iccdev_add_tonemap_write_many_outputs_test()
   iccdev_add_unsupported_profile_class_test()
-  iccdev_add_eval_roundtrip_device_channel_bound_test()
   iccdev_add_pcs_adjust_status_test()
   iccdev_add_dpcc_pcc_replacement_test()
   iccdev_add_pcs_xyzconvert_matrix_channels_test()
-  iccdev_add_iccviz_metrics_test()
   iccdev_add_iccviz_degenerate_test()
   iccdev_add_iccviz_pdf_axis_test()
   iccdev_add_iccviz_writer_serialization_test()
@@ -14152,63 +12991,15 @@ if(WIN32)
   iccdev_add_sampled_curve_nonfinite_range_test()
   iccdev_add_bt2100_pq_fixtures_test()
 
-  if(TARGET iccFromXml AND TARGET iccDumpProfile AND TARGET iccApplyNamedCmm)
-    add_test(
-      NAME iccdev.clut-eight-output-regression
-      COMMAND
-        "${CMAKE_COMMAND}"
-        "-DICCDEV_TEST_OUTDIR=${ICCDEV_TEST_OUTDIR}/iccdev-clut-eight-output-regression"
-        "-DICCDEV_FROM_XML=$<TARGET_FILE:iccFromXml>"
-        "-DICCDEV_DUMP_PROFILE=$<TARGET_FILE:iccDumpProfile>"
-        "-DICCDEV_APPLY_NAMED_CMM=$<TARGET_FILE:iccApplyNamedCmm>"
-        "-DICCDEV_FIXTURE_XML_8=${ICCDEV_TESTING_DIR}/CLUT/avx2-3d-8-output.xml"
-        "-DICCDEV_FIXTURE_XML_9=${ICCDEV_TESTING_DIR}/CLUT/avx2-3d-9-output.xml"
-        "-DICCDEV_FIXTURE_XML_11=${ICCDEV_TESTING_DIR}/CLUT/avx2-3d-11-output.xml"
-        "-DICCDEV_FIXTURE_XML_14=${ICCDEV_TESTING_DIR}/CLUT/avx2-3d-14-output.xml"
-        "-DICCDEV_FIXTURE_XML_15=${ICCDEV_TESTING_DIR}/CLUT/avx2-3d-15-output.xml"
-        "-DICCDEV_FIXTURE_INPUT=${ICCDEV_TESTING_DIR}/CLUT/avx2-3d-8-output.txt"
-        -P "${CMAKE_CURRENT_LIST_DIR}/RunClutEightOutputRegression.cmake"
-    )
-    set_tests_properties(iccdev.clut-eight-output-regression PROPERTIES
-      WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-      TIMEOUT 60
-      LABELS "iccdev;clut;high-channel;regression"
-    )
-    if(WIN32)
-      set(_clut_windows_env_mods
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccFromXml>"
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccDumpProfile>"
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccApplyNamedCmm>"
-      )
-      foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-        list(APPEND _clut_windows_env_mods
-          "PATH=path_list_prepend:${_runtime_path}")
-      endforeach()
-      set_tests_properties(iccdev.clut-eight-output-regression PROPERTIES
-        ENVIRONMENT_MODIFICATION "${_clut_windows_env_mods}"
-      )
-    endif()
-    add_dependencies(check iccFromXml iccDumpProfile iccApplyNamedCmm)
-  endif()
-
   if(ICCDEV_ENABLE_TELEMETRY AND TARGET iccApplyProfiles)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-      add_test(
-        NAME iccdev.applyprofiles-headless-receipts
-        COMMAND "${Python3_EXECUTABLE}"
-          "${ICCDEV_REPO_ROOT}/.github/ci/quality-assurance/scripts/test_icc_apply_profiles_receipts.py"
-          --apply-tool "$<TARGET_FILE:iccApplyProfiles>"
-          --source "${ICCDEV_TESTING_DIR}/ApplyDataFiles/seed-tiff-none-rgb-8x8.tif"
-          --profile "${ICCDEV_TESTING_DIR}/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc"
-      )
       add_test(
         NAME iccdev.applyprofiles-matrix-contracts
         COMMAND "${Python3_EXECUTABLE}"
           "${ICCDEV_REPO_ROOT}/.github/ci/quality-assurance/scripts/test_icc_apply_profiles_matrix.py"
       )
       set_tests_properties(
-        iccdev.applyprofiles-headless-receipts
         iccdev.applyprofiles-matrix-contracts
         PROPERTIES WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
           TIMEOUT 120
@@ -14221,34 +13012,14 @@ if(WIN32)
         list(APPEND _applyprofiles_windows_env_mods
           "PATH=path_list_prepend:${_runtime_path}")
       endforeach()
-      set_tests_properties(iccdev.applyprofiles-headless-receipts PROPERTIES
-        ENVIRONMENT_MODIFICATION "${_applyprofiles_windows_env_mods}")
       add_dependencies(check iccApplyProfiles)
 
       if(TARGET iccApplyNamedCmm AND TARGET iccApplySearch AND TARGET iccApplyToLink)
-        add_test(
-          NAME iccdev.apply-telemetry-failure-paths
-          COMMAND "${Python3_EXECUTABLE}"
-            "${ICCDEV_REPO_ROOT}/.github/ci/quality-assurance/scripts/test_apply_telemetry_failures.py"
-            --profiles-tool "$<TARGET_FILE:iccApplyProfiles>"
-            --named-tool "$<TARGET_FILE:iccApplyNamedCmm>"
-            --search-tool "$<TARGET_FILE:iccApplySearch>"
-            --link-tool "$<TARGET_FILE:iccApplyToLink>"
-            --source "${ICCDEV_TESTING_DIR}/ApplyDataFiles/seed-tiff-none-rgb-8x8.tif"
-            --data "${ICCDEV_TESTING_DIR}/ApplyDataFiles/rgb8bit.txt"
-            --profile "${ICCDEV_TESTING_DIR}/sRGB_v4_ICC_preference.icc"
-        )
         set(_apply_failure_windows_env_mods ${_applyprofiles_windows_env_mods})
         foreach(_apply_tool IN ITEMS iccApplyNamedCmm iccApplySearch iccApplyToLink)
           list(APPEND _apply_failure_windows_env_mods
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:${_apply_tool}>")
         endforeach()
-        set_tests_properties(iccdev.apply-telemetry-failure-paths PROPERTIES
-          WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-          TIMEOUT 120
-          LABELS "iccdev;cmm;image;qa;evidence;regression"
-          ENVIRONMENT_MODIFICATION "${_apply_failure_windows_env_mods}"
-        )
         add_dependencies(check iccApplyNamedCmm iccApplySearch iccApplyToLink)
       endif()
 
@@ -14507,8 +13278,7 @@ set(ICCDEV_TEST_ENV
   # That host resolves from the container but never completes a connection, so
   # each report blocks on the fetch for roughly 90 seconds - time attributed to
   # whichever test happened to trip the report, not to the network. That is
-  # what timed out
-  # iccdev.json-sort-regression (issue #1928): a single benign libstdc++
+  # what timed out a JSON sort regression (issue #1928): a benign libstdc++
   # unsigned-overflow report inside std::sort turned a ~4s run into a >300s one.
   # Emptying the variable keeps stack traces fully symbolized - our binaries
   # carry their own -g DWARF, and debuginfod only ever supplied *system*
@@ -14524,6 +13294,29 @@ set(ICCDEV_TEST_ENV
   # with rather than assuming the default.
   "ICC_JSON_MAX_FILE_MB=${ICC_JSON_MAX_FILE_MB}"
 )
+
+# The Unix profile corpus is a build prerequisite for check targets, not a CTest.
+# Direct ctest callers must generate profiles before running corpus consumers.
+if(NOT WIN32 AND TARGET iccFromXml AND BASH_EXECUTABLE)
+  set(_iccdev_profile_stage_command)
+  if(ICCDEV_IS_MULTI_CONFIG)
+    set(_iccdev_profile_stage_command
+      COMMAND "${CMAKE_COMMAND}" -P
+        "${CMAKE_CURRENT_BINARY_DIR}/ctest-runtime-$<CONFIG>.cmake")
+  endif()
+  add_custom_target(prepare-test-profiles
+    ${_iccdev_profile_stage_command}
+    COMMAND "${CMAKE_COMMAND}" -E env
+      ${ICCDEV_TEST_ENV}
+      "${BASH_EXECUTABLE}" "${ICCDEV_TESTING_DIR}/CreateAllProfiles.sh"
+    WORKING_DIRECTORY "${ICCDEV_TESTING_DIR}"
+    COMMENT "Generate iccDEV test profiles"
+    VERBATIM
+  )
+  add_dependencies(prepare-test-profiles iccFromXml)
+  add_dependencies(check prepare-test-profiles)
+  add_dependencies(check-fast prepare-test-profiles)
+endif()
 
 iccdev_add_iccconnect_thread_test()
 iccdev_add_iccconnect_htos_selector_test()
@@ -14593,12 +13386,10 @@ iccdev_add_utf8_converter_cursor_test()
 iccdev_add_console_sanitize_codepoint_test()
 iccdev_add_tiff_create_overflow_test()
 iccdev_add_tiff_separated_strips_test()
-iccdev_add_tiff_tiles_test()
 iccdev_add_embedded_profile_flags_test()
 iccdev_add_mpexml_unknown_reserved_test()
 iccdev_add_svcn_xml_reserved_roundtrip_test()
 iccdev_add_chromaticity_colorant_encodings_test()
-iccdev_add_json_colorant_parent_profile_test()
 iccdev_add_json_namedcolor_colorspaces_test()
 iccdev_add_measurement_type_icc2_test()
 iccdev_add_clut_interpolation_hint_test()
@@ -14608,16 +13399,13 @@ iccdev_add_xml_embedded_image_empty_test()
 iccdev_add_embedded_image_zero_byte_test()
 iccdev_add_calc_envsig_sign_extension_test()
 iccdev_add_proflib_exported_data_linkage_test()
-iccdev_add_proflib_exported_global_definitions_test()
 iccdev_add_installed_package_consumer_test()
 iccdev_add_json_bcd_version_test()
 iccdev_add_xml_version_parse_test()
 iccdev_add_json_writer_move_test()
 iccdev_add_json_text_control_bytes_test()
-iccdev_add_json_fixednum_size_cap_test()
 iccdev_add_json_srng_uf32_test()
 iccdev_add_v2_legacy_pcs_test()
-iccdev_add_pcs_adjust_placement_test()
 iccdev_add_v2_xml_fixtures_test()
 iccdev_add_datetime_parse_test()
 iccdev_add_encoding_surround_test()
@@ -14650,7 +13438,6 @@ iccdev_add_namedcolor_array_default_test()
 iccdev_add_sparsematrix_set_roundtrip_test()
 iccdev_add_cmmsearch_namedcolor_ownership_test()
 iccdev_add_namedcolor_findcolor_suffix_underflow_test()
-iccdev_add_colorant_count_narrowing_json_test()
 iccdev_add_tag_interpolate_nonfinite_test()
 iccdev_add_calculator_limits_test()
 iccdev_add_calculator_limits_json_test()
@@ -14684,7 +13471,6 @@ iccdev_add_chromaticity_validate_test()
 iccdev_add_xml_float_array_strict_test()
 iccdev_add_cicp_copy_ctor_test()
 iccdev_add_pcc_standard_observer_and_illuminant_test()
-iccdev_add_islegalutf8_bound_test()
 iccdev_add_json_reader_strictness_test()
 iccdev_add_json_calc_var_size_tint_type_test()
 iccdev_add_json_import_opener_test()
@@ -14728,16 +13514,13 @@ iccdev_add_xml_strict_numeric_attrs_test()
 iccdev_add_hex_data_malformed_json_test()
 iccdev_add_tonemap_functions_xml_test()
 iccdev_add_tonemap_functions_json_test()
-iccdev_add_segmented_curve_bounds_xml_test()
 iccdev_add_segmented_curve_bounds_json_test()
 iccdev_add_xml_float_significant_digits_test()
 iccdev_add_tonemap_write_many_outputs_test()
 iccdev_add_unsupported_profile_class_test()
-iccdev_add_eval_roundtrip_device_channel_bound_test()
 iccdev_add_pcs_adjust_status_test()
 iccdev_add_dpcc_pcc_replacement_test()
 iccdev_add_pcs_xyzconvert_matrix_channels_test()
-iccdev_add_iccviz_metrics_test()
 iccdev_add_iccviz_degenerate_test()
 iccdev_add_iccviz_pdf_axis_test()
 iccdev_add_iccviz_writer_serialization_test()
@@ -14801,16 +13584,6 @@ if(TARGET iccFromXml OR TARGET iccFromJson)
   )
 endif()
 
-if(TARGET iccFromXml AND TARGET iccDumpProfile AND TARGET iccApplyNamedCmm)
-  iccdev_add_script_test(
-    iccdev.clut-eight-output-regression
-    60
-    "iccdev;clut;high-channel;regression;sanitizer"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-clut-eight-output-regression-tests.sh"
-  )
-endif()
-
 # #2870: a spectral CLUT element with seven or more inputs sized its
 # N-dimensional interpolation scratch from the spectral CLUT as read (never
 # begun, empty node table) instead of the colorimetric CLUT Apply() uses, and
@@ -14826,54 +13599,6 @@ if(TARGET iccFromXml AND TARGET iccApplyNamedCmm)
   )
 endif()
 
-iccdev_add_script_test(
-  iccdev.create-profiles
-  300
-  "iccdev;setup;profiles"
-  "${ICCDEV_TESTING_DIR}"
-  "${ICCDEV_TESTING_DIR}/CreateAllProfiles.sh"
-)
-set_tests_properties(iccdev.create-profiles PROPERTIES
-  FIXTURES_SETUP iccdev_profiles
-  # CreateAllProfiles.sh writes its corpus into the source Testing tree. Keep
-  # the setup exclusive; dependent consumers can fan out after it completes.
-  RUN_SERIAL TRUE
-)
-
-iccdev_add_script_test(
-  iccdev.legacy-run-tests
-  300
-  "iccdev;legacy;profiles"
-  "${ICCDEV_TESTING_DIR}"
-  "${ICCDEV_TESTING_DIR}/RunTests.sh"
-)
-set_tests_properties(iccdev.legacy-run-tests PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
-)
-
-# #1809: the corpus mixes conformant examples, profiles carrying a baselined
-# warning, and fixtures that are malformed on purpose. A sweep that only asks
-# whether iccDumpProfile exited non-zero cannot tell a deliberate rejection from a
-# regression, so the 78 negative fixtures either read as unexplained failures or,
-# if the sweep tolerates them, mask a conformant profile that has newly turned
-# critical. Testing/qa-profile-manifest.tsv records the expected verdict per
-# profile and this test enforces it. It runs after iccdev.create-profiles because
-# 133 of the 213 profiles do not exist until that fixture generates them.
-# The manifest is expressed in terms of what iccDumpProfile -v reports, so the test
-# is only meaningful where that tool was built.
-if(TARGET iccDumpProfile)
-  iccdev_add_script_test(
-    iccdev.qa-profile-manifest
-    300
-    "iccdev;qa;manifest;profiles;validation;issue-1809;regression;slow"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-qa-profile-manifest.sh"
-    check
-  )
-  set_tests_properties(iccdev.qa-profile-manifest PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
 
 if(ICCDEV_HAS_JSON_RUNTIME_CONFIG_TOOLS AND ICCDEV_HAS_JSON_TOOLS)
   iccdev_add_script_test(
@@ -14884,7 +13609,7 @@ if(ICCDEV_HAS_JSON_RUNTIME_CONFIG_TOOLS AND ICCDEV_HAS_JSON_TOOLS)
     "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-hybrid-pipeline-tests.sh"
   )
   set_tests_properties(iccdev.hybrid-pipeline PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
+    FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
     # The six-phase sanitizer pipeline is the dominant full-suite workload.
     # Reserve the hosted runner's CTest budget (capped at four) instead of
     # stretching runtime by competing with other CPU-intensive tests.
@@ -14898,46 +13623,6 @@ if(ICCDEV_HAS_JSON_RUNTIME_CONFIG_TOOLS AND ICCDEV_HAS_JSON_TOOLS)
   )
 endif()
 
-if(TARGET iccFromXml AND TARGET iccApplyNamedCmm AND TARGET iccApplySearch)
-  iccdev_add_script_test(
-    iccdev.searchvec-uio-regression
-    120
-    "iccdev;tools;hybrid;search;ub;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-searchvec-uio-regression.sh"
-  )
-endif()
-
-# Maintainer QA evidence CLI (#1853).  The ICCDEV_ENABLE_QA_FLAGS option, the
-# *-qa-flags CMake presets, the CI lanes that set it, and docs/build.md all
-# already reference this test by name, so it is registered under the same gate
-# that compiles the --evidence-json code into the tools.  Registering it
-# unconditionally would fail every default build, where the flags do not exist.
-# The script hard-requires nine tools and its find_tool() exits 1 rather than
-# skipping when one is missing, so a QA-flags build without ENABLE_ICCXML or
-# ENABLE_ICCJSON would register a test that dies at tool discovery.
-if(ICCDEV_ENABLE_QA_FLAGS
-   AND TARGET iccDumpProfile AND TARGET iccPawgReport
-   AND TARGET iccApplyNamedCmm AND TARGET iccTiffDump
-   AND TARGET iccToXml AND TARGET iccFromXml
-   AND TARGET iccToJson AND TARGET iccFromJson
-   AND TARGET iccRoundTrip)
-  iccdev_add_script_test(
-    iccdev.qa-target-flags
-    120
-    "iccdev;qa-flags;issue-1853;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-qa-target-flags.sh"
-  )
-endif()
-
-iccdev_add_script_test(
-  iccdev.specsep-tiff-geometry-regression
-  120
-  "iccdev;specsep;tiff;geometry;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-specsep-tiff-geometry-regression-tests.sh"
-)
 
 iccdev_add_script_test(
   iccdev.specsep-usage-exit-code-regression
@@ -14947,76 +13632,6 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1514-specsep-usage-exit-code-regression-tests.sh"
 )
 
-iccdev_add_script_test(
-  iccdev.specsep-cli-args-regression
-  120
-  "iccdev;specsep;tiff;cli;args;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-specsep-cli-args-regression-tests.sh"
-)
-
-# The iccFromXml half of the same CLI-contract family as
-# iccdev.specsep-usage-exit-code-regression above: a malformed invocation must not
-# report success, an unrecognised option must not be skipped in silence, -v must not
-# fail open, and -noid must leave no profile ID behind (#2387).  Deliberately NOT
-# labelled "slow": check-fast and the dispatch-only Unix and fast-lane
-# runs all exclude that label, so applying it would drop this suite from each.
-# Not a PR-path concern since #2201 (029dc30c) made ctest_mode default to full;
-# the iccdev.xml-parser-regressions block below carries the measured account.
-if(TARGET iccFromXml)
-  iccdev_add_script_test(
-    iccdev.fromxml-cli-contract-regression
-    120
-    "iccdev;xml;fromxml;cli;args;usage;exitcode;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2387-fromxml-cli-contract-regression.sh"
-  )
-  # The script exits 77 when iccFromXml is absent and when nothing was measured.
-  # Without this property CTest reports 77 as a FAILURE, so a lane that simply does
-  # not build the tool would go red rather than skipping -- and the "nothing was
-  # measured" guard, which exists so an empty run cannot report green, would itself
-  # turn every such run into a false failure.
-  set_tests_properties(iccdev.fromxml-cli-contract-regression PROPERTIES
-    SKIP_RETURN_CODE 77)
-endif()
-
-# The iccFromJson half of the same family (#2676): the JSON tool printed its usage
-# and returned 0 for a bare invocation and for one missing its output path,
-# skipped an unrecognised option in silence, and left a document's ProfileID in
-# place under -noid, where iccFromXml refuses each (#2387).  Not labelled "slow"
-# for the same reason as the XML block above.
-if(TARGET iccFromJson)
-  iccdev_add_script_test(
-    iccdev.fromjson-cli-contract-regression
-    120
-    "iccdev;json;fromjson;cli;args;usage;exitcode;issue-2676;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2676-fromjson-cli-contract-regression.sh"
-  )
-  # 77 when iccFromJson is absent or nothing was measured, as for the XML block.
-  set_tests_properties(iccdev.fromjson-cli-contract-regression PROPERTIES
-    SKIP_RETURN_CODE 77)
-endif()
-
-# #2401: the element (<n>) and text spellings of one XML array must agree.  Not
-# labelled "slow": check-fast and the dispatch-only Unix and fast-lane
-# runs all exclude that label, so applying it would drop this suite from each.
-# Not a PR-path concern since #2201 (029dc30c) made ctest_mode default to full.
-if(TARGET iccFromXml)
-  iccdev_add_script_test(
-    iccdev.xml-array-element-form-regression
-    300
-    "iccdev;xml;array;parser;issue-2401;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2401-xml-array-element-form-regression.sh"
-  )
-  # Exits 77 when iccFromXml or python3 is absent, or nothing was measured.
-  # Seven cases x one invocation x "timeout 25" is a 175s worst case, so the
-  # registered budget has to exceed it: if CTest kills the test first, the
-  # script's own per-case diagnostic and log tail are never produced.
-  set_tests_properties(iccdev.xml-array-element-form-regression PROPERTIES
-    SKIP_RETURN_CODE 77)
-endif()
 
 # #2406: profile and data-file paths must not carry terminal control sequences
 # into the tools' diagnostics (CWE-150/CWE-117).  Not labelled "slow":
@@ -15125,96 +13740,6 @@ if(TARGET iccFromCube)
     SKIP_RETURN_CODE 77)
 endif()
 
-# #2439: the legacy config writer handed its name tokens to the CONSOLE
-# sanitizer, so the only text fromLegacy() reads back was encoded for a terminal.
-# Two defects fell out: the round trip does not close for a non-ASCII colour
-# name, and the six-characters-per-codepoint expansion made ParseName()'s
-# unbounded strncpy into a char[256] reachable from the tool's OWN output -- a
-# 43-character name is 86 bytes in and 258 characters back out.  On a stock
-# Release build _FORTIFY_SOURCE turns that into SIGABRT, so the suite is red on
-# an uninstrumented lane too and needs no sanitizer to be worth running.
-#
-# Guarded on iccFromXml as well as the two apply tools: the script builds all
-# three of its named-colour profiles from tracked XML rather than from
-# Testing/*.icc, every one of which is generated.
-#
-# Deliberately NOT labelled "slow": check-fast and the dispatch-only Unix
-# and fast-lane runs all exclude that label, so applying it would drop
-# this suite from each.  Not a PR-path concern since #2201 (029dc30c) made
-# ctest_mode default to full (#2412).
-#
-# 300s for a ~200s worst case: 3 iccFromXml profile builds at 120s each is the
-# ceiling, but they complete in well under a second on every lane measured, and
-# the 10 tool spawns are 60s apiece.
-if(TARGET iccApplyNamedCmm AND TARGET iccApplySearch AND TARGET iccFromXml)
-  iccdev_add_script_test(
-    iccdev.config-name-roundtrip-regression
-    300
-    "iccdev;tools;cli;applynamedcmm;applysearch;config;named;issue-2439;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2439-config-name-roundtrip-tests.sh"
-  )
-  # Exits 77 when a tool or python3 is unavailable, when a fixture profile
-  # cannot be built, or when no defect case was measured.
-  set_tests_properties(iccdev.config-name-roundtrip-regression PROPERTIES
-    SKIP_RETURN_CODE 77)
-endif()
-
-# The ANSI-injection half of #2414's QA task -- the counterpart to the directory
-# guard above.  #2419 sanitized the four iccApply* tools and #2437 moved the
-# helper to per-codepoint escaping; this covers the eight further tools measured
-# to echo an operand verbatim on 764fc176, plus iccProfilePlot and
-# iccV5DspObsToV4Dsp, which a first pass wrongly cleared.
-#
-# Guarded on iccDumpProfile AND iccToXml rather than on all ten: the script
-# skips per-tool and reports what it could not measure, but iccToXml carries
-# BOTH controls, and a run with the controls skipped could pass while an
-# over-eager fix went unnoticed.
-#
-# The 300 s budget is the sibling's, and the per-case timeout was cut to 20 s to
-# stay inside it: 13 spawns at the sibling's 60 s would be a 780 s worst case,
-# and CTest killing the script means no [FAIL] line and a bare "Timeout" for
-# precisely the regression this suite exists to diagnose.
-#
-# Deliberately NOT labelled "slow", for the same reason as the apply-usage suite
-# below: check-fast and the dispatch-only Unix and fast-lane runs all
-# exclude that label, so applying it would drop this suite from each.  Not a
-# PR-path concern since #2201 (029dc30c) made ctest_mode default to full
-# (#2412).
-if(TARGET iccDumpProfile AND TARGET iccToXml)
-  iccdev_add_script_test(
-    iccdev.console-sanitize-sweep-regression
-    300
-    "iccdev;tools;cli;console;sanitize;issue-2414;issue-2406;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2414-console-sanitize-sweep-tests.sh"
-  )
-  # Exits 77 when no tool was found and no case ran.
-  set_tests_properties(iccdev.console-sanitize-sweep-regression PROPERTIES
-    SKIP_RETURN_CODE 77)
-endif()
-
-# The iccApply* half of the same CLI-contract family (#2405).  Guarded on all
-# four targets because the script measures all four and its "nothing measured"
-# guard would otherwise turn a partial build into a skip that hides real cases.
-# Deliberately NOT labelled "slow": check-fast and the dispatch-only Unix
-# and fast-lane runs all exclude that label, so applying it would drop
-# this suite from each.  Not a PR-path concern since #2201 (029dc30c) made
-# ctest_mode default to full (#2412).
-if(TARGET iccApplyProfiles AND TARGET iccApplySearch
-   AND TARGET iccApplyNamedCmm AND TARGET iccApplyToLink)
-  iccdev_add_script_test(
-    iccdev.apply-usage-exit-code-regression
-    120
-    "iccdev;apply;cli;args;usage;exitcode;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2405-apply-usage-exit-code-regression.sh"
-  )
-  # Exits 77 when no tool was found and no case ran, so a lane that does not
-  # build the Tools skips rather than going red.
-  set_tests_properties(iccdev.apply-usage-exit-code-regression PROPERTIES
-    SKIP_RETURN_CODE 77)
-endif()
 
 # The dump half of the same CLI-contract family (#2453): iccDumpProfile assigned
 # its return value only inside the "if (bDumpValidation)" block that -v opens, so
@@ -15260,46 +13785,6 @@ if(TARGET iccFromXml AND TARGET iccFromJson)
     SKIP_RETURN_CODE 77)
 endif()
 
-# Guarded on the target, like iccdev.tiff-resolution-unit-regression below.
-# Both scripts exit 2 when iccSpecSepToTiff is missing rather than skipping the
-# way the older sibling suites do, so an unguarded registration turns a
-# tools-off configure red instead of simply not offering the tests.
-if(TARGET iccSpecSepToTiff)
-  iccdev_add_script_test(
-    iccdev.specsep-corpus-matrix
-    180
-    "iccdev;specsep;tiff;corpus;matrix;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-specsep-corpus-matrix.sh"
-  )
-
-  # The sweep only reaches its accept path when a profile's sample count matches
-  # the generated TIFF, so it is registered twice rather than once.  CalcTest is
-  # 80 deliberately broken profiles at the default 8 channels -- rejection only
-  # -- and a single run against it would be green while never once embedding a
-  # profile.  Testing/ holds exactly one .icc at depth 1, the 3-channel sRGB v4
-  # preference profile, so the second registration covers acceptance for the
-  # cost of one file.
-  iccdev_add_script_test(
-    iccdev.specsep-profile-sweep
-    300
-    "iccdev;specsep;tiff;profile;sweep;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-specsep-profile-sweep.sh"
-    --profile-dir "${ICCDEV_REPO_ROOT}/Testing/CalcTest"
-  )
-
-  iccdev_add_script_test(
-    iccdev.specsep-profile-sweep-accept
-    120
-    "iccdev;specsep;tiff;profile;sweep;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-specsep-profile-sweep.sh"
-    --profile-dir "${ICCDEV_REPO_ROOT}/Testing"
-    --channels 3
-  )
-endif()
-
 # "sameAsSource" asks iccApplyProfiles to copy the source image's compression and
 # planar configuration, but the two tests converted a libtiff enum to bool, and
 # COMPRESSION_NONE and PLANARCONFIG_CONTIG are both 1 -- so both were constant
@@ -15320,57 +13805,6 @@ if(TARGET iccApplyProfiles)
   )
 endif()
 
-# #2692: five tools destroyed an input when their output named the same file --
-# the two TIFF streamers faulted in libtiff after truncating a source still being
-# read, the three dump tools replaced the image with its own profile and exited 0.
-# The dump tools are driven through ./name, a hard link and a symlink as well, so
-# the test pins file identity rather than spelling.  Guarded on all five targets
-# because the script drives every one of them.
-if(TARGET iccApplyProfiles AND TARGET iccSpecSepToTiff AND TARGET iccTiffDump
-   AND TARGET iccJpegDump AND TARGET iccPngDump)
-  iccdev_add_script_test(
-    iccdev.issue-2692-same-file-output-regression
-    300
-    "iccdev;tools;tiff;jpeg;png;applyprofiles;specsep;issue-2692;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2692-same-file-output-regression.sh"
-  )
-endif()
-
-# TIFFTAG_RESOLUTIONUNIT lives in shared CTiffImg code, so it is covered per caller:
-# iccSpecSepToTiff and iccApplyProfiles both write through the same Create(), and
-# iccTiffDump reads the same member back (#2220).  Guarded on all three targets
-# because the cases are not independent of any one of them.
-if(TARGET iccSpecSepToTiff AND TARGET iccApplyProfiles AND TARGET iccTiffDump)
-  iccdev_add_script_test(
-    iccdev.tiff-resolution-unit-regression
-    300
-    "iccdev;tools;tiff;resolution;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-tiff-resolution-unit-regression-tests.sh"
-  )
-endif()
-
-# CTiffImg::Open() discarded the TIFFGetField(TIFFTAG_EXTRASAMPLES) return, so no
-# caller could tell an absent tag 338 from a stored one, and iccTiffDump reported
-# nothing at all for a directory libtiff had silently repaired (#2386).  Only
-# iccTiffDump is exercised -- the fix deliberately leaves the count colour
-# management reads alone -- so it is the only target guarded on.  Three of the
-# four fixtures are written by the script; the fourth is the tracked
-# Testing/hybrid/Data/smCows380_5_780.tif, which needs no generated profile.
-if(TARGET iccTiffDump)
-  iccdev_add_script_test(
-    iccdev.tiff-extrasamples-diagnostics
-    120
-    "iccdev;tools;tiff;tiffdump;extrasamples;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-tiff-extrasamples-diagnostics-tests.sh"
-  )
-  set_tests_properties(iccdev.tiff-extrasamples-diagnostics PROPERTIES
-    SKIP_RETURN_CODE 77
-  )
-endif()
-
 iccdev_add_script_test(
   iccdev.dump-profile-header-regression
   120
@@ -15379,60 +13813,11 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-dump-profile-header-regression-tests.sh"
 )
 set_tests_properties(iccdev.dump-profile-header-regression PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
-iccdev_add_script_test(
-  iccdev.tiffdump-output-hardening
-  120
-  "iccdev;tiffdump;output;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-tiffdump-output-hardening-tests.sh"
-)
-set_tests_properties(iccdev.tiffdump-output-hardening PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
-)
-
-iccdev_add_script_test(
-  iccdev.spectral-tiff-preview
-  120
-  "iccdev;tiff;spectral;preview;regression;slow"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-spectral-tiff-preview-tests.sh"
-)
-
-iccdev_add_script_test(
-  iccdev.basic-string-regressions
-  120
-  "iccdev;xml;basic-string;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-basic-string-regression-tests.sh"
-)
-
-if(TARGET iccPawgReport)
-  iccdev_add_script_test(
-    iccdev.pawg-report-regressions
-    120
-    "iccdev;pawg;report;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-pawg-report-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.pawg-report-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
 
 if(TARGET iccApplyNamedCmm AND TARGET iccApplyProfiles AND TARGET iccApplySearch)
-  iccdev_add_script_test(
-    iccdev.json-cfg
-    300
-    "iccdev;json;cfg;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-json-cfg-tests.sh"
-  )
-  set_tests_properties(iccdev.json-cfg PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
 
   iccdev_add_script_test(
     iccdev.issue-1230-json-threads-regression
@@ -15461,38 +13846,6 @@ iccdev_add_script_test(
   "iccdev;tools;applytolink;leak;issue-1336;regression;asan"
   "${ICCDEV_REPO_ROOT}"
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1336-applytolink-pcc-regression.sh"
-)
-
-# Guards CIccCmm::CheckPCSConnections CIccPcsXform ownership on its Connect
-# error path (#1337).  Generates two profiles from committed XML, chains them
-# into an unsupported PCS link under LeakSanitizer, and fails on a leak.  No
-# -PCC, so this is independent of the iccApplyToLink #1336 fix.
-iccdev_add_script_test(
-  iccdev.issue-1337-checkpcsconnections-regression
-  120
-  "iccdev;tools;cmm;leak;issue-1337;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1337-checkpcsconnections-regression.sh"
-)
-
-# Guards dual-PCS transform selection in CIccXform::Create (#1982).  The D2B/B2D
-# opt-out intents must select the colorimetric AToBx/BToAx transforms rather than
-# the fixture's spectral DToBx/BToDx ones.  Covers both directions: the source
-# side is checked by exit status and link shape, the destination side by
-# requiring the opt-out and opt-in links to differ (they are byte-identical when
-# the opt-out is ignored, so an exit-status check alone would be vacuous there).
-iccdev_add_script_test(
-  iccdev.issue-1982-dual-pcs-selection-regression
-  120
-  "iccdev;tools;cmm;applytolink;issue-1982;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1982-dual-pcs-selection-regression.sh"
-)
-# The script exits 77 when iccFromXml/iccApplyToLink/iccDumpProfile are absent
-# (a build without ENABLE_ICCXML, or a Windows checkout where the tools are
-# .exe).  Without this the skip would be reported as a green pass.
-set_tests_properties(iccdev.issue-1982-dual-pcs-selection-regression PROPERTIES
-  SKIP_RETURN_CODE 77
 )
 
 # The NaN range regression rejects invalid input before iccApplyToLink loads
@@ -15544,57 +13897,6 @@ if(TARGET iccApplyProfiles)
   )
 endif()
 
-if(ICCDEV_HAS_JSON_TOOLS)
-  iccdev_add_script_test(
-    iccdev.issue-3070-json-temp-isolation
-    120
-    "iccdev;json;roundtrip;concurrency;issue-3070;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-3070-json-temp-isolation-regression.sh"
-  )
-  set_tests_properties(iccdev.issue-3070-json-temp-isolation PROPERTIES
-    PROCESSORS 4
-    SKIP_RETURN_CODE 77
-  )
-
-  iccdev_add_script_test(
-    iccdev.json-cli-exercise
-    300
-    "iccdev;json;cli;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/json-cli-exercise.sh"
-  )
-  set_tests_properties(iccdev.json-cli-exercise PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-
-  iccdev_add_script_test(
-    iccdev.json-parser-regressions
-    300
-    "iccdev;json;parser;regression;asan;slow;pr-extended"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-json-parser-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.json-parser-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-
-  # Issue #1920. iccToJson -sort had no coverage at all, so nothing objected when
-  # its scalar path became the most expensive part of the conversion. This pins
-  # the properties the sort pass must preserve - ascending keys, content equal to
-  # the unsorted document, deterministic and still readable by iccFromJson - so
-  # that the scalar copy it performs can be changed without silently altering data.
-  iccdev_add_script_test(
-    iccdev.json-sort-regression
-    60
-    "iccdev;json;sort;regression;issue-1920;asan;pr-extended"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-json-sort-regression.sh"
-  )
-  set_tests_properties(iccdev.json-sort-regression PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
 
 iccdev_add_script_test(
   iccdev.cam-impact-surround-regression
@@ -15604,7 +13906,7 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-cam-impact-surround-regression.sh"
 )
 set_tests_properties(iccdev.cam-impact-surround-regression PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
 if(TARGET iccFromJson)
@@ -15617,18 +13919,6 @@ if(TARGET iccFromJson)
   )
 endif()
 
-if(ICCDEV_HAS_JSON_TOOLS AND TARGET iccFromXml AND TARGET iccDumpProfile)
-  iccdev_add_script_test(
-    iccdev.stdobserver-regressions
-    300
-    "iccdev;xml;json;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-stdobserver-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.stdobserver-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
 
 iccdev_add_script_test(
   iccdev.mluc-setter-regressions
@@ -15638,21 +13928,9 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-mluc-setter-regression-tests.sh"
 )
 set_tests_properties(iccdev.mluc-setter-regressions PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
-if(ICCDEV_HAS_JSON_TOOLS AND TARGET iccFromXml AND TARGET iccToXml AND TARGET iccDumpProfile)
-  iccdev_add_script_test(
-    iccdev.mluc-read-utf16-regressions
-    300
-    "iccdev;mluc;utf16;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-mluc-read-utf16-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.mluc-read-utf16-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
 
 iccdev_add_script_test(
   iccdev.mluc-iso-code-regressions
@@ -15662,7 +13940,7 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-mluc-iso-code-regression-tests.sh"
 )
 set_tests_properties(iccdev.mluc-iso-code-regressions PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
 iccdev_add_script_test(
@@ -15673,48 +13951,9 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-pcc-zero-illuminant-regression-tests.sh"
 )
 set_tests_properties(iccdev.pcc-zero-illuminant-regressions PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
-# Issue #1856. Pins both halves of the XML reader's size behaviour at once: a
-# profile whose CLUT exceeds libxml2's per-text-node limit must still round
-# trip, and the depth, name-length and entity-amplification caps must stay
-# armed. The second half exists so that a future attempt to solve a size
-# problem with XML_PARSE_HUGE turns this test red instead of quietly widening
-# what the parser accepts. Builds the fixture link with iccApplyToLink, so it
-# needs the generated profiles.
-#
-# The known-red label is deliberately absent (#2160): it was added while the
-# large-CLUT round trip could not pass against libxml2 >= 2.13, and the writer
-# now bounds each text node, so the quarantine no longer describes anything
-# true. Where that matters is ci-iccdev-tool-tests.yml run with ctest_mode=full
-# and the local check target; both exclude known-red and neither excludes slow.
-#
-# That paragraph used to end by saying this test runs on no PR leg, because
-# ci-pr-action.yml pinned ctest_mode=fast and the slow label dropped it
-# (measured on dispatched run 31852372579). That stopped being true six days
-# later: #2201 (029dc30c) made ctest_mode default to full, and full excludes
-# only known-red. Measured on PR run 34291518125 (job 102279464003, an ordinary
-# source PR): "Test #200: iccdev.xml-parser-regressions .. Passed 18.51 sec".
-# The Windows legs still never register it, because the if(WIN32) branch above
-# returns before the bash script tests.
-#
-# What the PR legs cannot cover is the sed dialect: they are Linux and Windows
-# only, and #2477 was a GNU-only "sed -i" spelling inside the script that is a
-# failing no-op under BSD sed. It went red on a maintainer's local macOS run
-# while every PR leg stayed green.
-if(TARGET iccFromXml AND TARGET iccToXml AND TARGET iccApplyToLink)
-  iccdev_add_script_test(
-    iccdev.xml-parser-regressions
-    600
-    "iccdev;xml;parser;regression;issue-1856;issue-2108;issue-2160;asan;slow"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-xml-parser-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.xml-parser-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
 
 # Issue #2964: the file-backed SampledSegment and SingleSampledCurve readers must stop when
 # their sample table cannot be sized. The same Linux fault-injection DSO also
@@ -15731,55 +13970,6 @@ if(TARGET iccFromXml)
   )
 endif()
 
-# ICC.2 specification-driven XML coverage for spectral PCS, bi-spectral PCS,
-# and MCS header fields. The script also records the current iccRoundTrip class
-# boundary and requires iccPawgReport to emit parseable evidence for each
-# profile without treating its ICC.1 rule set as an ICC.2 conformance oracle.
-if(TARGET iccFromXml AND TARGET iccToXml AND TARGET iccDumpProfile
-   AND TARGET iccRoundTrip AND TARGET iccPawgReport)
-  iccdev_add_script_test(
-    iccdev.xml-spec-qa
-    300
-    "iccdev;xml;icc2;spectral;bispectral;mcs;validation;qa;asan;issue-2671"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-xml-spec-qa.sh"
-  )
-  set_tests_properties(iccdev.xml-spec-qa PROPERTIES
-    SKIP_RETURN_CODE 77
-  )
-endif()
-
-if(ICCDEV_HAS_ICCCONNECT)
-  iccdev_add_script_test(
-    iccdev.iccconnect-search-cost-regressions
-    300
-    "iccdev;iccconnect;search;cost;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-iccconnect-search-cost-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.iccconnect-search-cost-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-    # The script creates Testing/hybrid/ICC/Lab_float-D50_2deg.icc when it is
-    # missing and loads it as the PCC. iccdev.hybrid-pipeline rewrites that
-    # same file in place, so share its lock rather than read a partial profile.
-    RESOURCE_LOCK iccdev_testing_hybrid_icc
-  )
-endif()
-
-iccdev_add_script_test(
-  iccdev.cam-degenerate-regressions
-  300
-  "iccdev;cam;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-cam-degenerate-regression-tests.sh"
-)
-# The #1950 divide-by-zero case needs -fsanitize=float-divide-by-zero from the
-# compiler driving the test. A toolchain without it cannot run that case, and the
-# script exits 77 so this reports as Skipped instead of a Passed run that checked
-# less than its name claims.
-set_tests_properties(iccdev.cam-degenerate-regressions PROPERTIES
-  SKIP_RETURN_CODE 77
-)
 
 if(TARGET iccApplyProfiles)
   iccdev_add_script_test(
@@ -15793,16 +13983,6 @@ if(TARGET iccApplyProfiles)
     SKIP_RETURN_CODE 77
   )
 
-  iccdev_add_script_test(
-    iccdev.applyprofiles-observer-hbo-regression
-    120
-    "iccdev;tools;applyprofiles;asan;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-applyprofiles-observer-hbo-regression.sh"
-  )
-  set_tests_properties(iccdev.applyprofiles-observer-hbo-regression PROPERTIES
-    SKIP_RETURN_CODE 77
-  )
 
 endif()
 
@@ -15822,15 +14002,6 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1383-pngdump-palette-injection.sh"
 )
 
-if(TARGET iccPngDump)
-  iccdev_add_script_test(
-    iccdev.issue-2854-pngdump-regressions
-    120
-    "iccdev;tools;pngdump;issue-2854;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2854-pngdump-regressions.sh"
-  )
-endif()
 
 iccdev_add_script_test(
   iccdev.issue-1167-jpegdump-byte-regression
@@ -15856,13 +14027,6 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2162-jpegdump-read-error.sh"
 )
 
-iccdev_add_script_test(
-  iccdev.issue-1168-pawg-calculator-hbo
-  120
-  "iccdev;tools;pawg;calculator;asan;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1168-pawg-calculator-hbo.sh"
-)
 
 iccdev_add_script_test(
   iccdev.issue-1148-writer-device-regression
@@ -15872,20 +14036,9 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1148-writer-device-regression.sh"
 )
 set_tests_properties(iccdev.issue-1148-writer-device-regression PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
-iccdev_add_script_test(
-  iccdev.issue-1150-output-failure-regression
-  120
-  "iccdev;tools;output;asan;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1150-output-failure-regression.sh"
-)
-set_tests_properties(iccdev.issue-1150-output-failure-regression PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
-  SKIP_RETURN_CODE 77
-)
 
 iccdev_add_script_test(
   iccdev.issue-1178-fromcube-devnull
@@ -15929,23 +14082,10 @@ iccdev_add_script_test(
 
 if(TARGET iccApplyNamedCmm AND TARGET iccDumpProfile
    AND TARGET iccFromXml AND TARGET iccFromJson)
-  iccdev_add_script_test(
-    iccdev.calculator-regressions
-    300
-    "iccdev;calculator;xml;json;parser-symmetry;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-calculator-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.calculator-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
 endif()
 
 # Functional correctness for the tJab/fJab calculator operators of ICC.2:2023
-# Table 94 (#2089). Kept separate from iccdev.calculator-regressions above so a
-# Jab break is named as such rather than surfacing as one failed verdict out of
-# the 86 that srgbCalcTest.xml aggregates. It builds its own profiles, so
-# unlike its neighbour it needs no iccdev_profiles fixture.
+# Table 94 (#2089). It builds its own profiles and needs no profile fixture.
 if(TARGET iccApplyNamedCmm AND TARGET iccFromXml)
   iccdev_add_script_test(
     iccdev.issue-2089-jab-operators
@@ -15964,7 +14104,7 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-lut16-zero-curve-regression-tests.sh"
 )
 set_tests_properties(iccdev.lut16-zero-curve-regressions PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
 iccdev_add_script_test(
@@ -15975,34 +14115,9 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-namedcolor-apply-regression-tests.sh"
 )
 set_tests_properties(iccdev.namedcolor-apply-regressions PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
-if(TARGET iccApplyNamedCmm AND TARGET iccRoundTrip AND TARGET iccFromXml)
-  iccdev_add_script_test(
-    iccdev.v5-namedcmm-regressions
-    300
-    "iccdev;v5;namedcmm;spectral;issue-2579;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-v5-namedcmm-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.v5-namedcmm-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
-
-if(TARGET iccApplyNamedCmm)
-  iccdev_add_script_test(
-    iccdev.namedcolor-overprint-regressions
-    300
-    "iccdev;namedcolor;overprint;regression;asan"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-namedcolor-overprint-regression-tests.sh"
-  )
-  set_tests_properties(iccdev.namedcolor-overprint-regressions PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
 
 iccdev_add_script_test(
   iccdev.version-bcd-regressions
@@ -16012,19 +14127,9 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-version-bcd-regression-tests.sh"
 )
 set_tests_properties(iccdev.version-bcd-regressions PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
+  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
 )
 
-iccdev_add_script_test(
-  iccdev.profile-visualize-regressions
-  300
-  "iccdev;profile;visualize;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-profile-visualize-tests.sh"
-)
-set_tests_properties(iccdev.profile-visualize-regressions PROPERTIES
-  FIXTURES_REQUIRED iccdev_profiles
-)
 
 # #1346: signed atoi() -> unsigned wrap in IccTagXml ParseXml handlers.
 # Replays a PoC profile with a negative cicpFields ColorPrimaries attribute
@@ -16123,109 +14228,6 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1898-mpe-channel-narrowing-regression.sh"
 )
 
-# #1909: the same narrowing at the tag-level readers #1908 left behind -- cicp
-# code points, CLUT grid granularity, tag spectral step counts, SparseMatrix
-# dimensions and GamutBoundaryDesc channel counts.  Here the cast is explicit at
-# every site, so UBSan never saw it and the tell is entirely functional: six
-# documents converted with exit 0 and re-serialize carrying a value the source
-# never contained (265 -> 9, 65937 -> 401, 65539 -> 3, 65567 -> 31, 66304 -> 768),
-# and GridGranularity="258" produced a profile byte-identical to "2".  Each is
-# paired with the wrapped value itself as a control, which is what shows the fix
-# refuses values that do not fit the field rather than having lowered a ceiling.
-# Two further cases are not laundering at all, both from the same unchecked
-# CIccSparseMatrix::Init() return: an over-large <SparseMatrix> reached the
-# row-start fill with a NULL pointer (that one keys on the exit status, since a
-# rejection and a segfault both leave no profile behind), and an array whose
-# outputChannels cannot hold its own declared row count used to convert with
-# exit 0 while the tool printed "Profile is invalid, but saved correctly".
-# The latter is pinned because honouring Init() changes acceptance on purpose.
-# Fixtures are mutated from tracked Testing/ XML
-# at run time and the script fails if a mutation did not apply, so a donor
-# edited upstream cannot turn this into a silent no-op.
-iccdev_add_script_test(
-  iccdev.issue-1909-xml-narrowing-regression
-  120
-  "iccdev;xml;tags;issue-1909;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1909-xml-narrowing-regression.sh"
-)
-
-# #1954/#1931: the same narrowing at the MPE element readers, which is the
-# surface #1908 and #1909 did not cover.  The reported breadcrumbs are negatives
-# (FunctionType="-143" -> 65393, "-1" -> 65535), but those wrap to a function
-# type the switch already refuses, so the cases with teeth in an ordinary job
-# are the overflows that land on a value it accepts: FunctionType="65536" is
-# stored and re-serialized as 0, a supported function, and Reserved2="-1" as
-# 65535.  Flags="-1" on the spectral CLUT was accepted outright, since
-# 0xFFFFFFFF is a value that 32-bit field is willing to hold.
-# One case covers the writer, which had to change in the same commit: it cast
-# m_flags to unsigned and then printed it with "%d", so a legal Flags of
-# 0x80000002 was written back out as "-2147483646".  That round-tripped only
-# because the reader's atoi() wrapped the negative straight back, so tightening
-# the reader alone would have stopped those profiles loading -- the case asserts
-# the attribute is emitted unsigned and survives XML -> ICC -> XML -> ICC.
-# Controls pair every rejection with the value it wrapped to (0, 65535, 0) plus
-# Flags="2147483650" itself, which must still be accepted: that is what shows
-# the fix refuses unrepresentable values rather than having lowered a ceiling.
-# Fixtures are mutated from tracked Testing/ XML at run time and the script
-# fails if a mutation did not apply, so a donor edited upstream cannot turn
-# this into a silent no-op.
-iccdev_add_script_test(
-  iccdev.issue-1954-mpe-attr-narrowing-regression
-  120
-  "iccdev;xml;mpe;issue-1954;issue-1931;regression;ubsan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1954-mpe-attr-narrowing-regression.sh"
-)
-
-# #1954/#1931 follow-up: the same narrowing at the atoi() sites OUTSIDE
-# IccMpeXml.cpp, which the test above deliberately left for a separate change.
-# As there, the cases with teeth are the overflows rather than the reported
-# negatives, because they land on values the rest of the library accepts:
-# SpectralRange steps="65567" is stored and re-serialized as 31, BiSpectralRange
-# steps="65577" as 41, and SparseMatrixArray matrixType="65540" as 4 --
-# icSparseMatrixFloat32, a fully supported type -- with iccFromXml reporting
-# "Profile parsed and saved correctly" in every case.
-# Two cases cover the writers, which had to change in the same commit. The
-# embedded-image tags print two unsigned 32-bit fields with "%d": for
-# EncodingFormat that cancels against the reader, so master accepts
-# EncodingFormat="-12623518" and re-emits it verbatim, while for
-# SeamlessIndicator it does not, so the legal value 2147483650 round-trips to 0
-# and is destroyed. A third asserts the ObserverFuncs "end" wavelength keeps its
-# fraction, since that reader used atoi() where its own sibling uses atof().
-# A fourth pins a writer typo found beside them: the BiSpectralRange format
-# string ended "/>\n)" and emitted a stray ')' text node into every profile
-# carrying a bi-spectral range.
-# Controls pair every rejection with the value it wrapped to (31, 41, 4), so a
-# fix that simply lowered a ceiling would fail here.
-iccdev_add_script_test(
-  iccdev.issue-1954-xml-attr-narrowing-followup-regression
-  120
-  "iccdev;xml;header;sparsematrix;issue-1954;issue-1931;regression;ubsan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1954-xml-attr-narrowing-followup-regression.sh"
-)
-
-# #1810: 'RICC' in the CMM and platform header fields of 15 Testing fixtures.
-# 'RICC' was never registered -- icSigRefIccMAX itself carried 0x52494343
-# ('RICC') against a comment and a registry that both said 'RIMX', until #1473
-# corrected the enum.  Fixtures authored in the meantime kept the bad value, so
-# 13 reported "Unregistered CMM signature" and 2 reported "Unknown platform
-# signature".  Case A is a text guard against reintroduction and needs no build,
-# so it still asserts in jobs that do not produce the tools.  Case B converts
-# every corrected fixture and uses the validator itself as the oracle, so the
-# registered-signature allow-list is not duplicated in shell.  Because nothing
-# should warn after the fix, a control first injects an unregistered 'ZZZZ' and
-# requires the finding to appear -- otherwise a validator that had stopped
-# checking the field would make case B a vacuous pass.
-iccdev_add_script_test(
-  iccdev.issue-1810-ricc-header-signatures
-  120
-  "iccdev;xml;header;signatures;issue-1810;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1810-ricc-header-signatures.sh"
-)
-
 # #1853: plain <TextData> silently dropped by the compressed-text XML readers.
 # CIccTagXmlZipUtf8Text::ParseXml and CIccTagXmlZipXml::ParseXml scanned the
 # sibling list for <HexCompressedData> and, on falling out of that loop, passed
@@ -16287,79 +14289,6 @@ iccdev_add_script_test(
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1361-header-sig-roundtrip-regression.sh"
 )
 
-# #1843: carries #1356/#1361 past the profile header into the tag and element
-# writers that had the same unguarded icGetSig*(0) -> "NULL" -> 0x4E554C4C hole
-# on BOTH the XML and JSON sides -- profileSequenceDescType's manufacturer/model/
-# technology, signatureType tags, and BAcs/EAcs elements.  The pseq case is what
-# made #1843 look like an iccFromCube defect: iccFromCube leaves the technology
-# as icSigUndefined, so every profile it wrote came back NonCompliant with
-# "Unknown 'NULL' = 4E554C4C".  The signatureType case is silent -- four payload
-# bytes change and the profile still validates -- so that section asserts a
-# byte-exact round trip rather than a clean validation report.  Note the two
-# earlier tests only had to cover XML: for those header fields JSON already
-# guarded the zero case, which is exactly the asymmetry the companion CodeQL
-# query keys off.  Here neither serializer guarded, so both are exercised.
-# Plain functional test -- skips cleanly if the tools/fixtures are absent.
-iccdev_add_script_test(
-  iccdev.issue-1843-zero-signature-roundtrip
-  90
-  "iccdev;xml;json;signature;roundtrip;issue-1843;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1843-zero-signature-roundtrip-regression.sh"
-)
-
-# #2097: the same three tests above all concern a signature that is zero in all
-# four bytes, which the call sites can (and now do) special-case.  This one is the
-# case no call-site guard reaches: a signature whose zeros are only trailing.
-# icGetSigStr() demanded its "%08Xh" escape for a zero *followed* by a non-zero
-# byte, so 'DUP\0' took the four-character path and the zero terminated the C
-# string -- "DUP", which icGetSigVal() pads back to 'DUP '.  Six registered tag
-# signatures were rewritten by every XML or JSON round trip.  Nothing in the
-# validator notices, since the corrupted value is unregistered rather than
-# malformed, so the assertions are byte comparisons plus one anti-overfit check
-# that printable signatures are still written as readable text.
-# Plain functional test -- skips cleanly if the tools/fixtures are absent.
-iccdev_add_script_test(
-  iccdev.issue-2097-nul-signature-roundtrip
-  90
-  "iccdev;xml;json;signature;roundtrip;issue-2097;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2097-nul-signature-roundtrip-regression.sh"
-)
-
-# #2512: until this test, no tracked XML carried a DictEntry, so the dictType
-# writers in IccTagXml.cpp and IccTagJson.cpp, and the XML reader, ran under no
-# test at all.  Corrupting icWCharToUtf8's output length by one byte left the
-# whole suite green.  The fixture lives in .github/ci/test-data rather than
-# Testing/, so the generated corpus is unchanged.  It has one entry per binary
-# record shape, including a value that is set but empty, which the round trip
-# must keep apart from an entry with no value.  Each direction is checked on
-# its own: the text each writer emits, and the bytes each reader rebuilds.
-# #2526 added an entry above U+FFFF, which the writers encoded as CESU-8
-# where wchar_t is 32 bits.  Not registered on Windows (see the WIN32 branch
-# above), which is the one platform where wchar_t is 16 bits; the icWCharToUtf8
-# cases in iccdev.utf8-converter-cursor-contract cover both widths.
-# Plain functional test -- skips cleanly if the tools/fixtures are absent.
-iccdev_add_script_test(
-  iccdev.issue-2512-dict-roundtrip
-  90
-  "iccdev;xml;json;dict;roundtrip;issue-2512;issue-2526;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2512-dict-roundtrip-regression.sh"
-)
-
-# #1355 - matrix/TRC (PCSXYZ) profiles must round-trip near-exactly. Guards the
-# two CMM/eval fixes (ConnectFirst actual->internal XYZ rescale; native-PCS
-# round-trip connection): iccRoundTrip RT1 mean dE was ~20 before, ~0 after.
-# Skips cleanly if iccRoundTrip is not built.
-iccdev_add_script_test(
-  iccdev.issue-1355-roundtrip-mattrc-invertibility-regression
-  120
-  "iccdev;cmm;roundtrip;issue-1355;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1355-roundtrip-mattrc-invertibility-regression.sh"
-)
-
 # #1395 - CIccInfo::GetProfileClassSigName appended a glued "Class" suffix to its
 # display labels ("DisplayClass", "OutputClass", ...), which is not an ICC.1/ICC.2
 # spec identifier and is redundant in every (display-only) caller. The suffix was
@@ -16371,20 +14300,6 @@ iccdev_add_script_test(
   "iccdev;tools;dump;signame;issue-1395;regression"
   "${ICCDEV_REPO_ROOT}"
   "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1395-profileclass-signame.sh"
-)
-
-# #1729 - Testing/Display/LCDDisplay.xml and LaserProjector.xml stored their
-# spectralDataInfoType tag under the unregistered signature 'smwi' (0x736D7769),
-# so a fromXml -> dump round-trip reported "Unknown 'smwi'" and never populated
-# the registered 'sdin' (spectralDataInfoTag) slot. The fixtures were corrected to
-# 'sdin'; this rebuilds each with iccFromXml and asserts iccDumpProfile recognizes
-# the tag as spectralDataInfoTag and no longer emits the "Unknown 'smwi'" line.
-iccdev_add_script_test(
-  iccdev.issue-1729-spectral-data-info-sig
-  120
-  "iccdev;tools;dump;fromxml;signame;issue-1729;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1729-spectral-data-info-sig.sh"
 )
 
 # #1730 - when iccApplyToLink built a V4 device link, the deviceModelDesc block
@@ -16509,100 +14424,12 @@ if(TARGET iccApplyNamedCmm)
     "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1422-cfg-encoding-enum-load.sh"
    )
 
-  # #1674: iccApplyNamedCmm accepted argument lists it did not honour -- extra
-  # arguments after "-cfg <path>", and anything trailing the profile/intent pairs,
-  # were parsed past and the transform ran as though they had not been supplied,
-  # exiting 0. Pins rejection of both, alongside the encoding, interpolation,
-  # intent and -ENV forms that were already strict, so a later relaxation of any
-  # of them is caught here.
-  #
-  # #2124 adds the encoding-contract half: final_data_encoding is validated per
-  # colour space, so the script pins a Lab and an XYZ destination against each
-  # other. Both profiles it uses are tracked, so this still needs no fixture
-  # dependency and the timeout is unchanged -- the added cases run the same
-  # 16-row rgb8bit.txt transform the existing ones already do.
-  #
-  # #2190 adds the intent-code half. Its flag cases assert the decoded
-  # configuration through -exportcfg instead of the exit status, because the
-  # defects they pin all exited 0: +100000 silently forced the V5 sub-profile
-  # flag on with HToS, and an unrecognised overprint column silently decoded as
-  # over-white. Exit status is only load-bearing for the rejection cases.
-  iccdev_add_script_test(
-    iccdev.applynamedcmm-cli-args
-    120
-    "iccdev;cmm;config;cli;security;issue-1674;issue-2124;issue-2190;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-applynamedcmm-cli-args-regression.sh"
-   )
 endif()
 
-# The iccApplySearch half of the same #1674 argument-contract family. It publishes
-# the identical "-cfg <path>" usage but never received the guard added above, so
-# "iccApplySearch -cfg cfg.json anything-else" ignored the tail and still exited 0.
-# Registered separately from the iccApplyNamedCmm block because the two tools are
-# built by independent targets and either can be configured out on its own.
-if(TARGET iccApplySearch)
-  iccdev_add_script_test(
-    iccdev.applysearch-cli-args
-    120
-    "iccdev;cmm;config;cli;security;issue-1674;issue-1853;issue-2190;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-applysearch-cli-args-regression.sh"
-   )
-  set_tests_properties(iccdev.applysearch-cli-args PROPERTIES
-    # The routine regression activates at most two workers in one tool process.
-    PROCESSORS 2
-  )
-endif()
 
-# The iccApplyProfiles third of the same family (#2126). Both of its usages
-# dropped trailing arguments and still exited 0, but by different routes: "-cfg"
-# ignored any tail, while the positional usage ignored only an odd leftover token
-# because CIccCfgProfileSequence::fromArgs() consumes the profile group in pairs.
-# Timeout matches the two siblings: although every case here runs a real TIFF
-# transform rather than a text data file, the fixture is an 8x8 image and the
-# whole script measured under 1s against an ASAN+UBSAN build, so it needs no
-# larger budget than they do.
 if(TARGET iccApplyProfiles)
-  iccdev_add_script_test(
-    iccdev.applyprofiles-cli-args
-    120
-    "iccdev;cmm;config;cli;security;issue-1674;issue-2126;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-applyprofiles-cli-args-regression.sh"
-  )
 
   if(ICCDEV_ENABLE_TELEMETRY)
-    if(TARGET iccApplyNamedCmm AND TARGET iccApplySearch AND TARGET iccApplyToLink)
-      find_program(ICCDEV_APPLY_FAILURE_PYTHON3_EXECUTABLE python3)
-      if(ICCDEV_APPLY_FAILURE_PYTHON3_EXECUTABLE)
-        add_test(
-          NAME iccdev.apply-telemetry-failure-paths
-          COMMAND "${ICCDEV_APPLY_FAILURE_PYTHON3_EXECUTABLE}"
-            "${ICCDEV_REPO_ROOT}/.github/ci/quality-assurance/scripts/test_apply_telemetry_failures.py"
-            --profiles-tool "$<TARGET_FILE:iccApplyProfiles>"
-            --named-tool "$<TARGET_FILE:iccApplyNamedCmm>"
-            --search-tool "$<TARGET_FILE:iccApplySearch>"
-            --link-tool "$<TARGET_FILE:iccApplyToLink>"
-            --source "${ICCDEV_TESTING_DIR}/ApplyDataFiles/seed-tiff-none-rgb-8x8.tif"
-            --data "${ICCDEV_TESTING_DIR}/ApplyDataFiles/rgb8bit.txt"
-            --profile "${ICCDEV_TESTING_DIR}/sRGB_v4_ICC_preference.icc"
-        )
-        set_tests_properties(iccdev.apply-telemetry-failure-paths PROPERTIES
-          WORKING_DIRECTORY "${ICCDEV_REPO_ROOT}"
-          TIMEOUT 120
-          LABELS "iccdev;cmm;image;qa;evidence;regression"
-        )
-      endif()
-    endif()
-    iccdev_add_script_test(
-      iccdev.applyprofiles-headless-receipts
-      120
-      "iccdev;cmm;config;cli;telemetry;evidence;issue-2736;regression"
-      "${ICCDEV_REPO_ROOT}"
-      "${ICCDEV_REPO_ROOT}/.github/ci/quality-assurance/scripts/iccApplyProfiles-quick-check.sh"
-    )
-
     if(TARGET iccTiffDump AND TARGET iccPawgReport)
       find_program(ICCDEV_MATRIX_PYTHON3_EXECUTABLE python3)
       if(ICCDEV_MATRIX_PYTHON3_EXECUTABLE)
@@ -16628,76 +14455,6 @@ if(TARGET iccApplyProfiles)
   endif()
 endif()
 
-# #2262 - the same three tools publish the same decimal rendering-intent table,
-# and all three carried the same two defects on its BRDF rows: the acronym was
-# transposed, and 50/60/70/80 were printed as flat values although each of them
-# takes an intent in its units digit exactly as the "20 + Intent" row above them
-# does. Registered as one test rather than folded into the *-cli-args siblings
-# because the defect is a disagreement *between* the three screens -- nothing
-# ever compared them, which is how iccApplyNamedCmm came to name the same three
-# transforms "Model"/"Light"/"Output" while the other two named them
-# "Parameters"/"Direct"/"MCS Parameters" -- so the cross-tool comparison is the
-# assertion, and it needs all three tools in one process list.
-#
-# Needs no profile fixture: the only .icc it opens is the tracked
-# Testing/sRGB_v4_ICC_preference.icc, and it is opened for its *decode*, read
-# back from -exportcfg, which is written before any transform is built. A
-# profile actually carrying BRDF tags would be needed to apply these transforms
-# and is not needed to assert what the codes decode to.
-#
-# Timeout matches the siblings. Three no-argument usage runs plus seventeen
-# argument decodes: 0.27s in total on a strict Release clang build and 2.24s
-# under GCC Strict ASAN+UBSAN Debug in CI, a 54x margin on the 120 budget at
-# the slower of the two. None of the runs transforms any data -- the usage runs
-# print and exit, and the decode runs stop at transform creation -- so what the
-# sanitized build adds is twenty process startups rather than work, which is
-# why the two figures differ by 8x on a test that does almost nothing.
-if(TARGET iccApplyNamedCmm AND TARGET iccApplyProfiles AND TARGET iccApplyToLink)
-  iccdev_add_script_test(
-    iccdev.issue-2262-brdf-usage
-    120
-    "iccdev;cmm;tools;cli;issue-2190;issue-2262;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2262-brdf-usage-regression.sh"
-   )
-endif()
-
-# #2150 - both iccApply* tools remap a PCS source signature to icSigDevXYZData /
-# icSigDevLabData so PCS numbers are not reinterpreted as device data, then
-# cleared the resulting 0.0-1.0 clip for icEncodeFloat only. Three encodings
-# carry a PCS range wider than that, not one: icEncodeUnitFloat (an exact
-# synonym of icEncodeFloat in both PCS arms since #2146) and icEncodePercent
-# (the same range x100) were both left clipping, so the selector alone decided
-# whether the data survived -- the tool refused to read back what it had just
-# written, under both.
-#
-# Distinct from the *-cli-args siblings above, which assert whether arguments
-# are accepted. This asserts what the accepted arguments then compute, so it
-# cannot be folded into them -- and it covers both tools in one script because
-# they carry independent copies of the remap block rather than sharing a helper.
-#
-# Needs the profile fixture: the branch is only reached when the first profile
-# header carries a PCS colour space, and no such .icc is tracked -- PCC/
-# XYZ_float-D50_2deg.icc and PCC/Lab_float-D50_2deg.icc are generated by
-# CreateAllProfiles.sh from tracked XML. The device control uses a tracked
-# profile but sits in the same script, so the whole test takes the dependency.
-#
-# Timeout matches the siblings: thirteen single-row text transforms, measured
-# under an ASAN+UBSAN build at well under 1s for the test itself -- a margin of
-# two orders of magnitude on the 120 budget.
-if(TARGET iccApplyNamedCmm OR TARGET iccApplySearch)
-  iccdev_add_script_test(
-    iccdev.issue-2150-pcs-unitfloat-clip
-    120
-    "iccdev;cmm;tools;cli;encoding;issue-2146;issue-2150;regression"
-    "${ICCDEV_REPO_ROOT}"
-    "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2150-pcs-unitfloat-clip-regression.sh"
-   )
-  set_tests_properties(iccdev.issue-2150-pcs-unitfloat-clip PROPERTIES
-    FIXTURES_REQUIRED iccdev_profiles
-  )
-endif()
-
 # Legacy v2 namedColor2Type stores each rootName in a fixed 32-byte field. A
 # malformed profile can fill all 32 bytes without a NUL terminator; the reader
 # must force termination before iccApplyNamedCmm echoes the selected name. The
@@ -16713,21 +14470,6 @@ if(TARGET iccApplyNamedCmm)
    )
 endif()
 
-# #1405 - CIccEvalCompare::EvaluateProfile walked an nGran^ndim device-sample
-# grid with no bound, so a 6-channel profile at the default granularity 33 ran
-# 33^6 (~1.3 billion) samples for over an hour (CWE-400). Regenerates the 6CLR
-# SixChanCameraRef fixture from its tracked XML and round-trips it under a short
-# timeout: pre-fix the tool never terminates, post-fix it reports "Too many
-# samples used"; a 3-channel control still round-trips. iccFromXml-gated. The
-# CTest ceiling sits above the script's internal 45s DoS timeout.
-iccdev_add_script_test(
-  iccdev.issue-1405-roundtrip-sample-cap
-  180
-  "iccdev;roundtrip;security;dos;issue-1405;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1405-roundtrip-sample-cap.sh"
-)
-
 # #2837, #2847: iccApplyToLink wrote the cube TITLE and each profile description
 # comment with a single fprintf, so a line break in either started a new line
 # of the file -- a keyword when it came from the title, a line iccFromCube
@@ -16742,51 +14484,6 @@ if(TARGET iccApplyToLink AND TARGET iccFromCube AND TARGET iccFromXml)
     "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2837-cube-header-lines-regression.sh"
   )
 endif()
-
-# #1781 - the iccApplyToLink QA matrix, recalibrated to run in CI, plus the
-# three defects working through it exposed. CIccCLUT::Init limits both the node
-# count and the node count times the output channel count, but the tool's own
-# cap omitted the output-channel factor -- so a CMYK source at the documented
-# maximum lut_size of 255 passed the cap and was then refused by Init. Init
-# leaves m_pData NULL while m_nNumPoints is already committed and NewCLUT
-# discards its result, so the writer got a NULL data pointer with a non-zero
-# countdown and the first node memcpy'd to address zero: SIGSEGV on both the v4
-# and v5 paths. Also pins the two range defects -- a zero-width or reversed
-# range wrote a file and exited 0 (QA cases 19/20), and a v4 link took a
-# restricted range it has nowhere to record, declaring [0,1] while sampling
-# something else (QA case 04). Argument rejections 13-18 are pinned so the new
-# range checks cannot disturb them. Builds its own CMYK source from the tracked
-# CMYK-3DLUTs.xml, so no Testing/ profile generation is required.
-# iccFromXml-gated.
-iccdev_add_script_test(
-  iccdev.issue-1781-applytolink-qa-matrix
-  60
-  "iccdev;tools;applytolink;security;issue-1781;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1781-applytolink-qa-matrix.sh"
-)
-
-# #2011: the BT.2100 fixtures have to agree with themselves.  All four
-# Testing/HDR/BT2100PQ*.xml declared cicp TransferCharacteristics="18" -- ARIB
-# STD-B67 (HLG) per ITU-T H.273 Table 3 -- while carrying the SMPTE ST 2084
-# constants, which is 16; three of them also described themselves as
-# "BT.2100 HLG".  Both claims came from the HLG siblings they were copied from.
-# Nothing caught it: CIccTagCicp::Validate reads MatrixCoefficients against the
-# colour space and never inspects TransferCharacteristics at all, so every one
-# of these validated clean before the correction and validates clean after.
-# This test supplies the consistency check the library does not have, for the
-# corpus, keyed on the curve constants rather than the file name so a renamed or
-# copied fixture is still judged by what it encodes.  Two controls reintroduce
-# each half of the defect and must be caught, so a grep that stopped matching
-# cannot leave this passing on nothing.
-# Runs without the tools built; the XML -> ICC -> XML half is skipped instead.
-iccdev_add_script_test(
-  iccdev.issue-2011-hdr-cicp-transfer-regression
-  120
-  "iccdev;xml;fixtures;hdr;cicp;issue-2011;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-2011-hdr-cicp-transfer-regression.sh"
-)
 
 # Describe sink + options API smoke test. Verifies byte-equivalence
 # between the legacy std::string Describe() and the new

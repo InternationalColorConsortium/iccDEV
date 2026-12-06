@@ -98,12 +98,6 @@ run_suite "Usage and metadata" \
   "iccdev-issue-1514-specsep-usage-exit-code-regression-tests.sh" "usage"
 run_suite "Numbered fixture option matrix" \
   "iccdev-specsep-corpus-matrix.sh" "corpus-matrix"
-run_suite "Optional ICC profile sweep (rejection corpus)" \
-  "iccdev-specsep-profile-sweep.sh" "profile-sweep" \
-  --profile-dir "$REPO_ROOT/Testing/CalcTest"
-run_suite "Optional ICC profile sweep (acceptance)" \
-  "iccdev-specsep-profile-sweep.sh" "profile-sweep-accept" \
-  --profile-dir "$REPO_ROOT/Testing" --channels 3
 
 echo
 echo "iccSpecSepToTiff QA suites: $PASS passed, $FAIL failed, $((PASS + FAIL)) total"

@@ -35,9 +35,9 @@
 # the invocations that printed "Unable to parse".
 #
 # WHY THE FIX RETURNS 1 AND NOT -1, pinned by cases 9-12 below.  A -1 return is
-# shell status 255, and iccdev-fuzz-triage.sh classify_log(), the classify_exit()
-# in icc-tool-qa-scan-common.sh, and the sweep in _build-test-unix.yml all read
-# >= 128 as "died on a signal".  The fuzz triage replays AFL findings as
+# shell status 255, and iccdev-fuzz-triage.sh classify_log() and the sweep in
+# _build-test-unix.yml both read >= 128 as "died on a signal".  The fuzz triage
+# replays AFL findings as
 # `<tool> <input> ALL`, and those inputs are unparseable by construction, so 255
 # would reclassify every one from "clean" to a fabricated "signal" and redden the
 # lane.  1 is graceful-fail / FAIL, which neither harness counts as a failure.
@@ -46,7 +46,7 @@
 # cases 5-8 PASS on both builds and exist to pin the no-regression edges.
 #
 # Corpus: with the fix applied, 269 profiles in a freshly generated tree (105
-# tracked + 164 produced by iccdev.create-profiles and iccdev.hybrid-pipeline)
+# tracked + 164 produced by Testing/CreateAllProfiles.sh and the hybrid pipeline)
 # were dumped on the plain path.  Exit status changed for none of them.
 #
 # Environment variables:
@@ -170,7 +170,7 @@ for _case in "$WORK/does-not-exist.icc" "$WORK/adirectory" "$WORK/random.bin"; d
     PASS=$((PASS + 1))
   else
     echo "FAIL  12. $(basename "$_case") exited $_rc -- 0 is success, >=128 reads as a"
-    echo "        signal to iccdev-fuzz-triage.sh and icc-tool-qa-scan-common.sh"
+    echo "        signal to iccdev-fuzz-triage.sh and _build-test-unix.yml"
     FAIL=$((FAIL + 1))
   fi
 done

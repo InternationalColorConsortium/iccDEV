@@ -1835,10 +1835,8 @@ void CIccXform::ApplyN(CIccApplyXform *pXform, icFloatNumber *DstPixel, const ic
  *  whatsoever.  Nothing then performs the adjustment -- CheckPCSConnections()
  *  builds no CIccPcsXform at an MCS port either -- so today it is silently
  *  dropped rather than silently wrong.  Before the CheckSrcAbs()/CheckDstAbs()
- *  retirement it fired inside Apply() and mangled MCS channels 0..2.  See
- *  "Known gaps" in docs/pcs-adjustment-placement.md; pinned by
- *  pcsAdjustHintReachesANonPcsPort().  Awaiting the repository owner's ruling,
- *  so do not add an MCS term here without reading that section first.
+ *  retirement it fired inside Apply() and mangled MCS channels 0..2.
+ *  Do not add an MCS term here without resolving that port behavior.
  **************************************************************************
  */
 bool CIccXform::NeedsSrcPcsAdjust() const
@@ -10045,7 +10043,7 @@ icStatusCMM CIccCmm::CheckPCSConnections(bool bUsePCSConversions/*=false*/)
     // not IsSpaceColorimetricPCS(): a chain that begins on a spectral PCS owes
     // that edge the element-wise spectral white point conversion, and
     // ConnectFirst()'s spectral branch cannot run unless a CIccPcsXform is
-    // built here for it. See docs/pcs-adjustment-placement.md.
+    // built here for it.
     if (!last->ptr->IsInput() && IsSpacePCS(lastSpace) &&
         (last->ptr->NeedAdjustPCS() || GetSourceSpace() != lastSpace || last->ptr->UseLegacyPCS())) {
       CIccPcsXform* pPcs = new (std::nothrow) CIccPcsXform();

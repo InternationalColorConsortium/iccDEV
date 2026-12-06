@@ -116,13 +116,6 @@ Choose the smallest gate that proves the behavior:
   `docs/code-coverage.md` and
   `.github/skills/code-coverage-analysis/SKILL.md`. Reject unbounded globs or
   `xargs` batches that repeatedly write one fixed report output.
-- For registry QA workflow runs, preserve `summary.md`, `results.tsv`, and
-  `findings.txt` as the review source of truth. The workflow may retain bounded
-  log excerpts by default; rerun with `registry_qa_log_tail_lines=0` only when
-  complete raw per-tool logs are required. Preserve downloaded registry profile
-  payloads in developer reports so failing inputs remain available for review.
-  Package and upload the developer report with `always()` so a failed registry
-  scan retains its classifier counters and raw evidence.
 - Container changes require the local canonical-image build and smoke in
   `docs/regression-container.md`.
 - When adding cases inside an existing script-backed suite, document that the

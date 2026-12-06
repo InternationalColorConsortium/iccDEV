@@ -37,11 +37,6 @@ the same filename allow only one writer to create the output. If extraction
 fails partway through a multi-profile carrier, earlier outputs remain; use
 a fresh directory when retrying.
 
-The focused `iccdev.heif-output-safety` CTest checks this contract on Windows
-and Unix using the tracked carrier and its pinned ICC digest. It needs Python 3
-and the native tool. Windows symlink cases report a skip if the account lacks
-symlink creation privileges.
-
 Each embedded ICC property reports its carrier metadata, byte count, output
 path, and `proflib_parse` status:
 
@@ -52,7 +47,7 @@ path, and `proflib_parse` status:
   `icUInt32Number` input limit; the current 256 MiB carrier cap prevents it
   during normal parsing.
 
-## Local build and test
+## Local build
 
 The normal native build requires the libheif development package:
 
@@ -60,14 +55,6 @@ The normal native build requires the libheif development package:
 cmake -S Build/Cmake -B build -DENABLE_TOOLS=ON
 cmake --build build --target iccHeifDump --parallel
 build/Tools/IccHeifDump/iccHeifDump input.heic [existing-output-directory]
-```
-
-Run the extraction safety regression directly against the built tool:
-
-```sh
-python3 .github/scripts/test_heif_output_safety.py \
-  --tool build/Tools/IccHeifDump/iccHeifDump \
-  --corpus .github/ci/test-data/heif
 ```
 
 The <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/.github/ci/test-data/heif/Readme.md">native HEIF fixtures</a>

@@ -43,12 +43,6 @@ profile. Other JPEG markers and the compressed image data remain in order.
 markers directly and does not link libjpeg. `--help` places the version above
 the usage text.
 
-The focused regression runs on Windows and Unix:
-
-```sh
-python .github/scripts/test_jpegdump_inspection.py --tool /path/to/iccJpegDump
-```
-
 ## See Also
 
 - [CLI tool reference](../../../docs/tools-cli-reference.md)

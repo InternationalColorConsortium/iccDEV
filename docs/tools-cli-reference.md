@@ -188,21 +188,6 @@ non-spectral profiles must have a data color-space sample count equal to
 `SamplesPerPixel`. Non-ICC bytes, empty files, non-compliant profiles, and
 sample-count mismatches are rejected.
 
-Sweep the optional profile argument across a directory while holding the
-checked-in separation inputs constant:
-
-```bash
-ICCDEV_TOOLS_DIR="$PWD/Build/Tools" \
-  .github/scripts/iccdev-specsep-profile-sweep.sh \
-  --profile-dir /path/to/profiles --channels 3
-```
-
-`--channels` sets how many inputs are combined, and therefore the sample count a
-profile must match to be embedded; it defaults to 8. An incompatible profile is
-an expected rejection only when the tool emits a profile diagnostic and leaves no
-output TIFF. Timeouts, sanitizer findings, unexplained exits, and incomplete
-successes fail the sweep.
-
 ## Text Data Encoding Values
 
 These values are used by `iccApplyNamedCmm` and `iccApplySearch`.
@@ -268,8 +253,7 @@ Until #2271 the sign rule was the only column the two tools shared:
 luminance request, and passed a tens digit of `4` straight through as
 `icXformLutBPC` instead of mapping it to a black-point-compensation hint -- so
 `iccBenchApply <profile> 40` failed with `Invalid Look-Up Table type` where
-`iccApplyToLink <profile> 40` succeeded. Both columns now match, asserted by the
-`iccdev.bench-apply-bpc-*` and `iccdev.bench-apply-luminance-column` tests. See
+`iccApplyToLink <profile> 40` succeeded. Both columns now match. See
 <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/Tools/CmdLine/IccBenchApply/Readme.md">Tools/CmdLine/IccBenchApply/Readme.md</a>.
 
 One divergence is real and by design, and it is the trap worth knowing about:
@@ -299,9 +283,7 @@ Tool-specific details remain in each `Tools/CmdLine/*/Readme.md` file.
 when the build enables `-DICCDEV_ENABLE_QA_FLAGS=ON`. `iccApplyNamedCmm` and
 `iccTiffDump` expose `--evidence-json` for their transform and embedded-profile
 write/extract evidence. The shared output schema is `iccdev-qa-evidence/v1` and
-is intended for CI and manual QA evidence, not normal user output. Sanitizer-log
-evidence remains a post-exit classifier in the `iccdev.qa-target-flags` CTest
-harness because a crashing process cannot reliably emit its own final JSON.
+is intended for CI and manual QA evidence, not normal user output.
 
 ```sh
 iccDumpProfile --qa-flags --evidence-json --diag -v 100 profile.icc
@@ -310,9 +292,7 @@ iccApplyNamedCmm --evidence-json -cfg apply-config-with-dstFile.json
 iccTiffDump --evidence-json image.tif extracted.icc
 ```
 
-The CTest `iccdev.qa-target-flags` demonstrates true-positive, negative-control,
-malformed marker-only, PAWG validation, transform, embedded-profile write/extract,
-and fixture-only sanitizer-log evidence. Its evidence covers:
+The CLI evidence flags include:
 
 | Flag | Required evidence |
 |------|-------------------|
@@ -321,28 +301,3 @@ and fixture-only sanitizer-log evidence. Its evidence covers:
 | `ICCDEV_FLAG_TAG_PAYLOAD` | Private `qaFL` marker plus generated nonce or controlled `0x41414141` bytes. |
 | `ICCDEV_FLAG_TRANSFORM` | Input digest, profile ID, and output digest. |
 | `ICCDEV_FLAG_WRITE` | Output digest plus embedded/extracted ICC profile ID. |
-| `ICCDEV_FLAG_SANITIZER` | Exit classification, sanitizer summary, and stack frame file path. |
-
-The CI tool-test workflow writes a sanitized Markdown table plus sanitized
-NDJSON evidence lines to the GitHub Actions job summary.
-
-## Headless maintainer QA scans
-
-Maintainers can run broad command-line QA sweeps without adding a permanent CTest
-row for every external profile:
-
-```sh
-.github/scripts/icc-pawg-qa-scan.sh --timeout 10 Testing
-.github/scripts/icc-dumpprofile-qa-scan.sh --variant validate-all Testing
-.github/scripts/icc-roundtrip-qa-scan.sh --variant intent-1 Testing
-```
-
-For ICC registry compatibility checks, use:
-
-```sh
-.github/scripts/iccdev-registry-profile-qa.sh --timeout 20
-```
-
-The scanners write per-run logs, `results.tsv`, `findings.txt`, and
-`summary.md`. See [`docs/maintainer-qa-scans.md`](maintainer-qa-scans.md) for
-failure policy, registry-profile source management, and CI reporting guidance.

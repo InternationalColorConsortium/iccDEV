@@ -67,16 +67,12 @@ profile write failure regressions, two batch-backed suites through
 `Build/Cmake/Testing/RunWindowsBatchTest.cmake`, the
 iccDumpProfile smoke suite, the IccDEVCmm DLL smoke suite, the issue-987 shared
 export suite, the issue-1009 IccJson export suite, and the PAWG report smoke
-suite. They also register `iccdev.clut-eight-output-regression` through the
-native `RunClutEightOutputRegression.cmake` runner; do not rely on the Unix
-shell runner for this test because the Windows CTest branch returns before
-script-test registration. Windows
-feature-disabled builds register the subset whose targets are available. The
-Windows batch wrapper runs scripts from a disposable copy of `Testing/` under
-the build tree and must not dirty the source `Testing/` directory.
+suite. Windows feature-disabled builds register the subset whose targets are
+available. The Windows batch wrapper runs scripts from a disposable copy of
+`Testing/` under the build tree and must not dirty the source `Testing/`
+directory.
 
-AVX2 CLUT performance is not asserted by CTest. After the focused correctness
-test passes, use `.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1` with
+Use `.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1` with
 separate baseline and AVX2 Release build directories. The helper alternates
 execution order, covers output counts 8-16, and verifies bit-exact output
 parity for every lane.
@@ -114,30 +110,20 @@ Script-based gates live in `.github/scripts/`, including:
 - `iccdev-mluc-read-utf16-regression-tests.sh`
 - `iccdev-mluc-iso-code-regression-tests.sh`
 - `iccdev-pcc-zero-illuminant-regression-tests.sh`
-- `iccdev-cam-degenerate-regression-tests.sh`
 - `iccdev-calculator-regression-tests.sh`
 - `iccdev-lut16-zero-curve-regression-tests.sh`
 - `iccdev-namedcolor-apply-regression-tests.sh`
 - `iccdev-v5-namedcmm-regression-tests.sh`
 - `iccdev-version-bcd-regression-tests.sh`
 - `iccdev-profile-visualize-tests.sh`
-- `test_heif_output_safety.py` (native HEIF extraction safety)
-- `iccdev-xml-spec-qa.sh` (ICC.2 spectral, bi-spectral, and MCS XML header matrix)
 
 When adding a new regression input, add the matching script or workflow assertion
 in the same change.
 
-The native `iccdev.heif-output-safety` CTest runs on Windows and Unix when
-`iccHeifDump` and Python 3 are available. Its shared fixtures live under
-`.github/ci/test-data/heif/`; Python and MATLAB CLI tests and release bundles
-use the same directory. See `Tools/CmdLine/IccHeifDump/Readme.md` for direct
-execution and extraction safety requirements.
-
 The SpecSep wrapper preflights the checked-in sequences under
 `.github/ci/test-data/spectral/`, `.github/ci/test-data/specsep-harvest/`, and
 `.github/ci/test-data/specsep-truncated/`, then runs the CLI argument, TIFF
-geometry, usage/metadata, and numbered-fixture matrix suites plus both
-optional-profile sweeps. It is independent of the caller's current directory;
+geometry, usage/metadata, and numbered-fixture matrix suites. It is independent of the caller's current directory;
 set `ICCDEV_TOOLS_DIR` when the build is not under `Build/Tools`.
 
 ## Test Profile Directories

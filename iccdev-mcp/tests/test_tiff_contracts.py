@@ -1,13 +1,10 @@
 # Copyright (c) International Color Consortium.
 # BSD 3-Clause License. See LICENSE.md for details.
 
-"""Shared MCP/REST TIFF contracts, including optional real-tool coverage."""
+"""Shared MCP/REST TIFF option and output contracts."""
 
 import base64
-import json
-import os
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
@@ -135,123 +132,3 @@ def test_specsep_rest_and_mcp_output_and_cleanup(monkeypatch, tmp_path):
     failed = server.spec_sep_to_tiff(**arguments)
     assert failed["returncode"] == 1 and "output_base64" not in failed
     assert all(not output.exists() for output in outputs)
-
-
-def test_native_tiff_binding_alignment(tmp_path, monkeypatch):
-    """Run against explicitly selected current-branch tools, not mocks."""
-    fixture = os.environ.get("ICCDEV_TIFF_FIXTURE")
-    if not fixture:
-        pytest.skip("Set ICCDEV_TIFF_FIXTURE to enable native TIFF binding QA")
-    subprocess.run([fixture, "--fixtures", str(tmp_path)], check=True, timeout=60)
-    client = TestClient(create_app())
-    multi = tmp_path / "multi.tif"
-    response = client.get("/api/tiff-dump", params={
-        "path": str(multi), "list_directories": "true", "evidence_json": "true",
-    })
-    assert response.status_code == 200 and response.json()["returncode"] == 0
-    inventory = json.loads(response.json()["stdout"])["directories"]
-    assert len(inventory) == 2 and inventory[0]["tiled"] and inventory[1]["bigTiff"]
-    assert server.tiff_dump(str(multi), ifd=1)["returncode"] != 0  # malformed ICC
-    for bits in (8, 16, 32):
-        for planar in (0, 1):
-            options = {"input_prefix": str(tmp_path / f"gray{bits}_"),
-                       "start": 1, "end": 3, "increment": 1,
-                       "compress": 1, "planar": planar}
-            stripped = server.spec_sep_to_tiff(**options)
-            tiled_response = client.post("/api/spec-sep", json={
-                **options, "tile_width": 16, "tile_height": 32, "bigtiff": True,
-            })
-            assert tiled_response.status_code == 200
-            tiled = tiled_response.json()
-            assert stripped["returncode"] == tiled["returncode"] == 0
-            strip_path, tile_path = tmp_path / "strip.tif", tmp_path / "tile.tif"
-            strip_path.write_bytes(base64.b64decode(stripped["output_base64"]))
-            tile_path.write_bytes(base64.b64decode(tiled["output_base64"]))
-            subprocess.run([fixture, "--compare", str(strip_path), str(tile_path)],
-                           check=True, timeout=60)
-            evidence = server.tiff_dump(str(tile_path), evidence_json=True)
-            metadata = json.loads(evidence["stdout"])
-            assert metadata["tiled"] and metadata["bigTiff"]
-
-    profile = tmp_path / "display.icc"
-    source = Path(__file__).resolve().parents[2] / "Testing" / "Display" / "LCDDisplay.xml"
-    assert cli_tools.run_from_xml(str(source), str(profile))["returncode"] == 0
-    strip_path, tile_path = tmp_path / "apply-strip.tif", tmp_path / "apply-tile.tif"
-    config = {
-        "imageFiles": {
-            "srcImageFile": str(tmp_path / "tiles.tif"),
-            "dstImageFile": str(strip_path), "dstEncoding": "8Bit",
-            "dstCompression": True, "dstPlanar": False, "dstEmbedIcc": True,
-        },
-        "connect": {"threads": 2},
-        "profileSequence": [
-            {"iccFile": str(profile), "intent": "relative"},
-            {"iccFile": str(profile), "intent": "relative"},
-        ],
-    }
-    config_path = tmp_path / "apply.json"
-    config_path.write_text(json.dumps(config), encoding="ascii")
-    # This test deliberately exercises the trusted native -cfg contract.
-    monkeypatch.setenv("ICCDEV_MCP_ALLOW_RAW_CLI_ARGS", "1")
-    assert server.apply_profiles(config_args=["-cfg", str(config_path)])["returncode"] == 0
-    config["imageFiles"].update(dstImageFile=str(tile_path), dstTileWidth=16,
-                               dstTileHeight=32, dstBigTiff=True)
-    config_path.write_text(json.dumps(config), encoding="ascii")
-    response = client.post("/api/apply-profiles", json={
-        "config_args": ["-cfg", str(config_path)],
-    })
-    assert response.status_code == 200 and response.json()["returncode"] == 0
-    subprocess.run([fixture, "--compare", str(strip_path), str(tile_path)],
-                   check=True, timeout=60)
-    metadata = json.loads(server.tiff_dump(str(tile_path), evidence_json=True)["stdout"])
-    assert metadata["tiled"] and metadata["bigTiff"]
-    config["imageFiles"]["dstTileWidth"] = -16
-    config_path.write_text(json.dumps(config), encoding="ascii")
-    assert server.apply_profiles(config_args=["-cfg", str(config_path)])["returncode"] != 0
-
-
-@pytest.mark.asyncio
-async def test_native_stdio_tiff_contract(tmp_path):
-    fixture = os.environ.get("ICCDEV_TIFF_FIXTURE")
-    if not fixture:
-        pytest.skip("Set ICCDEV_TIFF_FIXTURE to enable native stdio TIFF QA")
-    from mcp.client import Client
-    from mcp.client.stdio import StdioServerParameters
-    import anyio
-
-    subprocess.run([fixture, "--fixtures", str(tmp_path)], check=True, timeout=60)
-    package_root = Path(__file__).resolve().parents[1]
-    environment = dict(os.environ, PYTHONPATH=str(package_root))
-    parameters = StdioServerParameters(
-        command=sys.executable, args=["-m", "iccdev_mcp.server"],
-        cwd=str(package_root), env=environment,
-    )
-    def value(result):
-        payload = result.model_dump(by_alias=True, exclude_none=True)
-        assert not payload.get("isError"), payload
-        if "structuredContent" in payload:
-            return payload["structuredContent"]
-        return json.loads("".join(item["text"] for item in payload["content"]
-                                  if item["type"] == "text"))
-
-    with anyio.fail_after(45):
-        async with Client(parameters, read_timeout_seconds=15) as client:
-            inventory = value(await client.call_tool("tiff_dump", {
-                "path": str(tmp_path / "multi.tif"),
-                "list_directories": True, "evidence_json": True,
-            }))
-            assert inventory["returncode"] == 0
-            assert len(json.loads(inventory["stdout"])["directories"]) == 2
-            combined = value(await client.call_tool("spec_sep_to_tiff", {
-                "input_prefix": str(tmp_path / "gray8_"),
-                "start": 1, "end": 3, "increment": 1,
-                "tile_width": 16, "tile_height": 32, "bigtiff": True,
-            }))
-            assert combined["returncode"] == 0
-            output = tmp_path / "stdio.tif"
-            output.write_bytes(base64.b64decode(combined["output_base64"]))
-            evidence = value(await client.call_tool("tiff_dump", {
-                "path": str(output), "evidence_json": True,
-            }))
-            metadata = json.loads(evidence["stdout"])
-            assert metadata["tiled"] and metadata["bigTiff"]

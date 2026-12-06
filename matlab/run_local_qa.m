@@ -1,7 +1,8 @@
-function run_local_qa()
+function test_summary = run_local_qa()
 %RUN_LOCAL_QA Run the iccDEV MATLAB regression suite and local smoke tests.
 %   On Windows, ICCDEV_BUILD_DIR should name the repository's msvc build root,
 %   which must contain bin\Release\iccPawgReport.exe.
+%   Returns the regression-suite pass, fail, and skip summary.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.

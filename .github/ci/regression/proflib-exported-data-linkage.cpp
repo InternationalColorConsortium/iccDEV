@@ -58,9 +58,7 @@
 //
 // It covers all eight exported globals -- the four icMsgValidate* prefixes,
 // both icD50XYZ arrays, and both solver pointers. A ninth declaration, icInfo,
-// was excluded here because it had no definition at all; #1897 removed it, and
-// iccdev.proflib-exported-global-definitions now audits the headers against the
-// built library so a replacement cannot appear unnoticed. See the note in main().
+// was excluded here because it had no definition at all; #1897 removed it.
 //
 // It also has a job on every platform. Several tests assert on hard-coded copies
 // of these values rather than reading the globals: mpe-empty-identity.cpp spells
@@ -150,10 +148,7 @@ int main()
   // -- `nm -DC libIccProfLib2.so` listed the eight globals above and not that
   // one. It could not be covered here for that exact reason: adding it would
   // have broken this test's own link rather than failing an assertion. #1897
-  // removed the declaration; the audit that generalizes it,
-  // iccdev.proflib-exported-global-definitions, reads the symbol table instead
-  // of referencing the symbols, which is why it can report the case this test
-  // structurally cannot.
+  // removed the declaration.
 
   if (!g_fail)
     std::printf("[proflib-exported-data-linkage] all assertions passed\n");

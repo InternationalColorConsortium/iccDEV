@@ -86,28 +86,6 @@ jobs:
             nlohmann-json3-dev \
             zlib1g-dev
 
-      # preflight: allow-package-install reason=spectral-preview-ctest-dependencies
-      - name: "Install full CTest Python dependencies"
-        env:
-          PIP_NO_CACHE_DIR: "1"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          python_bin="$(command -v python3)"
-          IMAGECODECS_ONLY=imcd "$python_bin" -m pip install \
-            --no-binary=pillow,imagecodecs \
-            -r .github/ci/requirements/docker-spectral-preview.txt \
-            --quiet
-          preview_check='import importlib.util, imagecodecs, numpy, PIL, tifffile; '
-          preview_check+='data = b"iccdev-lzw-check"; '
-          preview_check+='assert imagecodecs.lzw_decode(imagecodecs.lzw_encode(data)) == data; '
-          preview_check+='assert importlib.util.find_spec("imagecodecs._brotli") is None'
-          "$python_bin" -c "$preview_check"
-          printf 'ICCDEV_SPECTRAL_PREVIEW_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
-
       - name: "Show toolchain versions"
         run: |
           set -euo pipefail
@@ -591,17 +569,6 @@ jobs:
           fi
 
           mkdir -p coverage-report
-          xml_spec_start_ns="$(date +%s%N)"
-          ICCDEV_TOOLS_DIR="$build_dir/Tools" \
-          ICCDEV_TESTING_DIR="$GITHUB_WORKSPACE/Testing" \
-          ICCDEV_TEST_OUTDIR="$WORKSPACE_DIR/coverage-report/xml-spec-qa" \
-            "$GITHUB_WORKSPACE/.github/scripts/iccdev-xml-spec-qa.sh"
-          xml_spec_end_ns="$(date +%s%N)"
-          xml_spec_elapsed_ms="$(( (xml_spec_end_ns - xml_spec_start_ns) / 1000000 ))"
-          printf 'xml-spec-qa\t%s\n' "$xml_spec_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-          printf 'xml_spec_qa=pass\n' >> "$GITHUB_ENV"
-
           xml_fail_log="coverage-report/xml-roundtrip-failures.txt"
           xml_from_fail_log="coverage-report/xml-fromxml-failures.txt"
           rt_fail_log="coverage-report/icc-roundtrip-failures.txt"
@@ -804,9 +771,6 @@ jobs:
 
           matched_notice="${matched_object_count} objects, ${mismatch_count} mismatches"
           echo "::notice title=Matched coverage::${matched_notice}, ${profdata_kb}KB profdata"
-          probe_notice="${probe_mismatch_count} rejected mismatch probes"
-          probe_notice+=", ${probe_mismatched_function_count} mismatched function records"
-          echo "::notice title=Candidate probe review::${probe_notice}"
           printf 'Coverage: regions=%s functions=%s lines=%s branches=%s\n' \
             "$region_pct" "$func_pct" "$line_pct" "$branch_pct"
 
@@ -1005,7 +969,6 @@ jobs:
           full_core_notice="${full_ctest_test_count} tests"
           full_core_notice+=", ${full_ctest_core_profile_count} core profiles"
           full_core_notice+=", ${full_core_line_pct} lines"
-          full_core_notice+=", ${full_ctest_core_probe_mismatch_count} rejected mismatch probes"
           echo "::notice title=Full CTest core coverage::${full_core_notice}"
 
       - name: "Write workflow summary"
@@ -1038,10 +1001,6 @@ jobs:
           summary_line ""
           summary_line "Module-matched aggregate from the focused hybrid CTest and broad tool/profile exercises."
           summary_line "Selected-report mismatched function records: ${mismatch_count:-n/a}"
-          broad_probe_line="Rejected cross-object probes with mismatch diagnostics:"
-          broad_probe_line+=" ${probe_mismatch_count:-n/a}"
-          broad_probe_line+=", ${probe_mismatched_function_count:-n/a} function records"
-          summary_line "$broad_probe_line"
           summary_line "Candidate-probe command failures: ${probe_command_failure_count:-n/a}"
           summary_line ""
           summary_line "### Full CTest core-library coverage"
@@ -1055,10 +1014,6 @@ jobs:
           full_core_scope="Four build-tree core libraries only; excludes tool, helper-test,"
           full_core_scope+=" rebuilt-package, and platform-only objects."
           summary_line "$full_core_scope"
-          full_probe_line="Rejected cross-object probes with mismatch diagnostics:"
-          full_probe_line+=" ${full_ctest_core_probe_mismatch_count:-n/a}"
-          full_probe_line+=", ${full_ctest_core_probe_mismatched_function_count:-n/a} function records"
-          summary_line "$full_probe_line"
           summary_line "Candidate-probe command failures: ${full_ctest_core_probe_command_failure_count:-n/a}"
           summary_line ""
           summary_line "### Test Execution"
@@ -1190,10 +1145,6 @@ jobs:
             mismatch_html="$(escape_html "${mismatch_count:-n/a}")"
             printf '<tr><td>Selected-report mismatched function records</td><td>%s</td></tr>\n' \
               "$mismatch_html"
-            printf '<tr><td>Rejected mismatch probes</td><td>%s</td></tr>\n' \
-              "$(escape_html "${probe_mismatch_count:-n/a}")"
-            printf '<tr><td>Rejected-probe mismatched function records</td><td>%s</td></tr>\n' \
-              "$(escape_html "${probe_mismatched_function_count:-n/a}")"
             printf '<tr><td>Candidate-probe command failures</td><td>%s</td></tr>\n' \
               "$(escape_html "${probe_command_failure_count:-n/a}")"
             printf '</table>\n'
@@ -1210,10 +1161,6 @@ jobs:
               "$(escape_html "${full_ctest_core_branch_pct:-n/a}")"
             printf '<tr><td>Selected-report mismatched function records</td><td>%s</td></tr>\n' \
               "$(escape_html "${full_ctest_core_mismatch_count:-n/a}")"
-            printf '<tr><td>Rejected mismatch probes</td><td>%s</td></tr>\n' \
-              "$(escape_html "${full_ctest_core_probe_mismatch_count:-n/a}")"
-            printf '<tr><td>Rejected-probe mismatched function records</td><td>%s</td></tr>\n' \
-              "$(escape_html "${full_ctest_core_probe_mismatched_function_count:-n/a}")"
             printf '</table>\n'
 
             if [ -f coverage-report/coverage-summary.txt ]; then

@@ -21,8 +21,8 @@ package/release contract. See `iccdev-mcp/README.md` for user setup and
    python .github/scripts/iccdev-mcp-package-smoke.py --source-tree
    ```
 
-   Record skips. If the change needs native tools, set `ICCDEV_TOOLS_DIR`,
-   `ICCDEV_TIFF_FIXTURE`, and `ICCDEV_TESTING_DIR` to a real matching build and
+   Record skips. If the change needs native tools, set `ICCDEV_TOOLS_DIR`
+   and `ICCDEV_TESTING_DIR` to a real matching build and
    rerun the relevant tests; a skip is not native coverage.
 3. For package or release changes, build the universal wheel and sdist,
    validate both:

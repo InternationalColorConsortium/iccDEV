@@ -232,24 +232,8 @@ ICCDEV_TOOLS_DIR=/path/to/iccDEV/Build/Tools \
 
 The wrapper verifies the repository fixtures and runs the CLI argument,
 `--tiles`/`--bigtiff` output-layout, telemetry (when compiled), TIFF geometry,
-usage/metadata, and numbered-fixture matrix suites plus both optional-profile
-sweeps. Generated TIFFs and logs stay outside the source tree under
-`ICCDEV_TEST_OUTDIR`.
-
-To exercise the optional `profile` argument against an external or downloaded
-profile directory:
-
-```sh
-ICCDEV_TOOLS_DIR=/path/to/iccDEV/Build/Tools \
-  /path/to/iccDEV/.github/scripts/iccdev-specsep-profile-sweep.sh \
-  --profile-dir /path/to/profiles --channels 3
-```
-
-A profile is embedded only when its sample count equals `--channels`, so set
-that to a value the corpus carries; otherwise every profile is a clean rejection
-and the sweep reports that it accepted nothing. Compatible profiles must be
-embedded in a nonempty TIFF; incompatible or non-conformant profiles must be
-rejected with a profile diagnostic and no partial output.
+usage/metadata, and numbered-fixture matrix suites. Generated TIFFs and logs
+stay outside the source tree under `ICCDEV_TEST_OUTDIR`.
 
 For a bounded matrix covering compression, planar layout, range order, bit
 depth, photometric conversion, optional profile embedding, rejection paths, and

@@ -218,8 +218,8 @@ generated profiles can contain time-dependent creation data and profile IDs.
 `expected_status` and `expected_exit` remain separate because noncompliant
 profiles can still return exit status zero.
 
-The CTest `iccdev.qa-profile-manifest` enforces the manifest. To deliberately
-re-baseline it after an intended verdict change, run:
+Check the manifest with `.github/scripts/iccdev-qa-profile-manifest.sh check`.
+To deliberately re-baseline it after an intended verdict change, run:
 
 ```sh
 .github/scripts/iccdev-qa-profile-manifest.sh generate

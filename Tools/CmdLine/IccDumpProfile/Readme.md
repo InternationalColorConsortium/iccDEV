@@ -34,11 +34,6 @@ The evidence can include these QA flags:
 | `ICCDEV_FLAG_TAG_PAYLOAD` | A private `qaFL` QA tag carried the expected marker and generated nonce when present. |
 | `ICCDEV_FLAG_CONTROLLED_PATTERN` | The `qaFL` payload included controlled `0x41` bytes. |
 
-The CTest `iccdev.qa-target-flags` generates deterministic true-positive,
-negative-control, malformed marker-only, transform, embedded-profile extraction,
-and sanitizer-log fixture evidence. CI writes a sanitized summary table and raw
-evidence to the GitHub Actions job summary.
-
 ## See Also
 
 - [CLI tool reference](../../../docs/tools-cli-reference.md)

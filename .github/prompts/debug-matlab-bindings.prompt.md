@@ -181,16 +181,15 @@ correct profile or transform results.
 10. Before interactive MATLAB Desktop validation, derive `repo_root` from either
    the repository root or its `matlab` subdirectory, then add the package and
    tests using absolute paths. Do not assume `pwd` is the repository root.
-11. Run `test_usage_guidance`, `test_heif_dump_input_validation`, `test_heif_dump_native(getenv('ICCDEV_BUILD_DIR'))`, `test_delta_e_2000`, `test_json_bindings`, `test_iccdev`,
-    `test_pawg_q1`,
-    `test_colorimetry_issue_1475`,
-    `run_local_qa`, `run_gamma_qa`,
-    `test_plot`, `run_docker_qa`, and all examples. If Docker Desktop is running
+11. Run `run_ci_qa()` once. It covers the MATLAB/MEX regressions, native HEIF
+    wrapper, PAWG Q1, gamma fixture, plots, and the read-profile and transform
+    examples. If Docker Desktop is running
     but MATLAB reports that `docker` is not recognized, call
     `add_docker_path(docker_cli_directory)` with a user-selected directory
-    containing the Docker CLI, verify `system('docker version')`, and rerun
-    Docker plus local QA. Do not publish machine-specific installation paths;
-    require zero skipped groups when Docker is available.
+    containing the Docker CLI, verify `system('docker version')`, then run
+    `run_docker_qa()` to cover the skipped Docker group. Do not publish
+    machine-specific installation paths; require zero skipped groups when Docker
+    is available at the start of `run_ci_qa()`.
     Runnable smoke examples must use checked-in or generated `Testing/...`
     profiles, not `sRGB.icc`, `input.icc`, or `output.icc` placeholders.
     Bare public entry points that require arguments must fail with a stable

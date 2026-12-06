@@ -53,9 +53,6 @@
     parsed and after a binary write and read, which is the property the
     refusal exists to keep.
 
-    XML is iccdev.segmented-curve-bounds-xml, since IccMpeXml.h and
-    IccMpeJson.h cannot share a translation unit.
-
     Exit codes:
       0 - expected result observed
       1 - unexpected result

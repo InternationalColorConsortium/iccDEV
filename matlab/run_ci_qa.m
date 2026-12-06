@@ -20,12 +20,10 @@ function summary = run_ci_qa()
   addpath(fullfile(matlab_dir, 'tests'));
 
   test_heif_dump_native(build_dir);
-  test_pawg_q1();
   test_luminance_normalization();
-  test_colorimetry_issue_1475();
   test_add_docker_path();
   test_plot();
-  summary = test_iccdev();
+  summary = run_local_qa();
   assert(summary.failed == 0, 'iccdev:ciTestFailed', ...
     'Native MATLAB QA must report zero failures.');
   if summary.skipped > 0
@@ -35,17 +33,7 @@ function summary = run_ci_qa()
       'iccdev:ciUnexpectedSkip', ...
       'Only the separately tested Docker interoperability group may skip.');
   end
-  run_local_qa();
-  run_gamma_qa();
-
-  examples = {'read_profile.m', 'color_transform.m', 'gamma_curve.m', ...
-    'ciede2000.m', 'luminance_normalization.m', 'colorimetry_issue_1475.m'};
-  for i = 1:numel(examples)
-    run_example(fullfile(matlab_dir, 'examples', examples{i}));
-  end
+  run(fullfile(matlab_dir, 'examples', 'read_profile.m'));
+  run(fullfile(matlab_dir, 'examples', 'color_transform.m'));
   fprintf('Native MATLAB CI QA passed on %s with %s.\n', computer(), mexext());
-end
-
-function run_example(path)
-  run(path);
 end

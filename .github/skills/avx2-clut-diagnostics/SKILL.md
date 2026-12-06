@@ -41,20 +41,10 @@ Set breakpoints in `IccTraceAvx2ClutDispatch()` and
 is selected only with CPU support and the measured winning output count: 15.
 Record offsets, weights, vector outputs, masked outputs, and elapsed time.
 
-## 3. Validate Behavior
-
-```cmd
-ctest --test-dir out/vs2022-clangcl-x64-avx2-diagnostics -C Debug --output-on-failure --no-tests=error -R "^iccdev\.clut-eight-output-regression$"
-```
-
-The eight-, nine-, eleven-, and fourteen-output fixtures pin SSE2 fallback
-behavior. The fifteen-output fixture exercises a full AVX2 vector plus a
-seven-output masked tail.
-
-## 4. Measure Separately
+## 3. Measure and Validate
 
 Reconfigure with `ICC_AVX2_CLUT_DEBUG=OFF` before measuring. Preserve CPUID,
-XGETBV, scalar/SSE fallback behavior, and bit-exact per-lane regression output.
+XGETBV, scalar/SSE fallback behavior, and bit-exact per-lane output.
 
 Use the interleaved native benchmark for the performance decision:
 
@@ -69,34 +59,13 @@ Measure output counts 8 through 16. Windows AVX2 measurements use ClangCL;
 native MSVC remains on SSE2 because its AVX2 implementation regressed.
 Require `output_vector_match=True` for every result row.
 
-On Linux, make a separate Release monitoring build with
-`-DICCDEV_ENABLE_TELEMETRY=ON`. Then collect a pinned timing distribution,
-hardware counters, syscall summary, and optional FlameGraph inputs:
-
-```bash
-ICCDEV_CLUT_PROFILE_AFFINITY=0 \
-ICCDEV_CLUT_PROFILE_RUNS=21 \
-ICCDEV_CLUT_PROFILE_FLAMEGRAPH=1 \
-ICCDEV_FLAMEGRAPH_DIR=/path/to/FlameGraph \
-./.github/scripts/iccdev-clut-profile.sh out/clut-avx2 out/clut-profile
-```
-
-Inside the unified container, use its preconfigured pinned
-`ICCDEV_FLAMEGRAPH_DIR` without overriding it.
-
-The script preserves a telemetry file per measured CTest run. Do not enable
-`ICC_AVX2_CLUT_DEBUG`, coverage, or strace while comparing cycle counts.
-Record `clut_timing_stride` with each counter report. The default of 1 times
-every CLUT call; use a power-of-two `ICC_PERF_CLUT_TIMING_STRIDE` up to 1024
-when lower overhead matters, and treat elapsed fields as estimates then.
-Call counters remain exact. Keep instrumented timings separate from the
-ordinary throughput baseline.
+Do not enable `ICC_AVX2_CLUT_DEBUG` or coverage while comparing cycle counts.
+Keep instrumented timings separate from the ordinary throughput baseline.
 
 ## Handoff
 
 Provide the branch and commit, target CPU, compiler, diagnostic trace summary,
-debug and release validation results, measurement command, p50/p95 timing,
-telemetry, perf, syscall, and FlameGraph artifacts, and any pending
+benchmark command, p50/p95 timing, output-vector comparison, and any pending
 Windows-specific investigation.
 
 ## Reference

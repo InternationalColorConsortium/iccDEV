@@ -1,7 +1,7 @@
 # Testing/qa-profile-manifest.tsv - expected validation verdict per corpus profile (#1809)
 #
 # Regenerate with:  .github/scripts/iccdev-qa-profile-manifest.sh generate
-# Enforced by CTest: iccdev.qa-profile-manifest
+# Check with:  .github/scripts/iccdev-qa-profile-manifest.sh check
 #
 # Columns (tab separated):
 #   path                repository path, relative to Testing/

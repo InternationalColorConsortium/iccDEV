@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# iccdev-qa-profile-manifest.sh - generate or enforce the QA profile manifest (#1809).
+# iccdev-qa-profile-manifest.sh - generate or check the QA profile manifest (#1809).
 #
 # The Testing corpus mixes three kinds of profile that a bare "did iccDumpProfile
 # exit non-zero" sweep cannot tell apart: conformant examples, profiles that carry
@@ -13,12 +13,10 @@
 # corpus is expected to produce. This script has two modes:
 #
 #   check     re-validate every profile and diff the result against the manifest
-#             (this is what the CTest runs)
 #   generate  rewrite the manifest from the current corpus (maintainer action -
 #             review the diff, it is a deliberate re-baseline)
 #
 # Both modes require the corpus to have been generated already (Testing/CreateAllProfiles.sh);
-# under CTest that is the iccdev_profiles fixture.
 set -uo pipefail
 
 MODE="${1:-check}"
@@ -176,7 +174,7 @@ write_header() {
 # Testing/qa-profile-manifest.tsv - expected validation verdict per corpus profile (#1809)
 #
 # Regenerate with:  .github/scripts/iccdev-qa-profile-manifest.sh generate
-# Enforced by CTest: iccdev.qa-profile-manifest
+# Check with: .github/scripts/iccdev-qa-profile-manifest.sh check
 #
 # Columns (tab separated):
 #   path                repository path, relative to Testing/

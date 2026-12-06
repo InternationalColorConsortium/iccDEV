@@ -103,40 +103,6 @@ jobs:
             exit 1
           fi
 
-      # preflight: allow-package-install reason=spectral-preview-ctest-dependencies
-      - name: Install CTest Python dependencies (Linux)
-        if: runner.os == 'Linux' && inputs.run-full-tests
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          IMAGECODECS_ONLY=imcd python -m pip install \
-            --no-binary=pillow,imagecodecs \
-            "numpy>=2.0.0,<2.4" \
-            "tifffile>=2024.8.30,<2025" \
-            "pillow==13.0.0" \
-            "imagecodecs==2026.10.10" \
-            --quiet
-          python -m pip check
-          python - <<'PY'
-          import importlib.util
-          import imagecodecs
-          import numpy
-          import PIL
-          import tifffile
-
-          data = b"iccdev-lzw-check"
-          assert imagecodecs.lzw_decode(imagecodecs.lzw_encode(data)) == data
-          assert importlib.util.find_spec("imagecodecs._brotli") is None
-          print(f"imagecodecs {imagecodecs.__version__}")
-          print(f"numpy {numpy.__version__}")
-          print(f"pillow {PIL.__version__}")
-          print(f"tifffile {tifffile.__version__}")
-          PY
-
       - name: Install system dependencies (macOS)
         if: runner.os == 'macOS'
         env:

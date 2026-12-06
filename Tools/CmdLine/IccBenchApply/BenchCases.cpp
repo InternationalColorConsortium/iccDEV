@@ -134,10 +134,9 @@ static void EnsureRoots()
   icBenchSetRoots(szSrc && *szSrc ? szSrc : ".", szBld ? szBld : "");
 }
 
-// Two roots, not one. iccdev.create-profiles writes generated profiles into the
-// source tree on POSIX and iccdev.windows-create-profiles writes them into the
-// build tree (see the note at Build/Cmake/Testing/CMakeLists.txt:1746), so a
-// single hardcoded root works on exactly one platform.
+// Two roots, not one. Testing/CreateAllProfiles.sh writes generated profiles
+// into the source tree on POSIX and the Windows profile generator writes them
+// into the build tree, so a single hardcoded root works on exactly one platform.
 // #2254: each root is tried two ways -- as a directory that CONTAINS Testing/,
 // and as a Testing tree itself. One hardcoded "/Testing/" segment was wrong for
 // both platforms in different ways.
@@ -148,10 +147,7 @@ static void EnsureRoots()
 // (Build/Cmake/Testing/CMakeLists.txt:5238, RunWindowsBatchTest.cmake:184-194),
 // so with ICCDEV_BENCH_BUILD_ROOT=${CMAKE_BINARY_DIR} the probe looked in
 // <build>/Testing -- the CTest scratch directory -- and missed all nine cases.
-// iccdev.apply-throughput has therefore been passing on every Windows leg
-// without measuring anything: 0.01s on run 32563985818, against 6.62s for the
-// fixture that generated the profiles it never found. A directory that is
-// already a Testing tree can now be named directly.
+// A directory that is already a Testing tree can now be named directly.
 //
 // On POSIX the same second form fixes the other reported case: running the tool
 // from inside Testing/, where the default root of "." made every path resolve

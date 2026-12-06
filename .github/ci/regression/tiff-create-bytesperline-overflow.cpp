@@ -66,8 +66,6 @@
 // tool caller can reach the rejection: their unit comes back out of Open(), and libtiff
 // discards an out-of-range RESOLUTIONUNIT while reading the directory, leaving the
 // defaulted RESUNIT_INCH behind. Calling Create() directly is the only way to exercise it.
-// End-to-end propagation through the three tools is covered by
-// .github/scripts/iccdev-tiff-resolution-unit-regression-tests.sh.
 //
 // Returns 0 on success; the number of failed assertions otherwise (each printed).
 

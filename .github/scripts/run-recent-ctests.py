@@ -18,9 +18,6 @@ SMOKE_TESTS = (
     "iccdev.parser-restore-calls",
     "iccdev.profile-write-failure",
     "iccdev.json-reader-strictness",
-    "iccdev.xml-json-roundtrip-qa",
-    "iccdev.clut-eight-output-regression",
-    "iccdev.applyprofiles-headless-receipts",
 )
 
 

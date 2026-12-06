@@ -97,10 +97,6 @@ selection after profile generation. They exclude `slow`, `clusterfuzzlite`,
 boundaries are checked without duplicating the comprehensive pre-PR matrix.
 Its fast mode runs a fixed core smoke selection plus the requested recent
 registrations; the recent limit is registration order, not change impact.
-Full mode checks the image's spectral-preview Python package pins and decoder
-capabilities before reusing its environment, and rebuilds that environment
-from the checkout when the image contract differs. Fast mode excludes the sole
-spectral-preview CTest and skips that dependency setup.
 Windows PR jobs report CTest helper compilation and CTest execution as separate
 steps. The MinGW helper build uses bounded two-way parallelism; MSVC and
 ClangCL keep serial staging for vcpkg runtime DLLs.

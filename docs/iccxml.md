@@ -50,7 +50,3 @@ See [Build](build.md) for complete build and installation options.
   XML.
 - [iccFromXml](../IccXML/CmdLine/IccFromXml/Readme.md) converts XML to a binary
   profile and can validate the XML with a RELAX NG schema.
-
-For round-trip and schema QA, see
-[XML and JSON round-trip QA](xml-json-roundtrip-qa.md) and
-[ICC.2 XML specification QA](xml-spec-qa.md).

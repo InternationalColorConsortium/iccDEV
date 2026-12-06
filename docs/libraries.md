@@ -13,4 +13,3 @@
 - [IccXML library](iccxml.md)
 - [IccJSON guide](iccjson.md)
 - [ICC JSON tag reference](iccjson-tag-types.md)
-- [PCS adjustment placement](pcs-adjustment-placement.md)

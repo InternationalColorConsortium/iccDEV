@@ -273,11 +273,6 @@ assert(exist(fullfile(build_dir, 'bin', 'Release', ...
 assert(exist(fullfile(build_dir, 'bin', 'Release', ...
   'iccHeifDump.exe'), 'file') == 2, 'Build iccHeifDump before MATLAB QA.');
 
-test_usage_guidance();
-test_delta_e_2000();
-test_json_bindings();
-test_lut_type_range();
-test_pawg_q1();
 run_local_qa();
 test_add_docker_path();
 test_plot();
@@ -402,13 +397,11 @@ disp({plots.title});
 close([plots.figure]);
 ```
 
-Run the focused and complete automated checks:
+Run the automated checks once:
 
 ```matlab
-test_usage_guidance();
-test_delta_e_2000();
 test_plot();
-summary = test_iccdev();
+summary = run_local_qa();
 assert(summary.failed == 0 && summary.skipped == 0);
 ```
 
@@ -581,24 +574,17 @@ if ($LASTEXITCODE -ne 0) {
 }
 ```
 
-Run the focused suite:
+Run the MATLAB/MEX suite and local stress checks:
 
 ```matlab
 repo_root = fileparts(fileparts(which('build_mex')));
 addpath(fullfile(repo_root, 'matlab'));
 addpath(fullfile(repo_root, 'matlab', 'tests'));
-test_iccdev();
-test_pawg_q1();
-```
-
-Run the extended local QA entry point:
-
-```matlab
 run_local_qa();
 test_plot();
 ```
 
-Run the demonstrations:
+For interactive demonstrations, run the examples separately:
 
 ```matlab
 run(fullfile(repo_root, 'matlab', 'examples', 'read_profile.m'));
@@ -830,8 +816,6 @@ result = run_docker_qa();
 disp(result.resolvedImage);
 disp(result.sourceRevision);
 disp(result.imageId);
-repo_root = fileparts(fileparts(which('build_mex')));
-run(fullfile(repo_root, 'matlab', 'examples', 'docker_interop.m'));
 ```
 
 If MATLAB Desktop does not inherit the Docker CLI directory:
@@ -846,12 +830,11 @@ disp(output);
 assert(status == 0, 'Docker Desktop is not available.');
 
 run_docker_qa();
-run_local_qa();
 ```
 
 The selected directory must contain `docker.exe` on Windows or `docker`
-elsewhere. The helper updates only the current MATLAB process. A successful
-final `run_local_qa` should report zero failed and zero skipped groups.
+elsewhere. The helper updates only the current MATLAB process. The Docker-only
+check covers a Docker group skipped by an earlier suite run.
 
 `iccdev.docker_validate` mounts only the selected profile file read-only,
 disables container networking, drops Linux capabilities, enables
@@ -889,15 +872,10 @@ same image.
 - [ ] MATLAB detects a supported C++ compiler.
 - [ ] `IccProfLib2-static` builds in Release mode.
 - [ ] `build_mex` completes without unresolved dependencies.
-- [ ] `test_iccdev` passes without skipped CMM tests.
-- [ ] `test_pawg_q1` agrees with native `iccPawgReport --json` Q1 output.
-- [ ] `run_local_qa` passes.
-- [ ] All documented examples complete.
-- [ ] `run_gamma_qa` decodes all three TRC tags as gamma 2.20703125.
-- [ ] Issue #1475 MATLAB QA reproduces the legacy and registry D50 XYZ values.
+- [ ] `run_ci_qa` passes without skipped CMM tests, including its PAWG Q1, gamma, issue #1475, HEIF, plot, and two example checks.
 - [ ] Native luminance and colorimetry CTests pass.
 - [ ] Native and MATLAB PAWG Q1 contract tests pass.
-- [ ] `run_docker_qa` passes when Docker is available.
+- [ ] Its Docker group passes when Docker is available; `run_docker_qa` covers any earlier Docker skip after the CLI path is fixed.
 - [ ] Rebuild works after `clear classes` and `clear mex`.
 - [ ] Modified `.m` and Markdown files remain ASCII.
 

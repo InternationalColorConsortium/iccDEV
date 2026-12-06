@@ -128,8 +128,6 @@ shares one source of truth. Update rules here, not in the mirrors.
 | Regression container prompt | `.github/prompts/regression-container-maintainer.prompt.md` |
 | Maintainer CTest selection and CI budget | `.github/skills/maintainer-ci-ctest/SKILL.md` |
 | Source coverage and build-configuration timing | `docs/code-coverage.md`, `.github/skills/code-coverage-analysis/SKILL.md` |
-| ICC.2 spectral, bi-spectral, and MCS XML QA | `docs/xml-spec-qa.md`, `.github/skills/icc2-xml-spec-qa/SKILL.md` |
-| ICC XML and JSON corpus round-trip QA | `docs/xml-json-roundtrip-qa.md`, `.github/skills/xml-json-roundtrip-qa/SKILL.md` |
 | New CLI tool onboarding | `.github/prompts/add-new-tool.prompt.md` |
 | Manual iOS examples | `.github/prompts/ios-manual-examples.prompt.md` |
 | iOS CLUT editor planning | `.github/prompts/ios-clut-editor.prompt.md` |
@@ -158,7 +156,6 @@ shares one source of truth. Update rules here, not in the mirrors.
 | MCP subprocess debug | `.github/prompts/debug-mcp-subprocess.prompt.md` |
 | Python/Cython debug | `.github/prompts/debug-python-bindings.prompt.md` |
 | Documentation maintenance | `docs/documentation-maintenance.md` |
-| PCS adjustment placement (`CIccPcsXform` refactor) | `docs/pcs-adjustment-placement.md` |
 
 ## CFL Harness Scope
 
@@ -227,17 +224,9 @@ Use `vs2022-clangcl-x64-avx2-diagnostics` for a Windows source-level AVX2
 debugging session. It enables `ICC_AVX2_CLUT_DEBUG`, which traces runtime
 dispatch and kernel inputs through `IccSignatureUtils.h`. Do not use the
 diagnostic preset for throughput comparisons; use the matching
-`vs2022-clangcl-x64-avx2-qa-flags` build for measurements. The focused
-regression is `iccdev.clut-eight-output-regression`.
+`vs2022-clangcl-x64-avx2-qa-flags` build for measurements.
 Use `.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1` for interleaved
 Release comparisons across 8-16 outputs. Windows AVX2 is a ClangCL path;
 native MSVC intentionally retains SSE2 after measured AVX2 regressions.
 Runtime AVX2 dispatch is limited to 15 outputs. Require
 `output_vector_match=True` for every benchmark row.
-
-For Linux evidence collection, configure a separate Release build with
-`ICCDEV_ENABLE_TELEMETRY=ON` and use
-`.github/scripts/iccdev-clut-profile.sh`. The script writes timing
-distributions, hardware-counter CSVs, syscall summaries, and optional
-FlameGraph inputs; keep profiling and source-coverage builds separate from
-release measurements.
