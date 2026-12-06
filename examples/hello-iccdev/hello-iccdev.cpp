@@ -36,8 +36,8 @@
  * hello-iccdev.cpp -- Minimal example linking IccProfLib2, IccXML2,
  *                     and optionally IccJSON2
  *
- * Prints library versions and round-trips a trivial sRGB profile to XML
- * (and to JSON when built with USE_ICCJSON=1).
+ * Prints library versions and serializes a bare RGB display-profile header
+ * to XML (and to JSON when built with USE_ICCJSON=1).
  */
 
 #include <cstdio>
@@ -86,7 +86,7 @@ int main()
     std::printf("Profile spec ver:  %s\n",
                 info.GetVersionName(profile.m_Header.version));
 
-    // -- Round-trip to XML string via IccXML2 -----------------------
+    // -- Serialize to XML string via IccXML2 ------------------------
     CIccProfileXml xmlProfile;
     xmlProfile.InitHeader();
     xmlProfile.m_Header.colorSpace  = icSigRgbData;
@@ -95,7 +95,7 @@ int main()
 
     std::string xmlStr;
     if (xmlProfile.ToXml(xmlStr) && !xmlStr.empty()) {
-        std::printf("\nXML round-trip OK (%zu bytes)\n", xmlStr.size());
+        std::printf("\nXML serialization OK (%zu bytes)\n", xmlStr.size());
         int lines = 0;
         for (size_t i = 0; i < xmlStr.size() && lines < 5; ++i) {
             std::putchar(xmlStr[i]);
@@ -103,11 +103,11 @@ int main()
         }
         std::printf("  ... (truncated)\n");
     } else {
-        std::printf("\nXML round-trip: serialization produced empty output\n"
+        std::printf("\nXML serialization produced empty output\n"
                     "(profile has no tags -- this is expected for a bare header)\n");
     }
 
-    // -- Round-trip to JSON string via IccJSON2 (optional) ----------
+    // -- Serialize to JSON string via IccJSON2 (optional) -----------
 #ifdef USE_ICCJSON
     CIccTagCreator::PushFactory(new CIccTagJsonFactory());
     CIccMpeCreator::PushFactory(new CIccMpeJsonFactory());
@@ -120,7 +120,7 @@ int main()
 
     std::string jsonStr;
     if (jsonProfile.ToJson(jsonStr, 2)) {
-        std::printf("\nJSON round-trip OK (%zu bytes)\n", jsonStr.size());
+        std::printf("\nJSON serialization OK (%zu bytes)\n", jsonStr.size());
         int lines = 0;
         for (size_t i = 0; i < jsonStr.size() && lines < 5; ++i) {
             std::putchar(jsonStr[i]);
@@ -128,7 +128,7 @@ int main()
         }
         std::printf("  ... (truncated)\n");
     } else {
-        std::printf("\nJSON round-trip: serialization produced empty output\n"
+        std::printf("\nJSON serialization produced empty output\n"
                     "(profile has no tags -- this is expected for a bare header)\n");
     }
 #endif

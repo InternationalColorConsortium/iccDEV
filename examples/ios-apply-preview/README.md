@@ -35,9 +35,10 @@ keeps the first mobile example limited to IccProfLib and UIKit.
 
 ## Quick start from a fresh clone
 
-From the repository root, run the helper script in this example directory. It
-builds the matching `apple-ios-*-core` static library, configures the Xcode app,
-and builds the app bundle.
+From the directory where you want the checkout, clone the repository and run
+the helper from its root. It builds the matching `apple-ios-*-core` static
+library, configures the Xcode app, and builds the app bundle. Xcode, CMake,
+and a booted iOS simulator are required for the simulator smoke run.
 
 ```bash
 git clone https://github.com/InternationalColorConsortium/iccDEV.git
