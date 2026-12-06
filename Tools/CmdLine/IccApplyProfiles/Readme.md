@@ -8,7 +8,12 @@ A DeviceLink can transform the pixels. If it is the final profile in the
 chain, use `dst_embed_icc = 0` to write the TIFF. An explicit request to embed
 the link (`1` or JSON `"dstEmbedIcc": true`) exits before opening the output.
 With the JSON option omitted or set to `"sameAsSource"`, the conversion
-continues without embedding the link.
+continues without embedding the link. Both ICC specifications define this
+restriction in §8.6. [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf) · [ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf)
+
+For an embedded image profile, TIFF tag 34675 in the image IFD holds the
+complete profile as type 7 (`UNDEFINED`), with its size in bytes as the count.
+[ICC Technical Note, *Embedding ICC profiles*, TIFF Table 2](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC-Technote-ProfileEmbedding.pdf)
 
 ## Usage
 
