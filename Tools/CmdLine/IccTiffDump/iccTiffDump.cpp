@@ -48,6 +48,7 @@
 #include <cstdio>
 #include <cerrno>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -917,10 +918,10 @@ int main(int argc, icChar* argv[])
     printf("Size:              (%u x %u) pixels\n",
       SrcImg.GetWidth(), SrcImg.GetHeight());
   printf("Planar:            %s\n", GetId(SrcImg.GetPlanar(), planar_types));
-  printf("BitsPerSample:     %d (%s)\n", SrcImg.GetBitsPerSample(),
+  printf("BitsPerSample:     %u (%s)\n", SrcImg.GetBitsPerSample(),
             GetSampleFormatDescription( SrcImg.GetSampleFormat()) );
 
-  printf("SamplesPerPixel:   %d\n", SrcImg.GetSamples());
+  printf("SamplesPerPixel:   %u\n", SrcImg.GetSamples());
   // Report on tag PRESENCE, not on a nonzero count.  The old test printed nothing
   // when tag 338 was absent and nothing when it was stored as zero, and said nothing
   // at all about a directory libtiff had repaired: the tracked 81-band
@@ -972,8 +973,14 @@ int main(int argc, icChar* argv[])
     printf("BytesPerLine:      %u\n", SrcImg.GetBytesPerLine());
   else
     printf("BytesPerLine:      unavailable (unsupported pixel geometry)\n");
-  printf("Resolution:        (%lf x %lf) %s\n", SrcImg.GetXRes(), SrcImg.GetYRes(),
-    GetId(SrcImg.GetResolutionUnit(), resolution_units));
+  const float xResolution = SrcImg.GetXRes();
+  const float yResolution = SrcImg.GetYRes();
+  if (std::isfinite(xResolution) && std::isfinite(yResolution) &&
+      xResolution > 0.0f && yResolution > 0.0f)
+    printf("Resolution:        (%lf x %lf) %s\n", xResolution, yResolution,
+      GetId(SrcImg.GetResolutionUnit(), resolution_units));
+  else
+    printf("Resolution:        unavailable (missing or non-positive X/Y resolution)\n");
   printf("Compression:       %s\n", GetId(SrcImg.GetCompress(), compression_types));
   PrintTiffDiagnostics();
   }
