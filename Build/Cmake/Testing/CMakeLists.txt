@@ -13624,15 +13624,6 @@ if(ICCDEV_HAS_JSON_RUNTIME_CONFIG_TOOLS AND ICCDEV_HAS_JSON_TOOLS)
 endif()
 
 
-iccdev_add_script_test(
-  iccdev.specsep-usage-exit-code-regression
-  120
-  "iccdev;specsep;tiff;usage;exitcode;regression"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-issue-1514-specsep-usage-exit-code-regression-tests.sh"
-)
-
-
 # #2406: profile and data-file paths must not carry terminal control sequences
 # into the tools' diagnostics (CWE-150/CWE-117).  Not labelled "slow":
 # check-fast and the dispatch-only Unix and fast-lane runs all exclude

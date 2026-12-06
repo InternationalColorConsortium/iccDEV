@@ -25,7 +25,7 @@ before or after the positional arguments. A duplicate, malformed, or unavailable
 index is an error.
 
 ```sh
-iccSpecSepToTiff --tiles 256 256 --bigtiff out.tif 1 1 spectral/spec_ 1 10 1
+iccSpecSepToTiff --tiles 256 256 --bigtiff out.tif 1 1 .github/ci/test-data/spectral/spec_ 1 10 1
 ```
 
 | `argv` | Name | Meaning |
@@ -191,9 +191,7 @@ There is no additional tool-specific cap on image dimensions, total pixels, or
 prefix length. Allocation failures and arithmetic overflow fail the conversion
 instead of producing a partial output.
 
-## Maintainer QA
-
-### Diagnostic telemetry
+## Diagnostic telemetry
 
 Telemetry is optional and off by default. It is compiled out unless CMake is
 configured with `ICCDEV_ENABLE_TELEMETRY=ON`; the QA presets are
@@ -207,8 +205,8 @@ JSONL receipt. The receipt path must not alias any input, profile, or output.
 Telemetry never changes the normal conversion summary on standard output.
 
 ```sh
-iccSpecSepToTiff output.tif 0 0 spectral/spec_ 1 10 1 --telemetry=human
-iccSpecSepToTiff output.tif 0 0 spectral/spec_ 1 10 1 \
+iccSpecSepToTiff output.tif 0 0 .github/ci/test-data/spectral/spec_ 1 10 1 --telemetry=human
+iccSpecSepToTiff output.tif 0 0 .github/ci/test-data/spectral/spec_ 1 10 1 \
   --telemetry=jsonl --telemetry-file receipt.jsonl
 ```
 
@@ -227,35 +225,6 @@ fields report the common `input_main_ifd_count` when all inputs agree (otherwise
 inputs with additional main IFDs, and selected-directory SubIFD references.
 `directories_visited` retains its v1 meaning of one selected processing IFD
 per input; it does not count the separate metadata-only inventory traversal.
-
-After building the tools, run the complete checked-in QA surface from any
-directory:
-
-```sh
-ICCDEV_TOOLS_DIR=/path/to/iccDEV/Build/Tools \
-  /path/to/iccDEV/.github/scripts/iccdev-specsep-qa.sh
-```
-
-The wrapper verifies the repository fixtures and runs the CLI argument,
-`--tiles`/`--bigtiff` output-layout, telemetry (when compiled), TIFF geometry,
-usage/metadata, and numbered-fixture matrix suites. Generated TIFFs and logs
-stay outside the source tree under `ICCDEV_TEST_OUTDIR`.
-
-For a bounded matrix covering compression, planar layout, range order, bit
-depth, photometric conversion, optional profile embedding, rejection paths, and
-exact output pixels and tags:
-
-```sh
-ICCDEV_TOOLS_DIR=/path/to/iccDEV/Build/Tools \
-  /path/to/iccDEV/.github/scripts/iccdev-specsep-campaign.sh --seconds 300
-```
-
-The campaign requires Python `numpy`, `tifffile`, and `imagecodecs`. Its
-`--seconds` value buys repetition rather than coverage: the case set is
-deterministic, so a longer run is a soak that surfaces nondeterminism, not a
-wider matrix. It keeps its summary, generated inputs and TIFFs, and independent
-`iccTiffDump`/`tiffinfo` inspections under `ICCDEV_TEST_OUTDIR`. Functional
-failures and specification-audit findings both produce a nonzero exit.
 
 ## See Also
 
