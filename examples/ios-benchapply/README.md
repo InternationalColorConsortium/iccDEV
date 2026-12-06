@@ -23,9 +23,9 @@ mobile app. The POC uses the one ICC profile already bundled for the
 
 ## Quick start from a fresh clone
 
-From the repository root, run the helper script in this example directory. It
-builds the matching `apple-ios-*-core` static library, configures the Xcode app,
-and builds the app bundle.
+From the directory where you want the checkout, clone the repository and run
+the helper from its root. It builds the matching `apple-ios-*-core` static
+library, configures the Xcode app, and builds the app bundle.
 
 ```bash
 git clone https://github.com/InternationalColorConsortium/iccDEV.git
@@ -100,8 +100,9 @@ button, and a native
 `Share Results` button.
 
 The on-screen summary includes a banner with the program name, run date/time,
-app version/build, IccProfLib version string including the git-derived suffix,
-and iOS version. The `Share Results` button opens the native iOS share sheet
+app version/build, IccProfLib version string (including the git-derived suffix
+when built from a Git checkout), and iOS version. The `Share Results` button
+opens the native iOS share sheet
 for Messages, Mail, AirDrop, and installed share extensions.
 
 The on-screen summary and `Documents/bench-results.json` (readable via
@@ -147,8 +148,14 @@ xcodebuild -project out/ios-benchapply-sim/IccBenchApplyPOC.xcodeproj \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-Install and launch the built `.app` in a simulator with `xcrun simctl` to
-review the same report without a physical device.
+Install and launch the built `.app` in a booted simulator to review the same
+report without a physical device:
+
+```bash
+xcrun simctl install booted out/ios-benchapply-sim/Release-iphonesimulator/IccBenchApplyPOC.app
+xcrun simctl launch --console-pty --terminate-running-process booted \
+  org.color.iccdev.BenchApplyPOC --exit-after-tests
+```
 
 The same sequence is wrapped by:
 

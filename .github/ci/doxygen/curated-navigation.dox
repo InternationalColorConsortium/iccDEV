@@ -83,6 +83,13 @@ configuration. Link the `IccConnect2` target. See \ref IccConnect.h
 /**
 \page curatedtools Tools
 
+To explore a diagram by keyboard, use **Tab** to move forward and
+**Shift+Tab** to move back. On a class or source page, focus the graph's
+disclosure button and press **Enter** or **Space** to expand or collapse it.
+Inside an interactive graph, the same keys operate the zoom, pan and reset
+buttons. **Enter** follows a focused class or file link. Continue tabbing to
+return to the surrounding page.
+
 - \subpage md_docs_2tools-cli-reference "CLI tool reference"
 - \subpage curatedapplytools "Apply and benchmark"
 - \subpage curatedprofiletools "Profile tools"

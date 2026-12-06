@@ -86,12 +86,24 @@ point to deeper references.
     printf 'CALLER_GRAPH = NO\nGRAPHICAL_HIERARCHY = NO\nDIRECTORY_GRAPH = NO\n'
   } | doxygen -
   test ! -s docs/generated/doxygen-warnings.log
+  python3 .github/scripts/doxygen-accessibility.py docs/generated/html
+  python3 .github/scripts/doxygen-accessibility.py --check docs/generated/html
   python3 .github/scripts/check-doxygen-html.py docs/generated/html
   ```
 
   Bound the command with an external timeout when a wall-clock budget applies.
-  Use the unmodified Doxyfile for release HTML/graph generation. Neither
-  invocation builds project binaries or runs CTest.
+  For the full release manual, generate with `doxygen .github/ci/doxygen/Doxyfile`
+  and run the same warning, accessibility and link checks. The first Python
+  command writes static HTML titles for SVG frames and alternative text for
+  images in Doxygen figures. The second verifies the saved HTML without
+  changing it. Give each authored diagram or informative image a descriptive
+  caption. For generated API graphs, the publisher uses the graph's subject
+  and purpose. The publisher also makes collapsible graph sections and SVG
+  zoom, pan and reset controls keyboard-operable. Linked graph nodes take
+  their names from their visible labels. For a browser check, open the HTML
+  from disk, use Tab to reach a collapsed graph, press Space to expand it,
+  activate a zoom control, then Tab out and Shift+Tab back. The pass runs
+  entirely offline.
   Keep `HAVE_DOT=YES` so the small, checked-in `\dotfile` diagrams are still
   validated. On WSL, use native Linux scratch without previous generated
   output; scanning an NTFS tree containing old HTML can dominate runtime.

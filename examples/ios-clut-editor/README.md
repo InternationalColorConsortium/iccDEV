@@ -20,7 +20,7 @@ CLUT interpolation mode, exposure, contrast, saturation, and warm/cool bias. The
 bundled ICC profile chain uses fixed linear interpolation so the managed
 baseline stays stable while the editable CLUT comparison changes. The output
 report records the platform, CMM interpolation, mean channel delta, max channel
-delta, and an FNV-1a checksum of the edited preview bytes.
+delta, and an FNV-1a checksum of the quantized edited RGB channel values.
 `Documents/clut-editor-report.json` is removed before the latest accepted
 render writes its report so a failed or stale background run cannot leave
 misleading validation output.
@@ -38,9 +38,9 @@ on-device proof of concept for the profile-apply plus editable-CLUT UX.
 
 ## Quick start from a fresh clone
 
-From the repository root, run the helper script in this example directory. It
-builds the matching iOS or Mac Catalyst static library, configures the Xcode
-app, and builds the app bundle.
+From the directory where you want the checkout, clone the repository and run
+the helper from its root. It builds the matching iOS or Mac Catalyst static
+library, configures the Xcode app, and builds the app bundle.
 
 ```bash
 git clone https://github.com/InternationalColorConsortium/iccDEV.git
@@ -114,7 +114,8 @@ xcrun devicectl device process launch --device "$DEVICE_ID" \
 
 Launch without `--exit-after-tests` for hands-on visual review. The UI includes
 size, CLUT grid, CLUT interpolation, exposure, contrast, saturation, warm/cool,
-image-selection, reset-default, light/dark/system appearance switching,
+image-selection, return to the generated default image,
+light/dark/system appearance switching,
 source/managed/edited/delta panels, ICC and repository links, a native report
 share sheet, and an edited-image export share sheet for Files, Photos, AirDrop,
 and installed image extensions. iPhone keeps the same controls but uses a

@@ -2183,6 +2183,8 @@ jobs:
             cat docs/generated/doxygen-warnings.log
             exit 1
           fi
+          python3 .github/scripts/doxygen-accessibility.py docs/generated/html
+          python3 .github/scripts/doxygen-accessibility.py --check docs/generated/html
           test -f docs/generated/html/inherits.html
           test -f docs/generated/html/iis-isapi_8openapi_8yaml_source.html
           test -f docs/generated/html/iccapply_overview.html

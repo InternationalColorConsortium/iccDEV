@@ -12,7 +12,7 @@ cmake -S Build/Cmake -B build -DENABLE_SHARED_LIBS=ON -DENABLE_STATIC_LIBS=OFF
 cmake --build build --target IccProfLib2 --parallel "$(nproc)"
 cmake -S examples/c-validation-dlopen -B examples/c-validation-dlopen/build -DICCDEV_ROOT="$PWD"
 cmake --build examples/c-validation-dlopen/build --parallel "$(nproc)"
-examples/c-validation-dlopen/build/icc-validate-dlopen build/IccProfLib/libIccProfLib2d.so Testing/sRGB_v4_ICC_preference.icc
+examples/c-validation-dlopen/build/icc-validate-dlopen build/IccProfLib/libIccProfLib2.so Testing/sRGB_v4_ICC_preference.icc
 ```
 
 The library suffix and build directory can vary by generator and configuration.

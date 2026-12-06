@@ -1316,7 +1316,7 @@ jobs:
           LD_LIBRARY_PATH+=":$GITHUB_WORKSPACE/build-consumer-libraries/IccJSON"
           output="$(./build-example-consumer/hello-iccdev 2>&1)"
           printf '%s\n' "$output"
-          grep -Fq 'XML round-trip OK' <<< "$output"
+          grep -Fq 'XML serialization OK' <<< "$output"
           grep -Fq 'Hello, iccDEV!' <<< "$output"
 
   finalize:
