@@ -298,8 +298,9 @@ public:
     fprintf(m_f, "LUT_3D_SIZE %d\n", m_grid);
 
     if (m_fMinInput != 0.0f || m_fMaxInput != 1.0f) {
-      // The reader must recover the sampled domain at any table precision.
-      constexpr int digits = std::numeric_limits<icFloatNumber>::max_digits10;
+      // iccFromCube checks the bounds as doubles before converting to float.
+      // Round-trip the promoted values so even FLT_MAX passes that check.
+      constexpr int digits = std::numeric_limits<double>::max_digits10;
       fprintf(m_f, "LUT_3D_INPUT_RANGE %.*g %.*g\n", digits, m_fMinInput, digits, m_fMaxInput);
     }
 
