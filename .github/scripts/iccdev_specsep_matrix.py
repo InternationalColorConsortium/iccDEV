@@ -264,6 +264,9 @@ class Campaign:
                 else 2 if compress else 1
             )
 
+            # The campaign's profiled cases use the three-channel sRGB fixture.
+            expected_photo = tifffile.PHOTOMETRIC.RGB if profile else tifffile.PHOTOMETRIC.MINISBLACK
+            expected_extras = () if profile else (0,) * (len(order) - 1)
             checks = {
                 "shape": pixels.shape == expected.shape,
                 "pixels": np.array_equal(pixels, expected),
@@ -273,12 +276,11 @@ class Campaign:
                 "samples": page.samplesperpixel == len(order),
                 "planar": int(page.planarconfig) == (2 if separate else 1),
                 "compression": int(page.compression) == (5 if compress else 1),
-                "photometric": int(page.photometric) == 1,
+                "photometric": page.photometric == expected_photo,
                 "sampleformat": int(page.sampleformat) == (
                     3 if dataset["dtype"] == np.dtype(np.float32) else 1
                 ),
-                "extrasamples": len(page.extrasamples) == max(0, len(order) - 1)
-                and all(int(value) == 0 for value in page.extrasamples),
+                "extrasamples": page.extrasamples == expected_extras,
                 "x-resolution": abs(float(x_resolution) - 144.0) < 0.001,
                 "y-resolution": abs(float(y_resolution) - 96.0) < 0.001,
                 # `is not None and`, not `is None or`: TiffImg.cpp writes both
