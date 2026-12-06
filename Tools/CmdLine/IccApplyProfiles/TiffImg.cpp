@@ -690,6 +690,13 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     m_nPhoto = PHOTOMETRIC_RGB;
     break;
 
+  case PHOTO_SEPARATED:
+    // Without explicit ink metadata, TIFF defaults to four CMYK inks.
+    if (m_nSamples != 4 || m_nExtraSamples != 0)
+      return false;
+    m_nPhoto = PHOTOMETRIC_SEPARATED;
+    break;
+
   case PHOTO_MINISBLACK:
     if (m_nSamples-m_nExtraSamples==3) 
       m_nPhoto = PHOTOMETRIC_RGB;

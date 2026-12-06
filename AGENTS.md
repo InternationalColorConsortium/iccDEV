@@ -135,7 +135,6 @@ shares one source of truth. Update rules here, not in the mirrors.
 | Apply-path throughput benchmark | `Tools/CmdLine/IccBenchApply/Readme.md` |
 | Native HEIF inspection and extraction QA | `Tools/CmdLine/IccHeifDump/Readme.md`, `.github/ci/test-data/heif/Readme.md` |
 | Security repro | `.github/prompts/reproduce-security-issue.prompt.md` |
-| iccSpecSepToTiff QA | `.github/skills/specsep-qa/SKILL.md` |
 | IIS ISAPI endpoint QA | `.github/skills/iis-isapi-qa/SKILL.md` |
 | Issue filing format | `.github/prompts/file-security-issue.prompt.md` |
 | Library hardening | `.github/instructions/icc-library-code.instructions.md` |

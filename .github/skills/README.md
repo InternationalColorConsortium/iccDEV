@@ -15,7 +15,6 @@ long command references.
 | `stacked-pr-fast-lane` | Managing related short-window PR stacks and guarded maintainer fast-lane validation. |
 | `sanitizer-repro` | Reproducing ASAN/UBSAN findings or security advisories. |
 | `valgrind-analysis` | Running registered Memcheck, Helgrind, DRD, Massif, or Callgrind lanes with preserved evidence. |
-| `specsep-qa` | Running or diagnosing the repository-owned `iccSpecSepToTiff` QA suites and fixtures. |
 | `json-config-regression` | Editing JSON/profile config parsing or tests. |
 | `iis-isapi-qa` | Building, deploying, and validating the Windows IIS ISAPI HTTP and browser assessment surface. |
 | `maintainer-ci-ctest` | Updating maintainer-owned CI, CTest, CPack, sanitizer, workflow, or release gates. |

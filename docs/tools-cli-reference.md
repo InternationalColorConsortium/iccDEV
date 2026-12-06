@@ -129,7 +129,7 @@ node throughput.
 | `iccPawgReport` | Emit an ICC PAWG profile assessment checklist report for security, conformance, and quality review | `iccPawgReport Testing/sRGB_v4_ICC_preference.icc` |
 | `iccPawgReport` | Emit machine-readable assessment results; Q1 includes structured, unrounded round-trip metrics | `iccPawgReport --json Testing/sRGB_v4_ICC_preference.icc` |
 | `iccPawgReport` | Emit gated QA evidence flags | `iccPawgReport --qa-flags --evidence-json Testing/sRGB_v4_ICC_preference.icc` |
-| `iccSpecSepToTiff` | Combine spectral separation TIFFs | `iccSpecSepToTiff output.tif 0 0 spectral/spec_ 1 10 1` |
+| `iccSpecSepToTiff` | Combine spectral separation TIFFs | `iccSpecSepToTiff output.tif 0 0 .github/ci/test-data/spectral/spec_ 1 10 1` |
 | `iccV5DspObsToV4Dsp` | Convert v5 display/observer profiles to v4 display | `iccV5DspObsToV4Dsp display.icc observer.icc output.icc` |
 | `iccFromCube` | Convert `.cube` 3D LUT to ICC.2 DeviceLink | `iccFromCube input.cube output.icc` |
 | `iccBenchApply` | Measure profile-chain apply throughput and checksums | `iccBenchApply -suite -csv -threads 1,2,8` |
@@ -177,16 +177,10 @@ each channel number from `start` through `end`. For a single input named
 `spec_3`, pass prefix `spec_` with `start=3` and `end=3`. The prefix is literal,
 not a `printf` pattern: `spec_%03d.tif` opens `spec_%03d.tif1`, not `spec_001.tif`.
 
-Run `.github/scripts/iccdev-specsep-corpus-matrix.sh` to exercise every
-checked-in numbered spectral fixture as a one-channel output under all
-compression and planar layouts, with TIFF metadata validation.
-
-When `{profile}` is provided, the file is parsed and validated as an ICC profile
-before any output is written. ICC.2 spectral PCS profiles must have spectral PCS
-channels and spectral range steps equal to the generated TIFF `SamplesPerPixel`;
-non-spectral profiles must have a data color-space sample count equal to
-`SamplesPerPixel`. Non-ICC bytes, empty files, non-compliant profiles, and
-sample-count mismatches are rejected.
+The tool validates an optional embedded profile before creating the TIFF. Its
+A-side data colour-space sample count must match `SamplesPerPixel`. See the
+[iccSpecSepToTiff manual](../Tools/CmdLine/IccSpecSepToTiff/Readme.md) for
+profile restrictions and channel order.
 
 ## Text Data Encoding Values
 

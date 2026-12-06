@@ -25,7 +25,7 @@ before or after the positional arguments. A duplicate, malformed, or unavailable
 index is an error.
 
 ```sh
-iccSpecSepToTiff --tiles 256 256 --bigtiff out.tif 1 1 spectral/spec_ 1 10 1
+iccSpecSepToTiff --tiles 256 256 --bigtiff out.tif 1 1 .github/ci/test-data/spectral/spec_ 1 10 1
 ```
 
 | `argv` | Name | Meaning |
@@ -53,10 +53,12 @@ When the optional profile argument is provided, the profile file must be
 readable, non-empty, parse as ICC, pass ICC validation without non-compliance,
 and match the output sample count:
 
-- If the profile has an ICC.2 spectral PCS, the spectral PCS channel count and
-  spectral range steps must equal the generated TIFF `SamplesPerPixel`.
-- Otherwise, the profile data color-space sample count must equal the generated
-  TIFF `SamplesPerPixel`.
+- The profile's A-side data colour-space sample count must equal the generated
+  TIFF `SamplesPerPixel`. Its spectral PCS describes a connection space, not
+  the TIFF samples.
+- DeviceLink and Abstract profiles cannot be embedded in images and are
+  rejected. MultiplexLink and MultiplexVisualization profiles have no A-side
+  data colour space, so they cannot match TIFF samples either.
 
 The command fails before creating output when these checks fail. This prevents
 TIFF files from carrying mislabeled `ICC Profile` tag data or profiles that
@@ -133,16 +135,20 @@ single-channel TIFF inputs.
 - `BitsPerSample` must be byte-aligned. Uncompressed output supports any
   byte-aligned sample size accepted by the TIFF helper. LZW compression is
   limited to 8-, 16-, or 32-bit samples.
-- Output uses explicit `ExtraSamples` metadata for every sample beyond the
+- A matching RGB profile writes three RGB samples. A matching CMYK profile
+  writes four separated samples with the TIFF default CMYK ink set. In these
+  cases, the numbered input bands must already be R, G, B or C, M, Y, K in
+  that order; the tool does not convert spectral measurements to device colour.
+  For CMYK, larger output sample values mean more ink coverage. Integer
+  MinIsWhite inputs are inverted before packing. Other
+  band stacks use explicit `ExtraSamples` metadata for every sample beyond the
   first. Each is `EXTRASAMPLE_UNSPECIFIED` (TIFF value 0), identifying it as
   auxiliary spectral data rather than associated or unassociated alpha. Very
   high channel-count spectral TIFFs can be valid but may exceed limits in
   display tools such as ImageMagick. Some editors, including Photoshop, expose
   unspecified extras as channels labelled `Alpha 1`, `Alpha 2`, and so on;
   those labels do not make the samples transparency data.
-- DeviceLink profiles are rejected because they cannot be embedded in image
-  files. Other profiles must match the output's data colour-space sample count;
-  the spectral PCS describes a connection space, not the TIFF input samples.
+- Embeddable profiles must match the output's data colour-space sample count.
 - TIFF can carry ICC.2 profiles, but applications that do not implement ICC.2
   may not read or apply them. Check target-application support before relying
   on embedded ICC.2 spectral metadata.
@@ -185,9 +191,7 @@ There is no additional tool-specific cap on image dimensions, total pixels, or
 prefix length. Allocation failures and arithmetic overflow fail the conversion
 instead of producing a partial output.
 
-## Maintainer QA
-
-### Diagnostic telemetry
+## Diagnostic telemetry
 
 Telemetry is optional and off by default. It is compiled out unless CMake is
 configured with `ICCDEV_ENABLE_TELEMETRY=ON`; the QA presets are
@@ -201,8 +205,8 @@ JSONL receipt. The receipt path must not alias any input, profile, or output.
 Telemetry never changes the normal conversion summary on standard output.
 
 ```sh
-iccSpecSepToTiff output.tif 0 0 spectral/spec_ 1 10 1 --telemetry=human
-iccSpecSepToTiff output.tif 0 0 spectral/spec_ 1 10 1 \
+iccSpecSepToTiff output.tif 0 0 .github/ci/test-data/spectral/spec_ 1 10 1 --telemetry=human
+iccSpecSepToTiff output.tif 0 0 .github/ci/test-data/spectral/spec_ 1 10 1 \
   --telemetry=jsonl --telemetry-file receipt.jsonl
 ```
 
@@ -221,35 +225,6 @@ fields report the common `input_main_ifd_count` when all inputs agree (otherwise
 inputs with additional main IFDs, and selected-directory SubIFD references.
 `directories_visited` retains its v1 meaning of one selected processing IFD
 per input; it does not count the separate metadata-only inventory traversal.
-
-After building the tools, run the complete checked-in QA surface from any
-directory:
-
-```sh
-ICCDEV_TOOLS_DIR=/path/to/iccDEV/Build/Tools \
-  /path/to/iccDEV/.github/scripts/iccdev-specsep-qa.sh
-```
-
-The wrapper verifies the repository fixtures and runs the CLI argument,
-`--tiles`/`--bigtiff` output-layout, telemetry (when compiled), TIFF geometry,
-usage/metadata, and numbered-fixture matrix suites. Generated TIFFs and logs
-stay outside the source tree under `ICCDEV_TEST_OUTDIR`.
-
-For a bounded matrix covering compression, planar layout, range order, bit
-depth, photometric conversion, optional profile embedding, rejection paths, and
-exact output pixels and tags:
-
-```sh
-ICCDEV_TOOLS_DIR=/path/to/iccDEV/Build/Tools \
-  /path/to/iccDEV/.github/scripts/iccdev-specsep-campaign.sh --seconds 300
-```
-
-The campaign requires Python `numpy`, `tifffile`, and `imagecodecs`. Its
-`--seconds` value buys repetition rather than coverage: the case set is
-deterministic, so a longer run is a soak that surfaces nondeterminism, not a
-wider matrix. It keeps its summary, generated inputs and TIFFs, and independent
-`iccTiffDump`/`tiffinfo` inspections under `ICCDEV_TEST_OUTDIR`. Functional
-failures and specification-audit findings both produce a nonzero exit.
 
 ## See Also
 

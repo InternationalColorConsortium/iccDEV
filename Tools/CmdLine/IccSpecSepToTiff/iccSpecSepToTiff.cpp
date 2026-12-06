@@ -304,6 +304,11 @@ static bool validateProfileSampleCompatibility(const CIccProfile *profile,
             icSanitizeConsoleText(profilePath).c_str());
     return false;
   }
+  if (header.deviceClass == icSigAbstractClass) {
+    fprintf(stderr, "Profile %s is an Abstract profile and cannot be embedded in a TIFF image.\n",
+            icSanitizeConsoleText(profilePath).c_str());
+    return false;
+  }
 
   char colorSpace[64];
   char pcs[64];
@@ -313,36 +318,7 @@ static bool validateProfileSampleCompatibility(const CIccProfile *profile,
   sigToText(header.pcs, pcs, sizeof(pcs));
   sigToText(header.spectralPCS, spectralPcs, sizeof(spectralPcs));
 
-  // The TIFF samples are the profile's A-side data colour space.  spectralPCS
-  // describes its connection space and therefore must not select the TIFF
-  // sample count, except for an ICC.2 abstract profile with no data space.
-  bool abstractSpectralProfile =
-      header.deviceClass == icSigAbstractClass &&
-      header.colorSpace == icSigNoColorData;
-  if (abstractSpectralProfile) {
-    icUInt32Number spectralSamples = icGetSpaceSamples((icColorSpaceSignature)header.spectralPCS);
-
-    if (!spectralSamples || spectralSamples != nSamples) {
-      fprintf(stderr, "Abstract spectral profile %s spectral PCS samples (%u, %s) do not match TIFF SamplesPerPixel (%zu).\n",
-              icSanitizeConsoleText(profilePath).c_str(),
-              (unsigned int)spectralSamples, spectralPcs, nSamples);
-      return false;
-    }
-
-    if (!header.spectralRange.steps || header.spectralRange.steps != nSamples) {
-      fprintf(stderr, "Abstract spectral profile %s spectral PCS range steps (%u) do not match TIFF SamplesPerPixel (%zu).\n",
-              icSanitizeConsoleText(profilePath).c_str(),
-              (unsigned int)header.spectralRange.steps, nSamples);
-      return false;
-    }
-
-    formatAcceptedSummary(acceptedSummary,
-                          "ICC profile accepted: %s, status=conformant, data=%s, PCS=%s, spectralPCS=%s, spectralRangeSteps=%u, TIFFSamples=%zu",
-                          icSanitizeConsoleText(profilePath).c_str(), colorSpace, pcs, spectralPcs,
-                          (unsigned int)header.spectralRange.steps, nSamples);
-    return true;
-  }
-
+  // TIFF samples describe the profile's A-side data colour space, not its PCS.
   icUInt32Number dataSamples = icGetSpaceSamples((icColorSpaceSignature)header.colorSpace);
   if (!dataSamples || dataSamples != nSamples) {
     fprintf(stderr, "Profile %s data color-space samples (%u, %s) do not match TIFF SamplesPerPixel (%zu).\n",
@@ -361,6 +337,7 @@ static bool readValidateProfile(const char *profilePath,
                                 size_t nSamples,
                                 std::unique_ptr<unsigned char[]> &destProfile,
                                 size_t &destProfileLength,
+                                icColorSpaceSignature &dataSpace,
                                 std::string &acceptedSummary)
 {
   destProfile.reset();
@@ -439,6 +416,7 @@ static bool readValidateProfile(const char *profilePath,
                                           acceptedSummary))
     return false;
 
+  dataSpace = (icColorSpaceSignature)profileForSamples->m_Header.colorSpace;
   return true;
 }
 
@@ -997,6 +975,7 @@ int main(int argc, char* argv[]) {
   // profile pointer lifetime needs to last until output file is written!
   std::unique_ptr<unsigned char[]> destProfile;
   size_t destProfileLength = 0;
+  icColorSpaceSignature dataSpace = icSigNoColorData;
   // Held until the output is written: announcing the profile as accepted before
   // Create()/SetIccProfile()/WriteLine() have had their chance to fail left a
   // failed run with output on stdout, so "stdout empty" could not be read as
@@ -1008,7 +987,7 @@ int main(int argc, char* argv[]) {
 #endif
   if (argc>8) {
     if (!readValidateProfile(argv[8], nSamples, destProfile, destProfileLength,
-                             acceptedProfileSummary))
+                             dataSpace, acceptedProfileSummary))
       return -1;
   }
 
@@ -1020,7 +999,12 @@ int main(int argc, char* argv[]) {
 #endif
 
   CTiffImg outfile;
+  unsigned int photo = PHOTO_MINISBLACK;
   unsigned int nExtraSamples = nSamples > 1 ? (unsigned int)nSamples - 1 : 0;
+  if (dataSpace == icSigRgbData || dataSpace == icSigCmykData) {
+    photo = dataSpace == icSigRgbData ? PHOTO_RGB : PHOTO_SEPARATED;
+    nExtraSamples = 0;
+  }
 
   // Create() truncates the destination the moment its TIFFOpen(...,"w")
   // succeeds, but it also refuses some requests before opening anything (an
@@ -1056,7 +1040,7 @@ int main(int argc, char* argv[]) {
   // #2692: the optional profile in argv[8] is an input as well.
   if (argc > 8 && icOutputIsInput(argv[1], argv[8]))
     return -1;
-  if (!outfile.Create(argv[1], f->GetWidth(), f->GetHeight(), f->GetBitsPerSample(), PHOTO_MINISBLACK,
+  if (!outfile.Create(argv[1], f->GetWidth(), f->GetHeight(), f->GetBitsPerSample(), photo,
                      (unsigned int)nSamples, nExtraSamples, xRes, yRes, bCompress, bSep,
                      f->GetResolutionUnit(), tileWidth, tileHeight, bigTiff)) {
     fprintf(stderr, "Unable to create %s\n", icSanitizeConsoleText(argv[1]).c_str());
