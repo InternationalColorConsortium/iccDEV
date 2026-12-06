@@ -1,0 +1,19 @@
+TITLE "RGB"
+
+# cube file created by iccApplyToLink version 2.4.2.6
+#
+# Profiles applied (by profile description):
+# - sRGB v4 ICC preference perceptual intent beta
+# - sRGB v4 ICC preference perceptual intent beta
+
+LUT_3D_SIZE 2
+LUT_3D_INPUT_RANGE 0.125 0.875
+
+0 0 0
+1 0 0
+0 1 0
+1 1 0
+0 0 1
+1 0 1
+0 1 1
+1 1 1
