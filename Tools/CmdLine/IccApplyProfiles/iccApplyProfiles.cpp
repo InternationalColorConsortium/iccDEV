@@ -53,6 +53,7 @@
 #include <cstring>  // strcmp, used by the -h/--help contract guard in main()
 #include <ctime>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 #include "IccCmm.h"
@@ -372,7 +373,7 @@ void Usage(FILE* stream)
 
   fprintf(stream, "  For dst_embed_icc:\n");
   fprintf(stream, "    0 - Do not Embed\n");
-  fprintf(stream, "    1 - Embed Last ICC\n\n");
+  fprintf(stream, "    1 - Embed Last ICC (DeviceLink profiles cannot be embedded)\n\n");
 
   fprintf(stream, "  For interpolation:\n");
   fprintf(stream, "    0 - Linear\n");
@@ -432,8 +433,8 @@ void Usage(FILE* stream)
 // #2692: every file a run reads -- the source image, the --cfg document, each
 // profile in the chain with its PCC file, and search mode's pccWeights.  An
 // output naming any of them destroyed it: the source TIFF is still being read
-// when the output is created, a profile is re-read afterwards to be embedded,
-// and a PCC profile is opened for loading tags on demand.
+// when the output is created, and a PCC profile is opened for loading tags
+// on demand.
 static bool OutputIsAnInput(const char *szOut, const CIccCfgImageApply &cfgApply,
                             const std::string &cfgFile,
                             const CIccCfgProfileArray &profiles,
@@ -631,6 +632,7 @@ int main(int argc, const char** argv)
   // "pccWeights".  In that mode the top-level profileSequence is not consulted,
   // so cfgProfiles stays empty and the chain is read through m_profiles below.
   CIccCfgSearchApply cfgSearch;
+  bool embedOptionSpecified = true;  // Required positional argument.
   std::string cfgFile;   // the --cfg document, when there is one
 
   if (argc > 2 && (!stricmp(argv[1], "--cfg") || !stricmp(argv[1], "-cfg"))) {
@@ -659,6 +661,7 @@ int main(int argc, const char** argv)
       printf("Unable to parse imageFiles configuration from '%s'\n", icSanitizeConsoleText(argv[2]).c_str());
       return -1;
     }
+    embedOptionSpecified = cfg["imageFiles"].contains("dstEmbedIcc");
 
     // Parsed ahead of the chain because connect.useSearch decides which factory
     // consumes profileSequence, and which sibling keys are meaningful.
@@ -864,7 +867,6 @@ int main(int argc, const char** argv)
   unsigned int sn, sen, photo, bps, dbps;
   CTiffImg SrcImg, DstImg;
   unsigned char *sptr, *dptr;
-  const char *last_path = NULL;
 
   // Inventory the main IFD chain before decoding or opening a destination.
   // SubIFDs are a separate graph and are never indexed by --ifd.
@@ -1053,10 +1055,6 @@ int main(int argc, const char** argv)
   }
 #endif
 
-  // Set last_path to the last profile's file for downstream embed logic.
-  if (!activeProfiles.empty())
-    last_path = activeProfiles.back()->m_iccFile.c_str();
-
   //Get and validate the source color space from the Cmm.
   icColorSpaceSignature SrcspaceSig = pTheCmm->GetSourceSpace();
   int nSrcColorSamples = icGetSpaceSamples(SrcspaceSig);
@@ -1129,6 +1127,46 @@ int main(int argc, const char** argv)
                       cfgSearch.m_pccWeights))
     return -1;
 
+  // Check the bytes selected for the TIFF tag before Create() opens the destination.
+  std::unique_ptr<icUInt8Number[]> fileProfile;
+  unsigned int profileLength = 0;
+  if (bEmbed && !activeProfiles.empty()) {
+    const std::string &path = activeProfiles.back()->m_iccFile;
+    // An empty path selects the source TIFF's profile for the transform.
+    // Only a named final profile is copied to the destination.
+    const icUInt8Number *bytes = pEmbedded;
+    profileLength = nEmbeddedLen;
+    if (!path.empty()) {
+      CIccFileIO io;
+      const size_t size = io.Open(path.c_str(), "rb") ? io.GetLength() : 0;
+      if (size < sizeof(icHeader) || size > UINT32_MAX) {
+        fprintf(stderr, "Unable to read final ICC profile for embedding.\n");
+        return EXIT_FAILURE;
+      }
+      fileProfile.reset(new (std::nothrow) icUInt8Number[size]);
+      if (!fileProfile || io.Read8(fileProfile.get(), size) != size) {
+        fprintf(stderr, "Unable to read final ICC profile for embedding.\n");
+        return EXIT_FAILURE;
+      }
+      bytes = fileProfile.get();
+      profileLength = static_cast<unsigned int>(size);
+    }
+    std::unique_ptr<CIccProfile> profile(OpenIccProfile(bytes, profileLength));
+    if (!profile) {
+      fprintf(stderr, "Invalid final ICC profile for embedding.\n");
+      return EXIT_FAILURE;
+    }
+    if (profile->m_Header.deviceClass == icSigLinkClass) {
+      char dataSpace[32], destSpace[32];
+      fprintf(stderr, "Cannot embed final ICC profile (class link, data space %s) as the profile for %s output pixels.\n",
+              icGetSigStr(dataSpace, sizeof(dataSpace), profile->m_Header.colorSpace),
+              icGetSigStr(destSpace, sizeof(destSpace), DestColorSpaceSig));
+      if (embedOptionSpecified && cfgApply.m_dstEmbedIcc == icDstBoolTrue)
+        return EXIT_FAILURE;
+      bEmbed = false;
+    }
+  }
+
   //Open up output image using information from SrcImg and theCmm
   // GetXRes()/GetYRes() are taken from the source, so its RESOLUTIONUNIT has to come
   // with them; without it a centimetre-based source produced an inch-defaulted output
@@ -1163,23 +1201,11 @@ int main(int argc, const char** argv)
     }
   } outputCleanup{DstImg, cfgApply.m_dstImgFile};
 
-  //Embed the last profile into output image as needed
-  if (bEmbed && last_path) {
-    size_t length = 0;
-    icUInt8Number *pDestProfile = NULL;
-
-    CIccFileIO io;
-    if (io.Open(last_path, "r")) {
-      length = io.GetLength();
-      pDestProfile = (icUInt8Number *)malloc(length);
-      if (pDestProfile) {
-        io.Read8(pDestProfile, length);
-        DstImg.SetIccProfile(pDestProfile, ( unsigned int) length);
-        free(pDestProfile);
-      }
-      io.Close();
-    }
+  if (bEmbed && fileProfile && !DstImg.SetIccProfile(fileProfile.get(), profileLength)) {
+    fprintf(stderr, "Unable to write the destination TIFF ICC profile tag.\n");
+    return EXIT_FAILURE;
   }
+  fileProfile.reset();
 
   // Allocate single line buffer for reading source image pixels
   unsigned char *pSBuf = (unsigned char *)malloc(SrcImg.GetBytesPerLine());

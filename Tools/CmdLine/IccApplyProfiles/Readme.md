@@ -4,6 +4,12 @@
 writes a destination TIFF image. The destination profile can optionally be
 embedded in the output image.
 
+A DeviceLink can transform the pixels. If it is the final profile in the
+chain, use `dst_embed_icc = 0` to write the TIFF. An explicit request to embed
+the link (`1` or JSON `"dstEmbedIcc": true`) exits before opening the output.
+With the JSON option omitted or set to `"sameAsSource"`, the conversion
+continues without embedding the link.
+
 ## Usage
 
 Run without arguments to print the current command syntax and supported options:
