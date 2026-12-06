@@ -714,11 +714,15 @@ static bool ListDirectories(const char *path, bool evidence
       printf("]}");
     }
     else {
-      printf("IFD %u: %u x %u, %s, %s, tile %u x %u, compression %u, "
-             "photometric %u (%s), ICC %u bytes (libtiff interpretation)\n",
-             i, width, height, TIFFIsBigTIFF(tif) ? "BigTIFF" : "TIFF",
-             tiled ? "tiled" : "stripped", tileWidth,
-             tileHeight, compression, photo, GetId(photo, tiff_photo_types), length);
+      printf("IFD %u: %u x %u, %s, ", i, width, height,
+             TIFFIsBigTIFF(tif) ? "BigTIFF" : "TIFF");
+      if (tiled)
+        printf("tiled, tile %u x %u, ", tileWidth, tileHeight);
+      else
+        printf("stripped, ");
+      printf("compression %u, photometric %u (%s), ICC %u bytes "
+             "(libtiff interpretation)\n",
+             compression, photo, GetId(photo, tiff_photo_types), length);
       for (unsigned int s = 0; s < subCount; s++)
         printf("  SubIFD offset: %llu\n", static_cast<unsigned long long>(subOffsets[s]));
     }
@@ -761,6 +765,11 @@ int main(int argc, icChar* argv[])
     positional.push_back(argv[0]);
   int arg = 1;
   while (arg < argc) {
+    if (!strcmp(argv[arg], "--")) {
+      for (++arg; arg < argc; arg++)
+        positional.push_back(argv[arg]);
+      break;
+    }
 #ifdef ICCDEV_TELEMETRY
     const int telemetryOption = telemetry.ParseOption(arg, argc, argv);
     if (telemetryOption < 0)
@@ -981,7 +990,12 @@ int main(int argc, icChar* argv[])
       GetId(SrcImg.GetResolutionUnit(), resolution_units));
   else
     printf("Resolution:        unavailable (missing or non-positive X/Y resolution)\n");
-  printf("Compression:       %s\n", GetId(SrcImg.GetCompress(), compression_types));
+  const unsigned int compression = SrcImg.GetCompress();
+  const char *compressionName = GetId(compression, compression_types);
+  if (!strcmp(compressionName, "Unknown"))
+    printf("Compression:       Unknown (%u)\n", compression);
+  else
+    printf("Compression:       %s\n", compressionName);
   PrintTiffDiagnostics();
   }
 
