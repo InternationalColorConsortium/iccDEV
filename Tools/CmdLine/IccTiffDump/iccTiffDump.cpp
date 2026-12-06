@@ -48,6 +48,7 @@
 #include <cstdio>
 #include <cerrno>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -127,6 +128,21 @@ const char* GetId(unsigned long nId, IdList* pIdList)
 {
   for (;pIdList->nId != nId && pIdList->nId != UNKNOWNID; pIdList++);
   return pIdList->szName;
+}
+
+static std::string FormatPhysicalSizeInches(double inches)
+{
+  char value[64];
+
+  // Keep the established two-decimal display unless it would round a positive
+  // dimension to 0.00. Six significant digits retain useful precision for tiny
+  // images without imposing a long fixed-width fraction on ordinary sizes (#3140).
+  if (inches > 0.0 && inches < 0.005)
+    snprintf(value, sizeof(value), "%.6g", inches);
+  else
+    snprintf(value, sizeof(value), "%.2f", inches);
+
+  return value;
 }
 
 // This single-threaded CLI counts diagnostics, forwarding through the shared
@@ -698,11 +714,15 @@ static bool ListDirectories(const char *path, bool evidence
       printf("]}");
     }
     else {
-      printf("IFD %u: %u x %u, %s, %s, tile %u x %u, compression %u, "
-             "photometric %u (%s), ICC %u bytes (libtiff interpretation)\n",
-             i, width, height, TIFFIsBigTIFF(tif) ? "BigTIFF" : "TIFF",
-             tiled ? "tiled" : "stripped", tileWidth,
-             tileHeight, compression, photo, GetId(photo, tiff_photo_types), length);
+      printf("IFD %u: %u x %u, %s, ", i, width, height,
+             TIFFIsBigTIFF(tif) ? "BigTIFF" : "TIFF");
+      if (tiled)
+        printf("tiled, tile %u x %u, ", tileWidth, tileHeight);
+      else
+        printf("stripped, ");
+      printf("compression %u, photometric %u (%s), ICC %u bytes "
+             "(libtiff interpretation)\n",
+             compression, photo, GetId(photo, tiff_photo_types), length);
       for (unsigned int s = 0; s < subCount; s++)
         printf("  SubIFD offset: %llu\n", static_cast<unsigned long long>(subOffsets[s]));
     }
@@ -745,6 +765,11 @@ int main(int argc, icChar* argv[])
     positional.push_back(argv[0]);
   int arg = 1;
   while (arg < argc) {
+    if (!strcmp(argv[arg], "--")) {
+      for (++arg; arg < argc; arg++)
+        positional.push_back(argv[arg]);
+      break;
+    }
 #ifdef ICCDEV_TELEMETRY
     const int telemetryOption = telemetry.ParseOption(arg, argc, argv);
     if (telemetryOption < 0)
@@ -892,17 +917,20 @@ int main(int argc, icChar* argv[])
   // division they used to do did not (#2220).
   const double dWidthIn = SrcImg.GetWidthIn();
   const double dHeightIn = SrcImg.GetHeightIn();
-  if (dWidthIn > 0.0 && dHeightIn > 0.0)
-    printf("Size:              (%u x %u) pixels, (%.2lf\" x %.2lf\")\n",
-      SrcImg.GetWidth(), SrcImg.GetHeight(), dWidthIn, dHeightIn);
+  if (dWidthIn > 0.0 && dHeightIn > 0.0) {
+    const std::string widthIn = FormatPhysicalSizeInches(dWidthIn);
+    const std::string heightIn = FormatPhysicalSizeInches(dHeightIn);
+    printf("Size:              (%u x %u) pixels, (%s\" x %s\")\n",
+      SrcImg.GetWidth(), SrcImg.GetHeight(), widthIn.c_str(), heightIn.c_str());
+  }
   else
     printf("Size:              (%u x %u) pixels\n",
       SrcImg.GetWidth(), SrcImg.GetHeight());
   printf("Planar:            %s\n", GetId(SrcImg.GetPlanar(), planar_types));
-  printf("BitsPerSample:     %d (%s)\n", SrcImg.GetBitsPerSample(),
+  printf("BitsPerSample:     %u (%s)\n", SrcImg.GetBitsPerSample(),
             GetSampleFormatDescription( SrcImg.GetSampleFormat()) );
 
-  printf("SamplesPerPixel:   %d\n", SrcImg.GetSamples());
+  printf("SamplesPerPixel:   %u\n", SrcImg.GetSamples());
   // Report on tag PRESENCE, not on a nonzero count.  The old test printed nothing
   // when tag 338 was absent and nothing when it was stored as zero, and said nothing
   // at all about a directory libtiff had repaired: the tracked 81-band
@@ -954,9 +982,20 @@ int main(int argc, icChar* argv[])
     printf("BytesPerLine:      %u\n", SrcImg.GetBytesPerLine());
   else
     printf("BytesPerLine:      unavailable (unsupported pixel geometry)\n");
-  printf("Resolution:        (%lf x %lf) %s\n", SrcImg.GetXRes(), SrcImg.GetYRes(),
-    GetId(SrcImg.GetResolutionUnit(), resolution_units));
-  printf("Compression:       %s\n", GetId(SrcImg.GetCompress(), compression_types));
+  const float xResolution = SrcImg.GetXRes();
+  const float yResolution = SrcImg.GetYRes();
+  if (std::isfinite(xResolution) && std::isfinite(yResolution) &&
+      xResolution > 0.0f && yResolution > 0.0f)
+    printf("Resolution:        (%lf x %lf) %s\n", xResolution, yResolution,
+      GetId(SrcImg.GetResolutionUnit(), resolution_units));
+  else
+    printf("Resolution:        unavailable (missing or non-positive X/Y resolution)\n");
+  const unsigned int compression = SrcImg.GetCompress();
+  const char *compressionName = GetId(compression, compression_types);
+  if (!strcmp(compressionName, "Unknown"))
+    printf("Compression:       Unknown (%u)\n", compression);
+  else
+    printf("Compression:       %s\n", compressionName);
   PrintTiffDiagnostics();
   }
 
