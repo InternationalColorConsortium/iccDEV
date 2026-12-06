@@ -8978,7 +8978,8 @@ void CIccXformMpe::Apply(CIccApplyXform* pApply, icFloatNumber *DstPixel, const 
   const CIccTagMultiProcessElement *pTag = m_pTag;
 
   icFloatNumber temp[3];
-  if (!m_bInput || m_bPcsAdjustXform) { //PCS comming in?
+  // Abstract profiles also take PCS input in the forward direction.
+  if (!m_bInput || IsAbstract()) {
     //Since MPE tags use "real" values for PCS we need to convert from 
     //internal encoding used by IccProfLib
     switch (GetSrcSpace()) {
