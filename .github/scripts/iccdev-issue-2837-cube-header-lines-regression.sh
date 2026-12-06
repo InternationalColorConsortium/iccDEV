@@ -89,11 +89,11 @@ sanitizer_clean() {
   ! grep -qE 'ERROR: (Address|Leak|Memory|Thread)Sanitizer|runtime error:' "$1"
 }
 
-# make_cube <name> <title>: writes $OUTDIR/<name>.cube from the RGBW profile.
+# make_cube <name> <precision> <title> <range and transform arguments...>
 make_cube() {
   local cube="$OUTDIR/$1.cube"
   rm -f "$cube"
-  timeout 120s "$TOLINK" "$cube" 1 2 2 "$2" 0 1 0 0 "$PROFILE" 1 \
+  timeout 120s "$TOLINK" "$cube" 1 2 "${@:2}" \
     > "$OUTDIR/$1.tolink.log" 2>&1
   local rc=$?
   if [ "$rc" -ne 0 ] || [ ! -f "$cube" ]; then
@@ -120,7 +120,7 @@ read_cube() {
 }
 
 # #2847: a multi-line profile description in the header comments.
-if make_cube description "title"; then
+if make_cube description 2 "title" 0 1 0 0 "$PROFILE" 1; then
   CUBE="$OUTDIR/description.cube"
   if ! grep -qx '# - RGBW Projector' "$CUBE"; then
     fail "description: first description line not written as '# - RGBW Projector'"
@@ -135,9 +135,12 @@ if make_cube description "title"; then
 fi
 
 # #2837: a title holding a line break and a keyword.
+# #3145: zero table precision must preserve fractional input bounds.
 TITLE=$'foo\nLUT_3D_SIZE 999'
-if make_cube title "$TITLE"; then
+SRGB="$REPO_ROOT/Testing/sRGB_v4_ICC_preference.icc"
+if make_cube title 0 "$TITLE" 0.125 0.875 1 0 "$SRGB" 1 "$SRGB" 1; then
   CUBE="$OUTDIR/title.cube"
+  grep -Fxq 'LUT_3D_INPUT_RANGE 0.125 0.875' "$CUBE" || fail "title: fractional input range lost at precision 0"
   if grep -q '^LUT_3D_SIZE 999' "$CUBE"; then
     fail "title: the text after the line break was written as a keyword line"
   fi

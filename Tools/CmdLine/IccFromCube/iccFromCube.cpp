@@ -220,11 +220,12 @@ public:
   icFloatNumber* getMinInput() { return m_fMinInput; }
   icFloatNumber* getMaxInput() { return m_fMaxInput; }
 
-  bool isCustomInputRange()
+  bool isCustomInputRange() const
   {
-    if (!icIsNear(m_fMinInput[0], 0.0) || !icIsNear(m_fMinInput[1], 0.0) || !icIsNear(m_fMinInput[2], 0.0) ||
-        !icIsNear(m_fMaxInput[0], 1.0) || !icIsNear(m_fMaxInput[1], 1.0) || !icIsNear(m_fMaxInput[2], 1.0))
-      return true;
+    for (int channel = 0; channel < 3; ++channel) {
+      if (m_fMinInput[channel] != 0.0f || m_fMaxInput[channel] != 1.0f)
+        return true;
+    }
     return false;
   }
 

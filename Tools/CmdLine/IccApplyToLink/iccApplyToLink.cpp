@@ -51,6 +51,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>  // strcmp, used by the -h/--help contract guard in main()
+#include <limits>
 #include <string>
 #include <vector>
 #include <list>
@@ -296,11 +297,11 @@ public:
 
     fprintf(m_f, "LUT_3D_SIZE %d\n", m_grid);
 
-    if (!icIsNear(m_fMinInput, 0.0f) || !icIsNear(m_fMaxInput, 1.0f)) {
-      const size_t fmtSize = 100;   // allow for twice precision
-      char fmt[fmtSize];
-      snprintf(fmt, fmtSize, "LUT_3D_INPUT_RANGE %%.%df %%.%df\n", m_precision, m_precision);
-      fprintf(m_f, fmt, m_fMinInput, m_fMaxInput);
+    if (m_fMinInput != 0.0f || m_fMaxInput != 1.0f) {
+      // iccFromCube checks the bounds as doubles before converting to float.
+      // Round-trip the promoted values so even FLT_MAX passes that check.
+      constexpr int digits = std::numeric_limits<double>::max_digits10;
+      fprintf(m_f, "LUT_3D_INPUT_RANGE %.*g %.*g\n", digits, m_fMinInput, digits, m_fMaxInput);
     }
 
     fprintf(m_f, "\n");
@@ -800,7 +801,7 @@ void Usage(FILE* stream)
   fprintf(stream, "    0 - version 4 profile with 16-bit table\n");
   fprintf(stream, "    1 - version 5 profile\n\n");
   fprintf(stream, "  For option when link_type is 1:\n");
-  fprintf(stream, "    option represents the digits of precision for lut for .cube files\n\n");
+  fprintf(stream, "    option sets the decimal places for .cube table rows\n\n");
 
   fprintf(stream, "  title is the title/description for the dest_link_file\n\n");
 
@@ -1472,13 +1473,11 @@ int main(int argc, icChar* argv[])
   long long lastHumanProgressMs = -1000;
 #endif
   
-  int j = 0;
-  // c indexes every grid point written to the device link and can reach
-  // lutCount-1 (up to ~4 billion for large nSrcSamples/nLutSize), so it is
-  // size_t rather than int -- an 'int' counter would itself overflow past
-  // INT_MAX before the loop's idx[] rollover sets j<0 to terminate. j stays
-  // int because it walks source channels back to -1 as the sentinel.
-  for (size_t c = 0; j >= 0; c++) {
+  // A .cube varies red first. An ICC CLUT varies its last input channel first.
+  const int firstChannel = nLinkType == 1 ? 0 : nSrcSamples - 1;
+  const int channelStep = nLinkType == 1 ? 1 : -1;
+  const int endChannel = nLinkType == 1 ? nSrcSamples : -1;
+  for (size_t c = 0; c < lutCount; c++) {
 
     for (auto si = 0; si < nSrcSamples; si++) {
       srcPixel[si] = sizeRange * (icFloatNumber)idx[si] / maxLut + loRange;
@@ -1489,14 +1488,10 @@ int main(int argc, icChar* argv[])
 
     pWriter->setNextNode(&dstPixel[0]);
 
-    for (j = nSrcSamples - 1; j >= 0;) {
-      idx[j]++;
-      if (idx[j] >= nLutSize) {
-        idx[j] = 0;
-        j--;
-      }
-      else
+    for (int j = firstChannel; j != endChannel; j += channelStep) {
+      if (++idx[j] < nLutSize)
         break;
+      idx[j] = 0;
     }
  
     // Display progress during long LUT generation runs.

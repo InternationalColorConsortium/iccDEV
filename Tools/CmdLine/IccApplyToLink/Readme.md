@@ -25,7 +25,7 @@ Key arguments:
 | `link_type` | `0` writes an ICC DeviceLink profile; `1` writes a `.cube` text LUT. Other values are rejected. |
 | `lut_size` | Integer grid size from `2` through `255`. |
 | `option` with `link_type=0` | `0` writes a version 4 profile; `1` writes a version 5 profile. |
-| `option` with `link_type=1` | Digits of precision for `.cube` output, from `0` through `20`. |
+| `option` with `link_type=1` | Decimal places for `.cube` table rows, from `0` through `20`. |
 | `first_transform` | `0` uses the destination transform from the first profile; `1` uses the source transform from the first profile. |
 | `interp` | `0` linear interpolation; `1` tetrahedral interpolation. |
 | `rendering_intent` | Base intent `0`-`3` plus decimal-coded modifiers, read as independent columns: the tens digit is the transform-lookup type (`icXformLutType`, reachable values `0`-`9`; `+10` drops the D2Bx/B2Dx tags and `+40` adds black-point compensation), `+100` requests luminance matching, and `+1000` uses a V5 sub-profile if present. A negative code is rejected (#2268). |
@@ -38,7 +38,13 @@ iccApplyToLink GRACoL_to_sRGB.icc 0 2 1 "GRACoL_to_sRGB" 0 1 1 0 GRACoL2006_Coat
 ```
 
 `.cube` output requires both source and destination spaces to have exactly three
-channels.
+channels. In the table, the red input varies fastest, then green, then blue.
+For example, this command rounds the table rows to integers and writes
+`LUT_3D_INPUT_RANGE 0.125 0.875` in the header:
+
+```sh
+iccApplyToLink rgb.cube 1 2 0 RGB 0.125 0.875 1 0 Testing/sRGB_v4_ICC_preference.icc 1 Testing/sRGB_v4_ICC_preference.icc 1
+```
 
 ## Telemetry and Evidence
 
