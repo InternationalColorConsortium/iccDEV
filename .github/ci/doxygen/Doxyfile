@@ -86,6 +86,8 @@ EXCLUDE_SYMBOLS        = safe_exit \
                          PrintIccProfileInfo \
                          PrintPngInfo
 STRIP_FROM_PATH        = .
+# Curated Markdown subpages use IDs derived from the original mixed-case paths.
+CASE_SENSE_NAMES       = YES
 
 INCLUDE_PATH           = IccProfLib \
                          IccXML/IccLibXML \
@@ -120,6 +122,8 @@ BRIEF_MEMBER_DESC      = YES
 REPEAT_BRIEF           = YES
 SORT_BRIEF_DOCS        = YES
 SORT_MEMBERS_CTORS_1ST = YES
+# Index __min and other underscore-prefixed symbols under their first letter.
+IGNORE_PREFIX          = __ _
 
 # Input processing
 ENABLE_PREPROCESSING   = YES
@@ -173,7 +177,6 @@ INTERACTIVE_SVG        = YES
 DOTFILE_DIRS           = docs/iccapply/diagrams docs/tiff/diagrams
 DOT_GRAPH_MAX_NODES    = 1000
 MAX_DOT_GRAPH_DEPTH    = 0
-DOT_MULTI_TARGETS      = YES
 DOT_NUM_THREADS        = 0
 
 # Source browsing -- clickable cross-referenced source
