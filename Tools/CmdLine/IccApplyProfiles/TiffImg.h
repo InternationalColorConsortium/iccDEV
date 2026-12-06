@@ -63,6 +63,7 @@
 // can detect/reject palette input (#1381), and report anything it does not
 // recognise as PHOTO_UNKNOWN instead of silently as PHOTO_MINISWHITE (#1380).
 #define PHOTO_PALETTE     5
+#define PHOTO_SEPARATED   6  // Explicit colour separations on output.
 #define PHOTO_UNKNOWN     0xffffffff
 
 // Declare CTiffImg inside the iccDEV namespace under the library-wide

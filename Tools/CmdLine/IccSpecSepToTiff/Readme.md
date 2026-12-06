@@ -53,10 +53,12 @@ When the optional profile argument is provided, the profile file must be
 readable, non-empty, parse as ICC, pass ICC validation without non-compliance,
 and match the output sample count:
 
-- If the profile has an ICC.2 spectral PCS, the spectral PCS channel count and
-  spectral range steps must equal the generated TIFF `SamplesPerPixel`.
-- Otherwise, the profile data color-space sample count must equal the generated
-  TIFF `SamplesPerPixel`.
+- The profile's A-side data colour-space sample count must equal the generated
+  TIFF `SamplesPerPixel`. Its spectral PCS describes a connection space, not
+  the TIFF samples.
+- DeviceLink and Abstract profiles cannot be embedded in images and are
+  rejected. MultiplexLink and MultiplexVisualization profiles have no A-side
+  data colour space, so they cannot match TIFF samples either.
 
 The command fails before creating output when these checks fail. This prevents
 TIFF files from carrying mislabeled `ICC Profile` tag data or profiles that
@@ -133,16 +135,20 @@ single-channel TIFF inputs.
 - `BitsPerSample` must be byte-aligned. Uncompressed output supports any
   byte-aligned sample size accepted by the TIFF helper. LZW compression is
   limited to 8-, 16-, or 32-bit samples.
-- Output uses explicit `ExtraSamples` metadata for every sample beyond the
+- A matching RGB profile writes three RGB samples. A matching CMYK profile
+  writes four separated samples with the TIFF default CMYK ink set. In these
+  cases, the numbered input bands must already be R, G, B or C, M, Y, K in
+  that order; the tool does not convert spectral measurements to device colour.
+  For CMYK, larger output sample values mean more ink coverage. Integer
+  MinIsWhite inputs are inverted before packing. Other
+  band stacks use explicit `ExtraSamples` metadata for every sample beyond the
   first. Each is `EXTRASAMPLE_UNSPECIFIED` (TIFF value 0), identifying it as
   auxiliary spectral data rather than associated or unassociated alpha. Very
   high channel-count spectral TIFFs can be valid but may exceed limits in
   display tools such as ImageMagick. Some editors, including Photoshop, expose
   unspecified extras as channels labelled `Alpha 1`, `Alpha 2`, and so on;
   those labels do not make the samples transparency data.
-- DeviceLink profiles are rejected because they cannot be embedded in image
-  files. Other profiles must match the output's data colour-space sample count;
-  the spectral PCS describes a connection space, not the TIFF input samples.
+- Embeddable profiles must match the output's data colour-space sample count.
 - TIFF can carry ICC.2 profiles, but applications that do not implement ICC.2
   may not read or apply them. Check target-application support before relying
   on embedded ICC.2 spectral metadata.
