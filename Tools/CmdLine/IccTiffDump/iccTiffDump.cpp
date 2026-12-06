@@ -129,6 +129,21 @@ const char* GetId(unsigned long nId, IdList* pIdList)
   return pIdList->szName;
 }
 
+static std::string FormatPhysicalSizeInches(double inches)
+{
+  char value[64];
+
+  // Keep the established two-decimal display unless it would round a positive
+  // dimension to 0.00. Six significant digits retain useful precision for tiny
+  // images without imposing a long fixed-width fraction on ordinary sizes (#3140).
+  if (inches > 0.0 && inches < 0.005)
+    snprintf(value, sizeof(value), "%.6g", inches);
+  else
+    snprintf(value, sizeof(value), "%.2f", inches);
+
+  return value;
+}
+
 // This single-threaded CLI counts diagnostics, forwarding through the shared
 // sanitized stderr handlers without relying on version-specific messages.
 static unsigned int g_tiffWarnings = 0;
@@ -892,9 +907,12 @@ int main(int argc, icChar* argv[])
   // division they used to do did not (#2220).
   const double dWidthIn = SrcImg.GetWidthIn();
   const double dHeightIn = SrcImg.GetHeightIn();
-  if (dWidthIn > 0.0 && dHeightIn > 0.0)
-    printf("Size:              (%u x %u) pixels, (%.2lf\" x %.2lf\")\n",
-      SrcImg.GetWidth(), SrcImg.GetHeight(), dWidthIn, dHeightIn);
+  if (dWidthIn > 0.0 && dHeightIn > 0.0) {
+    const std::string widthIn = FormatPhysicalSizeInches(dWidthIn);
+    const std::string heightIn = FormatPhysicalSizeInches(dHeightIn);
+    printf("Size:              (%u x %u) pixels, (%s\" x %s\")\n",
+      SrcImg.GetWidth(), SrcImg.GetHeight(), widthIn.c_str(), heightIn.c_str());
+  }
   else
     printf("Size:              (%u x %u) pixels\n",
       SrcImg.GetWidth(), SrcImg.GetHeight());
