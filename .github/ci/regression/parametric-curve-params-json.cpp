@@ -59,8 +59,8 @@
     of Testing's #1851 control.  This helper holds the JSON reader to that
     contract.
 
-    The reader is driven directly rather than through a profile document, as
-    in colorant-count-narrowing-json.cpp: ParseJson() is the function under fix,
+    The reader is driven directly rather than through a profile document:
+    ParseJson() is the function under fix,
     and a profile carrying one tag draws unrelated validator failures.
 
     The discriminators are the return value and, for accepted documents, every

@@ -365,8 +365,6 @@ run_tojson_valid_json_test() {
 # with iccFromJson, converts it back with iccToJson, and requires the declared
 # PCS encoding and the document's coordinates. It then rebuilds the profile from
 # that JSON and requires the 'clrt' tag bytes to match the first build exactly.
-# json-colorant-parent-profile.cpp covers every 16-bit value in-process; this
-# covers the shipped tools.
 run_colorant_table_cli_roundtrip_test() {
   local name="$1"
   local json_file="$2"
@@ -965,8 +963,7 @@ raise SystemExit("namedColor2 tag not found")
 # for a document it had not been given.  Measured against the unfixed parser:
 # "CountOfChannels": 65537 produced a file byte-identical to the count-of-1 control,
 # "DeviceCode": 65537 one byte-identical to DeviceCode 1, and -1 one byte-identical
-# to 65535 -- all three at exit 0.  This is the JSON half of #2398; the XML twin is
-# pinned in iccdev-xml-parser-regression-tests.sh.
+# to 65535 -- all three at exit 0.  This exercises the JSON half of #2398.
 #
 # The fixture is written here in full rather than produced by iccToJson from an ICC
 # profile.  Generating it would make these cases depend on the resp tag's READ path,

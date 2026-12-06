@@ -230,21 +230,6 @@ def all_profiles(limit: int | None = None) -> list[Path]:
     return profiles[:limit]
 
 
-def selected_profiles() -> list[Path]:
-    names = [
-        "sRGB_v4_ICC_preference.icc",
-        "Display/sRGB_D65_MAT.icc",
-        "Display/LCDDisplay.icc",
-        "Named/NamedColor.icc",
-        "Calc/srgbCalcTest.icc",
-        "PCC/Lab_float-D50_2deg.icc",
-    ]
-    profiles = [TESTING_DIR / name for name in names if (TESTING_DIR / name).is_file()]
-    if not profiles:
-        profiles = all_profiles(limit=3)
-    return profiles[: int(os.environ.get("ICCDEV_PYTHON_PARITY_SELECTED_LIMIT", "6"))]
-
-
 def first_rgb_profile() -> Path:
     candidates = [
         TESTING_DIR / "sRGB_v4_ICC_preference.icc",
@@ -254,4 +239,4 @@ def first_rgb_profile() -> Path:
     for path in candidates:
         if path.is_file():
             return path
-    return selected_profiles()[0]
+    return all_profiles(limit=1)[0]

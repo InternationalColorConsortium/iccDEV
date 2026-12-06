@@ -723,13 +723,13 @@
     {
       "name": "linux-clang-tiff-telemetry-qa",
       "configurePreset": "linux-clang-tiff-telemetry-qa",
-      "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles", "iccTiffTilesTest"]
+      "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles"]
     },
     {
       "name": "vs2022-clangcl-x64-tiff-telemetry-qa",
       "configurePreset": "vs2022-clangcl-x64-tiff-telemetry-qa",
       "configuration": "Release",
-      "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles", "iccTiffTilesTest"]
+      "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles"]
     },
     {
       "name": "vs2022-x64-telemetry",

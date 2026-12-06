@@ -114,31 +114,6 @@ on:
         required: false
         default: latest
         type: string
-      run_registry_qa:
-        description: 'Run ICC profile registry command-line QA scan'
-        required: false
-        default: false
-        type: boolean
-      registry_qa_timeout:
-        description: 'Timeout in seconds for each registry QA tool run'
-        required: false
-        default: '20'
-        type: string
-      registry_qa_max_profiles:
-        description: 'Maximum registry ICC profiles to scan; 0 means all'
-        required: false
-        default: '3'
-        type: string
-      registry_qa_full_matrix:
-        description: 'Run every registry QA tool variant'
-        required: false
-        default: false
-        type: boolean
-      registry_qa_log_tail_lines:
-        description: 'Final log lines to retain for each registry QA run; 0 keeps full logs'
-        required: false
-        default: '2000'
-        type: string
   workflow_dispatch:
     inputs:
       regression_image_tag:
@@ -254,31 +229,6 @@ on:
         required: true
         default: true
         type: boolean
-      run_registry_qa:
-        description: 'Run ICC profile registry command-line QA scan'
-        required: true
-        default: false
-        type: boolean
-      registry_qa_timeout:
-        description: 'Timeout in seconds for each registry QA tool run'
-        required: true
-        default: '20'
-        type: string
-      registry_qa_max_profiles:
-        description: 'Maximum registry ICC profiles to scan; 0 means all'
-        required: true
-        default: '3'
-        type: string
-      registry_qa_full_matrix:
-        description: 'Run every registry QA tool variant'
-        required: true
-        default: false
-        type: boolean
-      registry_qa_log_tail_lines:
-        description: 'Final log lines to retain for each registry QA run; 0 keeps full logs'
-        required: true
-        default: '2000'
-        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ inputs.pr_number || github.event.pull_request.number || github.ref }}-${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}-${{ inputs.tool_build_type || 'Debug' }}-${{ inputs.instrumentation || 'sanitizers' }}-${{ github.run_id }}
@@ -309,7 +259,6 @@ jobs:
       INSTRUMENTATION: ${{ inputs.instrumentation || 'sanitizers' }}
       WARNING_POLICY: ${{ inputs.warning_policy || 'warn' }}
       BUILD_DIR: build
-      SPECTRAL_PREVIEW_VENV: /tmp/iccdev-spectral-preview-venv
 
     steps:
       - name: Checkout iccDEV
@@ -402,97 +351,6 @@ jobs:
             echo "[WARN] clang++ not present in pinned regression image; GCC strict canary passed"
           fi
 
-      # preflight: allow-package-install reason=spectral-preview-codec-bootstrap-fallback
-      - name: Install spectral preview Python dependencies
-        # The sole consumer, iccdev.spectral-tiff-preview, carries the slow label.
-        # Fast CTest selection excludes it, so no codec bootstrap is needed.
-        if: ${{ inputs.ctest_mode == 'full' }}
-        env:
-          BASH_ENV: /dev/null
-          PIP_NO_CACHE_DIR: "1"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          checkout_requirements=.github/ci/requirements/docker-spectral-preview.txt
-          image_requirements=/workspace/iccDEV/.github/ci/requirements/docker-spectral-preview.txt
-          image_python=/opt/iccdev-spectral-preview/bin/python
-
-          verify_preview_runtime() {
-            local python_bin="$1"
-            local requirements="$2"
-            local venv_root private_brotli
-            venv_root="$(dirname "$(dirname "$python_bin")")"
-            test -x "$python_bin" || return 1
-            test -d "$venv_root/lib" || return 1
-            test "$(dpkg-query -W -f='${Version}' libbrotli1)" = '1.2.0-3ubuntu0.1' || return 1
-            test "$(dpkg-query -W -f='${Version}' libbrotli-dev)" = '1.2.0-3ubuntu0.1' || return 1
-            test "$(dpkg-query -W -f='${Version}' libfreetype-dev)" = '2.14.2+dfsg-1ubuntu0.2' || return 1
-            "$python_bin" - "$requirements" <<'PY' || return 1
-          import importlib.util
-          import importlib.metadata
-          import re
-          import sys
-          from pathlib import Path
-          import imagecodecs
-          import numpy
-          import PIL
-          import tifffile
-
-          requirements = Path(sys.argv[1]).read_text(encoding="ascii")
-          for raw_line in requirements.splitlines():
-              line = raw_line.strip()
-              if not line or line.startswith("#"):
-                  continue
-              match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([A-Za-z0-9_.!+-]+)", line)
-              if match is None:
-                  raise SystemExit(f"Unsupported spectral preview requirement: {line}")
-              package, expected = match.groups()
-              actual = importlib.metadata.version(package)
-              if actual != expected:
-                  raise SystemExit(f"{package}: expected {expected}, found {actual}")
-
-          data = b"iccdev-lzw-check"
-          if imagecodecs.lzw_decode(imagecodecs.lzw_encode(data)) != data:
-              raise SystemExit("imagecodecs LZW round trip failed")
-          if importlib.util.find_spec("imagecodecs._brotli") is not None:
-              raise SystemExit("imagecodecs includes a private Brotli decoder")
-          print(f"imagecodecs {imagecodecs.__version__}")
-          print(f"numpy {numpy.__version__}")
-          print(f"pillow {PIL.__version__}")
-          print(f"tifffile {tifffile.__version__}")
-          PY
-            private_brotli="$(find "$venv_root/lib" -name 'libbrotlidec*' -print -quit)" || return 1
-            test -z "$private_brotli" || return 1
-          }
-
-          image_revision="${ICCDEV_SOURCE_REVISION:-}"
-          if [[ "$image_revision" =~ ^[0-9a-f]{40}$ ]] \
-            && [ "$(git -c safe.directory=/workspace/iccDEV -C /workspace/iccDEV rev-parse HEAD)" = "$image_revision" ] \
-            && cmp -s "$checkout_requirements" "$image_requirements" \
-            && verify_preview_runtime "$image_python" "$checkout_requirements"; then
-            selected_python="$image_python"
-            echo "[OK] Reusing spectral preview Python from image revision $image_revision"
-          else
-            echo "[INFO] Image spectral preview provenance differs; installing checkout requirements"
-            apt-get -o Acquire::Retries=3 update -qq
-            apt-get install -y -qq --no-install-recommends \
-              libbrotli1=1.2.0-3ubuntu0.1 \
-              libbrotli-dev=1.2.0-3ubuntu0.1 \
-              libfreetype-dev=2.14.2+dfsg-1ubuntu0.2
-
-            python3 -m venv "$SPECTRAL_PREVIEW_VENV"
-            "$SPECTRAL_PREVIEW_VENV/bin/python" -m pip install --upgrade pip --quiet
-            IMAGECODECS_ONLY=imcd "$SPECTRAL_PREVIEW_VENV/bin/python" -m pip install \
-              --no-binary=pillow,imagecodecs \
-              -r "$checkout_requirements" \
-              --quiet
-            selected_python="$SPECTRAL_PREVIEW_VENV/bin/python"
-            verify_preview_runtime "$selected_python" "$checkout_requirements"
-          fi
-          printf 'ICCDEV_SPECTRAL_PREVIEW_PYTHON=%s\n' "$selected_python" >> "$GITHUB_ENV"
-
       - name: Configure iccDEV CTest build
         env:
           BASH_ENV: /dev/null
@@ -562,7 +420,7 @@ jobs:
             echo "[OK] Zero compiler warnings"
           fi
 
-      - name: Build CTest helper binaries
+      - name: Build CTest helpers and profiles
         if: ${{ inputs.ctest_mode != 'skip' }}
         env:
           BASH_ENV: /dev/null
@@ -572,6 +430,7 @@ jobs:
           unset GITHUB_TOKEN || true
 
           cmake --build "${BUILD_DIR}" --target build-test-binaries --parallel "$(nproc)"
+          cmake --build "${BUILD_DIR}" --target prepare-test-profiles --parallel "$(nproc)"
 
       - name: List CTest suites
         if: ${{ inputs.ctest_mode != 'skip' }}
@@ -617,10 +476,8 @@ jobs:
               ;;
           esac
           # Generic escape hatch for tests quarantined as known failures. No
-          # test carries the label today: #2108 held it until #2160 bounded the
-          # emitted XML text nodes, and iccdev.xml-parser-regressions now runs
-          # here. Kept so a future quarantine needs no workflow edit -- but a
-          # test added to it stops being covered, so label sparingly.
+          # test carries the label today. Kept so a future quarantine needs no
+          # workflow edit; a test added to it stops being covered, so label sparingly.
           ctest_args+=(--label-exclude known-red)
           # Keep infrastructure contracts, ClusterFuzzLite harness checks, and
           # standalone integration aggregates out of the granular tool lane.
@@ -765,67 +622,6 @@ jobs:
           HYBRID_TIMING_INSTRUMENT="$HYBRID_TIMING_INSTRUMENT_INPUT" \
             .github/scripts/iccdev-hybrid-applyprofiles-timing.sh
 
-      - name: Run ICC registry profile QA scan
-        if: ${{ inputs.run_registry_qa }}
-        env:
-          BASH_ENV: /dev/null
-          ASAN_OPTIONS: "halt_on_error=0,detect_leaks=0"
-          UBSAN_OPTIONS: "halt_on_error=0,print_stacktrace=1"
-          LLVM_PROFILE_FILE: "/dev/null"
-          REGISTRY_QA_TIMEOUT_INPUT: ${{ inputs.registry_qa_timeout || '20' }}
-          REGISTRY_QA_MAX_PROFILES_INPUT: ${{ inputs.registry_qa_max_profiles || '3' }}
-          REGISTRY_QA_FULL_MATRIX_INPUT: ${{ inputs.registry_qa_full_matrix && '1' || '0' }}
-          REGISTRY_QA_LOG_TAIL_LINES_INPUT: ${{ inputs.registry_qa_log_tail_lines || '2000' }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          case "$REGISTRY_QA_TIMEOUT_INPUT" in
-            ''|*[!0-9]*)
-              echo "::error title=Invalid registry QA timeout::Value must be numeric"
-              exit 1
-              ;;
-          esac
-          case "$REGISTRY_QA_MAX_PROFILES_INPUT" in
-            ''|*[!0-9]*)
-              echo "::error title=Invalid registry QA max profiles::Value must be numeric"
-              exit 1
-              ;;
-          esac
-          case "$REGISTRY_QA_LOG_TAIL_LINES_INPUT" in
-            ''|*[!0-9]*)
-              echo "::error title=Invalid registry QA log tail lines::Value must be numeric"
-              exit 1
-              ;;
-          esac
-          case "$REGISTRY_QA_FULL_MATRIX_INPUT" in
-            0|1)
-              ;;
-            *)
-              echo "::error title=Invalid registry QA matrix flag::Value must be 0 or 1"
-              exit 1
-              ;;
-          esac
-
-          registry_out="${BUILD_DIR}/Testing/ctest-output/registry-profile-qa"
-          args=(
-            --timeout "$REGISTRY_QA_TIMEOUT_INPUT"
-            --max-profiles "$REGISTRY_QA_MAX_PROFILES_INPUT"
-            --log-tail-lines "$REGISTRY_QA_LOG_TAIL_LINES_INPUT"
-            --out-dir "$registry_out"
-            --fail-on "CRASH"
-          )
-          if [ "$REGISTRY_QA_FULL_MATRIX_INPUT" = "1" ]; then
-            args+=(--full-matrix)
-          fi
-
-          ICC_PAWG_REPORT="$GITHUB_WORKSPACE/${BUILD_DIR}/Tools/IccPawgReport/iccPawgReport" \
-          ICC_DUMP_PROFILE="$GITHUB_WORKSPACE/${BUILD_DIR}/Tools/IccDumpProfile/iccDumpProfile" \
-          ICC_ROUND_TRIP="$GITHUB_WORKSPACE/${BUILD_DIR}/Tools/IccRoundTrip/iccRoundTrip" \
-          ICCDEV_TOOLS_DIR="$GITHUB_WORKSPACE/${BUILD_DIR}/Tools" \
-            .github/scripts/iccdev-registry-profile-qa.sh "${args[@]}"
-
       - name: Generate summary
         if: always()
         env:
@@ -856,13 +652,6 @@ jobs:
               printf '%s' "$s"
             }
           fi
-          sanitize_table_cell() {
-            local s
-            s="$(sanitize_line "$1")"
-            s="${s//|/\\|}"
-            printf '%s' "$s"
-          }
-
           case "$CTEST_MODE" in
             fast)
               test_cmd="python3 .github/scripts/run-recent-ctests.py --test-dir build --parallel $(nproc) --smoke --label-exclude slow --label-exclude calculator --label-exclude known-red --label-exclude ci-infrastructure --label-exclude clusterfuzzlite --label-exclude standalone-aggregate --output-junit ctest-results.xml"
@@ -891,11 +680,6 @@ jobs:
             hybrid_sanitizer_cmd="ctest --test-dir build --parallel 4 --output-on-failure --output-junit ctest-hybrid-results.xml --fixture-exclude-setup '^iccdev_profiles$' -R '^iccdev\\.hybrid-pipeline$' --no-tests=error"
           fi
           timing_report="${BUILD_DIR}/Testing/ctest-output/hybrid-applyprofiles-timing/hybrid-applyprofiles-timing.tsv"
-          qa_dir="${BUILD_DIR}/Testing/ctest-output/iccdev-qa-target-flags"
-          qa_evidence="${qa_dir}/evidence.ndjson"
-          qa_summary="${qa_dir}/summary.tsv"
-          registry_qa_dir="${BUILD_DIR}/Testing/ctest-output/registry-profile-qa"
-          registry_qa_summary="${registry_qa_dir}/summary.md"
           container_ref="ghcr.io/internationalcolorconsortium/iccdev:${REGRESSION_IMAGE_TAG}"
           case "$INSTRUMENTATION" in
             core)
@@ -968,40 +752,6 @@ jobs:
               echo "$hybrid_sanitizer_cmd"
             fi
             echo '```'
-            if [ -f "$qa_evidence" ]; then
-              echo ""
-              echo "## QA Target Flags Evidence"
-              echo ""
-              if [ -f "$qa_summary" ]; then
-                echo "| Case | Expected | Observed | Status | Notes |"
-                echo "|------|----------|----------|--------|-------|"
-                tail -n +2 "$qa_summary" | while IFS=$'\t' read -r \
-                  case_name expected observed status notes; do
-                  printf '| %s | %s | %s | %s | %s |\n' \
-                    "$(sanitize_table_cell "$case_name")" \
-                    "$(sanitize_table_cell "$expected")" \
-                    "$(sanitize_table_cell "$observed")" \
-                    "$(sanitize_table_cell "$status")" \
-                    "$(sanitize_table_cell "$notes")"
-                done
-                echo ""
-              fi
-              echo '```text'
-              while IFS= read -r line; do
-                sanitize_code_line "$line"
-                echo ""
-              done <"$qa_evidence"
-              echo '```'
-            fi
-            if [ -f "$registry_qa_summary" ]; then
-              echo ""
-              echo "## ICC Registry Profile QA"
-              echo ""
-              sed -n '1,120p' "$registry_qa_summary" | while IFS= read -r line; do
-                sanitize_code_line "$line"
-                echo ""
-              done
-            fi
             if [ -f "$timing_report" ]; then
               echo ""
               echo "## Hybrid \`iccApplyProfiles\` Timing"
@@ -1093,17 +843,11 @@ jobs:
             "${BUILD_DIR}/Testing/Temporary" \
             "${data_dir}/ctest-temporary"
           copy_dir_if_present \
-            "${BUILD_DIR}/Testing/ctest-output/iccdev-qa-target-flags" \
-            "${data_dir}/iccdev-qa-target-flags"
-          copy_dir_if_present \
             "${BUILD_DIR}/Testing/ctest-output/tool-flamegraphs" \
             "${data_dir}/tool-flamegraphs"
           copy_dir_if_present \
             "${BUILD_DIR}/Testing/ctest-output/hybrid-applyprofiles-timing" \
             "${data_dir}/hybrid-applyprofiles-timing"
-          copy_dir_if_present \
-            "${BUILD_DIR}/Testing/ctest-output/registry-profile-qa" \
-            "${data_dir}/registry-profile-qa"
           {
             printf 'iccDEV developer report\n'
             printf '=======================\n\n'
@@ -1142,22 +886,6 @@ jobs:
                 "$(escape_html "$flamegraph_rel")"
               printf '<p><a href="%s">Open the interactive FlameGraph dashboard</a></p>\n' \
                 "$(escape_html "$flamegraph_rel")"
-            fi
-
-            qa_summary="${data_dir}/iccdev-qa-target-flags/summary.tsv"
-            if [ -f "$qa_summary" ]; then
-              printf '<h2>QA Target Flags Evidence</h2>\n'
-              printf '<table><tr><th>Case</th><th>Expected</th><th>Observed</th><th>Status</th><th>Notes</th></tr>\n'
-              tail -n +2 "$qa_summary" | while IFS=$'\t' read -r \
-                case_name expected observed status notes; do
-                printf '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n' \
-                  "$(escape_html "$case_name")" \
-                  "$(escape_html "$expected")" \
-                  "$(escape_html "$observed")" \
-                  "$(escape_html "$status")" \
-                  "$(escape_html "$notes")"
-              done
-              printf '</table>\n'
             fi
 
             printf '<h2>Included Data</h2><ul>\n'

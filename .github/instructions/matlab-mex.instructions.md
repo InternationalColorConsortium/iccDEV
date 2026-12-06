@@ -158,13 +158,11 @@ For the extended local smoke and stress checks:
 ```matlab
 addpath('matlab');
 run_local_qa();
-run_gamma_qa();
-test_usage_guidance();
-test_delta_e_2000();
 test_add_docker_path();
 test_plot();
-run('matlab/examples/ciede2000.m');
 ```
+
+`run_local_qa` includes `test_iccdev`, PAWG Q1, and the gamma fixture check.
 
 Public constructors and functions that require arguments must reject a bare
 invocation with a stable `iccdev:*Required` identifier and a working example.

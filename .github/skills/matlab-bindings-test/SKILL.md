@@ -159,25 +159,11 @@ profiles, examples, and native handle lifecycle behavior.
    cd(repo_root);
    addpath(fullfile(repo_root, 'matlab'));
    addpath(fullfile(repo_root, 'matlab', 'tests'));
-   test_usage_guidance();
-   test_heif_dump_input_validation();
-   test_heif_dump_native(getenv('ICCDEV_BUILD_DIR'));
-   test_delta_e_2000();
-   test_json_bindings();
-   test_lut_type_range();
-   test_iccdev();
-   run_local_qa();
-   test_add_docker_path();
-   run_gamma_qa();
-   test_plot();
-   run_docker_qa();
-   run('matlab/examples/read_profile.m');
-   run('matlab/examples/color_transform.m');
-   run('matlab/examples/gamma_curve.m');
-   run('matlab/examples/ciede2000.m');
-   run('matlab/examples/colorimetry_issue_1475.m');
-   run('matlab/examples/docker_interop.m');
+   run_ci_qa();
    ```
+
+   `run_ci_qa` runs each MATLAB/MEX regression once and retains the profile and
+   transform example smoke checks.
 
    For local workflow/security iteration, use
    `.github/scripts/preflight-safety-checks.sh --fast-lane=matlab`. Do not run
@@ -185,7 +171,7 @@ profiles, examples, and native handle lifecycle behavior.
    behavior; build only the required MATLAB/native targets and run the focused
    MATLAB QA.
 
-12. If Docker is installed but `run_local_qa` skips interoperability because
+12. If Docker is installed but `run_ci_qa` skips interoperability because
     MATLAB did not inherit `docker.exe`, add the current-process path and rerun:
 
     ```matlab
@@ -196,12 +182,11 @@ profiles, examples, and native handle lifecycle behavior.
     add_docker_path(docker_cli_directory);
     assert(system('docker version') == 0);
     run_docker_qa();
-    run_local_qa();
     ```
 
     Select the directory containing the Docker CLI; do not publish a
-    machine-specific installation path. Require zero failed and zero skipped
-    groups when Docker Desktop is available.
+    machine-specific installation path. The Docker-only check covers the group
+    skipped by the earlier suite run.
 13. Confirm `icc_mex` loads from the package private directory and any required
    runtime DLL is staged beside it.
 14. For release packaging changes, rerun the suite and examples from the staged

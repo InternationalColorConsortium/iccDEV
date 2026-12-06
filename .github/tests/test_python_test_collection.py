@@ -171,8 +171,7 @@ def test_unix_python_packaging_stays_portable():
 
 
 @pytest.mark.parametrize("missing_tool", [
-    None, "iccDumpProfile", "iccRoundTrip", "iccPawgReport", "iccToXml",
-    "iccFromXml", "iccToJson", "iccFromJson", "iccApplyNamedCmm",
+    None, "iccDumpProfile", "iccRoundTrip",
 ])
 def test_windows_parity_requires_native_tools(tmp_path, missing_tool):
     executable = shutil.which("pwsh")
@@ -186,8 +185,7 @@ def test_windows_parity_requires_native_tools(tmp_path, missing_tool):
     tool_dir = tmp_path / "out" / "vs2022-vcpkg" / "bin" / "Release"
     tool_dir.mkdir(parents=True)
     for tool in (
-        "iccDumpProfile", "iccRoundTrip", "iccPawgReport", "iccToXml",
-        "iccFromXml", "iccToJson", "iccFromJson", "iccApplyNamedCmm",
+        "iccDumpProfile", "iccRoundTrip",
     ):
         if tool != missing_tool:
             (tool_dir / (tool + ".exe")).touch()

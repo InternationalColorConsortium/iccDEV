@@ -416,19 +416,13 @@ assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
   'iccFromJson.exe')), 'Build iccFromJson before MATLAB QA.');
 addpath('matlab');
 addpath('matlab/tests');
-test_usage_guidance();
-test_delta_e_2000();
-test_iccdev();
-```
-
-Run the complete regression, profile, bulk transform, apply-handle, and
-missing-profile smoke checks with:
-
-```matlab
 run_local_qa();
+test_add_docker_path();
 test_plot();
-run('matlab/examples/ciede2000.m');
 ```
+
+`run_local_qa` includes the regression suite, PAWG Q1, profile, bulk transform,
+apply-handle, and missing-profile checks.
 
 Run the PAWG Q1 audit directly when investigating round-trip quality:
 
@@ -438,14 +432,13 @@ result = iccdev.qa.audit_pawg_q1( ...
 assert(result.passed);
 ```
 
-Verify the ICC.1 `curveType` gamma calculation used by issue
+For a focused check, verify the ICC.1 `curveType` gamma calculation used by issue
 [#815](https://github.com/InternationalColorConsortium/iccDEV/issues/815)
 and PR
 [#808](https://github.com/InternationalColorConsortium/iccDEV/pull/808):
 
 ```matlab
 run_gamma_qa();
-run('matlab/examples/gamma_curve.m');
 ```
 
 The checked-in fixture stores 565 as a `u8Fixed8Number`, so the decoded gamma is

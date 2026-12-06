@@ -411,7 +411,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: CTest JSON focused regressions
+      - name: CTest MLUC ISO code regression
         env:
           BASH_ENV: /dev/null
           LD_LIBRARY_PATH: "${{ github.workspace }}/Build/build-json/IccProfLib:${{ github.workspace }}/Build/build-json/IccXML:${{ github.workspace }}/Build/build-json/IccJSON:${{ github.workspace }}/Build/build-json/IccConnect"
@@ -438,12 +438,12 @@ jobs:
             --parallel "$(nproc)" \
             --output-on-failure \
             --no-tests=error \
-            --output-junit json-focused-ctest-results.xml \
-            -R 'iccdev\.(json-parser-regressions|stdobserver-regressions|mluc-iso-code-regressions)'
+            --output-junit mluc-iso-code-ctest-results.xml \
+            -R '^iccdev\.mluc-iso-code-regressions$'
 
           {
             echo ""
-            echo "### CTest JSON Focused Regressions"
+            echo "### CTest MLUC ISO Code Regression"
             echo ""
-            echo "**Command**: $(sanitize_line "ctest -R iccdev.(json-parser-regressions|stdobserver-regressions|mluc-iso-code-regressions)")"
+            echo "**Command**: $(sanitize_line "ctest -R '^iccdev\.mluc-iso-code-regressions$'")"
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized

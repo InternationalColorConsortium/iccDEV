@@ -1036,10 +1036,10 @@ int main(int argc, char* argv[])
     // successful dump, even though the "Unable to parse" branch above had already
     // recorded icValidateCriticalError.  Report that failure.
     //
-    // 1, NOT -1.  A -1 return becomes shell status 255, and three in-repo
+    // 1, NOT -1.  A -1 return becomes shell status 255, and two in-repo
     // harnesses read >= 128 as "died on a signal": iccdev-fuzz-triage.sh's
-    // classify_log(), icc-tool-qa-scan-common.sh's classify_exit(), and the
-    // sweep in _build-test-unix.yml.  The fuzz triage replays AFL findings as
+    // classify_log() and the sweep in _build-test-unix.yml.  The fuzz triage
+    // replays AFL findings as
     // `<tool> <input> ALL` on this exact path, and those inputs are unparseable
     // by construction, so -1 would reclassify every one of them from "clean" to
     // a fabricated "signal" and redden the lane -- a crash report for a tool

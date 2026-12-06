@@ -11,9 +11,7 @@ These carriers exercise the libheif and IccProfLib-backed `iccHeifDump`.
 The valid carrier embeds a 540-byte profile with SHA-256
 `de9b36ccc513fdc79860d5dff523aed9cf67411789e4c20ae866146cbaf75a4e`.
 
-`.github/scripts/test_heif_output_safety.py` uses the valid carrier for the
-native `iccdev.heif-output-safety` CTest. Python's
-`python/tests/test_heif_cli.py` and MATLAB's
+Python's `python/tests/test_heif_cli.py` and MATLAB's
 `matlab/tests/test_heif_dump_native.m` exercise all three carriers.
 Release bundles preserve this repository-relative directory so the staged
 MATLAB smoke test does not depend on the source checkout.

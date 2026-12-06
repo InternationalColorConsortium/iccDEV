@@ -44,7 +44,6 @@ profiles. Link the `IccProfLib2` target. Start with the \ref IccProfile.h
 
 - \subpage md_docs_2c-api-validation "C validation API"
 - \subpage md_docs_2icc-cmm-threading "Parallel CMM apply"
-- \subpage md_docs_2pcs-adjustment-placement "PCS adjustment placement"
 */
 
 /**
@@ -180,12 +179,9 @@ configuration. Link the `IccConnect2` target. See \ref IccConnect.h
 
 - \subpage md_docs_2afl-fuzzing "AFL++ smoke fuzzing"
 - \subpage md_docs_2code-coverage "Code coverage and timing analysis"
-- \subpage md_docs_2maintainer-qa-scans "Maintainer QA scans"
 - \subpage md_docs_2matlab-bindings "MATLAB bindings and QA"
 - \subpage md_docs_2python-packaging-release "Python packaging release"
 - \subpage md_docs_2valgrind-analysis "Valgrind-family analysis"
-- \subpage md_docs_2xml-json-roundtrip-qa "XML and JSON round-trip QA"
-- \subpage md_docs_2xml-spec-qa "ICC.2 XML specification QA"
 - \subpage md_docs_2iccapply_2apply-profile-processing "ApplyProfiles processing QA"
 */
 

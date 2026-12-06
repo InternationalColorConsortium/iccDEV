@@ -39,8 +39,8 @@ helpers, profile dump, and round-trip parity tests.
    ICCDEV_BUILD_DIR=$PWD/Build python -m pytest --rootdir . --import-mode=importlib python/tests -v --tb=short -m parity
    ```
 
-   Expected: XML/JSON/blob helper conversion, `iccDumpProfile`, `iccRoundTrip`,
-   and PAWG smoke tests pass or skip only when the native tool build is absent.
+   Expected: native-backed `IccProfile` and `IccCmm` behavior and XML/JSON/blob
+   helper parity pass. Report missing native tools as skipped coverage.
 
 6. **Validate both package build modes**
 

@@ -29,10 +29,7 @@ stripped without being read, so `0`, `100` and `200` built the identical chain;
 and a tens digit of `4` reached `AddXform()` as the lookup type `icXformLutBPC`
 rather than as a hint, so `iccBenchApply … profile.icc 40` failed with `Invalid
 Look-Up Table type` where `iccApplyToLink … profile.icc 40` succeeded. Both are
-closed, so this tool can now time a BPC or luminance-matched chain;
-`iccdev.bench-apply-bpc-changes-result` and `iccdev.bench-apply-luminance-column`
-hold it to that by comparing the applied checksum against the same chain without
-the hint.
+closed, so this tool can now time a BPC or luminance-matched chain.
 
 `+10000` is **not** a separate modifier here, despite what this file said before:
 the sub-profile test is `(code / 1000) > 0`, so `10000` requests exactly what
@@ -92,11 +89,9 @@ reports 3 thread-count settings, 3 timed and 4 scheduled applies per setting,
 
 The report intentionally omits hardware instructions, stack operands, and
 floating-point operations. They depend on the compiler, target ABI,
-optimization level, resolved transforms, and scalar/SSE/AVX dispatch. Use the
-opt-in Linux profiler, `.github/scripts/iccdev-clut-profile.sh`, for numeric
-hardware instruction, memory-operation, and supported floating-point event
-counts. Stack operands need architecture-specific disassembly or sampling, so
-they are not portable benchmark output.
+optimization level, resolved transforms, and scalar/SSE/AVX dispatch. Stack
+operands need architecture-specific disassembly or sampling, so they are not
+portable benchmark output.
 
 `-suite` and a chain are alternatives, not a chain with a default. Passing both
 is refused rather than silently resolved in favour of the table, and `-perxform`
@@ -206,10 +201,8 @@ That is slow, not stuck. Each row's case name and thread count are printed and
 flushed before the measurement starts, so the case in progress is always the one
 named last. Under `-csv` that notice goes to stderr instead -- `running <case>
 t=<n>` -- because a record stream cannot carry a half-written row; stdout stays
-exactly the CSV a parser expects. Use `-pixels` to bound a run. The registered
-`iccdev.apply-throughput` CTest checks every built-in case and CSV status at
-`-pixels 8192 -repeats 1`; it is a correctness smoke, not a performance gate.
-Use the larger `-pixels 65536 -repeats 3` example above for manual measurements.
+exactly the CSV a parser expects. Use `-pixels` to bound a run. Use the larger
+`-pixels 65536 -repeats 3` example above for manual measurements.
 
 ## Exit status
 

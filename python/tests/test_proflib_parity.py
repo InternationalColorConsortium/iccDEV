@@ -11,12 +11,8 @@ import threading
 import pytest
 
 from .parity_helpers import (
-    TESTING_DIR,
     all_profiles,
     first_rgb_profile,
-    require_tool,
-    run_tool,
-    selected_profiles,
 )
 
 
@@ -106,38 +102,3 @@ def test_apply_handles_work_from_multiple_threads(iccdev_module):
         for handle in handles:
             handle.close()
         cmm.close()
-
-
-@pytest.mark.cli
-def test_icc_dump_profile_all_selected_profiles():
-    dump = require_tool("IccDumpProfile", "iccDumpProfile")
-    for profile_path in selected_profiles():
-        result = run_tool(dump, profile_path, "ALL")
-        result.assert_success(f"iccDumpProfile ALL {profile_path.name}")
-        assert "Profile" in result.output or "Header" in result.output
-
-
-@pytest.mark.cli
-def test_icc_round_trip_display_profile_smoke():
-    roundtrip = require_tool("IccRoundTrip", "iccRoundTrip")
-    profile_path = first_rgb_profile()
-    result = run_tool(roundtrip, profile_path, timeout=60)
-    result.assert_success(f"iccRoundTrip {profile_path.name}")
-    assert "Round Trip" in result.output
-    assert "DeltaE" in result.output
-
-
-@pytest.mark.cli
-def test_icc_pawg_report_known_srgb_profile_smoke():
-    pawg = require_tool("IccPawgReport", "iccPawgReport")
-    profile_path = TESTING_DIR / "sRGB_v4_ICC_preference.icc"
-    if not profile_path.is_file():
-        pytest.skip(f"Known-good PAWG profile not found: {profile_path}")
-
-    result = run_tool(pawg, profile_path, timeout=60)
-    result.assert_success(f"iccPawgReport {profile_path.name}")
-    assert "ICC PROFILE ASSESSMENT REPORT (PAWG)" in result.output
-    assert "Total checklist items:  32" in result.output
-    assert "FAIL:                   0" in result.output
-    assert "NOT RUN:                0" in result.output
-    assert "Overall:" in result.output

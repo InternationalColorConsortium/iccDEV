@@ -444,9 +444,7 @@ public:
 // The eight genuinely exported globals -- icD50XYZ, icD50XYZxx, the four
 // icMsgValidate* prefixes (above) and the two solver pointers (IccSolve.h) --
 // are unaffected; those are the Windows-only export problem of #1888, which is
-// a different defect. iccdev.proflib-exported-global-definitions now checks
-// every such declaration against the built library, so a declaration added
-// without a definition fails CI here instead of in a consumer's link.
+// a different defect.
 
 // ---------------------------------------------------------------------------
 // UTF-16 string class and conversion helpers

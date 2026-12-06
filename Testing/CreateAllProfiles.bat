@@ -261,7 +261,7 @@ goto end_HDR
 :do_HDR
 REM #2328: HDR\mkprofiles.bat already builds exactly these ten profiles, so call it
 REM rather than keeping a second copy of the same command list here -- a duplicate
-REM list drifts silently and leaves iccdev.qa-profile-manifest short a profile or a
+REM list drifts silently and leaves the QA profile manifest short a profile or a
 REM manifest row depending on which copy was edited. CALL is required: invoking a
 REM .bat without it transfers control and never returns to this script.
 @echo on

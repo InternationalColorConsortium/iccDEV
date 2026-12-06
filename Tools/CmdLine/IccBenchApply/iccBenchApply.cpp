@@ -683,10 +683,8 @@ static int RunSuite()
   // #2254: measuring nothing is a failure, not a pass. Every case SKIPs when the
   // profile roots are wrong -- running from Testing/ is enough, because the
   // roots default to "." and the tool then looks for ./Testing/Testing/... -- and
-  // the old exit status made that indistinguishable from a clean run. That also
-  // made iccdev.apply-throughput vacuous: it drives this function and asserts
-  // only the exit code, so a build whose profile fixture produced nothing still
-  // reported a passing benchmark. Individual SKIPs stay tolerated; a case that
+  // the old exit status made that indistinguishable from a clean run.
+  // Individual SKIPs stay tolerated; a case that
   // cannot resolve on one platform is expected. Zero of nine is not.
   if (!nRan) {
     // stderr, unlike every other diagnostic in this file, because this one is

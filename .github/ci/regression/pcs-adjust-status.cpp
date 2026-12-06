@@ -239,8 +239,7 @@ CIccProfile *buildV2CmykOutputProfile(CellFill bToAFill)
   // buildLut() returns NULL only when CIccCLUT::Init() fails, which the four
   // fixed shapes below cannot provoke. Routed through attachLut() anyway because
   // CIccProfile::AttachTag() calls SetParentObject() on its argument with no NULL
-  // test, so a build failure would segfault the fixture rather than report one --
-  // the same reason the sibling pcs-adjust-placement.cpp checks its SetSize().
+  // test, so a build failure would segfault the fixture rather than report one.
   bool bBuilt = true;
   bBuilt &= attachLut(*p, icSigAToB0Tag, buildLut(5, 4, 3, icSigCmykData, icSigLabData, cmykToLabCell));
   bBuilt &= attachLut(*p, icSigAToB1Tag, buildLut(5, 4, 3, icSigCmykData, icSigLabData, cmykToLabCell));

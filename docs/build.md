@@ -632,7 +632,6 @@ presets turn on tests, tools, zlib-backed compressed tag support
 ```bash
 (cd Build/Cmake && cmake --preset linux-clang-qa-flags -B ../../out/linux-clang-qa-flags)
 cmake --build out/linux-clang-qa-flags --parallel "$(nproc)"
-ctest --test-dir out/linux-clang-qa-flags -R "^iccdev\.qa-target-flags$" --output-on-failure --no-tests=error
 
 (cd Build/Cmake && cmake --preset linux-clang-qa-sanitizers)
 cmake --build out/linux-clang-qa-sanitizers --parallel "$(nproc)"
@@ -673,7 +672,7 @@ successful run, download `iccdev-developer-report-<BuildType>` and open its root
 Each manifest row records status, sample count, unknown folded-frame count, SVG
 availability, and a skip or failure reason. A runner without usable `perf`
 truthfully produces `SKIP` or `PERF_FAIL` rows and no SVGs; it is not a visual
-capture. The artifact also contains CTest outputs, QA target-flag evidence,
+capture. The artifact also contains CTest outputs,
 optional hybrid timing data, and all FlameGraph capture data. The artifact
 upload uses the reviewed sanitized developer-report governance exception.
 
@@ -758,7 +757,6 @@ cmake --preset vs2022-clangcl-x64-clut-baseline-qa-flags -S Build/Cmake -B out/v
 cmake --preset vs2022-clangcl-x64-avx2-qa-flags -S Build/Cmake -B out/vs2022-clangcl-x64-avx2-qa-flags
 cmake --build out/vs2022-clangcl-x64-clut-baseline-qa-flags --config Release --target IccProfLib2 -- /m /maxcpucount
 cmake --build out/vs2022-clangcl-x64-avx2-qa-flags --config Release -- /m /maxcpucount
-ctest --test-dir out/vs2022-clangcl-x64-avx2-qa-flags -C Release --output-on-failure --no-tests=error -R "^iccdev\.clut-eight-output-regression$"
 ctest --test-dir out/vs2022-clangcl-x64-avx2-qa-flags -C Release --output-on-failure --no-tests=error
 ```
 
@@ -772,11 +770,10 @@ The preset is intentionally opt-in. Enable `ICCDEV_ENABLE_AVX2=ON` only for
 x86-64 compiler targets that accept the required ISA flag; CMake validates the
 compiler flag during configuration. Native MSVC reports an explicit skip and
 keeps SSE2 because its measured AVX2 path was slower; use ClangCL on Windows.
-The focused regression converts valid 3D
-RGB-to-8CLR, RGB-to-9CLR, RGB-to-BCLR, RGB-to-ECLR, and RGB-to-FCLR ICC v5
-fixtures and verifies their expected CLUT outputs. On an AVX2-capable x86-64
-host, the fifteen-output fixture enters the AVX2 helper; eight, nine, eleven,
-and fourteen outputs validate SSE2 fallback.
+The tracked 3D RGB-to-8CLR, RGB-to-9CLR, RGB-to-BCLR, RGB-to-ECLR, and
+RGB-to-FCLR ICC v5 fixtures span eight, nine, eleven, fourteen, and fifteen
+outputs. On an AVX2-capable x86-64 host, the fifteen-output fixture enters
+the AVX2 helper; the lower output counts use the SSE2 fallback.
 
 For an interleaved Release comparison across every supported output count:
 
@@ -799,7 +796,6 @@ For a Windows debugging session, use the dedicated diagnostics preset:
 ```cmd
 cmake --preset vs2022-clangcl-x64-avx2-diagnostics -S Build/Cmake -B out/vs2022-clangcl-x64-avx2-diagnostics
 cmake --build out/vs2022-clangcl-x64-avx2-diagnostics --config Debug -- /m /maxcpucount
-ctest --test-dir out/vs2022-clangcl-x64-avx2-diagnostics -C Debug --output-on-failure --no-tests=error -R "^iccdev\.clut-eight-output-regression$"
 ```
 
 Set source breakpoints in
@@ -817,7 +813,6 @@ are enabled by the operating system.
 ```cmd
 cmake --preset vs2022-clangcl-x64-avx512-qa-flags -S Build/Cmake -B out/vs2022-clangcl-x64-avx512-qa-flags
 cmake --build out/vs2022-clangcl-x64-avx512-qa-flags --config Release -- /m /maxcpucount
-ctest --test-dir out/vs2022-clangcl-x64-avx512-qa-flags -C Release --output-on-failure --no-tests=error -R "^iccdev\.clut-eight-output-regression$"
 ctest --test-dir out/vs2022-clangcl-x64-avx512-qa-flags -C Release --output-on-failure --no-tests=error
 ```
 
@@ -940,13 +935,9 @@ consumers are not instrumented) and the MODULE arms on static-only builds.
 `IccUtil.h` also declared `icInfo` until #1897, but that one had no definition
 anywhere in the tree and so failed to link on every platform -- a dangling
 declaration rather than an export problem. It is gone; construct a `CIccInfo`
-where one is needed. The `iccdev.proflib-exported-global-definitions` CTest
-checks every `ICCPROFLIB_API extern` **and** `ICCPROFLIB_DATA_API extern`
-declaration in these headers -- in both macro orderings -- against the built
-library's symbol table, so a declaration added without a definition fails CI
-rather than reaching a consumer. Annotate a new exported *variable*
-`ICCPROFLIB_DATA_API`, not `ICCPROFLIB_API`: both are audited, but only the
-first exports data on Windows.
+where one is needed. Annotate a new exported *variable*
+`ICCPROFLIB_DATA_API`, not `ICCPROFLIB_API`: only the former exports data on
+Windows.
 
 `IccSetMatrixSolver()` and `IccSetMatrixInverter()` remain the supported way to
 install a custom solver: they are functions, and they do not depend on the
@@ -1136,15 +1127,6 @@ libc++ tier explicitly, pass
 non-libc++ toolchains reject non-`none` values at configure time. Use only
 `_LIBCPP_HARDENING_MODE`; current Xcode libc++ has removed
 `_LIBCPP_ENABLE_ASSERTIONS`.
-
-The full macOS `check` target includes the spectral TIFF preview regression.
-Bootstrap its pinned Python environment once, then name that interpreter when
-running the sanitizer suite:
-
-```bash
-python3 -m venv out/spectral-preview-venv && out/spectral-preview-venv/bin/python -m pip install --upgrade pip --quiet && IMAGECODECS_ONLY=imcd out/spectral-preview-venv/bin/python -m pip install --no-binary=pillow,imagecodecs --no-cache-dir -r .github/ci/requirements/docker-spectral-preview.txt
-ICCDEV_SPECTRAL_PREVIEW_PYTHON="$PWD/out/spectral-preview-venv/bin/python" ASAN_OPTIONS='halt_on_error=1:abort_on_error=1:detect_leaks=0' UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1' cmake --build out/macos-clang-sanitizers --target check --parallel "$(sysctl -n hw.ncpu)"
-```
 
 ## Maintainer Dockerfiles
 

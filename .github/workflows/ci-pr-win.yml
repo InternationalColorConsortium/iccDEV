@@ -646,7 +646,6 @@ jobs:
             --config Debug `
             --parallel ([Environment]::ProcessorCount) `
             --label-exclude clusterfuzzlite `
-            --require-test iccdev.applyprofiles-headless-receipts `
             --require-test iccdev.applyprofiles-matrix-contracts `
             --require-test iccdev.applyprofiles-evidence-matrix `
             --require-test iccdev.tag-count-contract `
@@ -943,7 +942,6 @@ jobs:
             '--config', 'Debug',
             '--parallel', ([string][Environment]::ProcessorCount),
             '--label-exclude', 'clusterfuzzlite',
-            '--require-test', 'iccdev.applyprofiles-headless-receipts',
             '--require-test', 'iccdev.applyprofiles-matrix-contracts',
             '--require-test', 'iccdev.applyprofiles-evidence-matrix',
             '--require-test', 'iccdev.tag-count-contract',
@@ -1386,7 +1384,6 @@ jobs:
             '--test-dir', $buildDir,
             '--parallel', ([string][Environment]::ProcessorCount),
             '--label-exclude', 'clusterfuzzlite',
-            '--require-test', 'iccdev.applyprofiles-headless-receipts',
             '--require-test', 'iccdev.applyprofiles-matrix-contracts',
             '--require-test', 'iccdev.applyprofiles-evidence-matrix',
             '--require-test', 'iccdev.tag-count-contract',

@@ -66,7 +66,7 @@
       "static_signal": "requires object-state sequence modeling"
     },
     {
-      "coverage_role": "exercised",
+      "coverage_role": "not-covered",
       "defect_class": "signed declaration-range overflow",
       "evidence_paths": [
         ".github/ci/regression/calculator-position-boundary.xml",
@@ -74,12 +74,12 @@
       ],
       "issue": 3019,
       "primary_detector": "UBSan regression",
-      "runtime_gate": "iccdev.calculator-regressions",
+      "runtime_gate": "gap: no registered calculator regression",
       "state": "closed",
       "static_signal": "current offset query does not model this XML state"
     },
     {
-      "coverage_role": "exercised",
+      "coverage_role": "not-covered",
       "defect_class": "integer narrowing wrap",
       "evidence_paths": [
         ".github/scripts/iccdev-calculator-regression-tests.sh",
@@ -87,12 +87,12 @@
       ],
       "issue": 3020,
       "primary_detector": "integer sanitizer regression",
-      "runtime_gate": "iccdev.calculator-regressions",
+      "runtime_gate": "gap: no registered calculator regression",
       "state": "closed",
       "static_signal": "generic narrowing reports are too broad"
     },
     {
-      "coverage_role": "exercised",
+      "coverage_role": "not-covered",
       "defect_class": "recursive XML imports",
       "evidence_paths": [
         ".github/codeql-queries/recursive-parse-no-depth-limit.ql",
@@ -100,7 +100,7 @@
       ],
       "issue": 3021,
       "primary_detector": "CodeQL plus ASan regression",
-      "runtime_gate": "iccdev.calculator-regressions",
+      "runtime_gate": "gap: no registered calculator regression",
       "state": "closed",
       "static_signal": "iccdev/recursive-parse-no-depth-limit"
     },
