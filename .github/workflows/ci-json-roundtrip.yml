@@ -36,6 +36,14 @@ on:
       - reopened
       - ready_for_review
     paths:
+      - '.github/ci/test-data/connect-it8-inline-coverage.json'
+      - '.github/ci/test-data/connect-threaded-tiff-coverage.json'
+      - '.github/ci/test-data/json-reader/*.json'
+      - 'IccConnect/**'
+      - 'Tools/CmdLine/IccApplyNamedCmm/**'
+      - 'Tools/CmdLine/IccApplyProfiles/**'
+      - 'Testing/ApplyDataFiles/seed-tiff-none-rgb-8x8.tif'
+      - 'Testing/sRGB_v4_ICC_preference.icc'
       - 'Testing/Calc/CameraModel.xml'
       - 'Testing/PCC/Spec400_10_700-D65_10deg-MAT.xml'
       - 'IccJSON/**/*.cpp'
@@ -171,29 +179,8 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
 
-          SANITIZER="$TRUSTED_SCRIPTS/sanitize-sed.sh"
-          if [ -f "$SANITIZER" ]; then
-            # shellcheck disable=SC1090
-            source "$SANITIZER"
-          else
-            escape_html() {
-              local s="$1"
-              s="${s//&/&amp;}" ; s="${s//</&lt;}" ; s="${s//>/&gt;}"
-              s="${s//\"/&quot;}" ; s="${s//\'/&#39;}"
-              printf '%s' "$s"
-            }
-            sanitize_line() { escape_html "$1"; }
-            sanitize_filename() {
-              local s="$1"
-              s="${s//$'\r'/}"
-              s="${s//$'\n'/}"
-              s="$(printf '%s' "$s" | LC_ALL=C sed -E 's#[^A-Za-z0-9._-]#_#g; s#_+#_#g; s#^_+##; s#_+$##')"
-              if [ -z "$s" ]; then
-                s="profile"
-              fi
-              printf '%s' "$s"
-            }
-          fi
+          # shellcheck disable=SC1091
+          source "$TRUSTED_SCRIPTS/sanitize-sed.sh"
 
           cd Build/build-json
           export LD_LIBRARY_PATH="$PWD/IccProfLib:$PWD/IccXML:$PWD/IccJSON:$PWD/IccConnect"
@@ -406,7 +393,7 @@ jobs:
             exit 1
           fi
 
-      - name: Inspect numeric, observer and localized description tags
+      - name: Convert authored profiles and apply IccConnect configurations
         env:
           BASH_ENV: /dev/null
           LD_LIBRARY_PATH: "${{ github.workspace }}/Build/build-json/IccProfLib:${{ github.workspace }}/Build/build-json/IccXML:${{ github.workspace }}/Build/build-json/IccJSON:${{ github.workspace }}/Build/build-json/IccConnect"
@@ -426,3 +413,34 @@ jobs:
           "$tools_dir/IccFromXml/iccFromXml" Testing/PCC/Spec400_10_700-D65_10deg-MAT.xml "$RUNNER_TEMP/observer-1964.icc"
           "$tools_dir/IccDumpProfile/iccDumpProfile" "$RUNNER_TEMP/observer-1964.icc" svcn
           "$tools_dir/IccDumpProfile/iccDumpProfile" -v "$RUNNER_TEMP/metadata-json.icc" desc
+
+          configs=".github/ci/test-data"
+          "$tools_dir/IccApplyNamedCmm/iccApplyNamedCmm" -cfg "$configs/connect-it8-inline-coverage.json" > "$RUNNER_TEMP/inline.it8"
+          grep -Fxq $'NUMBER_OF_SETS\t2' "$RUNNER_TEMP/inline.it8"
+          "$tools_dir/IccApplyProfiles/iccApplyProfiles" -cfg "$configs/connect-threaded-tiff-coverage.json"
+          "$tools_dir/IccTiffDump/iccTiffDump" output.tif
+
+      - name: Check iccFromJson rejection diagnostics
+        env:
+          BASH_ENV: /dev/null
+          LD_LIBRARY_PATH: "${{ github.workspace }}/Build/build-json/IccProfLib:${{ github.workspace }}/Build/build-json/IccJSON"
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          # shellcheck disable=SC1091
+          source "$TRUSTED_SCRIPTS/sanitize-sed.sh"
+          while read -r fixture expected; do
+            rc=0
+            output=$(Build/build-json/Tools/IccFromJson/iccFromJson ".github/ci/test-data/json-reader/$fixture.json" "$RUNNER_TEMP/$fixture.icc" 2>&1) || rc=$?
+            if [[ "$rc" != 1 || "$output" != *"$expected"* ]]; then
+              printf '%s: expected exit 1 and "%s", got exit %s: %s\n' "$fixture" "$expected" "$rc" "$(sanitize_line "$output")"
+              exit 1
+            fi
+          done <<'CASES'
+          spectral-steps-range Invalid SpectralRange Wavelengths steps
+          two-tag-members Tags entry must be a single-member object
+          unknown-element Unknown Element Type (UnlistedElement)
+          empty-element multiProcessElementType element must be a non-empty object
+          CASES
+
