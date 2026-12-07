@@ -139,6 +139,21 @@ reports `Invalid SpectralRange Wavelengths steps` and exits with status 1.
 iccFromJson .github/ci/test-data/json-reader/spectral-steps-range.json Build/rejected.icc
 ```
 
+## JSON command-line configurations
+
+Run these commands from the repository root so the profile and image paths
+in the configurations resolve. The first command writes two IT8 data sets to
+standard output. The second writes `output.tif` in the current directory
+using two CPU workers. The third displays that TIFF's metadata.
+
+```sh
+Build/Tools/IccApplyNamedCmm/iccApplyNamedCmm -cfg .github/ci/test-data/connect-it8-inline-coverage.json
+Build/Tools/IccApplyProfiles/iccApplyProfiles -cfg .github/ci/test-data/connect-threaded-tiff-coverage.json
+Build/Tools/IccTiffDump/iccTiffDump output.tif
+```
+
+For a search configuration, see the [iccApplySearch export and replay example](../Tools/CmdLine/IccApplySearch/Readme.md#export-and-replay-example).
+
 ## Standard observers and localized descriptions
 
 From the repository root, convert the two tracked XML profiles and read their

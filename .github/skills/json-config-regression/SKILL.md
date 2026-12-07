@@ -38,10 +38,13 @@ Build/Tools/IccFromXml/iccFromXml Testing/Format/metadata-numeric-coverage.xml /
 Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-xml.icc ufix
 ```
 
-For JSON command-line configurations, run the existing configuration checks.
+Run the tracked configurations from the repository root to print the IT8
+result or write and inspect `output.tif`.
 
 ```bash
-ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-json-cfg-tests.sh
+Build/Tools/IccApplyNamedCmm/iccApplyNamedCmm -cfg .github/ci/test-data/connect-it8-inline-coverage.json
+Build/Tools/IccApplyProfiles/iccApplyProfiles -cfg .github/ci/test-data/connect-threaded-tiff-coverage.json
+Build/Tools/IccTiffDump/iccTiffDump output.tif
 ```
 
 The sRGB D65 matrix fixture declares the CIE 1931 two-degree observer in
