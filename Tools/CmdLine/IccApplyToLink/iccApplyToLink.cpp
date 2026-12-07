@@ -67,9 +67,9 @@
 #include "IccTagMPE.h"
 #include "IccMpeBasic.h"
 #include "IccCmdLineUtil.h"
+#include "IccSameFile.h"
 #ifdef ICCDEV_TELEMETRY
 #include "IccApplyTelemetry.h"
-#include "IccSameFile.h"
 #endif
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -231,7 +231,13 @@ public:
 
   virtual bool setFile(const char* szOutputFile)
   {
-    m_filename = icSanitizeFileName( szOutputFile );
+    // #3054: open exactly the path the caller named.  This used to store
+    // icSanitizeFileName(), which maps every byte from 0x7f up to '_', so a request
+    // for "caf\xc3\xa9/protected.cube" opened "caf__/protected.cube" -- truncating a
+    // different, existing file -- while the tool reported success for the requested
+    // path.  Sanitizing is for display; every message that shows this path already
+    // passes it through icSanitizeConsoleText().
+    m_filename = szOutputFile ? szOutputFile : "";
 
     return true;
   }
@@ -383,7 +389,8 @@ public:
 
   virtual bool setFile(const char* szOutputFile)
   {
-    m_filename = icSanitizeFileName( szOutputFile );
+    // #3054: the literal path, as CCubeWriter::setFile() above explains.
+    m_filename = szOutputFile ? szOutputFile : "";
 
     return true;
   }
@@ -1309,6 +1316,18 @@ int main(int argc, icChar* argv[])
       //CMM Environment variables are passed in as a Hint to the Xform associated with the profile
       if (sigMap.size()>0) {
         Hint.AddHint(new CIccCmmEnvVarHint(sigMap));
+      }
+
+      // The writer opens the output only after this loop, so refuse an output that
+      // is this profile or its -PCC profile while both are intact.  Same check as
+      // iccApplyProfiles' OutputIsAnInput() (#2692).  Writing to the literal path
+      // (#3054) makes this reachable for a non-ASCII name too: before, such an
+      // output was renamed and so never matched an input.
+      if (icOutputIsInput(argv[1], argv[nCount]) ||
+          (i+1<nNumProfiles && !stricmp(argv[nCount+2], "-PCC") &&
+           icOutputIsInput(argv[1], argv[nCount+3]))) {
+        releasePccList(pccList);
+        return -1;
       }
 
       //Read profile from path and add it to theCmm
