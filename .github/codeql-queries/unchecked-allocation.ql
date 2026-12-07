@@ -41,6 +41,11 @@ where
       use.getTarget() = v and
       use.getLocation().getStartLine() > assign.getLocation().getStartLine() and
       use.getLocation().getStartLine() < assign.getLocation().getStartLine() + 5 and
+      // A direct comparison (for example, `return buffer != NULL`) checks the
+      // allocation result; it does not use the pointed-to storage.
+      not exists(EqualityOperation comparison |
+        comparison.getAnOperand() = use
+      ) and
       not exists(IfStmt check |
         check.getCondition().getAChild*().(VariableAccess).getTarget() = v and
         check.getLocation().getStartLine() > assign.getLocation().getStartLine() and

@@ -902,8 +902,9 @@ int main(int argc, const char** argv)
 
   //Open source image file and get information from it
   if (!SrcImg.Open(cfgApply.m_srcImgFile.c_str(), false, cfgApply.m_srcIfd)) {
-    printf("\nFile [%s] cannot be opened.\n", icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str());
-    return -1;
+    fprintf(stderr, "Cannot open or prepare source TIFF '%s' for pixel processing.\n",
+            icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str());
+    return EXIT_FAILURE;
   }
   sn = SrcImg.GetSamples();
   sen = SrcImg.GetExtraSamples();

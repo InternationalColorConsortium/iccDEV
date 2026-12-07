@@ -11,8 +11,11 @@ import threading
 import pytest
 
 from .parity_helpers import (
+    TESTING_DIR,
     all_profiles,
     first_rgb_profile,
+    require_tool,
+    run_tool,
 )
 
 
@@ -31,6 +34,19 @@ def test_generated_profile_headers_are_readable(iccdev_module):
             assert header.size > 0, profile_path
             assert header.magic == 0x61637370, profile_path
             assert profile.version_string.count(".") == 2
+
+
+def test_embedded_reflectance_profile_header(iccdev_module, tmp_path):
+    image = TESTING_DIR / "hybrid/Data/smCows380_5_780.tif"
+    extracted = tmp_path / "reflectance.icc"
+    run_tool(require_tool("IccTiffDump"), image, extracted).assert_success("extract cow ICC")
+    with iccdev_module.IccProfile(extracted) as profile:
+        header = profile.header
+    assert header.size == extracted.stat().st_size == 2352
+    assert header.spectral_pcs == 0x72730051  # rs0051, 81 reflectance samples
+    # The raw binary16 endpoints encode 380 and 780 nm.
+    assert header.spectral_range == {"start": 0x5DF0, "end": 0x6218, "steps": 81}
+    assert header.bi_spectral_range == {"start": 0, "end": 0, "steps": 0}
 
 
 def test_cmm_apply_single_multi_numpy_and_apply_handle(iccdev_module):

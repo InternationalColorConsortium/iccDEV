@@ -164,11 +164,14 @@ iccFromCube identity.cube identity-link.icc
 | **MCP Tool** | `tiff_dump` |
 | **CLI Binary** | `iccTiffDump` |
 | **Syntax** | `iccTiffDump tiff_file {exported.icc}` |
-| **MCP Args** | `path` (required), `intent`, `use_mpe` |
+| **MCP Args** | `path` (required), optional `ifd` (0–4095), `list_directories`, `evidence_json` |
 | **Exit Codes** | `0` success, non-zero on TIFF/metadata error |
 
-Reports TIFF image metadata (dimensions, bits/sample, samples/pixel,
-photometric, compression) and extracts embedded ICC profiles.
+The MCP result contains the native report in `stdout`. Use the default text
+report to read an embedded profile's spectral PCS and wavelength ranges.
+Select one main IFD with `ifd` or inventory the main IFD chain with
+`list_directories`. Set `evidence_json` to request structured TIFF evidence.
+To save the embedded ICC bytes, supply an output filename to the CLI.
 
 ```bash
 # CLI -- extract embedded ICC
@@ -361,12 +364,13 @@ observer must be `spac` class.
 | **MCP Tool** | `spec_sep_to_tiff` |
 | **CLI Binary** | `iccSpecSepToTiff` |
 | **Syntax** | `iccSpecSepToTiff output compress sep infile_prefix start end incr {profile}` |
-| **MCP Args** | `config_args` (list) |
-| **Exit Codes** | `0` success, `255` file/format error |
+| **MCP Args** | Required `input_prefix`, `start`, `end`, `increment`. Optional `compress`, `planar`, `profile`, `tile_width`, `tile_height`, `bigtiff`. |
+| **Result** | `returncode`, `stdout`, `stderr`, and on success the encoded TIFF in `output_base64` |
 
-Merges single-channel spectral TIFF separations into a multi-channel
-spectral TIFF. Input files must be MINISBLACK, 1 sample/pixel, 8-16 bit,
-identical dimensions.
+Merges numbered single-channel TIFFs into one image. Supply a matching ICC
+profile in `profile` to embed its bytes. To create the numbered inputs from
+a spectral image, first run `iccSpecSepToTiff --split input.tif bands` on the
+CLI, then use `bands/band_` as the MCP prefix and `1` as the first channel.
 
 ```bash
 # Merge 81 channels (380-780nm, 5nm steps) from inputs named spec_380 .. spec_780
@@ -379,14 +383,15 @@ iccSpecSepToTiff out.tiff 0 0 "spec_" 380 780 5
 
 ## Python-Native Tools (No CLI Required)
 
-These 6 tools use the `iccdev` Python bindings directly and work without
-iccDEV CLI binaries installed.
+The MCP package reads profile headers directly. Color transforms use the
+separately installed `iccdev` Python bindings.
 
 ### inspect_header
 
-Parses the 128-byte ICC profile header and returns 22 raw fields plus 6
-computed human-readable names (device class, color space, PCS, platform,
-rendering intent, version).
+Reads common fields from the 128-byte ICC profile header, including the device
+class, data color space, colorimetric PCS, platform, rendering intent and
+version. For spectral PCS and wavelength ranges in a standalone ICC.2 profile,
+use the Python binding's `IccProfile.header`.
 
 ### profile_summary
 

@@ -6,9 +6,9 @@
 #
 # Intent: Clang source-based code coverage for iccDEV.
 #
-# Builds iccDEV with clang coverage instrumentation, exercises the legacy
-# profile generation, tool paths, and full CTest inventory, then uploads
-# separately labeled broad and core-library reports.
+# Builds iccDEV with clang coverage instrumentation, exercises direct Spectral
+# TIFF CLI one-liners, legacy profile generation, tool paths, and full CTest
+# inventory, then uploads separately labeled TIFF, broad, and core reports.
 #
 ###############################################################
 
@@ -269,6 +269,125 @@ jobs:
 
           build_notice="${tool_count} tools, libIccProfLib2=${proflib_kb}KB, libIccXML2=${xmllib_kb}KB"
           echo "::notice title=Build summary::${build_notice}"
+
+      - name: "Exercise Spectral TIFF CLIs for isolated coverage"
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
+
+          export PATH="${tool_path_dirs}${PATH}"
+          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
+          profile_root="${WORKSPACE_DIR}/profraw-spectral-cli"
+          mkdir -p "$profile_root/tiffdump" "$profile_root/specsep"
+          export ICCDEV_SPECTRAL_OUT
+          ICCDEV_SPECTRAL_OUT="$(mktemp -d "${RUNNER_TEMP:-/tmp}/iccdev-spectral-coverage.XXXXXX")"
+
+          spectral_start_ns="$(date +%s%N)"
+          export LLVM_PROFILE_FILE="${profile_root}/tiffdump/run-%4m.profraw"
+          bash --noprofile --norc -e -u -o pipefail Testing/Spectral/iccTiffDump.txt
+          export LLVM_PROFILE_FILE="${profile_root}/specsep/run-%4m.profraw"
+          bash --noprofile --norc -e -u -o pipefail Testing/Spectral/iccSpecSepToTiff.txt
+          spectral_end_ns="$(date +%s%N)"
+          spectral_cli_elapsed_ms="$(( (spectral_end_ns - spectral_start_ns) / 1000000 ))"
+          printf 'spectral-direct-cli\t%s\n' "$spectral_cli_elapsed_ms" \
+            >> coverage-report/timing/phases.tsv
+          printf 'spectral_cli_elapsed_ms=%s\n' "$spectral_cli_elapsed_ms" >> "$GITHUB_ENV"
+
+      - name: "Report Spectral TIFF CLI coverage"
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
+
+          report_root="${WORKSPACE_DIR}/coverage-report/spectral-cli"
+          profile_root="${WORKSPACE_DIR}/profraw-spectral-cli"
+          source_root="Tools/CmdLine"
+          mkdir -p "$report_root"
+          spectral_profile_count=0
+          spectral_report_start_ns="$(date +%s%N)"
+          for tool in iccTiffDump iccSpecSepToTiff; do
+            case "$tool" in
+              iccTiffDump)
+                pool="$profile_root/tiffdump"
+                binary="$build_dir/Tools/IccTiffDump/iccTiffDump"
+                owned_sources=("$source_root/IccTiffDump/iccTiffDump.cpp")
+                ;;
+              iccSpecSepToTiff)
+                pool="$profile_root/specsep"
+                binary="$build_dir/Tools/IccSpecSepToTiff/iccSpecSepToTiff"
+                owned_sources=(
+                  "$source_root/IccSpecSepToTiff/iccSpecSepToTiff.cpp"
+                  "$source_root/IccSpecSepToTiff/IccSpecSepSplit.cpp"
+                  "$source_root/IccSpecSepToTiff/IccSpecSepStaging.cpp"
+                )
+                ;;
+            esac
+            binary="$(realpath "$binary")"
+            test -x "$binary"
+            input_list="$report_root/$tool-profraw-inputs.txt"
+            find "$pool" -maxdepth 1 -type f -name '*.profraw' -size +0c -print \
+              | LC_ALL=C sort > "$input_list"
+            test -s "$input_list"
+            tool_profile_count="$(wc -l < "$input_list")"
+            spectral_profile_count="$((spectral_profile_count + tool_profile_count))"
+            matched_dir="$report_root/matched-$tool"
+            LLVM_COV=llvm-cov-22 LLVM_PROFDATA=llvm-profdata-22 \
+              Build/Cmake/Testing/iccdev-matched-coverage-report.sh \
+                "$build_dir" "$pool" "$matched_dir"
+            mismatch_count="$(awk -F= '$1 == "mismatch_count" {print $2}' "$matched_dir/coverage-env.txt")"
+            html_mismatch_count="$(awk -F= '$1 == "html_mismatch_count" {print $2}' "$matched_dir/coverage-env.txt")"
+            test "$mismatch_count" = 0
+            test "$html_mismatch_count" = 0
+            signature="$(awk -F '\t' -v object="$binary" '$2 == object {print $1}' \
+              "$matched_dir/matched-objects.tsv")"
+            [[ "$signature" =~ ^[0-9]+$ ]]
+            profdata="$matched_dir/profdata/$signature.profdata"
+            test -s "$profdata"
+
+            diagnostics="$report_root/$tool-llvm-cov.stderr"
+            {
+              llvm-cov-22 report "$binary" --show-branch-summary \
+                --instr-profile="$profdata" --sources "${owned_sources[@]}" \
+                > "$report_root/$tool-owned.txt"
+              llvm-cov-22 report "$binary" --show-branch-summary \
+                --instr-profile="$profdata" --sources "$source_root/IccApplyProfiles/TiffImg.cpp" \
+                > "$report_root/$tool-shared-tiff.txt"
+              llvm-cov-22 show "$binary" --instr-profile="$profdata" \
+                -format=html -output-dir="$report_root/html/$tool" \
+                --sources "${owned_sources[@]}" > /dev/null
+              llvm-cov-22 export "$binary" --instr-profile="$profdata" \
+                -format=lcov --sources "${owned_sources[@]}" \
+                > "$report_root/$tool.lcov"
+              llvm-cov-22 show "$binary" --instr-profile="$profdata" \
+                -format=html -output-dir="$report_root/html/$tool-shared-tiff" \
+                --sources "$source_root/IccApplyProfiles/TiffImg.cpp" > /dev/null
+              llvm-cov-22 export "$binary" --instr-profile="$profdata" \
+                -format=lcov --sources "$source_root/IccApplyProfiles/TiffImg.cpp" \
+                > "$report_root/$tool-shared-tiff.lcov"
+            } 2> "$diagnostics"
+            grep -q '^TOTAL' "$report_root/$tool-owned.txt"
+            grep -q '^TOTAL' "$report_root/$tool-shared-tiff.txt"
+            grep -q '^SF:' "$report_root/$tool.lcov"
+            grep -q '^SF:' "$report_root/$tool-shared-tiff.lcov"
+            test -s "$report_root/html/$tool/index.html"
+            test -s "$report_root/html/$tool-shared-tiff/index.html"
+            if grep -Eqi 'mismatched function|out.of.date' "$diagnostics"; then
+              echo "::error title=Spectral CLI coverage::Mismatched profile data for $tool"
+              exit 1
+            fi
+          done
+          spectral_report_end_ns="$(date +%s%N)"
+          spectral_report_elapsed_ms="$(( (spectral_report_end_ns - spectral_report_start_ns) / 1000000 ))"
+          printf 'spectral-direct-cli-report\t%s\n' "$spectral_report_elapsed_ms" \
+            >> coverage-report/timing/phases.tsv
+          {
+            printf 'spectral_cli_profile_count=%s\n' "$spectral_profile_count"
+            printf 'spectral_cli_report_elapsed_ms=%s\n' "$spectral_report_elapsed_ms"
+          } >> "$GITHUB_ENV"
+          echo "::notice title=Direct TIFF CLI coverage::${spectral_profile_count} nonempty raw profiles; tool-owned and shared TIFF helper reports saved separately"
 
       - name: "Run CI inside stub coverage suite"
         run: |
@@ -1003,6 +1122,31 @@ jobs:
           summary_line "Selected-report mismatched function records: ${mismatch_count:-n/a}"
           summary_line "Candidate-probe command failures: ${probe_command_failure_count:-n/a}"
           summary_line ""
+          summary_line "### Direct TIFF CLI coverage (no CTest in this denominator)"
+          summary_line "The TIFF tools use separate profile pools and exact executable objects."
+          summary_line "Tool-owned sources and the shared TiffImg helper are reported separately."
+          summary_line "Direct CLI raw profiles: ${spectral_cli_profile_count:-n/a}"
+          for tool in iccTiffDump iccSpecSepToTiff; do
+            summary_line "#### ${tool}"
+            for scope in owned shared-tiff; do
+              if [ "$scope" = owned ]; then
+                summary_line "Tool-owned source coverage"
+              else
+                summary_line "Shared TiffImg.cpp coverage from this tool"
+              fi
+              report="coverage-report/spectral-cli/${tool}-${scope}.txt"
+              if [ -f "$report" ]; then
+                printf '<pre>\n' >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
+                while IFS= read -r line; do
+                  summary_pre_line "$line"
+                done < "$report"
+                printf '</pre>\n' >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
+              else
+                summary_line "Coverage report unavailable"
+              fi
+            done
+          done
+          summary_line ""
           summary_line "### Full CTest core-library coverage"
           summary_line "| Metric | Coverage |"
           summary_line "|--------|----------|"
@@ -1037,7 +1181,6 @@ jobs:
           summary_line "$full_profile_row"
           summary_line "| iccDumpProfile | ${dump_pass:-0}/${dump_total:-0} pass | ${dump_fail:-0} failures |"
           summary_line "| ICC to XML | ${xml_converted:-0} converted | ${xml_failed:-0} iccToXml failures |"
-          summary_line "| ICC.2 XML specification QA | ${xml_spec_qa:-not run} | spectral, bi-spectral, MCS |"
           summary_line "| iccFromXml | ${xml_from_failed:-0} non-blocking exits | see exercise review |"
           summary_line \
             "| iccRoundTrip | ${rt_pass:-0}/${rt_suitable:-0} suitable pass | ${rt_fail:-0} non-blocking exits |"
@@ -1118,6 +1261,8 @@ jobs:
             printf 'Broad coverage HTML is under html/ and the full CTest core-library '
             printf 'report is under full-ctest-core/. Supporting data is in ctest/, '
             printf 'ctest-full/, code-stats/, matched/, profdata/, and timing/. '
+            printf 'Direct TIFF CLI tool-owned and shared-helper reports are under '
+            printf 'spectral-cli/, with separate HTML, LCOV, and profdata. '
             printf 'Candidate matching is classified in probe-candidates.tsv; only '
             printf 'candidate command failures are in probe-command-failures.txt.\n'
           } > "${report_dir}/README.txt"
@@ -1162,6 +1307,24 @@ jobs:
             printf '<tr><td>Selected-report mismatched function records</td><td>%s</td></tr>\n' \
               "$(escape_html "${full_ctest_core_mismatch_count:-n/a}")"
             printf '</table>\n'
+
+            printf '<h2>Direct TIFF CLI coverage</h2>\n'
+            printf '<p>These direct-command reports use profiles separate from the broad and CTest totals.</p>\n'
+            printf '<ul>\n'
+            for tool in iccTiffDump iccSpecSepToTiff; do
+              for rel in "spectral-cli/${tool}-owned.txt" \
+                         "spectral-cli/${tool}-shared-tiff.txt" \
+                         "spectral-cli/${tool}.lcov" \
+                         "spectral-cli/${tool}-shared-tiff.lcov" \
+                         "spectral-cli/html/${tool}/index.html" \
+                         "spectral-cli/html/${tool}-shared-tiff/index.html"; do
+                if [ -f "coverage-report/$rel" ]; then
+                  printf '<li><a href="../%s">%s</a></li>\n' \
+                    "$(escape_html "$rel")" "$(escape_html "$rel")"
+                fi
+              done
+            done
+            printf '</ul>\n'
 
             if [ -f coverage-report/coverage-summary.txt ]; then
               printf '<h2>Clean Per-Signature Coverage</h2><pre>\n'

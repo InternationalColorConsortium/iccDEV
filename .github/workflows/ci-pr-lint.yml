@@ -791,6 +791,8 @@ jobs:
           # The IccProfileVisualize PDF/JSON reports assume fdopen() can return
           # stdout. Both callers pass nonempty filenames, so the opened regular
           # file is closed by icFlushAndClose() on every reachable path.
+          # SpecSep's m_fd comes from open(), and its destructor returns for
+          # negative values; AT_FDCWD belongs to a separate renameat2 call.
           is_reviewed_false_positive() {
             case "$1" in
               'Tools/CmdLine/IccCmdLineUtil.h|icSha256File|Stream already in EOF|9aba913bc0fe76b25c71547da10b68da' | \
@@ -811,7 +813,8 @@ jobs:
               'IccConnect/IccLibConnect/IccCmmConfig.cpp|toIt8|Resource leak|6fa21eca8aff53685574c31d9b149ae3' | \
               'Tools/CmdLine/IccProfilePlot/MiniSVG.cpp|CloseFile|Resource leak|bcb4da4aa1215ef6868e7a37b6156bad' | \
               'Tools/CmdLine/IccJpegDump/iccJpegDump.cpp|ExtractIccFromJpeg|Resource leak|d9ed6da13d55b573439a18caaac16929' | \
-              'Tools/CmdLine/IccPngDump/iccPngDump.cpp|InjectIccProfileData|Resource leak|f0c7f81f73787b9642dda64ec0de2611')
+              'Tools/CmdLine/IccPngDump/iccPngDump.cpp|InjectIccProfileData|Resource leak|f0c7f81f73787b9642dda64ec0de2611' | \
+              'Tools/CmdLine/IccSpecSepToTiff/IccSpecSepStaging.cpp|~CSpecSepBandDirectory|Function call with invalid argument|d0e01bf5e02e36b4e2cb13692b1f899a')
                 return 0
                 ;;
               *)

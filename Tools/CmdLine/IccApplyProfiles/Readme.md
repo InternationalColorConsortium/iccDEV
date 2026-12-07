@@ -31,7 +31,9 @@ opening an image. The same versions appear at the top of the usage banner.
 Stripped and tiled input use the same device-sample encoding. Tiled input
 supports 8-bit unsigned, 16-bit unsigned, and 32-bit float samples, interleaved
 or in separate planes, with top-left orientation. Partial edge tiles are clipped
-to the image dimensions. Subsampled YCbCr tiles are not converted to RGB.
+to the image dimensions. Subsampled YCbCr strips and tiles are rejected before
+pixel processing: convert to full-resolution samples in the device space
+expected by the first ICC profile.
 
 Output remains classic stripped TIFF by default. In the `imageFiles` JSON block,
 set `dstTileWidth` and `dstTileHeight` to positive multiples of 16 to request

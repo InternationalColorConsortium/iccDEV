@@ -27,14 +27,28 @@ iccTiffDump image.tif embedded.icc
 Inspection is metadata-only: tiled or stripped storage, unsupported pixel
 orientation/sample formats, and an unavailable codec do not require image
 decoding or allocation of pixel buffers to inspect/extract ICC metadata.
-The tool reports classic TIFF/BigTIFF, storage layout, tile geometry, block
-count, the TIFF photometric interpretation returned by libtiff, and codec
-availability; codec availability is not proof of successful pixel decoding.
+The tool reports classic TIFF/BigTIFF, storage layout, tile geometry,
+orientation, image and tile depth, block count, the TIFF photometric
+interpretation returned by libtiff, and codec availability. Codec
+availability is not proof of successful pixel decoding.
+Orientation is the numeric TIFF value (1 is top-left, 3 is bottom-right).
+ImageDepth defaults to 1 when absent. TileDepth is shown for tiled images;
+the plain report marks it inapplicable to stripped images, and JSON uses 0
+like its existing tile-width and tile-height fields.
 The photometric value uses libtiff's `PHOTOMETRIC_*` codes, not `CTiffImg`'s
-normalized processing classification.
+normalized processing classification. For subsampled YCbCr, the plain
+`BytesPerLine` value is a nominal full-resolution row size, not a decoded
+block-interleaved storage row.
 For an unrecognized photometric code, the plain report prints `Unknown (N)`
 with the numeric value returned by libtiff; inventory JSON exposes the same value in
 `photometric` and the name `Unknown` in `photometricName`.
+
+For portable direct CLI examples, run `Testing/Spectral/iccTiffDump.txt`
+from the repository root with `ICCDEV_SPECTRAL_OUT` set to a new scratch
+directory. It covers classic TIFF and BigTIFF, RGB extra samples, numeric
+sample formats, tiled volumes, main IFD selection, ICC extraction, and
+malformed-input diagnostics. Run it before
+`Testing/Spectral/iccSpecSepToTiff.txt`, which reuses the extracted profiles.
 
 Reports describe **libtiff's interpretation**, not a raw IFD dump or a TIFF
 validity verdict. libtiff can supply defaults, ignore invalid or duplicate
@@ -49,6 +63,12 @@ and `errorCount`. These count diagnostic emissions for the invocation, including
 directory rereads during inventory, not distinct defects or per-IFD findings.
 Zero diagnostics does not establish validity. A successful metadata-only
 inspection can still exit 0 with diagnostics; it does not check pixel data.
+The selected IFD's `ExtraSamples` count and values are a reporting exception:
+they are read from tag 338 on disk, because libtiff may repair that tag's
+working count and values in memory. The plain report names each stored value
+as unspecified (0), associated alpha (1), or unassociated alpha (2), and
+prints an unknown numeric value without guessing its meaning. If the tag is
+present but its stored values cannot be read, the report says so.
 
 Select a zero-based main-chain IFD, or inventory all main-chain directories:
 
@@ -59,21 +79,31 @@ iccTiffDump --evidence-json --list-directories image.tif
 ```
 
 `--ifd` accepts indexes 0..4095 and defaults to 0. Inventory is limited to 4096
-directories, includes each directory's ICC byte count, sample/storage metadata,
+directories and 1,048,576 aggregate SubIFD offsets. It includes each
+directory's ICC byte count, sample/storage metadata,
 numeric and named photometric interpretation, and SubIFD offsets, and does
 not parse/validate profiles or extract files.
 Single-directory inspection does not validate the remaining directory chain;
-inventory rejects an unreadable main-chain directory rather than emitting a
-successful inventory.
+inventory reads every main-chain directory before writing stdout. An
+unreadable IFD or missing required field returns an error before any stdout.
+The diagnostic names the IFD and, for missing fields, the field.
 SubIFD offsets are reported only, not recursively followed or selectable.
 Listing cannot be combined with `--ifd` or an extraction destination. Extract
 each desired main-chain directory with a separate invocation and destination.
-Stored ExtraSamples counts are read from the selected classic or BigTIFF IFD,
-not borrowed from the first directory.
+Single-directory inspection reads the stored ExtraSamples count and values
+from the selected classic or BigTIFF IFD, not from the first directory.
+`--list-directories` currently reports libtiff's sample and photometric
+metadata; it does not list raw ExtraSamples values for each directory.
 
 The existing `iccdev-qa-evidence/v1` extraction receipt has additive
-`directory`, `bigTiff`, `tiled`, `tileWidth`, and `tileHeight` fields.
-Inventory uses `iccdev-tiff-inventory/v1` with a `directories` array.
+`directory`, `bigTiff`, `tiled`, `tileWidth`, `tileHeight`, `tileDepth`,
+`imageDepth`, and `orientation` fields.
+For selected-IFD inspection it also has `extraSamplesTagPresent`,
+`effectiveExtraSamplesCount`, `storedExtraSamplesCount`, and
+`storedExtraSamplesValues`; the latter two are
+`null` when unavailable, and a present zero-count tag has an empty values array.
+Inventory uses `iccdev-tiff-inventory/v1` with a `directories` array;
+its entries also report orientation, image depth, and tile depth.
 Metadata reporting does not establish SVS pixel-decoding compatibility or an
 ICC inheritance policy across pyramid levels and associated images.
 

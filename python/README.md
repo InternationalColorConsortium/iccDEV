@@ -137,6 +137,38 @@ print(iccdev.round_trip("sRGB.icc"))
 print(iccdev.heif_dump("image.heic"))
 ```
 
+### Use an embedded bi-spectral profile
+
+From the checkout root, extract the ICC profile from the four-pixel grayscale
+fixture with the native TIFF tool on your PATH:
+
+```sh
+iccTiffDump Testing/Spectral/bispectral/gray-bs0004.tif gray-bs0004.icc
+```
+
+In Python, read the profile's spectral PCS and select it as the CMM
+destination. The fixture maps one normalized grayscale value to four
+bi-spectral values for two incident and two reflected wavelengths.
+
+```python
+import struct
+import iccdev
+
+with iccdev.IccProfile("gray-bs0004.icc") as profile:
+    header = profile.header
+
+# The endpoints in spectral_range and bi_spectral_range are binary16 bits.
+for axis in (header.spectral_range, header.bi_spectral_range):
+    start, end = struct.unpack(">ee", struct.pack(">HH", axis["start"], axis["end"]))
+    print(start, end, axis["steps"])  # 400.0, 700.0, 2 on each axis
+
+with iccdev.IccCmm(dst_space=header.spectral_pcs) as cmm:
+    cmm.attach("gray-bs0004.icc", intent=iccdev.Intent.AbsoluteColorimetric,
+               lut_type=iccdev.LutType.Spectral)
+    cmm.begin()
+    print(cmm.apply([1.0]))  # approximately [1.0, 0.0, 0.1, 1.0]
+```
+
 ## Exception Handling
 
 Treat ICC profiles as untrusted input and handle library errors explicitly:

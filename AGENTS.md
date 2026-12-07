@@ -147,6 +147,7 @@ shares one source of truth. Update rules here, not in the mirrors.
 | MATLAB MEX bindings | `.github/instructions/matlab-mex.instructions.md` |
 | MATLAB MEX code review | `.github/instructions/matlab-code-review.instructions.md` |
 | MATLAB build, IccJSON conversion, and QA | `docs/matlab-bindings.md` |
+| MATLAB spectral TIFF assurance and manual viewer | `matlab/examples/spectral_tiff_assurance.m`, `matlab/examples/spectral_viewer.m` |
 | MATLAB binding and IccJSON tests | `.github/skills/matlab-bindings-test/SKILL.md` |
 | MATLAB binding debug | `.github/prompts/debug-matlab-bindings.prompt.md` |
 | Python binding tests | `.github/skills/python-bindings-test/SKILL.md` |

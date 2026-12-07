@@ -97,9 +97,9 @@ Valgrind only on a non-sanitized binary.
 
 Before writing the one-liner, inspect the affected tool's argument handling.
 Some tools transform path arguments before opening files. For example,
-`iccSpecSepToTiff` treats `infile_fmt` as a prefix and appends the channel
+`iccSpecSepToTiff` assembly treats `infile_prefix` as a prefix and appends the channel
 number, so a file ending in `spec_3` is reproduced with prefix `spec_` and
-`start=end=3`.
+`start=end=3`. In `--split` mode, pass the source TIFF path directly.
 
 ```bash
 # Set sanitizer options for catch-and-continue (full crash chain)

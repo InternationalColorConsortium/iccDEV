@@ -127,6 +127,14 @@ predicate hasSetupBoundGuardInSameType(Field field) {
       setup instanceof Constructor
       or
       setup.getName().regexpMatch("(?i).*(begin|open|create|init|read|validate|load|parse|set).*")
+      or
+      // CTiffImg::CalcTileLayout() establishes the tile-band byte cap before
+      // ReadTileLine()/WriteTileLine() iterate over m_nTilesAcross. Keep this
+      // specific to that type and method: other Calc* methods need not bound
+      // profile-controlled fields.
+      setup.getDeclaringType().getName() = "CTiffImg" and
+      setup.getName() = "CalcTileLayout" and
+      field.getName() = "m_nTilesAcross"
     ) and
     conditionMentionsFieldAndBound(guard.getCondition(), field)
   )

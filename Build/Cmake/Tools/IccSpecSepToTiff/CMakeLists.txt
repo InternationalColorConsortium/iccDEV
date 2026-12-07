@@ -18,6 +18,8 @@
 
 SET( SRC_PATH ../../../.. )
 SET( SOURCES  ${SRC_PATH}/Tools/CmdLine/IccSpecSepToTiff/iccSpecSepToTiff.cpp
+              ${SRC_PATH}/Tools/CmdLine/IccSpecSepToTiff/IccSpecSepSplit.cpp
+              ${SRC_PATH}/Tools/CmdLine/IccSpecSepToTiff/IccSpecSepStaging.cpp
               ${SRC_PATH}/Tools/CmdLine/IccApplyProfiles/TiffImg.cpp )
 SET( TARGET_NAME iccSpecSepToTiff )
 

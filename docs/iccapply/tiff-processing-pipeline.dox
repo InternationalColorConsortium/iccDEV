@@ -6,26 +6,48 @@
 \section tiff_pipeline_scope Inspection and transformation
 
 The TIFF tools share `CTiffImg` and libtiff, but have different output
-contracts. The diagram separates metadata inspection from the two single-IFD
-transform paths. All directory indexes below refer to the zero-based main IFD
-chain. SubIFDs are a separate graph and are not selected by `--ifd`.
+contracts. The diagram separates metadata inspection, one-IFD transforms,
+and multi-IFD band extraction. All directory indexes below refer to the
+zero-based main IFD chain. SubIFDs are a separate graph and are not selected
+by these options.
 
-\dotfile tiff-pipeline.dot "TIFF inspection and single-IFD transformation paths"
+\dotfile tiff-pipeline.dot "TIFF inspection and band transformation paths"
 
 | Tool | Input choice | Pixel processing | Output |
 |---|---|---|---|
 | \ref profiles_lane "iccApplyProfiles" | Main IFD 0 by default; `--ifd N` overrides JSON `imageFiles.srcIfd` | Decode selected image, apply forward or inverse-search profile chain | One transformed TIFF IFD |
-| \ref specsep_lane "iccSpecSepToTiff" | Same `--ifd N` main-chain index in every numbered grayscale input | Decode selected input bands and combine channels | One multi-sample TIFF IFD: RGB or Separated with a matching RGB/CMYK profile; otherwise MinIsBlack with unspecified extras beyond the first sample |
+| \ref specsep_lane "iccSpecSepToTiff" | Same `--ifd N` main-chain index in every numbered grayscale input | Decode selected input bands and combine channels | One multi-sample TIFF IFD: explicit RGB with optional typed extra samples and tiled volume output; legacy RGB or Separated with a matching profile; otherwise MinIsBlack with unspecified extras |
+| \ref specsep_split "iccSpecSepToTiff --split" | One multi-sample MinIsBlack or RGB input with declared trailing extras; IFD 0 by default, `--ifd N` for one page, `--all-ifds` or inclusive `--ifd-range FIRST:LAST` for multiple main IFDs; tiled input required for `ImageDepth > 1` | Extract canonical byte-aligned integer or IEEE-float samples in stored raster order for every selected IFD | One fresh parent directory: single mode writes `band_N` directly, multi mode writes `ifd_NNNN/band_N`; volume bands remain tiled |
 | \ref tiffdump_lane "iccTiffDump" | `--ifd N` for one IFD, or `--list-directories` for main-chain inventory | Metadata only; no pixel decode | Human/JSON inspection, optional embedded ICC extraction |
 
-Both transforms warn when additional main IFDs or selected-directory SubIFD
+ApplyProfiles and SpecSep assembly warn when additional main IFDs or selected-directory SubIFD
 references are present. They do not copy those directories. TiffDump lists
 SubIFD offsets without following them; its successful inspection does not
 validate the image pixels.
 
 SpecSep's RGB and CMYK outputs require numbered input bands that already hold
-R/G/B or C/M/Y/K device values in order. It does not convert spectral samples
-to those device colour spaces; ApplyProfiles performs profile-based transforms.
+R/G/B or C/M/Y/K device values in order. Split RGB output consists of three
+unprofiled grayscale R/G/B channel planes plus one plane per declared trailing
+`ExtraSamples` value. The planes preserve numeric values and sample order;
+split also retains orientation and volume depth without rotating pixels, alpha
+multiplication, or colour conversion. A volume input must be tiled; each output
+band has the same `ImageDepth` and uses `TileDepth=1` even if the source uses
+deeper tiles. Input `TileDepth > 1` uses bounded raw tile bytes with libtiff's
+user-buffer decoder, subject to the linked codec support; depth-one tiles use
+the normal decoded-tile path. Multi-IFD split publishes its complete parent
+only after all selected main IFDs succeed; it does not follow SubIFDs or
+interpret ImageJ C/Z/T axes. `--photometric rgb`
+reassembles the first three planes as RGB without a profile; a supplied profile
+must describe those three RGB colour channels. Each trailing plane needs one
+matching `--extra-sample` declaration in order. For volume bands, explicit RGB
+assembly automatically writes a tiled BigTIFF volume. SpecSep does not convert
+spectral samples to device colour spaces; ApplyProfiles performs profile-based
+transforms.
+The shared pixel reader rejects subsampled YCbCr (including JPEG 2x2) before
+processing stripped or tiled input. Its rows require full-resolution device
+samples; it does not silently convert YCbCr to RGB. Use an image whose samples
+match the first ICC profile's device space. Metadata-only TiffDump inspection
+can still read the directory.
 
 \section tiff_pipeline_bounds Decode and inventory bounds
 
@@ -33,8 +55,8 @@ The main-chain inventory is bounded at 4096 directories. The default decoded
 strip or tile-band buffer limit is 256 MiB. `ICCDEV_TIFF_MAX_DECODE_MIB`
 allows an explicit higher per-buffer limit for trusted inputs; it does not
 bound total process memory, file size, pixel count, IFD metadata, or embedded
-profile size. SpecSep also accounts for concurrently open input tile bands
-against an aggregate budget. Tiled and BigTIFF output are explicit choices;
+profile size. SpecSep assembly also accounts for concurrently open input tile bands
+against an aggregate budget. For ApplyProfiles and assembly, tiled and BigTIFF output are explicit choices;
 otherwise output is classic stripped TIFF.
 
 \section tiff_pipeline_receipts Version and QA evidence
@@ -43,15 +65,17 @@ Each TIFF tool's help and `--version` output identifies its IccProfLib build
 version and linked libtiff runtime version. ApplyProfiles also reports its
 IccLibConnect build version. When compiled with
 `ICCDEV_ENABLE_TELEMETRY=ON`, ApplyProfiles records the selected IFD, its
-default/JSON/CLI provenance, and inventory counts. SpecSep records default
+default/JSON/CLI provenance, and inventory counts. SpecSep assembly records default
 versus explicit selection and aggregate input counts. TiffDump records the
 selected directory in single-IFD mode, or visited counts when listing the
 main chain. See \ref md_docs_2iccapply_2apply-profile-processing
 "ApplyProfiles processing QA" for the output validation contract.
 
-\section tiff_pipeline_followup Known follow-up work
+\section tiff_pipeline_followup Output destinations
 
-The current transform writers open the final destination path before all
-decoding completes. A late failure can truncate or remove a pre-existing
-destination. Use a fresh destination for current QA runs.
+ApplyProfiles opens the final destination path before decoding completes.
+A late failure can truncate or remove a pre-existing file. Use a fresh
+destination for an ApplyProfiles run. SpecSep assembly replaces its requested
+file after successful close. Split publishes an entire new directory and
+requires its final path to be unused.
 */

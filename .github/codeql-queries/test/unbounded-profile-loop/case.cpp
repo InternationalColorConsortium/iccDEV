@@ -83,3 +83,35 @@ public:
 private:
   unsigned int m_nCount;
 };
+
+class CTiffImg {
+public:
+  bool CalcTileLayout(unsigned int limit)
+  {
+    if (!m_nTileSize || m_nTilesAcross > limit / m_nTileSize)
+      return false;
+    return true;
+  }
+
+  void ReadTileLine()
+  {
+    for (unsigned int i = 0; i < m_nTilesAcross; i++)
+      consume(i);
+  }
+
+private:
+  unsigned int m_nTilesAcross;
+  unsigned int m_nTileSize;
+};
+
+class UnguardedTileCount {
+public:
+  void ReadTileLine()
+  {
+    for (unsigned int i = 0; i < m_nTilesAcross; i++)
+      consume(i);
+  }
+
+private:
+  unsigned int m_nTilesAcross;
+};

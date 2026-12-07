@@ -1,9 +1,8 @@
 /*
     File:       iccSpecSepToTiff.cpp
 
-    Contains:   Console app to concatenate several separated spectral tiff
-                files into a single tiff file optionally including an
-                embedded profile
+    Contains:   Console app to assemble spectral TIFF bands or split a
+                multi-sample TIFF into individual grayscale band files.
 
     Version:    V1
 
@@ -56,19 +55,20 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <vector>
 #include <memory>
 #include <limits>
 #include <new>
-#include <random>
 #include <string>
 #include <system_error>
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <unistd.h>
 #endif
+#include "IccSpecSepStaging.h"
 #include "IccCmm.h"
 #include "IccUtil.h"
 #include "IccDefs.h"
@@ -78,6 +78,7 @@
 #include "IccSameFile.h"
 #include "IccProfLibVer.h"
 #include "IccTiffTelemetry.h"
+#include "IccSpecSepSplit.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -93,6 +94,13 @@
 #endif
 
 //===================================================
+
+static void PrintVersion(FILE *stream)
+{
+  fprintf(stream, "iccSpecSepToTiff built with IccProfLib version " ICCPROFLIBVER "\n");
+  fputs("Copyright (c) 2003-2026 International Color Consortium.\n", stream);
+  icPrintTiffRuntimeNotice(stream);
+}
 
 static void Usage(FILE *stream, const char *name)
 {
@@ -110,13 +118,20 @@ static void Usage(FILE *stream, const char *name)
   // gets the same escaping the sibling TIFF tool applies before echoing a name.
   std::string safeName = icSanitizeConsoleText(strippedName);
 
-  fprintf(stream, "iccSpecSepToTiff built with IccProfLib version " ICCPROFLIBVER "\n");
-  fprintf(stream, "libtiff: %s\n\n", icTiffRuntimeVersion().c_str());
+  PrintVersion(stream);
+  fputc('\n', stream);
   fprintf(stream, "Usage:\n");
-  fprintf(stream, "  %s {--ifd N} {--tiles WIDTH HEIGHT} {--bigtiff} output compress sep infile_prefix start end incr [profile]\n", safeName.c_str());
+  fprintf(stream, "  %s {--ifd N} {--tiles WIDTH HEIGHT} {--bigtiff} {--photometric rgb} {--extra-sample TYPE} output compress sep infile_prefix start end incr [profile]\n", safeName.c_str());
+#ifdef ICCDEV_TELEMETRY
+  fprintf(stream, "  %s --split [--ifd N|--all-ifds|--ifd-range FIRST:LAST] [--telemetry=off|human|jsonl] [--telemetry-file FILE] input new_directory\n",
+          safeName.c_str());
+#else
+  fprintf(stream, "  %s --split [--ifd N|--all-ifds|--ifd-range FIRST:LAST] input new_directory\n", safeName.c_str());
+#endif
   fprintf(stream, "  %s -h | --help\n", safeName.c_str());
   fprintf(stream, "  %s --version\n\n", safeName.c_str());
-  fprintf(stream, "  Conversion options may appear before or after positional arguments; help/version must be used alone.\n");
+  fprintf(stream, "  Run --split --help for band extraction. Assembly options may appear before or after positional arguments.\n");
+  fprintf(stream, "  Use -- to treat later tokens as literal positional paths.\n");
   fprintf(stream, "Combine single-channel spectral TIFF files into one multi-sample TIFF.\n\n");
 
   fprintf(stream, "Arguments:\n");
@@ -134,31 +149,28 @@ static void Usage(FILE *stream, const char *name)
   fprintf(stream, "  start, end, and incr accept plain decimal integers.\n");
   fprintf(stream, "  The range must land exactly on end and may descend with a negative incr.\n");
   fprintf(stream, "  infile_prefix is not a printf format string.\n");
-  fprintf(stream, "  Every input must be a matching single-channel grayscale TIFF.\n");
-  fprintf(stream, "  Inputs may be stripped or tiled; tiled samples support 8, 16, or 32 bits.\n");
-  fprintf(stream, "  --tiles dimensions must be positive multiples of 16; default output is stripped.\n");
-  fprintf(stream, "  --bigtiff selects BigTIFF output; default output is classic TIFF.\n");
+  fprintf(stream, "  Every assembly input must be a matching single-channel grayscale TIFF.\n");
+  fprintf(stream, "  Inputs may be stripped or tiled; explicit RGB accepts unsigned/signed 8/16/32/64-bit and IEEE-float 16/32/64-bit samples.\n");
+  fprintf(stream, "  Explicit RGB preserves Orientation and tiled ImageDepth in stored raster order.\n");
+  fprintf(stream, "  --tiles dimensions must be positive multiples of 16; volume output defaults to 16x16 tiles.\n");
+  fprintf(stream, "  --bigtiff selects BigTIFF output; volume output uses BigTIFF automatically.\n");
+  fprintf(stream, "  --photometric rgb writes raw R/G/B samples as RGB without requiring a profile.\n");
+  fprintf(stream, "  --extra-sample TYPE describes each trailing RGB plane: unspecified, associated-alpha, or unassociated-alpha.\n");
+  fprintf(stream, "  Explicit RGB requires three MinIsBlack color inputs plus one MinIsBlack input per extra sample.\n");
+  fprintf(stream, "  Associated alpha requires already-premultiplied RGB values; no conversion is performed.\n");
   fprintf(stream, "  --ifd N selects one main-chain IFD (0..4095) in every input; default is 0.\n");
   fprintf(stream, "  Other main IFDs and SubIFDs are not included in the output.\n");
-  fprintf(stream, "  An optional profile must be conformant and match SamplesPerPixel.\n\n");
+  fprintf(stream, "  An optional profile must be conformant and match the color samples (three for explicit RGB).\n\n");
 
   fprintf(stream, "Limits:\n");
-  fprintf(stream, "  SamplesPerPixel is limited to 65535 channels by the TIFF field.\n");
+  fprintf(stream, "  Assembly supports up to 65535 channels in the TIFF SamplesPerPixel field.\n");
   fprintf(stream, "  ICC profile data is limited to 4294967295 bytes.\n");
   fprintf(stream, "  TIFF width and height are limited to 32-bit unsigned values.\n");
-  fprintf(stream, "  LZW output supports 8, 16, or 32 bits per sample.\n");
+  fprintf(stream, "  LZW output supports 8, 16, or 32 bits per sample, plus 64-bit explicit RGB samples.\n");
   fprintf(stream, "  Inputs stay open concurrently; the OS open-file limit may be lower.\n\n");
 #ifdef ICCDEV_TELEMETRY
   CIccTiffTelemetry::Help(stream);
 #endif
-}
-
-//===================================================
-
-static void PrintVersion()
-{
-  printf("iccSpecSepToTiff " ICCPROFLIBVER "\n");
-  printf("libtiff: %s\n", icTiffRuntimeVersion().c_str());
 }
 
 //===================================================
@@ -221,6 +233,319 @@ static bool parseIfdArg(const char *text, unsigned int &value)
     return false;
   value = static_cast<unsigned int>(parsed);
   return true;
+}
+
+static bool parseIfdRangeArg(const char *text, unsigned int &first, unsigned int &last)
+{
+  if (!text)
+    return false;
+  const char *colon = strchr(text, ':');
+  if (!colon || colon == text || !colon[1] || strchr(colon + 1, ':'))
+    return false;
+  const auto parsePart = [](const char *begin, const char *end, unsigned int &value) {
+    value = 0;
+    if (begin == end)
+      return false;
+    for (const char *p = begin; p != end; ++p) {
+      if (*p < '0' || *p > '9')
+        return false;
+      const unsigned int digit = static_cast<unsigned int>(*p - '0');
+      if (value > (4095u - digit) / 10u)
+        return false;
+      value = value * 10u + digit;
+    }
+    return true;
+  };
+  return parsePart(text, colon, first) &&
+         parsePart(colon + 1, colon + strlen(colon), last) && first <= last;
+}
+
+static bool parseExtraSampleArg(const char *text, icUInt16Number &value)
+{
+  if (!strcmp(text, "unspecified"))
+    value = EXTRASAMPLE_UNSPECIFIED;
+  else if (!strcmp(text, "associated-alpha"))
+    value = EXTRASAMPLE_ASSOCALPHA;
+  else if (!strcmp(text, "unassociated-alpha"))
+    value = EXTRASAMPLE_UNASSALPHA;
+  else
+    return false;
+  return true;
+}
+
+static const char *extraSampleName(icUInt16Number value)
+{
+  switch (value) {
+  case EXTRASAMPLE_UNSPECIFIED: return "unspecified";
+  case EXTRASAMPLE_ASSOCALPHA: return "associated-alpha";
+  case EXTRASAMPLE_UNASSALPHA: return "unassociated-alpha";
+  default: return "unknown";
+  }
+}
+
+static bool supportedExplicitRgbSample(unsigned int format, unsigned int bits)
+{
+  switch (format) {
+  case SAMPLEFORMAT_UINT:
+  case SAMPLEFORMAT_INT:
+    return bits == 8 || bits == 16 || bits == 32 || bits == 64;
+  case SAMPLEFORMAT_IEEEFP:
+    return bits == 16 || bits == 32 || bits == 64;
+  default:
+    return false;
+  }
+}
+
+// ImageJ repeats these two private-tag warnings each time libtiff opens an
+// IFD. A multi-IFD split can therefore produce thousands of identical lines.
+// Scope the handler to that mode and forward every other diagnostic unchanged.
+class CScopedImageJWarningAggregation {
+public:
+  CScopedImageJWarningAggregation()
+  {
+    s_tag50838 = 0;
+    s_tag50839 = 0;
+    s_previous = TIFFSetWarningHandler(HandleWarning);
+  }
+
+  ~CScopedImageJWarningAggregation()
+  {
+    TIFFSetWarningHandler(s_previous);
+    if (s_tag50838 || s_tag50839)
+      fprintf(stderr,
+              "libtiff: suppressed %llu repeated ImageJ private-tag warnings "
+              "(50838: %llu, 50839: %llu); these metadata tags were not interpreted\n",
+              static_cast<unsigned long long>(s_tag50838 + s_tag50839),
+              static_cast<unsigned long long>(s_tag50838),
+              static_cast<unsigned long long>(s_tag50839));
+    s_previous = nullptr;
+  }
+
+private:
+  static void HandleWarning(const char *module, const char *format, va_list args)
+  {
+    char message[256];
+    va_list copy;
+    va_copy(copy, args);
+    const int length = vsnprintf(message, sizeof(message), format, copy);
+    va_end(copy);
+    if (module && !strcmp(module, "TIFFReadDirectory") &&
+        length >= 0 && static_cast<size_t>(length) < sizeof(message)) {
+      if (!strcmp(message, "Unknown field with tag 50838 (0xc696) encountered")) {
+        ++s_tag50838;
+        return;
+      }
+      if (!strcmp(message, "Unknown field with tag 50839 (0xc697) encountered")) {
+        ++s_tag50839;
+        return;
+      }
+    }
+    if (s_previous)
+      s_previous(module, format, args);
+  }
+
+  static TIFFErrorHandler s_previous;
+  static uint64_t s_tag50838;
+  static uint64_t s_tag50839;
+};
+
+TIFFErrorHandler CScopedImageJWarningAggregation::s_previous = nullptr;
+uint64_t CScopedImageJWarningAggregation::s_tag50838 = 0;
+uint64_t CScopedImageJWarningAggregation::s_tag50839 = 0;
+
+static int splitCommand(int argc, char *argv[])
+{
+#ifdef ICCDEV_TELEMETRY
+  const char *syntax = "Usage: iccSpecSepToTiff --split [--ifd N|--all-ifds|--ifd-range FIRST:LAST] "
+                       "[--telemetry=off|human|jsonl] [--telemetry-file FILE] "
+                       "input new_directory\n";
+#else
+  const char *syntax = "Usage: iccSpecSepToTiff --split [--ifd N|--all-ifds|--ifd-range FIRST:LAST] input new_directory\n";
+#endif
+  if (argc == 3 && (!strcmp(argv[2], "-h") || !strcmp(argv[2], "--help"))) {
+    PrintVersion(stdout);
+    fputc('\n', stdout);
+    fputs(syntax, stdout);
+    fputs("Extract 1 to 256 byte-aligned integer or IEEE-float samples into numbered grayscale TIFFs.\n"
+          "Input must be MinIsBlack or RGB with at least three samples.\n"
+          "RGB band_1/2/3 hold raw R/G/B values; later bands hold declared ExtraSamples.\n"
+          "RGB extras require one valid ExtraSamples value per trailing sample.\n"
+          "Orientation and tiled ImageDepth are preserved without colour or alpha math.\n"
+          "The destination must be new. band_1 contains the first stored sample.\n"
+          "Use --ifd N for one zero-based main IFD (default 0), with band_N files.\n"
+          "--all-ifds or --ifd-range FIRST:LAST writes ifd_0000/band_N children.\n"
+          "These options select main IFDs, not ImageJ C/Z/T axes or SubIFDs.\n"
+          "Use iccTiffDump to extract the source ICC profile for reassembly.\n", stdout);
+#ifdef ICCDEV_TELEMETRY
+    CIccTiffTelemetry::Help(stdout);
+    fputs("  Telemetry is available only when splitting one IFD.\n", stdout);
+#endif
+    return 0;
+  }
+
+#ifdef ICCDEV_TELEMETRY
+  CIccTiffTelemetry telemetry;
+#endif
+  const char *paths[2] = {};
+  unsigned int nPaths = 0, inputIfd = 0, rangeFirst = 0, rangeLast = 0;
+  bool hasIfd = false, allIfds = false, hasRange = false, options = true;
+#ifdef ICCDEV_TELEMETRY
+  bool telemetryRequested = false;
+#endif
+  int nextArg = 2;
+  // Parse split-only options before opening the source. A standalone "--"
+  // lets a positional path begin with a dash without becoming an option.
+  while (nextArg < argc) {
+#ifdef ICCDEV_TELEMETRY
+    if (options) {
+      const char *telemetryToken = argv[nextArg];
+      const int telemetryResult = telemetry.ParseOption(nextArg, argc, argv);
+      if (telemetryResult < 0)
+        return EXIT_FAILURE;
+      if (telemetryResult > 0) {
+        telemetryRequested = telemetryRequested || telemetry.Active() ||
+                             !strcmp(telemetryToken, "--telemetry-file");
+        ++nextArg;
+        continue;
+      }
+    }
+#endif
+    const char *token = argv[nextArg++];
+    if (options && !strcmp(token, "--")) {
+      options = false;
+    }
+    else if (options && !strcmp(token, "--ifd")) {
+      if (hasIfd || allIfds || hasRange || nextArg == argc ||
+          !parseIfdArg(argv[nextArg], inputIfd)) {
+        fputs("--ifd requires one index in 0..4095 and cannot be combined with other IFD selectors\n", stderr);
+        return EXIT_FAILURE;
+      }
+      ++nextArg;
+      hasIfd = true;
+    }
+    else if (options && !strcmp(token, "--all-ifds")) {
+      if (hasIfd || allIfds || hasRange) {
+        fputs("--all-ifds cannot be combined with another IFD selector\n", stderr);
+        return EXIT_FAILURE;
+      }
+      allIfds = true;
+    }
+    else if (options && !strcmp(token, "--ifd-range")) {
+      if (hasIfd || allIfds || hasRange || nextArg == argc ||
+          !parseIfdRangeArg(argv[nextArg], rangeFirst, rangeLast)) {
+        fputs("--ifd-range requires FIRST:LAST within 0..4095, FIRST <= LAST, and no other IFD selector\n", stderr);
+        return EXIT_FAILURE;
+      }
+      ++nextArg;
+      hasRange = true;
+    }
+#ifndef ICCDEV_TELEMETRY
+    else if (options && icRejectTiffTelemetryOption(token)) {
+      return EXIT_FAILURE;
+    }
+#endif
+    else if (options && token[0] == '-') {
+      fprintf(stderr, "Unknown --split option: %s\n", icSanitizeConsoleText(token).c_str());
+      return EXIT_FAILURE;
+    }
+    else if (!*token || nPaths == 2) {
+      PrintVersion(stderr);
+      fputc('\n', stderr);
+      fputs(syntax, stderr);
+      return EXIT_FAILURE;
+    }
+    else
+      paths[nPaths++] = token;
+  }
+  if (nPaths != 2) {
+    PrintVersion(stderr);
+    fputc('\n', stderr);
+    fputs(syntax, stderr);
+    return EXIT_FAILURE;
+  }
+
+  const bool multiIfd = allIfds || hasRange;
+#ifdef ICCDEV_TELEMETRY
+  if (multiIfd && telemetryRequested) {
+    fputs("Telemetry is not supported with --all-ifds or --ifd-range\n", stderr);
+    return EXIT_FAILURE;
+  }
+#endif
+
+  // Start telemetry only after both paths are known, so its protection covers
+  // the input and destination before splitTiffBands creates any band files.
+  try {
+    if (multiIfd) {
+      CScopedImageJWarningAggregation imageJWarnings;
+      unsigned int bufferLimit = 0;
+      if (!CTiffImg::GetDefaultDecodeBufferLimit(bufferLimit)) {
+        fputs("Invalid ICCDEV_TIFF_MAX_DECODE_MIB value\n", stderr);
+        return EXIT_FAILURE;
+      }
+      CTiffImg inventory;
+      if (!inventory.Open(paths[0], true, 0, bufferLimit)) {
+        fprintf(stderr, "Cannot open TIFF %s for main IFD inventory\n",
+                icSanitizeConsoleText(paths[0]).c_str());
+        return EXIT_FAILURE;
+      }
+      const unsigned int ifdCount = inventory.GetDirectoryCount();
+      inventory.Close();
+      if (!ifdCount) {
+        fputs("Cannot inventory main IFDs (malformed chain or more than 4096 directories)\n", stderr);
+        return EXIT_FAILURE;
+      }
+      const unsigned int first = allIfds ? 0 : rangeFirst;
+      const unsigned int last = allIfds ? ifdCount - 1 : rangeLast;
+      if (last >= ifdCount) {
+        fprintf(stderr, "Requested IFD range %u:%u exceeds %u main IFDs\n",
+                first, last, ifdCount);
+        return EXIT_FAILURE;
+      }
+      CSpecSepBandDirectory directory;
+      if (!directory.Create(paths[1]))
+        return EXIT_FAILURE;
+      for (unsigned int i = first; i <= last; ++i) {
+        if (!directory.BeginIfd(i)) {
+          fprintf(stderr, "Cannot stage main IFD %u in %s\n",
+                  i, icSanitizeConsoleText(paths[1]).c_str());
+          return EXIT_FAILURE;
+        }
+        const int result = splitTiffBands(paths[0], paths[1], i, nullptr,
+                                          ifdCount, &directory);
+        directory.EndIfd();
+        if (result != EXIT_SUCCESS)
+          return result;
+      }
+      if (!directory.Publish())
+        return EXIT_FAILURE;
+      printf("Split main IFDs %u:%u (%u of %u) into nested band directories: %s\n",
+             first, last, last - first + 1, ifdCount,
+             icSanitizeConsoleText(paths[1]).c_str());
+      return EXIT_SUCCESS;
+    }
+#ifdef ICCDEV_TELEMETRY
+    const std::vector<std::string> protectedPaths = {paths[0], paths[1]};
+    const std::string startFields =
+      std::string("\"mode\":\"split\",\"tool_version\":") +
+      CIccTiffTelemetry::JsonString(ICCPROFLIBVER) +
+      ",\"library_versions\":{\"IccProfLib\":" +
+      CIccTiffTelemetry::JsonString(ICCPROFLIBVER) +
+      ",\"libtiff\":" +
+      CIccTiffTelemetry::JsonString(icTiffRuntimeVersion()) + "}" +
+      ",\"input_ifd\":" + std::to_string(inputIfd) +
+      ",\"input_ifd_provenance\":\"" +
+      (hasIfd ? "explicit" : "default") + "\"";
+    if (!telemetry.Start("iccSpecSepToTiff", protectedPaths, startFields))
+      return EXIT_FAILURE;
+    return splitTiffBands(paths[0], paths[1], inputIfd, &telemetry);
+#else
+    return splitTiffBands(paths[0], paths[1], inputIfd, nullptr);
+#endif
+  }
+  catch (const std::exception &error) {
+    fprintf(stderr, "Unable to split TIFF: %s\n", icSanitizeConsoleText(error.what()).c_str());
+    return EXIT_FAILURE;
+  }
 }
 
 static bool checkedSizeProduct(size_t a, size_t b, size_t &result)
@@ -311,7 +636,9 @@ static void sigToText(icUInt32Number sig, char *buf, size_t bufSize)
 }
 
 static bool validateProfileSampleCompatibility(const CIccProfile *profile,
-                                               size_t nSamples,
+                                               size_t tiffSamples,
+                                               size_t colorSamples,
+                                               bool requireRgb,
                                                const char *profilePath,
                                                std::string &acceptedSummary)
 {
@@ -329,6 +656,11 @@ static bool validateProfileSampleCompatibility(const CIccProfile *profile,
             icSanitizeConsoleText(profilePath).c_str());
     return false;
   }
+  if (header.deviceClass == icSigNamedColorClass) {
+    fprintf(stderr, "Profile %s is a NamedColor list and cannot describe TIFF pixel samples.\n",
+            icSanitizeConsoleText(profilePath).c_str());
+    return false;
+  }
 
   char colorSpace[64];
   char pcs[64];
@@ -340,21 +672,37 @@ static bool validateProfileSampleCompatibility(const CIccProfile *profile,
 
   // TIFF samples describe the profile's A-side data colour space, not its PCS.
   icUInt32Number dataSamples = icGetSpaceSamples((icColorSpaceSignature)header.colorSpace);
-  if (!dataSamples || dataSamples != nSamples) {
-    fprintf(stderr, "Profile %s data color-space samples (%u, %s) do not match TIFF SamplesPerPixel (%zu).\n",
-            icSanitizeConsoleText(profilePath).c_str(),
-            (unsigned int)dataSamples, colorSpace, nSamples);
+  if (requireRgb && header.colorSpace != icSigRgbData) {
+    fprintf(stderr, "Profile %s data color space must be RGB for --photometric rgb; got %s.\n",
+            icSanitizeConsoleText(profilePath).c_str(), colorSpace);
+    return false;
+  }
+  if (!dataSamples || dataSamples != colorSamples) {
+    if (colorSamples == tiffSamples)
+      fprintf(stderr, "Profile %s data color-space samples (%u, %s) do not match TIFF SamplesPerPixel (%zu).\n",
+              icSanitizeConsoleText(profilePath).c_str(),
+              (unsigned int)dataSamples, colorSpace, tiffSamples);
+    else
+      fprintf(stderr, "Profile %s data color-space samples (%u, %s) do not match TIFF color samples (%zu of %zu SamplesPerPixel).\n",
+              icSanitizeConsoleText(profilePath).c_str(),
+              (unsigned int)dataSamples, colorSpace, colorSamples, tiffSamples);
     return false;
   }
 
-  formatAcceptedSummary(acceptedSummary,
-                        "ICC profile accepted: %s, status=conformant, data=%s, PCS=%s, spectralPCS=%s, TIFFSamples=%zu",
-                        icSanitizeConsoleText(profilePath).c_str(), colorSpace, pcs, spectralPcs, nSamples);
+  if (colorSamples == tiffSamples)
+    formatAcceptedSummary(acceptedSummary,
+                          "ICC profile accepted: %s, status=conformant, data=%s, PCS=%s, spectralPCS=%s, TIFFSamples=%zu",
+                          icSanitizeConsoleText(profilePath).c_str(), colorSpace, pcs, spectralPcs, tiffSamples);
+  else
+    formatAcceptedSummary(acceptedSummary,
+                          "ICC profile accepted: %s, status=conformant, data=%s, PCS=%s, spectralPCS=%s, TIFFSamples=%zu, colorSamples=%zu",
+                          icSanitizeConsoleText(profilePath).c_str(), colorSpace, pcs, spectralPcs,
+                          tiffSamples, colorSamples);
   return true;
 }
 
 static bool readValidateProfile(const char *profilePath,
-                                size_t nSamples,
+                                size_t tiffSamples, size_t colorSamples, bool requireRgb,
                                 std::unique_ptr<unsigned char[]> &destProfile,
                                 size_t &destProfileLength,
                                 icColorSpaceSignature &dataSpace,
@@ -432,53 +780,13 @@ static bool readValidateProfile(const char *profilePath,
     profileForSamples = compatibilityProfile.get();
   }
 
-  if (!validateProfileSampleCompatibility(profileForSamples, nSamples, profilePath,
+  if (!validateProfileSampleCompatibility(profileForSamples, tiffSamples,
+                                          colorSamples, requireRgb, profilePath,
                                           acceptedSummary))
     return false;
 
   dataSpace = (icColorSpaceSignature)profileForSamples->m_Header.colorSpace;
   return true;
-}
-
-//===================================================
-
-// Write inside a new sibling directory so TIFFOpen(..., "w") cannot truncate a
-// previous result.  Creating the directory is exclusive; its child name is
-// unique to this run, and the final rename stays on the destination volume.
-static bool createStagedOutputPath(const char *requested, std::filesystem::path &directory,
-                                   std::filesystem::path &staged)
-{
-  const std::filesystem::path output(requested);
-  const std::filesystem::path parent = output.has_parent_path() ? output.parent_path() : ".";
-#if defined(_WIN32)
-  // create_directory is exclusive; use an unpredictable name so another user
-  // cannot readily insert a file into the new directory before TIFFOpen.
-  std::random_device random;
-  const uint64_t nonce = (static_cast<uint64_t>(random()) << 32) | random();
-  for (unsigned int attempt = 0; attempt < 100; ++attempt) {
-    const auto candidate = parent / (".iccdev-specsep-" + std::to_string(nonce) +
-                                     "-" + std::to_string(attempt));
-    std::error_code error;
-    if (std::filesystem::create_directory(candidate, error)) {
-      directory = candidate;
-      staged = directory / "output.tif";
-      return true;
-    }
-    if (error && error != std::errc::file_exists)
-      return false;
-  }
-  return false;
-#else
-  // mkdtemp atomically creates the sibling directory with mode 0700.
-  const std::string pattern = (parent / ".iccdev-specsep-XXXXXX").string();
-  std::vector<char> name(pattern.begin(), pattern.end());
-  name.push_back('\0');
-  if (!mkdtemp(name.data()))
-    return false;
-  directory = name.data();
-  staged = directory / "output.tif";
-  return true;
-#endif
 }
 
 static void discardStagedOutput(CTiffImg &outfile, const std::filesystem::path &staged,
@@ -546,14 +854,12 @@ static bool commitStagedOutput(const std::filesystem::path &staged, const char *
 //===================================================
 
 int main(int argc, char* argv[]) {
+  if (argc > 1 && !strcmp(argv[1], "--split"))
+    return splitCommand(argc, argv);
+
   const int minargs = 8; // argc = 8 without profile, 9 with profile
 #ifdef ICCDEV_TELEMETRY
   CIccTiffTelemetry telemetry;
-#else
-  for (int arg = 1; arg < argc; ++arg) {
-    if (icRejectTiffTelemetryOption(argv[arg]))
-      return -1;
-  }
 #endif
 
   // An explicit help/version request is the one invocation that is *not* an
@@ -567,61 +873,102 @@ int main(int argc, char* argv[]) {
   }
 
   if (argc == 2 && !strcmp(argv[1], "--version")) {
-    PrintVersion();
+    PrintVersion(stdout);
     return 0;
   }
   unsigned int tileWidth = 0, tileHeight = 0;
   unsigned int inputIfd = 0;
   bool hasIfdOption = false;
   bool bigTiff = false;
+  bool explicitRgb = false;
+  std::vector<icUInt16Number> extraSampleValues;
   std::vector<char*> positional;
   if (argc)
     positional.push_back(argv[0]);
   int arg = 1;
+  bool options = true;
   while (arg < argc) {
-#ifdef ICCDEV_TELEMETRY
-    int telemetryResult = telemetry.ParseOption(arg, argc, argv);
-    if (telemetryResult < 0)
-      return -1;
-    if (telemetryResult > 0) {
-      arg++;
+    if (options && !strcmp(argv[arg], "--")) {
+      options = false;
+      ++arg;
       continue;
     }
+#ifdef ICCDEV_TELEMETRY
+    if (options) {
+      int telemetryResult = telemetry.ParseOption(arg, argc, argv);
+      if (telemetryResult < 0)
+        return EXIT_FAILURE;
+      if (telemetryResult > 0) {
+        ++arg;
+        continue;
+      }
+    }
+#else
+    if (options && icRejectTiffTelemetryOption(argv[arg]))
+      return EXIT_FAILURE;
 #endif
-    if (!strcmp(argv[arg], "--ifd")) {
+    if (options && !strcmp(argv[arg], "--ifd")) {
       if (hasIfdOption || arg + 1 >= argc ||
           !parseIfdArg(argv[arg + 1], inputIfd)) {
         fprintf(stderr, "Invalid --ifd index (expected 0..4095)\n");
-        return -1;
+        return EXIT_FAILURE;
       }
       hasIfdOption = true;
       ++arg;
     }
-    else if (!strcmp(argv[arg], "--tiles")) {
+    else if (options && !strcmp(argv[arg], "--tiles")) {
       int w = 0, h = 0;
       if (tileWidth || arg + 2 >= argc ||
           !parseIntArg(argv[arg + 1], w) || !parseIntArg(argv[arg + 2], h) ||
           w <= 0 || h <= 0 || w % 16 || h % 16) {
         fprintf(stderr, "Invalid --tiles dimensions (expected positive multiples of 16)\n");
-        return -1;
+        return EXIT_FAILURE;
       }
       tileWidth = static_cast<unsigned int>(w);
       tileHeight = static_cast<unsigned int>(h);
       arg += 2;
     }
-    else if (!strcmp(argv[arg], "--bigtiff")) {
+    else if (options && !strcmp(argv[arg], "--bigtiff")) {
       if (bigTiff) {
         fprintf(stderr, "Duplicate --bigtiff option\n");
-        return -1;
+        return EXIT_FAILURE;
       }
       bigTiff = true;
     }
-    else if (!strcmp(argv[arg], "--help") || !strcmp(argv[arg], "-h") ||
-             !strcmp(argv[arg], "--version")) {
+    else if (options && !strcmp(argv[arg], "--photometric")) {
+      if (explicitRgb || arg + 1 >= argc || strcmp(argv[arg + 1], "rgb")) {
+        fputs("--photometric accepts one value: rgb\n", stderr);
+        return EXIT_FAILURE;
+      }
+      explicitRgb = true;
+      ++arg;
+    }
+    else if (options && !strcmp(argv[arg], "--extra-sample")) {
+      icUInt16Number extraValue = 0;
+      if (arg + 1 >= argc || !parseExtraSampleArg(argv[arg + 1], extraValue) ||
+          extraSampleValues.size() >= std::numeric_limits<icUInt16Number>::max() - 3u) {
+        fputs("--extra-sample requires unspecified, associated-alpha, or unassociated-alpha\n", stderr);
+        return EXIT_FAILURE;
+      }
+      try {
+        extraSampleValues.push_back(extraValue);
+      }
+      catch (const std::bad_alloc &) {
+        fputs("Unable to allocate ExtraSamples options\n", stderr);
+        return EXIT_FAILURE;
+      }
+      ++arg;
+    }
+    else if (options && (!strcmp(argv[arg], "--help") || !strcmp(argv[arg], "-h") ||
+                         !strcmp(argv[arg], "--version"))) {
       fprintf(stderr, "%s must be used alone\n", argv[arg]);
       return EXIT_FAILURE;
     }
-    else if (argv[arg][0] == '-' && argv[arg][1] == '-') {
+    else if (options && !strcmp(argv[arg], "--split")) {
+      fputs("--split must be the first argument\n", stderr);
+      return EXIT_FAILURE;
+    }
+    else if (options && argv[arg][0] == '-' && argv[arg][1] == '-') {
       fprintf(stderr, "Unknown option: %s\n",
               icSanitizeConsoleText(argv[arg]).c_str());
       return EXIT_FAILURE;
@@ -637,8 +984,8 @@ int main(int argc, char* argv[]) {
     // Say which way the invocation is malformed before the syntax block: a bare
     // Usage() dump left the caller to diff their command against it.  The
     // diagnostic and the usage both go to stderr because this path is a failure;
-    // -h/--help above is the only route to Usage() on stdout.  Preserve the
-    // legacy -1 return (process status 255) for this positional-error path.
+    // -h/--help above is the only route to Usage() on stdout. This malformed
+    // invocation is a graceful failure (status 1).
     if (argc < minargs)
       fprintf(stderr, "Missing arguments: expected 7 or 8, received %d.\n",
               argc > 0 ? argc - 1 : 0);
@@ -649,7 +996,7 @@ int main(int argc, char* argv[]) {
     // argc==0 is legal for execve, and Usage() runs strrchr() on the name before
     // anything else can reject it, so substitute the tool's own name there.
     Usage(stderr, argc > 0 ? argv[0] : "iccSpecSepToTiff");
-    return -1;
+    return EXIT_FAILURE;
   }
 
   bool bCompress = false;
@@ -659,7 +1006,7 @@ int main(int argc, char* argv[]) {
     fprintf(stderr, "Invalid boolean value for compress or sep: %s, %s\n",
             icSanitizeConsoleText(argv[2]).c_str(),
             icSanitizeConsoleText(argv[3]).c_str());
-    return -1;
+    return EXIT_FAILURE;
   }
 
   int start = 0;
@@ -673,12 +1020,12 @@ int main(int argc, char* argv[]) {
             icSanitizeConsoleText(argv[5]).c_str(),
             icSanitizeConsoleText(argv[6]).c_str(),
             icSanitizeConsoleText(argv[7]).c_str());
-    return -1;
+    return EXIT_FAILURE;
   }
 
   if (step == 0) {
     fprintf(stderr, "Error: increment cannot be zero.\n");
-    return -1;  // Exit the program with an error code
+    return EXIT_FAILURE;
   }
 
   // we do allow end < start, when step is negative
@@ -687,7 +1034,7 @@ int main(int argc, char* argv[]) {
   if ( ((range < 0) && (step > 0))
     || ((range > 0) && (step < 0)) ) {
     fprintf(stderr, "Bad steps values would overflow: %d, %d, %d\n", start, end, step);
-    return -1;
+    return EXIT_FAILURE;
   }
 
   long long absRange = range < 0 ? -range : range;
@@ -696,7 +1043,7 @@ int main(int argc, char* argv[]) {
   if (absRange % absStep) {
     fprintf(stderr, "Invalid channel range specified: increment does not land on end: %d, %d, %d\n",
             start, end, step);
-    return -1;
+    return EXIT_FAILURE;
   }
 
   size_t nSamples = (size_t)(absRange / absStep) + 1;
@@ -704,7 +1051,26 @@ int main(int argc, char* argv[]) {
   if (nSamples < 1 ||
       nSamples > (size_t)std::numeric_limits<icUInt16Number>::max()) {
     fprintf(stderr, "Invalid sample count specified: %d, %d, %d\n", start, end, step);
-    return -1;
+    return EXIT_FAILURE;
+  }
+
+  if (!explicitRgb && !extraSampleValues.empty()) {
+    fputs("--extra-sample requires --photometric rgb\n", stderr);
+    return EXIT_FAILURE;
+  }
+  if (explicitRgb && nSamples != 3u + extraSampleValues.size()) {
+    fprintf(stderr, "--photometric rgb requires exactly 3 color bands plus %zu declared extra bands; got %zu total bands\n",
+            extraSampleValues.size(), nSamples);
+    return EXIT_FAILURE;
+  }
+  const size_t alphaCount =
+    static_cast<size_t>(std::count(extraSampleValues.begin(), extraSampleValues.end(),
+                                   EXTRASAMPLE_ASSOCALPHA)) +
+    static_cast<size_t>(std::count(extraSampleValues.begin(), extraSampleValues.end(),
+                                   EXTRASAMPLE_UNASSALPHA));
+  if (alphaCount > 1) {
+    fputs("RGB ExtraSamples may declare at most one alpha plane\n", stderr);
+    return EXIT_FAILURE;
   }
 
   size_t inputsWithAdditionalMainIfds = 0;
@@ -731,7 +1097,7 @@ int main(int argc, char* argv[]) {
     }
     catch (const std::bad_alloc &) {
       fprintf(stderr, "Unable to allocate protected path list for telemetry.\n");
-      return -1;
+      return EXIT_FAILURE;
     }
   }
   if (!telemetry.Start("iccSpecSepToTiff", protectedPaths,
@@ -744,7 +1110,7 @@ int main(int argc, char* argv[]) {
                        ",\"input_ifd\":" + std::to_string(inputIfd) +
                        ",\"input_ifd_provenance\":\"" +
                        (hasIfdOption ? "explicit" : "default") + "\""))
-    return -1;
+    return EXIT_FAILURE;
   if (telemetry.Active())
     telemetry.SetStage("open_inputs");
 #endif
@@ -810,7 +1176,7 @@ int main(int argc, char* argv[]) {
   unsigned int maxInputTileBandBytes = 0;
   if (!CTiffImg::GetDefaultDecodeBufferLimit(maxInputTileBandBytes)) {
     fprintf(stderr, "Invalid ICCDEV_TIFF_MAX_DECODE_MIB value\n");
-    return -1;
+    return EXIT_FAILURE;
   }
   unsigned int remainingInputTileBandBytes = maxInputTileBandBytes;
 
@@ -821,7 +1187,7 @@ int main(int argc, char* argv[]) {
   }
   catch (const std::bad_alloc &) {
     fprintf(stderr, "Unable to allocate input state for %zu channels.\n", nSamples);
-    return -1;
+    return EXIT_FAILURE;
   }
 
   for (size_t i=0; i<nSamples; i++) {
@@ -832,7 +1198,7 @@ int main(int argc, char* argv[]) {
     // libtiff on the first read.  Checked per channel, since the names are only
     // built here.
     if (icOutputIsInput(argv[1], filename.c_str()))
-      return -1;
+      return EXIT_FAILURE;
 
     // Select the requested main IFD directly, then inventory the bounded main
     // chain. A valid later IFD must not depend on IFD 0 passing this helper's
@@ -845,7 +1211,7 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("input_metadata_open_failed", "inventory_input_ifds");
 #endif
-      return -1;
+      return EXIT_FAILURE;
     }
     const unsigned int mainIfdCount = metadata.GetDirectoryCount();
     if (!mainIfdCount) {
@@ -855,7 +1221,7 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("input_ifd_inventory_failed", "inventory_input_ifds");
 #endif
-      return -1;
+      return EXIT_FAILURE;
     }
 #ifdef ICCDEV_TELEMETRY
     mainIfdsDiscovered += mainIfdCount;
@@ -870,7 +1236,7 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("input_ifd_missing", "select_input_ifd");
 #endif
-      return -1;
+      return EXIT_FAILURE;
     }
     uint16_t subIfdCount = 0;
     toff_t *subIfdOffsets = NULL;
@@ -890,18 +1256,18 @@ int main(int argc, char* argv[]) {
     if (inputIsTiled && !remainingInputTileBandBytes) {
       fprintf(stderr, "%s: TIFF tile band exceeds the configured decode-buffer limit\n",
               icSanitizeConsoleText(filename).c_str());
-      return -1;
+      return EXIT_FAILURE;
     }
     const unsigned int inputDecodeBufferBytes =
       inputIsTiled ? remainingInputTileBandBytes : maxInputTileBandBytes;
     if (!infile[i].Open(filename.c_str(), false, inputIfd,
-                        inputDecodeBufferBytes)) {
+                        inputDecodeBufferBytes, explicitRgb)) {
       fprintf(stderr, "Cannot open input %s at main IFD %u for pixels\n",
               icSanitizeConsoleText(filename).c_str(), inputIfd);
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("input_ifd_pixel_open_failed", "open_input_pixels");
 #endif
-      return -1;
+      return EXIT_FAILURE;
     }
     const unsigned int tileBandSize = infile[i].GetTileBandSize();
     if (infile[i].IsTiled() != inputIsTiled ||
@@ -911,7 +1277,7 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("input_layout_changed", "open_input_pixels");
 #endif
-      return -1;
+      return EXIT_FAILURE;
     }
     remainingInputTileBandBytes -= tileBandSize;
 #ifdef ICCDEV_TELEMETRY
@@ -928,14 +1294,27 @@ int main(int argc, char* argv[]) {
     if (infile[i].GetSamples() != 1) {
       fprintf(stderr, "input %s does not have 1 sample per pixel\n",
               icSanitizeConsoleText(filename).c_str());
-      return -1;
+      return EXIT_FAILURE;
     }
 
     const unsigned int photometric = infile[i].GetTiffPhotometric();
+    if (explicitRgb &&
+        (photometric != PHOTOMETRIC_MINISBLACK ||
+         infile[i].HasStoredExtraSamples() ||
+         !supportedExplicitRgbSample(infile[i].GetSampleFormat(),
+                                     infile[i].GetBitsPerSample()))) {
+      fprintf(stderr,
+              "Explicit RGB input %s must be one supported byte-aligned integer or IEEE-float MinIsBlack sample without an ExtraSamples tag; "
+              "got PhotometricInterpretation=%u, SampleFormat=%u, BitsPerSample=%u, ExtraSamplesTag=%s\n",
+              icSanitizeConsoleText(filename).c_str(), photometric,
+              infile[i].GetSampleFormat(), infile[i].GetBitsPerSample(),
+              infile[i].HasStoredExtraSamples() ? "yes" : "no");
+      return EXIT_FAILURE;
+    }
     if (photometric == PHOTOMETRIC_PALETTE) {
       fprintf(stderr, "input %s is a palette based file\n",
               icSanitizeConsoleText(filename).c_str());
-      return -1;
+      return EXIT_FAILURE;
     }
     // GetPhoto() normalizes PHOTOMETRIC_SEPARATED to PHOTO_MINISWHITE for
     // legacy image processing.  That normalization is not an input-format
@@ -946,7 +1325,7 @@ int main(int argc, char* argv[]) {
       fprintf(stderr,
               "Input photometric interpretation must be MinIsWhite or MinIsBlack: %s\n",
               icSanitizeConsoleText(filename).c_str());
-      return -1;
+      return EXIT_FAILURE;
     }
 
     // The resolution unit belongs in this check alongside the resolution values it
@@ -955,14 +1334,17 @@ int main(int argc, char* argv[]) {
     // a channel set that does not actually share a format (#2220).
     if (i && (infile[i].GetWidth() != infile[0].GetWidth() ||
       infile[i].GetHeight() != infile[0].GetHeight() ||
+      infile[i].GetImageDepth() != infile[0].GetImageDepth() ||
       infile[i].GetBitsPerSample() != infile[0].GetBitsPerSample() ||
+      infile[i].GetSampleFormat() != infile[0].GetSampleFormat() ||
+      infile[i].GetOrientation() != infile[0].GetOrientation() ||
       infile[i].GetTiffPhotometric() != infile[0].GetTiffPhotometric() ||
       infile[i].GetXRes() != infile[0].GetXRes() ||
       infile[i].GetYRes() != infile[0].GetYRes() ||
       infile[i].GetResolutionUnit() != infile[0].GetResolutionUnit())) {
         fprintf(stderr, "input %s does not have same format as other files\n",
                 icSanitizeConsoleText(filename).c_str());
-        return -1;
+        return EXIT_FAILURE;
     }
   }
 
@@ -996,6 +1378,14 @@ int main(int argc, char* argv[]) {
   // use the first input file for error checking and format info
   // since we made sure all inputs match basic format.
   CTiffImg *f = &infile[0];
+  const uint64_t totalRows = static_cast<uint64_t>(f->GetHeight()) * f->GetImageDepth();
+  if (explicitRgb && f->GetImageDepth() > 1) {
+    // libtiff's strip indexing has no z coordinate. A volume output therefore
+    // uses tiles even when the caller did not request a particular tile size.
+    if (!tileWidth)
+      tileWidth = tileHeight = 16;
+    bigTiff = true;
+  }
 
   size_t bytePerLine = f->GetBytesPerLine();
   
@@ -1004,7 +1394,7 @@ int main(int argc, char* argv[]) {
     invert = true;
   else if (f->GetTiffPhotometric() != PHOTOMETRIC_MINISBLACK) {
     fprintf(stderr, "Input photometric interpretation must be MinIsWhite or MinIsBlack\n");
-    return -1;
+    return EXIT_FAILURE;
   }
 
   // The MinIsWhite inversion below is a per-byte XOR with 0xff, which is only
@@ -1016,12 +1406,12 @@ int main(int argc, char* argv[]) {
   if (invert && f->GetSampleFormat() == SAMPLEFORMAT_IEEEFP) {
     fprintf(stderr, "Floating point MinIsWhite input cannot be inverted: %s\n",
             icSanitizeConsoleText(argv[4]).c_str());
-    return -1;
+    return EXIT_FAILURE;
   }
 
   if (f->GetBitsPerSample() % 8) {
     fprintf(stderr, "Input bits per sample must be byte aligned: %u\n", f->GetBitsPerSample());
-    return -1;
+    return EXIT_FAILURE;
   }
 
   size_t bytesPerSample = f->GetBitsPerSample()/8;
@@ -1033,7 +1423,7 @@ int main(int argc, char* argv[]) {
       !checkedSizeProduct(f->GetWidth(), bytesPerSample, outWidthSize) ||
       !checkedSizeProduct(outWidthSize, nSamples, outSize)) {
     fprintf(stderr, "Image row size is too large\n");
-    return -1;
+    return EXIT_FAILURE;
   }
   
   // use unique_ptr to automatically free the buffers
@@ -1047,7 +1437,7 @@ int main(int argc, char* argv[]) {
   std::unique_ptr<icUInt8Number[]> outbuffer( new (std::nothrow) icUInt8Number[ outSize ] );
   if (!inbufffer || !outbuffer) {
     fprintf(stderr, "Cannot allocate image row buffers of %zu and %zu bytes\n", inputSize, outSize);
-    return -1;
+    return EXIT_FAILURE;
   }
   icUInt8Number *inbuf = inbufffer.get();
   icUInt8Number *outbuf = outbuffer.get();
@@ -1057,8 +1447,15 @@ int main(int argc, char* argv[]) {
     std::string geometry =
       "\"width\":" + std::to_string(f->GetWidth()) +
       ",\"height\":" + std::to_string(f->GetHeight()) +
+      ",\"image_depth\":" + std::to_string(f->GetImageDepth()) +
+      ",\"total_rows\":" + std::to_string(totalRows) +
       ",\"bits_per_sample\":" + std::to_string(f->GetBitsPerSample()) +
+      ",\"sample_format\":" + std::to_string(f->GetSampleFormat()) +
+      ",\"orientation\":" + std::to_string(f->GetOrientation()) +
       ",\"samples_per_pixel\":" + std::to_string(nSamples) +
+      ",\"photometric_request\":" +
+      CIccTiffTelemetry::JsonString(explicitRgb ? "rgb" : "auto") +
+      ",\"declared_extra_sample_count\":" + std::to_string(extraSampleValues.size()) +
       ifdTelemetryFields +
       ",\"directories_visited\":" + std::to_string(nSamples) +
       ",\"planar\":\"" + (bSep ? "separate" : "interleaved") +
@@ -1070,17 +1467,15 @@ int main(int argc, char* argv[]) {
       ",\"output_tile_height\":" + std::to_string(tileHeight) +
       ",\"output_bigtiff\":" + (bigTiff ? "true" : "false");
     if (!telemetry.Emit("geometry_ready", geometry))
-      return -1;
+      return EXIT_FAILURE;
   }
 #endif
 
-  float xRes = f->GetXRes();
-  float yRes = f->GetYRes();
-
-  if (xRes<1)
-    xRes = 72;
-  if (yRes<1)
-    yRes = 72;
+  // Open() substitutes 96 only for absent or non-positive resolutions. Keep
+  // positive fractional values: TIFF with ResolutionUnit=None may use them to
+  // describe a relative pixel scale, as in ImageJ microscopy stacks.
+  const float xRes = f->GetXRes();
+  const float yRes = f->GetYRes();
 
   // profile pointer lifetime needs to last until output file is written!
   std::unique_ptr<unsigned char[]> destProfile;
@@ -1096,9 +1491,10 @@ int main(int argc, char* argv[]) {
     telemetry.SetStage("validate_profile");
 #endif
   if (argc>8) {
-    if (!readValidateProfile(argv[8], nSamples, destProfile, destProfileLength,
+    if (!readValidateProfile(argv[8], nSamples, explicitRgb ? 3u : nSamples,
+                             explicitRgb, destProfile, destProfileLength,
                              dataSpace, acceptedProfileSummary))
-      return -1;
+      return EXIT_FAILURE;
   }
 
 #ifdef ICCDEV_TELEMETRY
@@ -1111,10 +1507,17 @@ int main(int argc, char* argv[]) {
   CTiffImg outfile;
   unsigned int photo = PHOTO_MINISBLACK;
   unsigned int nExtraSamples = nSamples > 1 ? (unsigned int)nSamples - 1 : 0;
-  if (dataSpace == icSigRgbData || dataSpace == icSigCmykData) {
+  if (explicitRgb) {
+    photo = PHOTO_RGB;
+    nExtraSamples = static_cast<unsigned int>(extraSampleValues.size());
+  }
+  else if (dataSpace == icSigRgbData || dataSpace == icSigCmykData) {
     photo = dataSpace == icSigRgbData ? PHOTO_RGB : PHOTO_SEPARATED;
     nExtraSamples = 0;
   }
+  const unsigned int outputPhotometric =
+    photo == PHOTO_RGB ? PHOTOMETRIC_RGB :
+    photo == PHOTO_SEPARATED ? PHOTOMETRIC_SEPARATED : PHOTOMETRIC_MINISBLACK;
 
   // xRes/yRes above are copied straight from the input, so the input's unit has to be
   // carried across with them.  Leaving it to default meant a centimetre-based source
@@ -1123,7 +1526,7 @@ int main(int argc, char* argv[]) {
   //
   // #2692: the optional profile in argv[8] is an input as well.
   if (argc > 8 && icOutputIsInput(argv[1], argv[8]))
-    return -1;
+    return EXIT_FAILURE;
 
   // The requested destination keeps Create()'s regular-file/no-symlink policy.
   // The staged child is written separately, so any later failure leaves the
@@ -1134,25 +1537,31 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
     failTelemetry("output_create_failed", "create_output");
 #endif
-    return -1;
+    return EXIT_FAILURE;
   }
-  std::filesystem::path stageDirectory, stagedOutput;
-  if (!createStagedOutputPath(argv[1], stageDirectory, stagedOutput)) {
-    fprintf(stderr, "Unable to stage output for %s\n", icSanitizeConsoleText(argv[1]).c_str());
+  std::filesystem::path stageDirectory;
+  if (!icSpecSepCreateStagingDirectory(argv[1], stageDirectory)) {
+    fprintf(stderr, "Unable to create %s (cannot stage output in its parent directory)\n",
+            icSanitizeConsoleText(argv[1]).c_str());
 #ifdef ICCDEV_TELEMETRY
     failTelemetry("output_stage_failed", "create_output");
 #endif
-    return -1;
+    return EXIT_FAILURE;
   }
+  const std::filesystem::path stagedOutput = stageDirectory / "output.tif";
   if (!outfile.Create(stagedOutput.string().c_str(), f->GetWidth(), f->GetHeight(), f->GetBitsPerSample(), photo,
                      (unsigned int)nSamples, nExtraSamples, xRes, yRes, bCompress, bSep,
-                     f->GetResolutionUnit(), tileWidth, tileHeight, bigTiff)) {
+                     f->GetResolutionUnit(), tileWidth, tileHeight, bigTiff,
+                     0, NULL, explicitRgb ? &extraSampleValues : NULL,
+                     explicitRgb ? f->GetSampleFormat() : 0,
+                     explicitRgb ? f->GetOrientation() : ORIENTATION_TOPLEFT,
+                     explicitRgb ? f->GetImageDepth() : 1)) {
     fprintf(stderr, "Unable to create %s\n", icSanitizeConsoleText(argv[1]).c_str());
     discardStagedOutput(outfile, stagedOutput, stageDirectory);
 #ifdef ICCDEV_TELEMETRY
     failTelemetry("output_create_failed", "create_output");
 #endif
-    return -1;
+    return EXIT_FAILURE;
   }
 
 #ifdef ICCDEV_TELEMETRY
@@ -1167,7 +1576,7 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("profile_embedding_failed", "embed_profile");
 #endif
-      return -1;
+      return EXIT_FAILURE;
     }
   }
 
@@ -1175,7 +1584,7 @@ int main(int argc, char* argv[]) {
   if (telemetryActive)
     telemetry.SetStage("read_pack_write");
 #endif
-  for (unsigned int i=0; i<f->GetHeight(); i++) {
+  for (uint64_t i = 0; i < totalRows; i++) {
     icUInt8Number *sptr, *tptr;
 #ifdef ICCDEV_TELEMETRY
     double readStart = telemetryActive ? CIccTiffTelemetry::Now() : 0.0;
@@ -1183,7 +1592,9 @@ int main(int argc, char* argv[]) {
     for (size_t j=0; j<nSamples; j++) {
       sptr = inbuf + j*bytePerLine;
       if (!infile[j].ReadLine(sptr)) {
-        fprintf(stderr, "Error reading line %u of file %zu\n", i, j);
+        fprintf(stderr, "Error reading slice %llu, row %llu of file %zu\n",
+                static_cast<unsigned long long>(i / f->GetHeight()),
+                static_cast<unsigned long long>(i % f->GetHeight()), j);
 #ifdef ICCDEV_TELEMETRY
         if (telemetryActive) {
           readMilliseconds += CIccTiffTelemetry::Since(readStart);
@@ -1191,7 +1602,7 @@ int main(int argc, char* argv[]) {
         }
 #endif
         discardStagedOutput(outfile, stagedOutput, stageDirectory);
-        return -1;
+        return EXIT_FAILURE;
       }
 #ifdef ICCDEV_TELEMETRY
       if (telemetryActive) {
@@ -1229,7 +1640,9 @@ int main(int argc, char* argv[]) {
     double writeStart = telemetryActive ? CIccTiffTelemetry::Now() : 0.0;
 #endif
     if (!outfile.WriteLine(outbuf)) {
-      fprintf(stderr, "Error writing line %u to %s\n", i,
+      fprintf(stderr, "Error writing slice %llu, row %llu to %s\n",
+              static_cast<unsigned long long>(i / f->GetHeight()),
+              static_cast<unsigned long long>(i % f->GetHeight()),
               icSanitizeConsoleText(argv[1]).c_str());
 #ifdef ICCDEV_TELEMETRY
       if (telemetryActive) {
@@ -1238,7 +1651,7 @@ int main(int argc, char* argv[]) {
       }
 #endif
       discardStagedOutput(outfile, stagedOutput, stageDirectory);
-      return -1;
+      return EXIT_FAILURE;
     }
 #ifdef ICCDEV_TELEMETRY
     if (telemetryActive) {
@@ -1266,7 +1679,7 @@ int main(int argc, char* argv[]) {
     }
 #endif
     discardStagedOutput(outfile, stagedOutput, stageDirectory);
-    return -1;
+    return EXIT_FAILURE;
   }
 
   // Recheck the requested name before replacement.  The early checks protect
@@ -1280,7 +1693,7 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("output_commit_failed", "commit_output");
 #endif
-      return -1;
+      return EXIT_FAILURE;
     }
   }
   if ((argc > 8 && icOutputIsInput(argv[1], argv[8])) ||
@@ -1290,7 +1703,7 @@ int main(int argc, char* argv[]) {
 #ifdef ICCDEV_TELEMETRY
     failTelemetry("output_commit_failed", "commit_output");
 #endif
-    return -1;
+    return EXIT_FAILURE;
   }
   std::error_code stageCleanupError;
   std::filesystem::remove(stageDirectory, stageCleanupError);
@@ -1302,8 +1715,13 @@ int main(int argc, char* argv[]) {
     const std::string completedFields =
       "\"width\":" + std::to_string(f->GetWidth()) +
       ",\"height\":" + std::to_string(f->GetHeight()) +
+      ",\"image_depth\":" + std::to_string(f->GetImageDepth()) +
       ",\"bits_per_sample\":" + std::to_string(f->GetBitsPerSample()) +
+      ",\"sample_format\":" + std::to_string(f->GetSampleFormat()) +
+      ",\"orientation\":" + std::to_string(f->GetOrientation()) +
       ",\"samples_per_pixel\":" + std::to_string(nSamples) +
+      ",\"output_photometric\":" + std::to_string(outputPhotometric) +
+      ",\"extra_sample_count\":" + std::to_string(nExtraSamples) +
       ",\"planar\":" + CIccTiffTelemetry::JsonString(bSep ? "separate" : "interleaved") +
       ",\"compression\":" + CIccTiffTelemetry::JsonString(bCompress ? "lzw" : "none") +
       ",\"output_tiled\":" + (tileWidth ? "true" : "false") +
@@ -1333,7 +1751,7 @@ int main(int argc, char* argv[]) {
             static_cast<double>(logicalOutputBytes) * 1000.0 / loopMilliseconds)
         : "null");
     if (!telemetry.Finish(completedFields))
-      return -1;
+      return EXIT_FAILURE;
   }
 #endif
 
@@ -1342,8 +1760,28 @@ int main(int argc, char* argv[]) {
 
   printf("Output:            %s\n", icSanitizeConsoleText(argv[1]).c_str());
   printf("Size:              %u x %u pixels\n", f->GetWidth(), f->GetHeight());
+  if (f->GetImageDepth() > 1)
+    printf("ImageDepth:        %u slices\n", f->GetImageDepth());
+  if (explicitRgb)
+    printf("SampleFormat:      %u; Orientation: %u\n",
+           f->GetSampleFormat(), f->GetOrientation());
   printf("BitsPerSample:     %u\n", f->GetBitsPerSample());
   printf("SamplesPerPixel:   %zu\n", nSamples);
+  printf("Photometric:       %s (%u)\n",
+         photo == PHOTO_RGB ? "RGB" :
+         photo == PHOTO_SEPARATED ? "Separated" : "MinIsBlack", outputPhotometric);
+  printf("ExtraSamples:      %u%s\n", nExtraSamples,
+         explicitRgb ? " explicitly declared" :
+         nExtraSamples ? " unspecified" : "");
+  if (explicitRgb && nExtraSamples) {
+    const size_t shown = std::min<size_t>(extraSampleValues.size(), 8u);
+    for (size_t i = 0; i < shown; ++i)
+      printf("  Extra sample %zu: %s (%u)\n", i + 1,
+             extraSampleName(extraSampleValues[i]), extraSampleValues[i]);
+    if (shown < extraSampleValues.size())
+      printf("  ... %zu more extra samples (inspect output with iccTiffDump)\n",
+             extraSampleValues.size() - shown);
+  }
   printf("Planar:            %s\n", bSep ? "separate" : "interleaved");
   printf("Compression:       %s\n", bCompress ? "LZW" : "none");
   printf("Profile:           %s\n", destProfile ? "embedded" : "none");

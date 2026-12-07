@@ -50,7 +50,9 @@
 #include "tiffio.h"                  // need tiff library
 #include "IccProfLibConf.h"
 #include "icProfileHeader.h"
+#include <cstdio>
 #include <string>
+#include <vector>
 
 #define PHOTO_MINISBLACK  0
 #define PHOTO_MINISWHITE  1
@@ -78,9 +80,10 @@
 namespace iccDEV {
 #endif
 
-// TIFFGetVersion() also contains copyright lines. Keep CLI and telemetry
-// version reports to its first line while reading the linked runtime library.
+// Use the first line of TIFFGetVersion() for compact telemetry and the complete
+// runtime notice when a CLI explicitly presents library credits.
 std::string icTiffRuntimeVersion();
+void icPrintTiffRuntimeNotice(FILE *stream);
 
 class CTiffImg
 {
@@ -98,21 +101,38 @@ public:
   // that do not care keep compiling unchanged and keep writing inch-based output,
   // while the tools that copy a source image's resolution can now carry its unit
   // across as well (#2220).
+  // pPreopenedTiff is an optional, exclusively created TIFF handle for a
+  // staged output. Create() takes ownership even when validation fails; the
+  // ordinary path-based callers pass the default NULL and keep their policy.
+  // pExtraSampleValues optionally names one TIFF ExtraSamples value per extra
+  // channel. NULL retains the existing all-unspecified output. The vector is
+  // validated before any output path is opened.
+  // nSampleFormat=0 retains the legacy unsigned/IEEE-float depth inference.
+  // Explicit sample format and Orientation preserve raw samples without a
+  // coordinate or numeric transform. Volumes require tiles and are written
+  // with TileDepth=1; line I/O traverses each Z slice in stored Y-row order.
   bool Create(const char *szFname, unsigned int nWidth, unsigned int nHeight,
               unsigned int nBPS, unsigned int nPhoto, unsigned int nSamples, unsigned int nExtraSamples,
               float fXRes, float fYRes, bool bCompress=true, bool bSep=false,
               unsigned int nResolutionUnit=RESUNIT_INCH,
               unsigned int nTileWidth=0, unsigned int nTileHeight=0,
-              bool bBigTiff=false, unsigned int nMaxDecodeBufferBytes=0);
+              bool bBigTiff=false, unsigned int nMaxDecodeBufferBytes=0,
+              TIFF *pPreopenedTiff=NULL,
+              const std::vector<icUInt16Number> *pExtraSampleValues=NULL,
+              unsigned int nSampleFormat=0,
+              unsigned int nOrientation=ORIENTATION_TOPLEFT,
+              unsigned int nImageDepth=1);
   // nMaxDecodeBufferBytes bounds one internal strip or tile-band allocation.
   // Zero selects the safe 256 MiB default, which can be raised for trusted large
   // images with ICCDEV_TIFF_MAX_DECODE_MIB. A nonzero API argument takes
   // precedence over the environment. Metadata-only opens allocate neither
   // buffer and are unaffected.
   /** Open one zero-based main-chain IFD. nDirectory does not select SubIFDs.
-      Metadata-only mode does not allocate a pixel decode buffer. */
+      Metadata-only mode does not allocate a pixel decode buffer.
+      bAllowRawLayout opts into byte-aligned integer/IEEE-float samples,
+      orientation metadata, and tiled volume rows in Z,Y order. */
   bool Open(const char *szFname, bool bMetadataOnly=false, unsigned int nDirectory=0,
-            unsigned int nMaxDecodeBufferBytes=0);
+            unsigned int nMaxDecodeBufferBytes=0, bool bAllowRawLayout=false);
   // Resolve the command-line default, including its strict environment opt-in.
   static bool GetDefaultDecodeBufferLimit(unsigned int &nBytes);
   bool IsTiled() const { return m_bTiled; }
@@ -120,14 +140,15 @@ public:
   bool IsBigTiff() const { return m_hTif && TIFFIsBigTIFF(m_hTif); }
   unsigned int GetTileWidth() const { return m_nTileWidth; }
   unsigned int GetTileHeight() const { return m_nTileHeight; }
+  unsigned int GetTileDepth() const { return m_nTileDepth; }
   unsigned int GetDirectory() const { return m_hTif ? TIFFCurrentDirectory(m_hTif) : 0; }
   /** Count at most 4096 main-chain IFDs on an open read handle, excluding
       SubIFDs. Return zero on failure or an overlong chain; restore the selected
       directory before returning when possible. */
   unsigned int GetDirectoryCount();
   TIFF *GetTiffHandle() const { return m_hTif; }
-  // True once this object's Create() got past TIFFOpen(..., "w") -- i.e. the
-  // destination was actually created or truncated by this run.  A caller that
+  // True once this object's Create() opened a path or accepted an exclusively
+  // created TIFF handle -- i.e. the destination was touched by this run. A caller that
   // discards a failed output needs this to tell "Create() refused the path and
   // touched nothing" from "Create() opened the path and then failed", because
   // only the second case leaves something of ours to remove (#2242).  Reset by
@@ -140,6 +161,7 @@ public:
   
   unsigned int GetWidth() { return m_nWidth;}
   unsigned int GetHeight() { return m_nHeight;}
+  unsigned int GetImageDepth() const { return m_nImageDepth; }
   // Physical size in inches, as the names promise.  m_fXRes/m_fYRes are expressed in
   // whatever unit TIFFTAG_RESOLUTIONUNIT names, so the bare division these used to do
   // only yields inches when that unit is RESUNIT_INCH: a centimetre-based image was
@@ -207,6 +229,13 @@ public:
   // decided here; iccApplyProfiles still uses GetExtraSamples().
   bool HasStoredExtraSamplesCount() const { return m_bStoredExtraSamplesKnown; }
   unsigned int GetStoredExtraSamplesCount() const { return m_nStoredExtraSamplesCount; }
+  // Exact tag-338 SHORT values from the selected on-disk IFD, independent of
+  // libtiff's effective/repaired values. False includes absent or unreadable
+  // payloads; use HasStoredExtraSamples() to distinguish an absent tag.
+  bool HasStoredExtraSamplesValues() const { return m_bStoredExtraSamplesValuesKnown; }
+  const std::vector<icUInt16Number> &GetStoredExtraSamplesValues() const {
+    return m_storedExtraSamplesValues;
+  }
   unsigned int GetCompress() { return m_nCompress; }
   unsigned int GetPlanar() { return m_nPlanar; }
   unsigned int GetSampleFormat() { return m_nSampleFormat; }
@@ -248,17 +277,22 @@ protected:
   TIFF *m_hTif;
   bool m_bTiled = false;
   bool m_bMetadataOnly = false;
+  bool m_bAllowRawLayout = false;
   unsigned int m_nTileWidth = 0;
   unsigned int m_nTileHeight = 0;
+  unsigned int m_nTileDepth = 1;
   unsigned int m_nTileSize = 0;
   unsigned int m_nTileRowSize = 0;
   unsigned int m_nTilesAcross = 0;
   unsigned int m_nTileBandSize = 0;
+  unsigned int m_nTileBufferLimit = 0;
+  bool m_bDepthTileCache = false;
   bool m_bRead;
   bool m_bOutputOpened;
 
   unsigned int m_nWidth;
   unsigned int m_nHeight;
+  unsigned int m_nImageDepth;
   icUInt16Number m_nBitsPerSample;
   icUInt16Number m_nBytesPerSample;
   icUInt16Number m_nPhoto;
@@ -268,6 +302,8 @@ protected:
   icUInt16Number m_nEffectiveExtraSamples;
   icUInt16Number m_nStoredExtraSamplesCount;
   bool m_bStoredExtraSamplesKnown;
+  std::vector<icUInt16Number> m_storedExtraSamplesValues;
+  bool m_bStoredExtraSamplesValuesKnown;
   icUInt16Number m_nPlanar;
   icUInt16Number m_nCompress;
   icUInt16Number m_nSampleFormat;
@@ -287,6 +323,7 @@ protected:
   unsigned char *m_pStripBuf;
 
   unsigned int m_nCurLine;
+  unsigned int m_nCurDepth;
   unsigned int m_nCurStrip;
 
   unsigned char *m_pProfile;

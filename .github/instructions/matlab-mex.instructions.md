@@ -44,6 +44,8 @@ matlab/
     luminance_normalization.m # Explain issue #1811 fixture scaling
     colorimetry_issue_1475.m  # Explain issue #1475 D50 reduction differences
     gamma_curve.m         # curveType u8Fixed8 gamma calculation example
+    spectral_tiff_assurance.m # Optional spectral TIFF round-trip checks
+    spectral_viewer.m      # Optional R2025a+ manual viewer
   build_mex.m             # Build script (auto-detects library location)
   run_gamma_qa.m          # Issue #815 gamma fixture and math verification
   add_docker_path.m       # Opt-in current-process Docker PATH helper
@@ -120,6 +122,11 @@ build_mex
 On Windows, the canonical local build root is `repo\msvc`; set
 `ICCDEV_BUILD_DIR` from PowerShell or use MATLAB `setenv` before `build_mex`.
 Do not present shell `export` as MATLAB or Windows syntax.
+When investigating a test failure with an existing MEX, first record the exact
+failed command and first error, check the selected build directory, Java,
+private MEX, and required native tools, then rerun the affected entry point.
+Rebuild when an artifact is absent or stale, or relevant source changed. A
+long `PATH` alone does not prove that MATLAB failed to find `cl`.
 
 `build_mex.m` searches for `IccProfLib2-static` in these directories
 (relative to its selected build root; when run from `matlab/`, the fallback
@@ -163,6 +170,23 @@ test_plot();
 ```
 
 `run_local_qa` includes `test_iccdev`, PAWG Q1, and the gamma fixture check.
+
+For optional spectral TIFF assurance, run the examples separately from
+`run_ci_qa`. First set `ICCDEV_BUILD_DIR` to a Release build of this checkout
+containing `iccTiffDump` and an `iccSpecSepToTiff` whose `--help` lists
+`--split`. A tool from an earlier revision in another build tree can pass
+ordinary MATLAB QA while failing the split assurance script:
+
+```matlab
+repo_root = fileparts(fileparts(which('build_mex')));
+run(fullfile(repo_root, 'matlab', 'examples', 'spectral_tiff_assurance.m'));
+```
+
+`spectral_viewer.m` is a manual R2025a+ desktop example requiring the
+Hyperspectral Imaging Library add-on. It is outside `run_ci_qa`. Its supplied
+wavelength vector and false-color display do not establish TIFF wavelength
+metadata or an ICC color transform. The source MetaCow image has a visible
+attribution footer in its pixels; retain that attribution when displaying it.
 
 Public constructors and functions that require arguments must reject a bare
 invocation with a stable `iccdev:*Required` identifier and a working example.

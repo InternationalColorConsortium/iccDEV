@@ -5,6 +5,7 @@ digraph tiff_pipeline {
 
   source [label="TIFF input(s)\nmain IFD chain + optional SubIFDs", fillcolor="#fff2cc"];
   select [label="select main IFD\n0 default; --ifd N\nApply JSON srcIfd"];
+  split_select [label="split main IFD selector\n0 default; --ifd N; --all-ifds; --ifd-range A:B"];
   inventory [label="bounded main-chain inventory\nselected SubIFD reference count"];
   omitted [label="other IFDs/SubIFDs\nreported, not copied", fillcolor="#fce5cd"];
 
@@ -12,11 +13,14 @@ digraph tiff_pipeline {
   dump_result [label="report / JSON / optional ICC\nno pixel validation", fillcolor="#d9ead3"];
   apply [label="iccApplyProfiles\ndecode selected pixels\nforward or search CMM"];
   specsep [label="iccSpecSepToTiff\ndecode selected grayscale IFD\nfrom each numbered input"];
+  split [label="iccSpecSepToTiff --split\nbounded main-chain inventory\ndecode each selected multi-sample IFD"];
+  bands [label="publish one new parent of unprofiled grayscale TIFFs\nsingle: band_N; multi: ifd_NNNN/band_N", fillcolor="#d9ead3"];
   apply_output [label="one transformed TIFF IFD", fillcolor="#d9ead3"];
-  specsep_output [label="one TIFF IFD\nRGB profile data space: RGB\nCMYK profile data space: Separated\notherwise MinIsBlack with any extras unspecified", fillcolor="#d9ead3"];
+  specsep_output [label="one TIFF IFD\nexplicit RGB: optional typed extra samples\nlegacy RGB/CMYK: matching profile\notherwise MinIsBlack with extras unspecified", fillcolor="#d9ead3"];
 
   source -> dump -> dump_result;
   source -> select -> inventory;
+  source -> split_select -> split -> bands;
   inventory -> omitted [style=dashed, label="warn / count"];
   inventory -> apply -> apply_output;
   inventory -> specsep -> specsep_output;
