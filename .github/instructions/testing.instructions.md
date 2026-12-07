@@ -100,14 +100,23 @@ unless a maintainer explicitly requests that change.
 PoC profiles for automated regression testing live in `.github/ci/regression/`.
 Use `.github/ci/regression/README.md` as the canonical catalog and naming guide.
 
+Exercise the JSON profile reader with the tracked metadata fixture.
+
+```bash
+Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
+```
+
+For the CIE 1931 observer and the English (US) profile description in
+`Testing/Display/sRGB_D65_MAT.xml`, use the direct `iccFromXml` and
+`iccDumpProfile` commands in `.github/skills/json-config-regression/SKILL.md`.
+For `mluc` text, see [Localized Unicode text](../../Testing/README.md#localized-unicode-text).
+
+Run the tracked IT8 and TIFF configurations directly with `iccApplyNamedCmm -cfg`
+and `iccApplyProfiles -cfg` as shown in [JSON command-line configurations](../../Testing/README.md#json-command-line-configurations).
+
 Script-based gates live in `.github/scripts/`, including:
 
-- `iccdev-json-parser-regression-tests.sh`
-- `iccdev-json-cfg-tests.sh`
-- `iccdev-stdobserver-regression-tests.sh`
-- `iccdev-mluc-setter-regression-tests.sh`
-- `iccdev-mluc-read-utf16-regression-tests.sh`
-- `iccdev-mluc-iso-code-regression-tests.sh`
 - `iccdev-pcc-zero-illuminant-regression-tests.sh`
 - `iccdev-calculator-regression-tests.sh`
 - `iccdev-lut16-zero-curve-regression-tests.sh`

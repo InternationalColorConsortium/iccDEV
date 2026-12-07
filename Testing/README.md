@@ -105,6 +105,78 @@ Known malformed Calculator under-stack fixtures are reported as expected
 failures. A profile rejected by either JSON tool is a skip; size differences
 outside `CalcTest` fail the script.
 
+## Authored XML and JSON Fixtures
+
+To inspect the unsigned 16.16 values 32768 and 65535.5 in the
+`metadata-numeric-coverage` fixtures, run these commands from the repository
+root with the iccDEV tools on `PATH`.
+
+```sh
+iccFromXml Testing/Format/metadata-numeric-coverage.xml Build/metadata-xml.icc
+iccDumpProfile -v Build/metadata-xml.icc ufix
+iccFromJson Testing/Format/metadata-numeric-coverage.json Build/metadata-json.icc
+iccDumpProfile -v Build/metadata-json.icc ufix
+```
+
+To exercise the writers, take the XML-derived profile through JSON or the
+JSON-derived profile through XML.
+
+```sh
+iccToJson Build/metadata-xml.icc Build/metadata-returned.json
+iccFromJson Build/metadata-returned.json Build/metadata-via-json.icc
+iccToXml Build/metadata-json.icc Build/metadata-returned.xml
+iccFromXml Build/metadata-returned.xml Build/metadata-via-xml.icc
+```
+
+For a color-transform round trip on the same display profile, run
+`iccRoundTrip Build/metadata-xml.icc`.
+
+## JSON command-line configurations
+
+Run these commands from the repository root so the profile and image paths
+in the configurations resolve. The first command writes two IT8 data sets to
+standard output. The second writes `output.tif` in the current directory
+using two CPU workers. The third displays that TIFF's metadata.
+
+```sh
+Build/Tools/IccApplyNamedCmm/iccApplyNamedCmm -cfg .github/ci/test-data/connect-it8-inline-coverage.json
+Build/Tools/IccApplyProfiles/iccApplyProfiles -cfg .github/ci/test-data/connect-threaded-tiff-coverage.json
+Build/Tools/IccTiffDump/iccTiffDump output.tif
+```
+
+For a search configuration, see the [iccApplySearch export and replay example](../Tools/CmdLine/IccApplySearch/Readme.md#export-and-replay-example).
+
+## Standard observers and localized descriptions
+
+From the repository root, convert the two tracked XML profiles and read their
+`svcn` tags. The camera profile names the CIE 1931 two-degree observer. The
+D65 profile names the CIE 1964 ten-degree observer.
+
+```sh
+iccFromXml Testing/Calc/CameraModel.xml Build/observer-1931.icc
+iccDumpProfile Build/observer-1931.icc svcn
+iccFromXml Testing/PCC/Spec400_10_700-D65_10deg-MAT.xml Build/observer-1964.icc
+iccDumpProfile Build/observer-1964.icc svcn
+```
+
+## Localized Unicode text
+
+Build the sRGB profile and read its `desc` tag. The tag table should show
+52 bytes for `desc`, and the English (US) text should read `sRGB D65 MAT`.
+
+```sh
+iccFromXml Testing/Display/sRGB_D65_MAT.xml Build/srgb-mluc.icc
+iccDumpProfile Build/srgb-mluc.icc desc
+```
+
+For a non-ASCII example, the projector description contains `1024×768`.
+Read the binary profile back into XML to inspect that text.
+
+```sh
+iccFromXml Testing/Calc/RGBWProjector.xml Build/projector-mluc.icc
+iccToXml Build/projector-mluc.icc Build/projector-mluc.xml
+```
+
 ## Specialized Profile Lanes
 
 | Scripts | Working directory | Purpose |
@@ -186,6 +258,11 @@ scripts check for the inputs it produces.
   (#2804); moving to 0.04045 would change all four.
 - [`Encoding`](Encoding) contains three-channel encoding-class profiles,
   including name-only and fully specified variants.
+- [`Format`](Format) contains hand-authored XML/JSON pairs for format-level
+  parser and writer symmetry, including date-time, CICP, UTF-16, and numeric
+  array coverage. `metadata-numeric-coverage` pins the issue #3092
+  `u16Fixed16ArrayType` XML factory extension and unsigned writer path with
+  values above 32767, and also covers 64-bit integers above 32 bits.
 - [`Named`](Named) contains named-color profiles with tints, spectral
   reflectance, fluorescence, and sparse notation.
 - [`PCC`](PCC) contains abstract Profile Connection Condition profiles for

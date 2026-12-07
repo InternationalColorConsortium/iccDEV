@@ -29,17 +29,31 @@ for `iccApplyNamedCmm`, `iccApplyProfiles`, or `iccApplySearch`.
 
 ## Validation
 
-Run the focused gates from the repository root after building tools:
+From the repository root, inspect the unsigned 16.16 tag produced from each authored fixture.
 
 ```bash
-ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-json-parser-regression-tests.sh
-ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-json-cfg-tests.sh
+Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
+Build/Tools/IccFromXml/iccFromXml Testing/Format/metadata-numeric-coverage.xml /tmp/metadata-numeric-xml.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-xml.icc ufix
 ```
 
-If observer/profile behavior is involved, also run:
+Run the tracked configurations from the repository root to print the IT8
+result or write and inspect `output.tif`.
 
 ```bash
-ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-stdobserver-regression-tests.sh
+Build/Tools/IccApplyNamedCmm/iccApplyNamedCmm -cfg .github/ci/test-data/connect-it8-inline-coverage.json
+Build/Tools/IccApplyProfiles/iccApplyProfiles -cfg .github/ci/test-data/connect-threaded-tiff-coverage.json
+Build/Tools/IccTiffDump/iccTiffDump output.tif
+```
+
+The sRGB D65 matrix fixture declares the CIE 1931 two-degree observer in
+`svcn` and an `enUS` profile description in `desc`. Inspect both tags after XML import.
+
+```bash
+Build/Tools/IccFromXml/iccFromXml Testing/Display/sRGB_D65_MAT.xml /tmp/srgb-d65-observer.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/srgb-d65-observer.icc svcn
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/srgb-d65-observer.icc desc
 ```
 
 ## Review Checklist

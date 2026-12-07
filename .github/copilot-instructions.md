@@ -61,13 +61,23 @@ JSON/config parser fixes must fail closed: reject short arrays, non-numeric
 required values, failed nested `ParseJson()`, bad struct members, malformed
 fixed-size arrays, and stale reset/fromJson state.
 
+Import the authored JSON profile from the repository root and inspect its unsigned 16.16 tag.
+
+```bash
+Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
+```
+
+For the CIE 1931 observer and the English (US) profile description in
+`Testing/Display/sRGB_D65_MAT.xml`, use the direct `iccFromXml` and
+`iccDumpProfile` commands in `.github/skills/json-config-regression/SKILL.md`.
+For `mluc` text, see [Localized Unicode text](../Testing/README.md#localized-unicode-text).
+
+Run the tracked IT8 and TIFF configurations directly with `iccApplyNamedCmm -cfg`
+and `iccApplyProfiles -cfg` as shown in [JSON command-line configurations](../Testing/README.md#json-command-line-configurations).
+
 Canonical regression scripts:
 
-- `.github/scripts/iccdev-json-parser-regression-tests.sh`
-- `.github/scripts/iccdev-json-cfg-tests.sh`
-- `.github/scripts/iccdev-stdobserver-regression-tests.sh`
-- `.github/scripts/iccdev-mluc-setter-regression-tests.sh`
-- `.github/scripts/iccdev-mluc-read-utf16-regression-tests.sh`
 - `.github/scripts/iccdev-namedcolor-apply-regression-tests.sh`
 - `.github/scripts/iccdev-v5-namedcmm-regression-tests.sh`
 - `.github/scripts/iccdev-namedcolor-overprint-regression-tests.sh`

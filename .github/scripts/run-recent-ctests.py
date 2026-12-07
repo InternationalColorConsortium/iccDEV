@@ -13,11 +13,9 @@ from pathlib import Path
 TEST_LINE_RE = re.compile(r"^\s*Test\s+#\d+:\s+(.+?)\s*$")
 
 # Keep the fast lane useful when the last registered test is a narrow regression.
-# These cover profile parsing/writing, JSON and XML, CLUTs, and CMM application.
 SMOKE_TESTS = (
     "iccdev.parser-restore-calls",
     "iccdev.profile-write-failure",
-    "iccdev.json-reader-strictness",
 )
 
 

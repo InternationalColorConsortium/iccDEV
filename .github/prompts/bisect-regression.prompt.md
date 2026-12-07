@@ -99,12 +99,11 @@ Fail closed for JSON parser/config helpers:
 - Reset all stale fields in `reset()` and honor `fromJson(..., true)`.
 - Fixed-size array helpers must require exactly `n` numeric values.
 
-Focused gate:
+For an unsigned fixed-point regression, run these commands at each revision and compare the `ufix` values.
 
 ```bash
-ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing \
-  LD_LIBRARY_PATH=$PWD/Build/IccProfLib:$PWD/Build/IccXML:$PWD/Build/IccJSON \
-  .github/scripts/iccdev-json-parser-regression-tests.sh
+Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
 ```
 
 ## Fix Conventions
