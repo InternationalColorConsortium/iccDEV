@@ -458,6 +458,8 @@ public:
   /// Only Create() should call this.
   void SetUseD2BTags(bool bUseD2BTags) { m_bUseD2BTags = bUseD2BTags; }
 
+  /// The base implementation returns icCmmStatInvalidProfile if no profile
+  /// has been assigned. CIccPcsXform overrides Begin() for profile-free PCS connections.
   virtual icStatusCMM Begin();
 
   virtual CIccApplyXform *GetNewApply(icStatusCMM &status);

@@ -1586,6 +1586,15 @@ void CIccXform::refreshPcsPortCache()
  */
 icStatusCMM CIccXform::Begin()
 {
+  // ICC.1:2022 7.2.7/7.2.16 and ICC.2:2023 7.2.9/7.2.18 define
+  // the PCS and PCS illuminant as profile-header state. Absolute/PCC setup
+  // also consumes profile context (ICC.1:2022 6.3.2.2; ICC.2:2023 6.3.2).
+  // Every transform reaching this base implementation is therefore
+  // profile-backed; CIccPcsXform is profile-free and overrides Begin(). This
+  // is an API-state precondition, not an added profile-conformance rule.
+  if (!m_pProfile)
+    return icCmmStatInvalidProfile;
+
   // Refresh the port-spectral-ness cache unconditionally: whatever moved a
   // port's space since the last refresh (SetParams(), SetGamutXform(),
   // SetPcsAdjustXform(), or a CIccXformNamedColor SetSrcSpace()/
@@ -1617,14 +1626,9 @@ icStatusCMM CIccXform::Begin()
       // The interface is exported, so mediaXYZ starts as the header
       // illuminant, CIccProfile's own fallback, in case another implementation
       // writes nothing.
-      if (m_pProfile) {
-        mediaXYZ[0] = icFtoD(m_pProfile->m_Header.illuminant.X);
-        mediaXYZ[1] = icFtoD(m_pProfile->m_Header.illuminant.Y);
-        mediaXYZ[2] = icFtoD(m_pProfile->m_Header.illuminant.Z);
-      }
-      else {
-        memcpy(mediaXYZ, icD50XYZ, sizeof(mediaXYZ));
-      }
+      mediaXYZ[0] = icFtoD(m_pProfile->m_Header.illuminant.X);
+      mediaXYZ[1] = icFtoD(m_pProfile->m_Header.illuminant.Y);
+      mediaXYZ[2] = icFtoD(m_pProfile->m_Header.illuminant.Z);
       pCond->getMediaWhiteXYZ(mediaXYZ);
 
       m_MediaXYZ.X = icDtoF(mediaXYZ[0]);
