@@ -4392,6 +4392,23 @@ bool CIccMpeTintArray::Write(CIccIO *pIO)
   return m_Array->Write(pIO);
 }
 
+// CIccTagNum::Interpolate() refuses 32- and 64-bit integer arrays, and a
+// sparse matrix array takes its vector size in bytes rather than in channels,
+// so a tint array of any of these produces no output at all (#3109). This
+// covers only those; ICC.2 11.2.14 lists uInt8, uInt16, float16 and float32,
+// and the other types iccDEV can interpolate are not refused here.
+static bool icTintArrayCanInterpolate(const CIccTagNumArray *pArray)
+{
+  switch (pArray->GetType()) {
+    case icSigUInt32ArrayType:
+    case icSigUInt64ArrayType:
+    case icSigSparseMatrixArrayType:
+      return false;
+    default:
+      return true;
+  }
+}
+
 /**
  ******************************************************************************
  * Name: CIccMpeTintArray::Begin
@@ -4414,6 +4431,9 @@ bool CIccMpeTintArray::Begin(icElemInterp /* nInterp */, CIccTagMultiProcessElem
   if (nVals/m_nOutputChannels<2 || nVals % m_nOutputChannels != 0)
     return false;
 
+  if (!icTintArrayCanInterpolate(m_Array))
+    return false;
+
   return true;
 }
 
@@ -4429,10 +4449,9 @@ bool CIccMpeTintArray::Begin(icElemInterp /* nInterp */, CIccTagMultiProcessElem
  ******************************************************************************/
 void CIccMpeTintArray::Apply(CIccApplyMpe * /* pApply */, icFloatNumber *pDestPixel, const icFloatNumber *pSrcPixel) const
 {
-  if (m_Array) {
-    m_Array->Interpolate(pDestPixel, *pSrcPixel, m_nOutputChannels);
-  }
-  else
+  // Interpolate() writes nothing when it fails, which left the caller's pixel
+  // uninitialized (#3110). Begin() refuses the arrays that always fail.
+  if (!m_Array || !m_Array->Interpolate(pDestPixel, *pSrcPixel, m_nOutputChannels))
     memset(pDestPixel, 0, m_nOutputChannels*sizeof(icFloatNumber));
 }
 
@@ -4484,12 +4503,9 @@ icValidateStatus CIccMpeTintArray::Validate(std::string sigPath, std::string &sR
     icUInt32Number nVals = m_Array->GetNumValues();
     bool bBad = false;
     
-    /*
-     * NOTE: nVals is unsigned as is m_nOutputChannels
-     * so the result will never be < 0
-     */
-    /*
-    if (nVals/m_nOutputChannels<0) {
+    // ICC.2 11.2.14 requires at least 2Q entries, and Read() and Begin()
+    // refuse fewer; the check here had been written as "< 0" and disabled.
+    if (nVals/m_nOutputChannels<2) {
       CIccInfo Info;
       std::string sSigPathName = Info.GetSigPathName(mpeSigPath);
 
@@ -4498,7 +4514,6 @@ icValidateStatus CIccMpeTintArray::Validate(std::string sigPath, std::string &sR
       sReport += " -  Needs two or more tint steps!\n";
       bBad = true;
     }
-    */
     if ((nVals % m_nOutputChannels)!=0) {
       CIccInfo Info;
       std::string sSigPathName = Info.GetSigPathName(mpeSigPath);
@@ -4506,6 +4521,18 @@ icValidateStatus CIccMpeTintArray::Validate(std::string sigPath, std::string &sR
       sReport += icMsgValidateCriticalError;
       sReport += sSigPathName;
       sReport += " -  Array size must be multiple of output channels!\n";
+      bBad = true;
+    }
+
+    if (!icTintArrayCanInterpolate(m_Array)) {
+      CIccInfo Info;
+      std::string sSigPathName = Info.GetSigPathName(mpeSigPath);
+
+      sReport += icMsgValidateCriticalError;
+      sReport += sSigPathName;
+      sReport += " -  Tint array of type ";
+      sReport += Info.GetTagTypeSigName(m_Array->GetType());
+      sReport += " cannot be interpolated!\n";
       bBad = true;
     }
 

@@ -511,7 +511,6 @@ bool CIccStructNamedColor::GetTint(icFloatNumber *dstColor,
     return false;
 
   bool bNoZero;
-  bool bNeedZero;
   icFloatNumber pos;
 
   if (pTint) {
@@ -521,16 +520,15 @@ bool CIccStructNamedColor::GetTint(icFloatNumber *dstColor,
     if (!pTint->ValuePos(pos, tint, bNoZero))
       return false;
 
-    bNeedZero = (pos<0.0f);
-
     if (bNoZero)
       pos = (pos + 1.0f)/nEntries;
+    else if (nEntries<2)
+      return false;  // one entry at tint 0: nothing to interpolate, and 0/0 below
     else
       pos = pos / (nEntries-1.0f);
   }
   else {
     bNoZero = true;
-    bNeedZero = true;
     pos = tint;
   }
 
@@ -552,16 +550,20 @@ bool CIccStructNamedColor::GetTint(icFloatNumber *dstColor,
       return false;
     }
 
-    if (bNeedZero) {
-      if (nZeroWords<256)
-        zeroVals = vals;
-      else
-        zeroVals = new icFloatNumber[nZeroWords];
-
-      pZero->GetValues(zeroVals, 0, nElemSize);
-    }
-    else {
+    if (nZeroWords<256)
       zeroVals = vals;
+    else
+      zeroVals = new icFloatNumber[nZeroWords];
+
+    // Load the zero tint whenever it anchors the interpolation, not only for a
+    // tint below the first entry: Interpolate() also reads it for a one-entry
+    // array (with weight 0) and when rounding puts the first entry just inside
+    // the first interval. Those reads used to see uninitialized stack (#3107),
+    // and a failed GetValues() went unnoticed.
+    if (!pZero->GetValues(zeroVals, 0, nElemSize)) {
+      if (zeroVals!=vals)
+        delete [] zeroVals;
+      return false;
     }
   }
 

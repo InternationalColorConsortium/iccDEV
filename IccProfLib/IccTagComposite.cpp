@@ -75,6 +75,9 @@
 // other. This mirrors the embedded-profile depth guard in IccTagEmbedIcc.cpp
 // (kMaxEmbeddedProfileDepth=8); 30 levels is far beyond any legitimate profile
 // while staying well clear of the smallest (~1 MB Emscripten/wasm) stack.
+// CIccTagArray::Validate and CIccTagStruct::Validate recurse the same way and
+// use the same counter, since a tree built in memory has not been through
+// Read() (#3086).
 namespace {
   static thread_local int s_compositeTagDepth = 0;
   static const int kMaxCompositeTagDepth = 30;
@@ -555,6 +558,17 @@ icValidateStatus CIccTagStruct::Validate(std::string sigPath, std::string &sRepo
 
   CIccInfo Info;
   std::string sSigPathName = Info.GetSigPathName(sigPath);
+
+  // Validation recurses through nested composites as Read() does, but a struct
+  // built in memory (by the JSON reader, for one) never passed Read()'s depth
+  // cap (#3086).
+  CompositeDepthGuard depthGuard;
+  if (depthGuard.TooDeep()) {
+    sReport += icMsgValidateCriticalError;
+    sReport += sSigPathName;
+    sReport += " - Tag struct nesting is too deep to validate.\n";
+    return icMaxStatus(rv, icValidateCriticalError);
+  }
 
   // Check for duplicate tags
   if (!AreElemsUnique()) {
@@ -1552,6 +1566,15 @@ icValidateStatus CIccTagArray::Validate(std::string sigPath, std::string &sRepor
 
   CIccInfo Info;
   std::string sigAryPath = sigPath + icGetSigPath(m_sigArrayType);
+
+  // See CIccTagStruct::Validate() (#3086).
+  CompositeDepthGuard depthGuard;
+  if (depthGuard.TooDeep()) {
+    sReport += icMsgValidateCriticalError;
+    sReport += Info.GetSigPathName(sigPath);
+    sReport += " - Tag array nesting is too deep to validate.\n";
+    return icMaxStatus(rv, icValidateCriticalError);
+  }
 
   // CWE-400/CWE-834: m_nSize is bounded by Read()'s 2^20 entry cap and matched
   // by SetSize(), but assert the same explicit upper limit Describe()/Cleanup()
