@@ -4571,7 +4571,8 @@ CIccProfile* ReadIccProfile(const icWChar *szFilename, bool bUseSubProfile/*=fal
     return NULL;
   }
 
-  if (!pIcc->Read(pFileIO)) {
+  // Pass the sub-profile request on, as the narrow-filename reader does (#3065).
+  if (!pIcc->Read(pFileIO, bUseSubProfile)) {
     delete pIcc;
     delete pFileIO;
     return NULL;
@@ -4598,8 +4599,11 @@ CIccProfile* ReadIccProfile(const icWChar *szFilename, bool bUseSubProfile/*=fal
 *  Pointer to icc profile object, or NULL on failure
 ******************************************************************************
 */
-CIccProfile* ReadIccProfile(const icUInt8Number *pMem, icUInt32Number nSize, bool /* bUseSubProfile =false*/)
+CIccProfile* ReadIccProfile(const icUInt8Number *pMem, icUInt32Number nSize, bool bUseSubProfile/*=false*/)
 {
+  // bUseSubProfile used to be accepted and ignored here, so this reader alone
+  // returned the outer profile when the caller asked for the embedded v5 one;
+  // the file readers and both OpenIccProfile() forms pass it on (#3065 item 18).
   CIccMemIO *pMemIO = new (std::nothrow) CIccMemIO();
   if (!pMemIO)
     return NULL;
@@ -4615,7 +4619,7 @@ CIccProfile* ReadIccProfile(const icUInt8Number *pMem, icUInt32Number nSize, boo
     return NULL;
   }
 
-  if (!pIcc->Read(pMemIO)) {
+  if (!pIcc->Read(pMemIO, bUseSubProfile)) {
     delete pIcc;
     delete pMemIO;
     return NULL;
