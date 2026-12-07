@@ -90,6 +90,9 @@ public:
 
   bool Close();
 
+  // Match Create()'s requested-destination policy before a caller stages output.
+  static bool CanCreateRegularOutput(const char *szFname);
+
   // nResolutionUnit names the unit fXRes/fYRes are expressed in (one of libtiff's
   // RESUNIT_* codes).  It is a defaulted trailing parameter so the existing callers
   // that do not care keep compiling unchanged and keep writing inch-based output,

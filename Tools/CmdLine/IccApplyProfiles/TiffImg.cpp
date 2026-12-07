@@ -613,6 +613,11 @@ bool CTiffImg::Close()
   return outputFlushed;
 }
 
+bool CTiffImg::CanCreateRegularOutput(const char *szFname)
+{
+  return canCreateRegularOutput(szFname);
+}
+
 bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHeight,
               unsigned int nBPS, unsigned int nPhoto, unsigned int nSamples, unsigned int nExtraSamples,
               float fXRes, float fYRes, bool bCompress, bool bSep,
@@ -738,7 +743,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     return false;
   }
 
-  if (!canCreateRegularOutput(szFname)) {
+  if (!CanCreateRegularOutput(szFname)) {
     TIFFError(szFname,"Output image must be a regular non-symlink file");
     return false;
   }

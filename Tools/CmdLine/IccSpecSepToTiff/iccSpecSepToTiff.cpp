@@ -56,12 +56,19 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <vector>
 #include <memory>
 #include <limits>
 #include <new>
+#include <random>
 #include <string>
+#include <system_error>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #include "IccCmm.h"
 #include "IccUtil.h"
 #include "IccDefs.h"
@@ -71,6 +78,19 @@
 #include "IccSameFile.h"
 #include "IccProfLibVer.h"
 #include "IccTiffTelemetry.h"
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifdef max
+#undef max
+#endif
+#ifdef min
+#undef min
+#endif
+#endif
 
 //===================================================
 
@@ -422,15 +442,105 @@ static bool readValidateProfile(const char *profilePath,
 
 //===================================================
 
-// Once Create() has opened the output, every later failure path leaves a
-// partially written TIFF behind.  Create() truncates any existing file, so a
-// run that failed part way through also replaced a previously good output with
-// an unreadable stub that still looked like a result.  Discard the incomplete
-// file so a failed conversion leaves no output rather than a corrupt one.
-static void discardPartialOutput(CTiffImg &outfile, const char *path)
+// Write inside a new sibling directory so TIFFOpen(..., "w") cannot truncate a
+// previous result.  Creating the directory is exclusive; its child name is
+// unique to this run, and the final rename stays on the destination volume.
+static bool createStagedOutputPath(const char *requested, std::filesystem::path &directory,
+                                   std::filesystem::path &staged)
+{
+  const std::filesystem::path output(requested);
+  const std::filesystem::path parent = output.has_parent_path() ? output.parent_path() : ".";
+#if defined(_WIN32)
+  // create_directory is exclusive; use an unpredictable name so another user
+  // cannot readily insert a file into the new directory before TIFFOpen.
+  std::random_device random;
+  const uint64_t nonce = (static_cast<uint64_t>(random()) << 32) | random();
+  for (unsigned int attempt = 0; attempt < 100; ++attempt) {
+    const auto candidate = parent / (".iccdev-specsep-" + std::to_string(nonce) +
+                                     "-" + std::to_string(attempt));
+    std::error_code error;
+    if (std::filesystem::create_directory(candidate, error)) {
+      directory = candidate;
+      staged = directory / "output.tif";
+      return true;
+    }
+    if (error && error != std::errc::file_exists)
+      return false;
+  }
+  return false;
+#else
+  // mkdtemp atomically creates the sibling directory with mode 0700.
+  const std::string pattern = (parent / ".iccdev-specsep-XXXXXX").string();
+  std::vector<char> name(pattern.begin(), pattern.end());
+  name.push_back('\0');
+  if (!mkdtemp(name.data()))
+    return false;
+  directory = name.data();
+  staged = directory / "output.tif";
+  return true;
+#endif
+}
+
+static void discardStagedOutput(CTiffImg &outfile, const std::filesystem::path &staged,
+                                const std::filesystem::path &directory)
 {
   outfile.Close();
-  remove(path);
+  std::error_code error;
+  std::filesystem::remove(staged, error);
+  std::filesystem::remove(directory, error);
+}
+
+static bool canReplaceRequestedOutput(const char *requested)
+{
+  if (!CTiffImg::CanCreateRegularOutput(requested))
+    return false;
+
+  std::error_code error;
+  if (!std::filesystem::exists(requested, error))
+    return !error;
+
+  // A rename can replace a read-only file when the containing directory is
+  // writable.  The old TIFFOpen(..., "w") required permission to write the
+  // existing file, so check that without truncating it before staging/commit.
+#if defined(_WIN32)
+  HANDLE handle = CreateFileA(requested, GENERIC_WRITE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (handle == INVALID_HANDLE_VALUE)
+    return false;
+  CloseHandle(handle);
+#else
+  int fd = open(requested, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0)
+    return false;
+  close(fd);
+#endif
+  return true;
+}
+
+static bool commitStagedOutput(const std::filesystem::path &staged, const char *requested)
+{
+  if (!canReplaceRequestedOutput(requested))
+    return false;
+
+#if defined(_WIN32)
+  return MoveFileExA(staged.string().c_str(), requested,
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+  // Preserve rwx access without applying the old file's special mode bits to a new TIFF.
+  std::error_code error;
+  const auto status = std::filesystem::status(requested, error);
+  if (!error && std::filesystem::exists(status)) {
+    std::filesystem::permissions(staged, status.permissions() & std::filesystem::perms::all,
+                                 std::filesystem::perm_options::replace, error);
+    if (error)
+      return false;
+  }
+  else if (error && error != std::errc::no_such_file_or_directory)
+    return false;
+
+  return rename(staged.string().c_str(), requested) == 0;
+#endif
 }
 
 //===================================================
@@ -1006,32 +1116,6 @@ int main(int argc, char* argv[]) {
     nExtraSamples = 0;
   }
 
-  // Create() truncates the destination the moment its TIFFOpen(...,"w")
-  // succeeds, but it also refuses some requests before opening anything (an
-  // unsupported compression/sample-size pair, a destination that is not a
-  // regular file).  Removing unconditionally on failure would therefore delete
-  // a pre-existing file this run never touched, so only discard an output that
-  // did not exist beforehand.
-  //
-  // outputExisted alone is not sufficient once Create() refuses symlinks
-  // (#2242).  A *dangling* symlink reads as "did not exist" here -- the probe
-  // below opens the link's target, which is missing -- so the !outputExisted
-  // arm on its own would remove() the link that Create() had just declined to
-  // touch.  Measured: with the lstat() change but without WasOutputOpened(),
-  // a dangling-symlink destination is correctly refused and then deleted.
-  // Gating on "did TIFFOpen() actually run" is what keeps the refusal
-  // non-destructive, so both halves of this guard are load-bearing.
-  bool outputExisted = false;
-  {
-    // Probed with CIccFileIO to match readValidateProfile() above; a bare
-    // fopen() here would add another MSVC C4996 deprecation to the surface
-    // #2171 is already tracking.
-    CIccFileIO existing;
-    outputExisted = existing.Open(argv[1], "rb");
-    if (outputExisted)
-      existing.Close();
-  }
-
   // xRes/yRes above are copied straight from the input, so the input's unit has to be
   // carried across with them.  Leaving it to default meant a centimetre-based source
   // produced an output with no RESOLUTIONUNIT tag at all, which every reader takes as
@@ -1040,12 +1124,31 @@ int main(int argc, char* argv[]) {
   // #2692: the optional profile in argv[8] is an input as well.
   if (argc > 8 && icOutputIsInput(argv[1], argv[8]))
     return -1;
-  if (!outfile.Create(argv[1], f->GetWidth(), f->GetHeight(), f->GetBitsPerSample(), photo,
+
+  // The requested destination keeps Create()'s regular-file/no-symlink policy.
+  // The staged child is written separately, so any later failure leaves the
+  // requested file untouched, whether it existed or not.
+  if (!canReplaceRequestedOutput(argv[1])) {
+    fprintf(stderr, "Unable to create %s (output must be a writable regular non-symlink file)\n",
+            icSanitizeConsoleText(argv[1]).c_str());
+#ifdef ICCDEV_TELEMETRY
+    failTelemetry("output_create_failed", "create_output");
+#endif
+    return -1;
+  }
+  std::filesystem::path stageDirectory, stagedOutput;
+  if (!createStagedOutputPath(argv[1], stageDirectory, stagedOutput)) {
+    fprintf(stderr, "Unable to stage output for %s\n", icSanitizeConsoleText(argv[1]).c_str());
+#ifdef ICCDEV_TELEMETRY
+    failTelemetry("output_stage_failed", "create_output");
+#endif
+    return -1;
+  }
+  if (!outfile.Create(stagedOutput.string().c_str(), f->GetWidth(), f->GetHeight(), f->GetBitsPerSample(), photo,
                      (unsigned int)nSamples, nExtraSamples, xRes, yRes, bCompress, bSep,
                      f->GetResolutionUnit(), tileWidth, tileHeight, bigTiff)) {
     fprintf(stderr, "Unable to create %s\n", icSanitizeConsoleText(argv[1]).c_str());
-    if (!outputExisted && outfile.WasOutputOpened())
-      remove(argv[1]);
+    discardStagedOutput(outfile, stagedOutput, stageDirectory);
 #ifdef ICCDEV_TELEMETRY
     failTelemetry("output_create_failed", "create_output");
 #endif
@@ -1060,7 +1163,7 @@ int main(int argc, char* argv[]) {
     if (!outfile.SetIccProfile( destProfile.get(), (unsigned int)destProfileLength )) {
       fprintf(stderr, "Unable to embed ICC profile in %s\n",
               icSanitizeConsoleText(argv[1]).c_str());
-      discardPartialOutput(outfile, argv[1]);
+      discardStagedOutput(outfile, stagedOutput, stageDirectory);
 #ifdef ICCDEV_TELEMETRY
       failTelemetry("profile_embedding_failed", "embed_profile");
 #endif
@@ -1087,7 +1190,7 @@ int main(int argc, char* argv[]) {
           failTelemetry("input_read_failed", "read_channel_rows");
         }
 #endif
-        discardPartialOutput(outfile, argv[1]);
+        discardStagedOutput(outfile, stagedOutput, stageDirectory);
         return -1;
       }
 #ifdef ICCDEV_TELEMETRY
@@ -1134,7 +1237,7 @@ int main(int argc, char* argv[]) {
         failTelemetry("output_write_failed", "write_row");
       }
 #endif
-      discardPartialOutput(outfile, argv[1]);
+      discardStagedOutput(outfile, stagedOutput, stageDirectory);
       return -1;
     }
 #ifdef ICCDEV_TELEMETRY
@@ -1162,9 +1265,35 @@ int main(int argc, char* argv[]) {
       failTelemetry("output_finalize_failed", "finalize_output");
     }
 #endif
-    remove(argv[1]);
+    discardStagedOutput(outfile, stagedOutput, stageDirectory);
     return -1;
   }
+
+  // Recheck the requested name before replacement.  The early checks protect
+  // every input while it is read; these checks also catch a destination name
+  // that changed to an input, profile, or symlink during the conversion.
+  for (size_t i = 0; i < nSamples; ++i) {
+    const long long channelNum = (long long)start + (long long)i * (long long)step;
+    const std::string filename = std::string(argv[4]) + std::to_string(channelNum);
+    if (icOutputIsInput(argv[1], filename.c_str())) {
+      discardStagedOutput(outfile, stagedOutput, stageDirectory);
+#ifdef ICCDEV_TELEMETRY
+      failTelemetry("output_commit_failed", "commit_output");
+#endif
+      return -1;
+    }
+  }
+  if ((argc > 8 && icOutputIsInput(argv[1], argv[8])) ||
+      !commitStagedOutput(stagedOutput, argv[1])) {
+    fprintf(stderr, "Unable to commit output %s\n", icSanitizeConsoleText(argv[1]).c_str());
+    discardStagedOutput(outfile, stagedOutput, stageDirectory);
+#ifdef ICCDEV_TELEMETRY
+    failTelemetry("output_commit_failed", "commit_output");
+#endif
+    return -1;
+  }
+  std::error_code stageCleanupError;
+  std::filesystem::remove(stageDirectory, stageCleanupError);
 #ifdef ICCDEV_TELEMETRY
   if (telemetryActive) {
     finalizeMilliseconds += CIccTiffTelemetry::Since(finalizeStart);

@@ -6,7 +6,13 @@
 \section specsep_cli Positional arguments after option removal
 
 `iccSpecSepToTiff` combines numbered, single-channel grayscale TIFF inputs
-into one multi-sample TIFF. The parser first removes recognized options from
+into one multi-sample TIFF. A matching RGB or CMYK profile sets the output's
+RGB or Separated photometric interpretation; those input bands must already
+contain R/G/B or C/M/Y/K device values in that order. Other band stacks use
+MinIsBlack with unspecified extra samples beyond the first. This tool combines
+samples; it does not convert spectral measurements to device colour.
+
+The parser first removes recognized options from
 any position in `argv`: `--ifd N`, `--tiles WIDTH HEIGHT`, `--bigtiff`, and,
 when telemetry is compiled in, the telemetry/file options. It then rebuilds
 `argv` from the remaining positional tokens. The reduced `argc` must be 8
@@ -20,7 +26,10 @@ when telemetry is compiled in, the telemetry/file options. It then rebuilds
 | `argv[3]` | sep | Literal `0` (interleaved) or `1` (separate) |
 | `argv[4]` | infile_prefix | Literal prefix; channel number is appended |
 | `argv[5]`, `[6]`, `[7]` | start, end, incr | Signed decimal range; nonzero step must land exactly on end |
-| `argv[8]` | profile | Optional conformant, sample-matching ICC profile |
+| `argv[8]` | profile | Optional conformant, embeddable ICC profile whose A-side sample count matches the output |
+
+Abstract and DeviceLink profiles cannot be embedded in an image and are
+rejected before output creation.
 
 `--ifd N` selects the same zero-based main-chain IFD, 0 through 4095, from
 every input; the default is 0. Other main IFDs and selected-directory SubIFDs
@@ -43,7 +52,12 @@ For each input in turn, its main chain is inventoried without pixel decoding,
 then its selected IFD is opened for pixels. Dimensions, resolution, sample encoding,
 and photometric layout must match. The optional profile is checked before
 output creation. The tool writes one output IFD, with optional tiled and
-BigTIFF layout. Telemetry-enabled builds report selected IFD provenance,
+BigTIFF layout, in a unique sibling staging directory. It replaces the
+requested output only after a successful close. If conversion fails before
+replacement, the tool discards its staged output and preserves the requested
+path. An existing destination must be a writable regular non-symlink file
+and cannot alias an input or profile.
+Telemetry-enabled builds report selected IFD provenance,
 aggregate main-IFD counts, ignored SubIFD references, and read/write work.
 
 See \ref tiff_processing_pipeline "TIFF image processing pipeline" for the

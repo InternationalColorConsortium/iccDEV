@@ -883,30 +883,5 @@
       "name": "apple-visionos-simulator-extended-core",
       "configurePreset": "apple-visionos-simulator-extended-core"
     }
-  ],
-  "testPresets": [
-    {
-      "name": "linux-clang-tiff-telemetry-qa",
-      "configurePreset": "linux-clang-tiff-telemetry-qa",
-      "filter": {
-        "include": {
-          "name": "^iccdev\\.(specsep-|tiff-(tiles|tile-budget-cli|directory-listing-cli|telemetry-cli))"
-        }
-      },
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
-    },
-    {
-      "name": "vs2022-clangcl-x64-tiff-telemetry-qa",
-      "configurePreset": "vs2022-clangcl-x64-tiff-telemetry-qa",
-      "configuration": "Release",
-      "filter": {
-        "include": {
-          "name": "^iccdev\\.(specsep-|tiff-(tiles|tile-budget-cli|directory-listing-cli|telemetry-cli))"
-        }
-      },
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
-    }
   ]
 }

@@ -10,19 +10,22 @@ digraph specsep_lane {
   positional [label="rebuild positional argv\nargc = 8 or 9"];
   validate [label="validate booleans and exact range"];
   input [label="for each input: inventory main IFD chain\nopen selected grayscale pixels; check layout/budget\ncompare geometry with first input"];
-  profile [label="validate optional ICC profile\nagainst sample count"];
-  create [label="create one output IFD\nstripped/tiled; classic/BigTIFF"];
-  combine [label="read, pack, write rows\nthen close output", fillcolor="#d9ead3"];
+  profile [label="validate optional embeddable ICC profile\nagainst A-side sample count"];
+  create [label="create staged output IFD\nRGB profile data space: RGB\nCMYK profile data space: Separated\notherwise MinIsBlack with any extras unspecified\nstripped/tiled; classic/BigTIFF"];
+  combine [label="read, pack, write rows\nthen close staged TIFF", fillcolor="#d9ead3"];
+  commit [label="replace requested output\nafter successful close", fillcolor="#d9ead3"];
   reject [label="reject before output", fillcolor="#f4cccc"];
-  late [label="late failure: remove partial path\nmay affect an existing destination", fillcolor="#f4cccc"];
+  late [label="late failure: discard staged TIFF\npreserve requested destination", fillcolor="#f4cccc"];
 
   entry -> help [label="help alone"];
   entry -> version [label="version alone"];
-  entry -> options -> positional -> validate -> input -> profile -> create -> combine;
+  entry -> options -> positional -> validate -> input -> profile -> create -> combine -> commit;
   options -> reject [label="invalid / duplicate"];
   positional -> reject [label="wrong argc"];
   validate -> reject [label="bad range"];
   input -> reject [label="missing IFD / incompatible input"];
   profile -> reject [label="bad profile"];
+  create -> late [label="staging / create error"];
   combine -> late [label="read / write / close error"];
+  commit -> late [label="replacement error"];
 }
