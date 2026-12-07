@@ -98,6 +98,7 @@ for subdir in "${owned_dirs[@]}"; do
   mkdir -p "$path"
   "$FIND" "$path" -mindepth 1 -depth -delete
 done
+rmdir "$REPORT_DIR/probes"
 
 candidates_file="$REPORT_DIR/candidate-objects.txt"
 signatures_file="$REPORT_DIR/profile-signatures.txt"

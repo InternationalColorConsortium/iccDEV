@@ -19,9 +19,9 @@ ARG LLVM_MSAN_LIBCXX_COMMIT=ca7933e47d3a3451d81e72ac174dcb5aa28b59d1
 ARG LIBXML2_MSAN_COMMIT=96498992efa48d52b0e8b83058bd88dbdaf153c1
 ARG CURL_VERSION=8.18.0-1ubuntu2.8
 ARG BROTLI_VERSION=1.2.0-3ubuntu0.1
-ARG CODEQL_VERSION=2.27.5
-ARG CODEQL_AMD64_SHA256=a5f205466b976ea9b345957fc133eeea9021e71aeffc99243ec7b9e99b1d6ed5
-ARG CODEQL_ARM64_SHA256=6f6d9d761cb558f0506acee422ea8f7e38e83d8c1010ad6e676e3bcd56471cca
+ARG CODEQL_VERSION=2.27.6
+ARG CODEQL_AMD64_SHA256=89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d
+ARG CODEQL_ARM64_SHA256=b582b902bf31528a2dcb35b6dbdad58287cefb0f02f33dcc0ccdfd1b3f80a581
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -92,7 +92,7 @@ RUN for attempt in 1 2 3; do \
     libxml2-16=2.15.2+dfsg-0.1ubuntu0.3 \
     libxml2-dev=2.15.2+dfsg-0.1ubuntu0.3 \
     lcov=2.4-3 \
-    linux-perf=7.0.0-44.44 \
+    linux-perf=7.0.0-48.48 \
     lsb-release=12.1-2build1 \
     llvm-22=1:22.1.2-1ubuntu1 \
     llvm-22-tools=1:22.1.2-1ubuntu1 \
@@ -114,7 +114,7 @@ RUN for attempt in 1 2 3; do \
     tar=1.35+dfsg-4ubuntu0.4 \
     time=1.9-0.4 \
     unzip=6.0-29ubuntu1 \
-    util-linux=2.41.3-3ubuntu2.2 \
+    util-linux=2.41.3-3ubuntu2.4 \
     valgrind=1:3.26.0-0ubuntu1 \
     wx-common=3.2.9+dfsg-1 \
     yamllint=1.37.1-1 \

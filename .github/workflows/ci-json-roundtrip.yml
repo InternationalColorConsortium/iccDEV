@@ -412,4 +412,3 @@ jobs:
           grep -Fxq $'NUMBER_OF_SETS\t2' "$RUNNER_TEMP/inline.it8"
           "$tools_dir/IccApplyProfiles/iccApplyProfiles" -cfg "$configs/connect-threaded-tiff-coverage.json"
           "$tools_dir/IccTiffDump/iccTiffDump" output.tif
-
