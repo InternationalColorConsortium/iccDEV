@@ -71,14 +71,13 @@ Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
 For the CIE 1931 observer and the English (US) profile description in
 `Testing/Display/sRGB_D65_MAT.xml`, use the direct `iccFromXml` and
 `iccDumpProfile` commands in `.github/skills/json-config-regression/SKILL.md`.
+For `mluc` text, see [Localized Unicode text](../Testing/README.md#localized-unicode-text).
 
 Run the tracked IT8 and TIFF configurations directly with `iccApplyNamedCmm -cfg`
 and `iccApplyProfiles -cfg` as shown in [JSON command-line configurations](../Testing/README.md#json-command-line-configurations).
 
 Canonical regression scripts:
 
-- `.github/scripts/iccdev-mluc-setter-regression-tests.sh`
-- `.github/scripts/iccdev-mluc-read-utf16-regression-tests.sh`
 - `.github/scripts/iccdev-namedcolor-apply-regression-tests.sh`
 - `.github/scripts/iccdev-v5-namedcmm-regression-tests.sh`
 - `.github/scripts/iccdev-namedcolor-overprint-regression-tests.sh`

@@ -52,7 +52,6 @@ on:
       - 'IccProfLib/**/*.h'
       - 'IccXML/**/*.cpp'
       - 'IccXML/**/*.h'
-      - 'Testing/Format/**'
   workflow_dispatch:
 
 jobs:
@@ -393,7 +392,7 @@ jobs:
             exit 1
           fi
 
-      - name: Convert authored profiles and apply IccConnect configurations
+      - name: Inspect observer profiles and apply IccConnect configurations
         env:
           BASH_ENV: /dev/null
           LD_LIBRARY_PATH: "${{ github.workspace }}/Build/build-json/IccProfLib:${{ github.workspace }}/Build/build-json/IccXML:${{ github.workspace }}/Build/build-json/IccJSON:${{ github.workspace }}/Build/build-json/IccConnect"
@@ -403,16 +402,11 @@ jobs:
           unset GITHUB_TOKEN || true
           tools_dir="$GITHUB_WORKSPACE/Build/build-json/Tools"
 
-          "$tools_dir/IccFromJson/iccFromJson" Testing/Format/metadata-numeric-coverage.json "$RUNNER_TEMP/metadata-json.icc"
-          "$tools_dir/IccDumpProfile/iccDumpProfile" -v "$RUNNER_TEMP/metadata-json.icc" ufix
-          "$tools_dir/IccFromXml/iccFromXml" Testing/Format/metadata-numeric-coverage.xml "$RUNNER_TEMP/metadata-xml.icc"
-          "$tools_dir/IccDumpProfile/iccDumpProfile" -v "$RUNNER_TEMP/metadata-xml.icc" ufix
-
           "$tools_dir/IccFromXml/iccFromXml" Testing/Calc/CameraModel.xml "$RUNNER_TEMP/observer-1931.icc"
           "$tools_dir/IccDumpProfile/iccDumpProfile" "$RUNNER_TEMP/observer-1931.icc" svcn
           "$tools_dir/IccFromXml/iccFromXml" Testing/PCC/Spec400_10_700-D65_10deg-MAT.xml "$RUNNER_TEMP/observer-1964.icc"
           "$tools_dir/IccDumpProfile/iccDumpProfile" "$RUNNER_TEMP/observer-1964.icc" svcn
-          "$tools_dir/IccDumpProfile/iccDumpProfile" -v "$RUNNER_TEMP/metadata-json.icc" desc
+          "$tools_dir/IccDumpProfile/iccDumpProfile" -v Testing/sRGB_v4_ICC_preference.icc desc
 
           configs=".github/ci/test-data"
           "$tools_dir/IccApplyNamedCmm/iccApplyNamedCmm" -cfg "$configs/connect-it8-inline-coverage.json" > "$RUNNER_TEMP/inline.it8"

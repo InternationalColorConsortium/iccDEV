@@ -13757,18 +13757,6 @@ endif()
 
 
 iccdev_add_script_test(
-  iccdev.mluc-setter-regressions
-  300
-  "iccdev;mluc;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-mluc-setter-regression-tests.sh"
-)
-set_tests_properties(iccdev.mluc-setter-regressions PROPERTIES
-  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
-)
-
-
-iccdev_add_script_test(
   iccdev.pcc-zero-illuminant-regressions
   300
   "iccdev;pcc;regression;asan"

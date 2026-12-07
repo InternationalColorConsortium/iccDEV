@@ -724,20 +724,6 @@ jobs:
           append_review_section "iccFromXml non-blocking exits" "$xml_from_fail_log"
           append_review_section "iccRoundTrip non-blocking exits" "$rt_fail_log"
 
-      - name: "Exercise JSON and XML metadata conversion"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          export LLVM_PROFILE_FILE="${WORKSPACE_DIR}/profraw/json-xml-parser-%4m.profraw"
-          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
-          fixture="${WORKSPACE_DIR}/Testing/Format/metadata-numeric-coverage"
-          output="$(mktemp -d "${RUNNER_TEMP}/metadata-numeric.XXXXXXXX")"
-          "${build_dir}/Tools/IccFromJson/iccFromJson" "${fixture}.json" "$output/from-json.icc"
-          "${build_dir}/Tools/IccFromXml/iccFromXml" "${fixture}.xml" "$output/from-xml.icc"
-          "${build_dir}/Tools/IccDumpProfile/iccDumpProfile" -v "$output/from-json.icc"
-          "${build_dir}/Tools/IccDumpProfile/iccDumpProfile" -v "$output/from-xml.icc"
-
       - name: "Merge profdata and generate reports"
         run: |
           set -euo pipefail

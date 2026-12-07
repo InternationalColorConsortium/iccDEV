@@ -107,9 +107,8 @@ outside `CalcTest` fail the script.
 
 ## Authored XML and JSON Fixtures
 
-The JSON round-trip and code-coverage workflows use the
-`metadata-numeric-coverage` pair. To inspect the unsigned 16.16 values
-32768 and 65535.5 in its `ufix` tag, run these commands from the repository
+To inspect the unsigned 16.16 values 32768 and 65535.5 in the
+`metadata-numeric-coverage` fixtures, run these commands from the repository
 root with the iccDEV tools on `PATH`.
 
 ```sh
@@ -167,12 +166,22 @@ iccFromXml Testing/PCC/Spec400_10_700-D65_10deg-MAT.xml Build/observer-1964.icc
 iccDumpProfile Build/observer-1964.icc svcn
 ```
 
-To inspect an English (US) `mluc` record, validate the metadata fixture and
-dump its `desc` tag. The source specifies language `en` and country `US`.
+## Localized Unicode text
+
+Build the sRGB profile and read its `desc` tag. The tag table should show
+52 bytes for `desc`, and the English (US) text should read `sRGB D65 MAT`.
 
 ```sh
-iccFromJson Testing/Format/metadata-numeric-coverage.json Build/metadata-json.icc
-iccDumpProfile -v Build/metadata-json.icc desc
+iccFromXml Testing/Display/sRGB_D65_MAT.xml Build/srgb-mluc.icc
+iccDumpProfile Build/srgb-mluc.icc desc
+```
+
+For a non-ASCII example, the projector description contains `1024×768`.
+Read the binary profile back into XML to inspect that text.
+
+```sh
+iccFromXml Testing/Calc/RGBWProjector.xml Build/projector-mluc.icc
+iccToXml Build/projector-mluc.icc Build/projector-mluc.xml
 ```
 
 ## Specialized Profile Lanes
