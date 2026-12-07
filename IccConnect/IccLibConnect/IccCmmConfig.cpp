@@ -433,6 +433,7 @@ void CIccCfgImageApply::reset()
   m_dstImgFile.clear();
   m_srcIfd = 0;
   m_srcIfdSpecified = false;
+  m_srcBase = false;
   m_dstEncoding = icEncode8Bit;
   m_dstCompression = icDstBoolTrue;
   m_dstPlanar = icDstBoolFalse;
@@ -537,6 +538,11 @@ bool CIccCfgImageApply::fromJson(json j, bool bReset)
 
   jsonToValue(j["srcImageFile"], m_srcImgFile);
   jsonToValue(j["dstImageFile"], m_dstImgFile);
+  if (j.contains("srcBase")) {
+    if (!j["srcBase"].is_boolean())
+      return false;
+    m_srcBase = j["srcBase"].get<bool>();
+  }
   if (j.contains("srcIfd")) {
     const json &value = j["srcIfd"];
     if (!value.is_number())
@@ -599,6 +605,8 @@ void CIccCfgImageApply::toJson(json& j) const
     j["dstImageFile"] = m_dstImgFile;
   if (m_srcIfdSpecified || m_srcIfd)
     j["srcIfd"] = m_srcIfd;
+  if (m_srcBase)
+    j["srcBase"] = true;
 
   if (m_dstEncoding != icEncode8Bit)
     j["dstEncoding"] = icGetJsonFileEncoding(m_dstEncoding);

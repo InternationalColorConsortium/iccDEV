@@ -348,6 +348,11 @@
           "default": 0,
           "description": "Zero-based main-chain TIFF IFD to transform; other IFDs and SubIFDs are not copied"
         },
+        "srcBase": {
+          "type": "boolean",
+          "default": false,
+          "description": "Select the grayscale base of an unprofiled TIFF with unspecified trailing samples when applying a Gray source profile"
+        },
         "dstImageFile": {
           "type": "string",
           "description": "Path for the destination image file"

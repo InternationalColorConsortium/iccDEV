@@ -437,6 +437,10 @@ static bool readValidateProfile(const char *profilePath,
     return false;
 
   dataSpace = (icColorSpaceSignature)profileForSamples->m_Header.colorSpace;
+  icColorSpaceSignature parent = profileForSamples->GetParentColorSpace();
+  unsigned int parentSamples = icGetSpaceSamples(parent);
+  if (parentSamples && parentSamples <= nSamples)
+    dataSpace = parent;
   return true;
 }
 
@@ -1109,12 +1113,7 @@ int main(int argc, char* argv[]) {
 #endif
 
   CTiffImg outfile;
-  unsigned int photo = PHOTO_MINISBLACK;
-  unsigned int nExtraSamples = nSamples > 1 ? (unsigned int)nSamples - 1 : 0;
-  if (dataSpace == icSigRgbData || dataSpace == icSigCmykData) {
-    photo = dataSpace == icSigRgbData ? PHOTO_RGB : PHOTO_SEPARATED;
-    nExtraSamples = 0;
-  }
+  unsigned int photo = icTiffOutputPhoto(dataSpace);
 
   // xRes/yRes above are copied straight from the input, so the input's unit has to be
   // carried across with them.  Leaving it to default meant a centimetre-based source
@@ -1145,7 +1144,7 @@ int main(int argc, char* argv[]) {
     return -1;
   }
   if (!outfile.Create(stagedOutput.string().c_str(), f->GetWidth(), f->GetHeight(), f->GetBitsPerSample(), photo,
-                     (unsigned int)nSamples, nExtraSamples, xRes, yRes, bCompress, bSep,
+                     (unsigned int)nSamples, 0, xRes, yRes, bCompress, bSep,
                      f->GetResolutionUnit(), tileWidth, tileHeight, bigTiff)) {
     fprintf(stderr, "Unable to create %s\n", icSanitizeConsoleText(argv[1]).c_str());
     discardStagedOutput(outfile, stagedOutput, stageDirectory);

@@ -166,19 +166,18 @@ with a compatible spectral-to-display profile chain.
 - `BitsPerSample` must be byte-aligned. Uncompressed output supports any
   byte-aligned sample size accepted by the TIFF helper. LZW compression is
   limited to 8-, 16-, or 32-bit samples.
-- A matching RGB profile writes three RGB samples. A matching CMYK profile
-  writes four separated samples with the TIFF default CMYK ink set. In these
-  cases, the numbered input bands must already be R, G, B or C, M, Y, K in
-  that order; the tool does not convert spectral measurements to device colour.
+- A matching RGB profile writes three RGB samples, a Lab profile writes
+  three ICCLab samples, and a CMYK profile writes four separated samples with
+  the TIFF default CMYK ink set. Supply the bands in the profile's channel
+  order. The tool packs them without a colour conversion.
   For CMYK, larger output sample values mean more ink coverage. Integer
-  MinIsWhite inputs are inverted before packing. Other
-  band stacks use explicit `ExtraSamples` metadata for every sample beyond the
-  first. Each is `EXTRASAMPLE_UNSPECIFIED` (TIFF value 0), identifying it as
-  auxiliary spectral data rather than associated or unassociated alpha. Very
-  high channel-count spectral TIFFs can be valid but may exceed limits in
-  display tools such as ImageMagick. Some editors, including Photoshop, expose
-  unspecified extras as channels labelled `Alpha 1`, `Alpha 2`, and so on;
-  those labels do not make the samples transparency data.
+  MinIsWhite inputs are inverted before packing.
+- A spectral band stack uses MinIsBlack with one unspecified `ExtraSamples`
+  entry (tag 338, value 0) per band after the first. For example, six bands
+  have five entries. A one-band image omits tag 338. The value 0 describes
+  neither a wavelength nor transparency. Some editors display unspecified
+  extras as `Alpha 1`, `Alpha 2`, and so on. High channel counts may exceed
+  a viewer's limits. [TIFF 6.0, pp. 31–32](https://printtechnologies.org/standards/files/tiff-v6.pdf#page=31)
 - Embeddable profiles must match the output's data colour-space sample count.
 - TIFF can carry ICC.2 profiles, but applications that do not implement ICC.2
   may not read or apply them. Check target-application support before relying
