@@ -1127,6 +1127,20 @@ int main(int argc, const char** argv)
                       cfgSearch.m_pccWeights))
     return -1;
 
+  // #3124: the band-row override was parsed after DstImg.Create(), so an invalid
+  // value such as 0 truncated an existing destination TIFF and OutputCleanup then
+  // removed it, all for a setting the run never used.  It is configuration, like the
+  // checks above, so refuse it while the destination is still untouched.  Only the
+  // row-batch path reads it (single-pixel apply ignores the variable).
+  unsigned long requestedBandRows = 0;
+  if (bUseRowApply) {
+    const char* bandRowsEnv = getenv("ICC_APPLY_PROFILES_BAND_ROWS");
+    if (bandRowsEnv && *bandRowsEnv && !ParseBandRows(bandRowsEnv, requestedBandRows)) {
+      fprintf(stderr, "Invalid ICC_APPLY_PROFILES_BAND_ROWS: expected 1..64\n");
+      return EXIT_FAILURE;
+    }
+  }
+
   // Check the bytes selected for the TIFF tag before Create() opens the destination.
   std::unique_ptr<icUInt8Number[]> fileProfile;
   unsigned int profileLength = 0;
@@ -1248,17 +1262,10 @@ int main(int argc, const char** argv)
       nBatchRows = 1;
     if (nBatchRows > 64)
       nBatchRows = 64;
-    const char* bandRowsEnv = getenv("ICC_APPLY_PROFILES_BAND_ROWS");
-    if (bandRowsEnv && *bandRowsEnv) {
-      unsigned long requestedRows = 0;
-      if (!ParseBandRows(bandRowsEnv, requestedRows)) {
-        fprintf(stderr, "Invalid ICC_APPLY_PROFILES_BAND_ROWS: expected 1..64\n");
-        free(pSBuf);
-        free(pDBuf);
-        return EXIT_FAILURE;
-      }
-      if (nBatchRows > requestedRows)
-        nBatchRows = requestedRows;
+    if (requestedBandRows) {
+      // Validated before the destination was created (#3124).
+      if (nBatchRows > requestedBandRows)
+        nBatchRows = requestedBandRows;
     }
     else if (cfgConnect.m_bUseSearch && nBatchRows > 16) {
       // Search is expensive per pixel. Commit TIFF rows and emit progress
