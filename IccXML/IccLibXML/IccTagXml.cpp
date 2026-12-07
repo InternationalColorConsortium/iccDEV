@@ -6216,8 +6216,31 @@ bool CIccTagXmlStruct::ParseTag(xmlNode *pNode, std::string &parseStr)
 }
 
 
+// A struct member or array element may itself be a struct or array, so
+// CIccTagXmlStruct::ParseXml and CIccTagXmlArray::ParseXml recurse into each
+// other once per level. libxml2's own nesting limit keeps that off the stack,
+// but it still admits more levels than the binary reader, which refuses more
+// than 30 (CIccTagArray::Read and CIccTagStruct::Read in IccTagComposite.cpp),
+// so a deeper document saved a tag that could not be read back (#3086).
+namespace {
+  static thread_local int s_xmlCompositeDepth = 0;
+  static const int kMaxXmlCompositeDepth = 30;
+
+  struct XmlCompositeDepthGuard {
+    XmlCompositeDepthGuard()  { ++s_xmlCompositeDepth; }
+    ~XmlCompositeDepthGuard() { --s_xmlCompositeDepth; }
+    bool TooDeep() const { return s_xmlCompositeDepth > kMaxXmlCompositeDepth; }
+  };
+}
+
 bool CIccTagXmlStruct::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
+  XmlCompositeDepthGuard depthGuard;
+  if (depthGuard.TooDeep()) {
+    parseStr += "Struct and array tags nest more than 30 levels deep\n";
+    return false;
+  }
+
   // parse each tag
   xmlNode *tagNode, *firstNode=pNode;
 
@@ -6370,6 +6393,12 @@ bool CIccTagXmlArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
 
 bool CIccTagXmlArray::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
+  XmlCompositeDepthGuard depthGuard;
+  if (depthGuard.TooDeep()) {
+    parseStr += "Struct and array tags nest more than 30 levels deep\n";
+    return false;
+  }
+
   // parse each tag
   xmlNode *tagNode, *indexNode, *firstNode = pNode;;
   xmlAttr *attr;

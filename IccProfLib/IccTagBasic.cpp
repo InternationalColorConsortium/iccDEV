@@ -6435,6 +6435,14 @@ bool CIccTagFixedNum<T, Tsig>::ValuePos(icFloatNumber &DstPos, icFloatNumber val
     return true;
   }
 
+  // A value equal to the first entry is at position 0. The search below finds
+  // it only by interpolating towards the next entry, so a one-entry array
+  // refused its own value (#3108) and a repeated first entry divided 0 by 0.
+  if (val==lv) {
+    DstPos = 0.0f;
+    return true;
+  }
+
   // CWE-400/CWE-834: m_nSize is bounded by the tag byte size in Read() and m_Num is
   // allocated to match; assert an explicit ceiling so a corrupted count can't drive
   // an unbounded search of the value array below.
@@ -6944,7 +6952,12 @@ bool CIccTagNum<T, Tsig>::Interpolate(icFloatNumber *DstVector, icFloatNumber po
 
   T *lo, *hi;
 
-  if (!zeroVals) {
+  // With zeroVals the zero entry is position 0 and is not stored in m_Num, so
+  // stored entry k sits at position k+1, as in CIccTagFixedNum and
+  // CIccTagFloatNum. This test was inverted (#3106): with zeroVals it read one
+  // entry past the end of m_Num (#3085), and without it it scaled the first
+  // interval from zero instead of from the first entry.
+  if (zeroVals) {
     if (!iPos) {
       lo = NULL;
       hi = m_Num;
@@ -7045,6 +7058,14 @@ bool CIccTagNum<T, Tsig>::ValuePos(icFloatNumber &DstPos, icFloatNumber val, boo
 
   if (val<lv) {
     DstPos = val/lv - 1.0f;
+    return true;
+  }
+
+  // A value equal to the first entry is at position 0. The search below finds
+  // it only by interpolating towards the next entry, so a one-entry array
+  // refused its own value (#3108) and a repeated first entry divided 0 by 0.
+  if (val==lv) {
+    DstPos = 0.0f;
     return true;
   }
 
@@ -7624,6 +7645,14 @@ bool CIccTagFloatNum<T, Tsig>::ValuePos(icFloatNumber &DstPos, icFloatNumber val
 
   if (val<lv) {
     DstPos = val/lv - 1.0f;
+    return true;
+  }
+
+  // A value equal to the first entry is at position 0. The search below finds
+  // it only by interpolating towards the next entry, so a one-entry array
+  // refused its own value (#3108) and a repeated first entry divided 0 by 0.
+  if (val==lv) {
+    DstPos = 0.0f;
     return true;
   }
 

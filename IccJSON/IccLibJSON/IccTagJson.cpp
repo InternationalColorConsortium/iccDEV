@@ -3192,6 +3192,23 @@ bool CIccTagJsonDict::ParseJson(const IccJson &j, std::string &parseStr)
 // CIccTagJsonStruct
 // ===========================================================================
 
+// A struct member or array element may itself be a struct or array, so the
+// two ParseJson() methods below recurse into each other once per level, and
+// nothing bounded the depth (#3086: 3000 levels exhausted the stack). The
+// binary reader refuses more than 30 levels (CIccTagArray::Read and
+// CIccTagStruct::Read in IccTagComposite.cpp), so a deeper document could not
+// have been read back from the profile it produced either.
+namespace {
+  static thread_local int s_jsonCompositeDepth = 0;
+  static const int kMaxJsonCompositeDepth = 30;
+
+  struct JsonCompositeDepthGuard {
+    JsonCompositeDepthGuard()  { ++s_jsonCompositeDepth; }
+    ~JsonCompositeDepthGuard() { --s_jsonCompositeDepth; }
+    bool TooDeep() const { return s_jsonCompositeDepth > kMaxJsonCompositeDepth; }
+  };
+}
+
 bool CIccTagJsonStruct::ToJson(IccJson &j)
 {
   const size_t bufSize = 256;
@@ -3384,6 +3401,12 @@ bool CIccTagJsonStruct::ParseTag(const IccJson &elemEntry, std::string &parseStr
 
 bool CIccTagJsonStruct::ParseJson(const IccJson &j, std::string &parseStr)
 {
+  JsonCompositeDepthGuard depthGuard;
+  if (depthGuard.TooDeep()) {
+    parseStr += "Struct and array tags nest more than 30 levels deep\n";
+    return false;
+  }
+
   // Resolve struct type
   std::string structTypeName;
   jGetString(j, "structureType", structTypeName);
@@ -3475,6 +3498,12 @@ bool CIccTagJsonArray::ToJson(IccJson &j)
 
 bool CIccTagJsonArray::ParseJson(const IccJson &j, std::string &parseStr)
 {
+  JsonCompositeDepthGuard depthGuard;
+  if (depthGuard.TooDeep()) {
+    parseStr += "Struct and array tags nest more than 30 levels deep\n";
+    return false;
+  }
+
   // Resolve array type
   std::string arrayTypeName;
   jGetString(j, "arrayType", arrayTypeName);
