@@ -15,13 +15,17 @@ chain. SubIFDs are a separate graph and are not selected by `--ifd`.
 | Tool | Input choice | Pixel processing | Output |
 |---|---|---|---|
 | \ref profiles_lane "iccApplyProfiles" | Main IFD 0 by default; `--ifd N` overrides JSON `imageFiles.srcIfd` | Decode selected image, apply forward or inverse-search profile chain | One transformed TIFF IFD |
-| \ref specsep_lane "iccSpecSepToTiff" | Same `--ifd N` main-chain index in every numbered grayscale input | Decode selected input bands and combine channels | One spectral TIFF IFD |
+| \ref specsep_lane "iccSpecSepToTiff" | Same `--ifd N` main-chain index in every numbered grayscale input | Decode selected input bands and combine channels | One multi-sample TIFF IFD: RGB or Separated with a matching RGB/CMYK profile; otherwise MinIsBlack with unspecified extras beyond the first sample |
 | \ref tiffdump_lane "iccTiffDump" | `--ifd N` for one IFD, or `--list-directories` for main-chain inventory | Metadata only; no pixel decode | Human/JSON inspection, optional embedded ICC extraction |
 
 Both transforms warn when additional main IFDs or selected-directory SubIFD
 references are present. They do not copy those directories. TiffDump lists
 SubIFD offsets without following them; its successful inspection does not
 validate the image pixels.
+
+SpecSep's RGB and CMYK outputs require numbered input bands that already hold
+R/G/B or C/M/Y/K device values in order. It does not convert spectral samples
+to those device colour spaces; ApplyProfiles performs profile-based transforms.
 
 \section tiff_pipeline_bounds Decode and inventory bounds
 

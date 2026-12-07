@@ -84,6 +84,37 @@ small in image viewers. For manual display review, use the larger
 `.github/ci/test-data/specsep-harvest/gray300/spec_` sequence or create larger
 single-channel TIFF inputs.
 
+### Optional PNG preview sidecars
+
+Keep the iccDEV CLI workflow explicit: the `iccSpecSepToTiff` example above
+creates `out.tif`, and `iccTiffDump out.tif` inspects its TIFF/ICC metadata.
+The preview helper below is only a display aid after the TIFF is complete.
+
+For a high-channel TIFF that an image viewer cannot display, the standalone
+Python helper can write an illustrative RGB PNG, a grayscale PNG for every
+sample, and a JSON receipt. From the repository root, this example uses the
+checked-in 81-sample cow TIFF; the same command accepts an 81-sample
+`iccSpecSepToTiff` output:
+
+```sh
+python3 .github/scripts/spectral-tiff-preview.py \
+  Testing/hybrid/Data/smCows380_5_780.tif cow-preview.png \
+  --rgb-bands 54,34,14 --start-nm 380 --step-nm 5 --gamma 0.55 \
+  --bands-dir cow-bands --metadata-json cow-preview.json
+```
+
+The optional helper needs Python `numpy`, `tifffile`, `Pillow`, and `imagecodecs`
+for LZW input. The three zero-based RGB indexes are required; this example maps
+samples 54/34/14 to the display's R/G/B slots. `--start-nm` and `--step-nm`
+must be supplied together and label the receipt from caller knowledge; the
+helper does not infer wavelengths from filenames, TIFF tags, or an ICC profile.
+It scales unsigned samples linearly over their full dtype range (floats use
+`[0,1]`, clipped), then applies the stated display gamma to every preview.
+The source TIFF and its ICC profile are not modified or copied into the PNGs.
+The RGB projection is false colour, not an ICC colour transform. For a
+profile-managed rendering, use [iccApplyProfiles](../IccApplyProfiles/Readme.md)
+with a compatible spectral-to-display profile chain.
+
 ## Input and Output Notes
 
 - Stripped and tiled single-channel inputs may be combined. Tiled input/output
@@ -153,13 +184,24 @@ single-channel TIFF inputs.
   may not read or apply them. Check target-application support before relying
   on embedded ICC.2 spectral metadata.
 - An existing output destination must be a regular non-symlink file. Directories,
-  devices, POSIX symlinks, and Windows reparse points are rejected before
+  devices, POSIX symlinks, and Windows name-surrogate reparse points are rejected before
   anything is written; a hard link is accepted, being another name for a regular
-  file. If profile embedding, reading, or writing fails after the output was
-  created, the incomplete output is removed, and a failed create removes the stub
-  only when the destination did not already exist *and* this run had actually
-  opened it -- a refused destination, including a dangling symlink, is left
-  exactly as it was found.
+  file. The tool writes the TIFF in a unique sibling directory, then replaces
+  the requested path only after a successful close. A failed create, profile
+  embedding, read, write, or close removes only the staged file and leaves an
+  existing destination unchanged. A successful replacement of a hard-link
+  destination changes that name only; other links to the old file keep their
+  original bytes. An output naming an input or profile by file identity is
+  refused before staging, and the requested destination is checked again before
+  replacement. Abrupt process termination can leave a hidden
+  `.iccdev-specsep-*` staging directory; inspect it only after the conversion
+  process has stopped. The requested output is not replaced until commit.
+  Staging needs write permission in the output's containing directory. An
+  otherwise writable existing TIFF there cannot be replaced when that directory
+  is nonwritable; the existing TIFF is left unchanged.
+  A successful POSIX replacement copies the destination's owner, group, and
+  other read/write/execute bits and clears special mode bits. The new file
+  can have different ownership, access control lists, or extended attributes.
 - A successful conversion reports the accepted profile, if any, followed by the
   output path, dimensions, bit depth, sample count, planar configuration,
   compression, and embedded-profile state. Nothing is written to standard output
