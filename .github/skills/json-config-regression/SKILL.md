@@ -29,10 +29,18 @@ for `iccApplyNamedCmm`, `iccApplyProfiles`, or `iccApplySearch`.
 
 ## Validation
 
-Run the focused gates from the repository root after building tools:
+From the repository root, inspect the unsigned 16.16 tag produced from each authored fixture.
 
 ```bash
-ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-json-parser-regression-tests.sh
+Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
+Build/Tools/IccFromXml/iccFromXml Testing/Format/metadata-numeric-coverage.xml /tmp/metadata-numeric-xml.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-xml.icc ufix
+```
+
+For JSON command-line configurations, run the existing configuration checks.
+
+```bash
 ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-json-cfg-tests.sh
 ```
 

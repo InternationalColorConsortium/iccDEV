@@ -107,9 +107,10 @@ outside `CalcTest` fail the script.
 
 ## Authored XML and JSON Fixtures
 
-From the repository root with the iccDEV tools on `PATH`, convert either
-`metadata-numeric-coverage` fixture and inspect its `ufix` tag. Both inputs
-contain the unsigned 16.16 values 32768 and 65535.5.
+The JSON round-trip and code-coverage workflows use the
+`metadata-numeric-coverage` pair. To inspect the unsigned 16.16 values
+32768 and 65535.5 in its `ufix` tag, run these commands from the repository
+root with the iccDEV tools on `PATH`.
 
 ```sh
 iccFromXml Testing/Format/metadata-numeric-coverage.xml Build/metadata-xml.icc

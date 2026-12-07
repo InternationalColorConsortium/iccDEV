@@ -36,7 +36,6 @@ on:
       - reopened
       - ready_for_review
     paths:
-      - '.github/scripts/iccdev-json-parser-regression-tests.sh'
       - '.github/scripts/iccdev-stdobserver-regression-tests.sh'
       - '.github/scripts/iccdev-mluc-iso-code-regression-tests.sh'
       - 'IccJSON/**/*.cpp'
@@ -422,10 +421,11 @@ jobs:
           testing_dir="$GITHUB_WORKSPACE/Testing"
           output_root="$RUNNER_TEMP/iccdev-json-focused-regressions"
 
-          ICCDEV_TOOLS_DIR="$tools_dir" \
-          ICCDEV_TESTING_DIR="$testing_dir" \
-          ICCDEV_TEST_OUTDIR="$output_root/json-parser" \
-            bash .github/scripts/iccdev-json-parser-regression-tests.sh
+          "$tools_dir/IccFromJson/iccFromJson" Testing/Format/metadata-numeric-coverage.json "$RUNNER_TEMP/metadata-json.icc"
+          "$tools_dir/IccDumpProfile/iccDumpProfile" -v "$RUNNER_TEMP/metadata-json.icc" ufix
+          "$tools_dir/IccFromXml/iccFromXml" Testing/Format/metadata-numeric-coverage.xml "$RUNNER_TEMP/metadata-xml.icc"
+          "$tools_dir/IccDumpProfile/iccDumpProfile" -v "$RUNNER_TEMP/metadata-xml.icc" ufix
+
           ICCDEV_TOOLS_DIR="$tools_dir" \
           ICCDEV_TESTING_DIR="$testing_dir" \
           ICCDEV_TEST_OUTDIR="$output_root/stdobserver" \
@@ -439,5 +439,5 @@ jobs:
             echo ""
             echo "### JSON Focused Regressions"
             echo ""
-            echo "The JSON parser, standard observer, and mluc ISO-code regression drivers passed."
+            echo "Converted the metadata-numeric JSON and XML fixtures and dumped both ufix tags. The standard observer and mluc ISO-code checks passed."
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized

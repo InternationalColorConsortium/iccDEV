@@ -100,9 +100,15 @@ unless a maintainer explicitly requests that change.
 PoC profiles for automated regression testing live in `.github/ci/regression/`.
 Use `.github/ci/regression/README.md` as the canonical catalog and naming guide.
 
+Exercise the JSON profile reader with the tracked metadata fixture.
+
+```bash
+Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
+```
+
 Script-based gates live in `.github/scripts/`, including:
 
-- `iccdev-json-parser-regression-tests.sh`
 - `iccdev-json-cfg-tests.sh`
 - `iccdev-stdobserver-regression-tests.sh`
 - `iccdev-mluc-setter-regression-tests.sh`

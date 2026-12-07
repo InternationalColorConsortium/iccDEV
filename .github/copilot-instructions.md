@@ -61,9 +61,15 @@ JSON/config parser fixes must fail closed: reject short arrays, non-numeric
 required values, failed nested `ParseJson()`, bad struct members, malformed
 fixed-size arrays, and stale reset/fromJson state.
 
+Import the authored JSON profile from the repository root and inspect its unsigned 16.16 tag.
+
+```bash
+Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
+```
+
 Canonical regression scripts:
 
-- `.github/scripts/iccdev-json-parser-regression-tests.sh`
 - `.github/scripts/iccdev-json-cfg-tests.sh`
 - `.github/scripts/iccdev-stdobserver-regression-tests.sh`
 - `.github/scripts/iccdev-mluc-setter-regression-tests.sh`
