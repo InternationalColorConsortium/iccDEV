@@ -62,13 +62,14 @@ cmake --build out/linux-clang -j"$(nproc)"
 
 ## Maintainer static analysis
 
-The reusable `ci-pr-lint` workflow uses cppcheck and clang-tidy to report
-non-blocking diagnostics for `IccProfLib`, `IccXML`, `IccJSON`, `IccConnect`,
-and `Tools`. It creates separate component reports plus a combined report.
+The reusable `ci-pr-lint` workflow uses cppcheck for broad diagnostics and
+clang-tidy for stable core, memory-safety, and lifetime diagnostics across
+`IccProfLib`, `IccXML`, `IccJSON`, `IccConnect`, and `Tools`. It creates
+separate component reports plus a combined report.
 Install the additional local tooling on Ubuntu:
 
 ```bash
-sudo apt install -y clang-tidy clang-tools cppcheck
+sudo apt install -y clang-tidy-22 cppcheck
 ```
 
 Run the same full-source lint configuration from the repository root:
@@ -94,17 +95,25 @@ find IccProfLib IccXML IccJSON IccConnect Tools -type f \
   \( -name '*.cpp' -o -name '*.cxx' -o -name '*.cc' -o -name '*.c' \
      -o -name '*.h' -o -name '*.hpp' -o -name '*.hh' \) \
   -print0 | sort -z > "$LINT_REPORTS/changed_files.txt"
+compiler_macros="$(clang++ -dM -E -x c++ /dev/null)"
+cppcheck_compiler_defs=()
+for macro in __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__ __ORDER_BIG_ENDIAN__; do
+  value="$(awk -v name="$macro" '$2 == name { print $3 }' <<< "$compiler_macros")"
+  test -n "$value"
+  cppcheck_compiler_defs+=("-D${macro}=${value}")
+done
 for component in IccProfLib IccXML IccJSON IccConnect Tools; do
   grep -z -E "^${component}/" "$LINT_REPORTS/changed_files.txt" \
-    | xargs -r -0 run-clang-tidy -j "$(nproc)" -p "$LINT_BUILD" \
-      -checks='modernize-*,readability-*,-readability-identifier-length,-readability-implicit-bool-conversion,-readability-braces-around-statements,-readability-uppercase-literal-suffix,cppcoreguidelines-*,clang-analyzer-core.*,clang-analyzer-security.*,clang-analyzer-alpha.core.*,clang-analyzer-alpha.security.*' \
+    | xargs -r -0 run-clang-tidy-22 -j "$(nproc)" -p "$LINT_BUILD" \
+      -checks='-*,clang-analyzer-core.*,clang-analyzer-security.ArrayBound,clang-analyzer-cplusplus.NewDelete*,clang-analyzer-unix.Malloc' \
       > "$LINT_REPORTS/clang_tidy_${component}.txt" 2>&1 || true
   cppcheck --language=c++ --std=c++17 \
     --enable=warning,performance,portability,style \
     --suppress=missingIncludeSystem --suppress=unusedStructMember \
     --suppress=unknownMacro:Tools/wxWidget/wxProfileDump/wxProfileDump.cpp \
     -DICCPROFLIBVER='"cppcheck"' -DICFLOATSFX='"f"' \
-    -DPNG_LIBPNG_VER_STRING='"cppcheck"' -j "$(nproc)" \
+    -DPNG_LIBPNG_VER_STRING='"cppcheck"' \
+    "${cppcheck_compiler_defs[@]}" -j "$(nproc)" \
     --project="$LINT_BUILD/compile_commands.json" \
     --file-filter="*/${component}/*" \
     2> "$LINT_REPORTS/cppcheck_${component}.txt" || true

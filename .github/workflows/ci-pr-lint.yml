@@ -167,7 +167,7 @@ jobs:
 
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            build-essential cmake gcc g++ clang clang-tools clang-tidy \
+            build-essential cmake gcc g++ clang clang-tools clang-tidy-22 \
             cppcheck pkg-config jq \
             libpng-dev libxml2-dev libtiff-dev libjpeg-dev zlib1g-dev \
             nlohmann-json3-dev libwxgtk3.2-dev wx-common llvm
@@ -179,7 +179,7 @@ jobs:
             echo "| Tool | Version |"
             echo "|------|---------|"
             printf '| cppcheck | %s |\n' "$(sanitize_line "$(cppcheck --version 2>&1)")"
-            printf '| clang-tidy | %s |\n' "$(sanitize_line "$(clang-tidy --version 2>&1 | sed -n '1p')")"
+            printf '| clang-tidy | %s |\n' "$(sanitize_line "$(clang-tidy-22 --version 2>&1 | sed -n '1p')")"
             printf '| cmake | %s |\n' "$(sanitize_line "$(cmake --version | sed -n '1p')")"
             printf '| runner | %s |\n' "$(sanitize_line "${RUNNER_OS:-unknown}")"
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
@@ -279,6 +279,18 @@ jobs:
           source trusted/.github/scripts/sanitize-sed.sh
 
           mkdir -p lint_reports
+          compiler_macros="$(clang++ -dM -E -x c++ /dev/null)"
+          cppcheck_compiler_defs=()
+          for macro in __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__ __ORDER_BIG_ENDIAN__; do
+            value="$(awk -v name="$macro" '$2 == name { print $3 }' <<< "$compiler_macros")"
+            if [ -z "$value" ]; then
+              printf 'clang++ did not define required macro %s\n' \
+                "$(sanitize_line "$macro")" >&2
+              exit 1
+            fi
+            cppcheck_compiler_defs+=("-D${macro}=${value}")
+          done
+
           components=(IccProfLib IccXML IccJSON IccConnect Tools)
           for component in "${components[@]}"; do
             report="lint_reports/cppcheck_${component}.txt"
@@ -298,6 +310,7 @@ jobs:
               -DICCPROFLIBVER='"cppcheck"' \
               -DICFLOATSFX='"f"' \
               -DPNG_LIBPNG_VER_STRING='"cppcheck"' \
+              "${cppcheck_compiler_defs[@]}" \
               -j "$(nproc)" \
               --project="$BUILD_DIR/compile_commands.json" \
               --file-filter="*/${component}/*" \
@@ -323,19 +336,13 @@ jobs:
           source trusted/.github/scripts/sanitize-sed.sh
 
           mkdir -p lint_reports
-          tidy_checks='modernize-*,readability-*,cppcoreguidelines-*'
-          tidy_checks+=',clang-analyzer-core.*,clang-analyzer-security.*'
-          tidy_checks+=',clang-analyzer-alpha.core.*,clang-analyzer-alpha.security.*'
-          # The established ICC API and file-format terminology includes many
-          # intentional short identifiers (for example, 16-bit/32-bit fields),
-          # pointer/character truth tests, upper-case literal suffixes, and
-          # single-statement control flow.  These legacy-wide style baselines
-          # obscure actionable diagnostics; retain the other readability,
-          # guideline, and analyzer checks.
-          tidy_checks+=',-readability-identifier-length'
-          tidy_checks+=',-readability-implicit-bool-conversion'
-          tidy_checks+=',-readability-braces-around-statements'
-          tidy_checks+=',-readability-uppercase-literal-suffix'
+          # Keep this report aligned with the blocking high-signal audit below.
+          # Cppcheck retains the broad style/performance pass; clang-tidy owns
+          # stable memory-safety, lifetime, and core correctness diagnostics.
+          tidy_checks='-*'
+          tidy_checks+=',clang-analyzer-core.*,clang-analyzer-security.ArrayBound'
+          tidy_checks+=',clang-analyzer-cplusplus.NewDelete*'
+          tidy_checks+=',clang-analyzer-unix.Malloc'
 
           components=(IccProfLib IccXML IccJSON IccConnect Tools)
           for component in "${components[@]}"; do
@@ -349,7 +356,7 @@ jobs:
             fi
             tr '\0' '\n' < "$component_files" > "lint_reports/${component}.files"
 
-            xargs -r -0 run-clang-tidy \
+            xargs -r -0 run-clang-tidy-22 \
               -j "$(nproc)" \
               -p "$BUILD_DIR" \
               -checks="$tidy_checks" \
