@@ -441,10 +441,9 @@ void testTechnologySignatures()
 // m_deviceModel and m_attributes have to be set or the copy reads indeterminate values,
 // which a sanitizer lane would flag even though Validate() never inspects them.
 //
-// Both description tags are required for a different reason: Validate() dereferences
-// m_deviceMfgDesc.GetTag() and m_deviceModelDesc.GetTag() unconditionally
-// (IccTagBasic.cpp:10995-10996), so a struct without them segfaults before reaching the
-// technology switch. SetType() returns false and leaves the pointer null if the tag
+// Both description tags are set for a different reason: Validate() reports a missing
+// one as a critical error (#3128; before that it dereferenced the null pointer), which
+// would be an unrelated finding in this test. SetType() returns false and leaves the pointer null if the tag
 // factory fails, so its result is checked -- otherwise a factory regression would crash
 // this test instead of failing an assertion in it.
 void addSeqEntry(CIccTagProfileSeqDesc &seq, icTechnologySignature tech)
@@ -465,11 +464,11 @@ void addSeqEntry(CIccTagProfileSeqDesc &seq, icTechnologySignature tech)
 
 void testValidateTechnologyRows()
 {
-  // Assert on the technology FINDING, not on the aggregate verdict. A hand-built
-  // profileSequenceDesc entry carries empty text tags and so validates as Warning no
-  // matter what the technology switch decides; keying off icValidateOK would couple this
-  // test to unrelated findings and, worse, would still pass if "Unknown Technology" came
-  // back alongside some other warning.
+  // Assert on the technology FINDING, not on the aggregate verdict. Keying off the
+  // verdict would couple this test to unrelated findings (a hand-built entry's empty
+  // text tags drew an "Empty tag!" warning until #3128 accepted them as 10.19
+  // placeholders), and would still pass if "Unknown Technology" came back alongside some
+  // other finding.
   const char *kUnknown = "Unknown Technology";
 
   // Every row whose Validate() verdict #2101 changed: the four ICC.1 v4.3 technologies,

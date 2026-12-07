@@ -5716,12 +5716,16 @@ icValidateStatus CIccTagLut8::Validate(std::string sigPath, std::string &sReport
         nOutput = 1;
       }
 
-      if (m_CurvesB) {
+      // Same selection as CIccTagLut16::Validate (#3128): for an XYZ input space
+      // SetColorSpaces() keeps the stored input tables in m_CurvesM.
+      LPIccCurve *pInputCurves = m_bUseMCurvesAsBCurves ? m_CurvesM : m_CurvesB;
+
+      if (pInputCurves) {
         for (icUInt32Number i=0; i<nInput; i++) {
-          if (m_CurvesB[i]) {
-            rv = icMaxStatus(rv, m_CurvesB[i]->Validate(sigPath+icGetSigPath(GetType()), sReport, pProfile));
-            if (m_CurvesB[i]->GetType()==icSigCurveType) {
-              CIccTagCurve *pTagCurve = (CIccTagCurve*)m_CurvesB[i];
+          if (pInputCurves[i]) {
+            rv = icMaxStatus(rv, pInputCurves[i]->Validate(sigPath+icGetSigPath(GetType()), sReport, pProfile));
+            if (pInputCurves[i]->GetType()==icSigCurveType) {
+              CIccTagCurve *pTagCurve = (CIccTagCurve*)pInputCurves[i];
               if (pTagCurve->GetSize()==1) {
                 sReport += icMsgValidateCriticalError;
                 sReport += sSigPathName;
@@ -5737,6 +5741,13 @@ icValidateStatus CIccTagLut8::Validate(std::string sigPath, std::string &sReport
             rv = icMaxStatus(rv, icValidateCriticalError);
           }
         }
+      }
+      else if (nInput) {
+        // Write() refuses a LUT without input tables; say so here too.
+        sReport += icMsgValidateCriticalError;
+        sReport += sSigPathName;
+        sReport += " - Incorrect number of B-curves.\n";
+        rv = icMaxStatus(rv, icValidateCriticalError);
       }
 
       if (m_Matrix) {
@@ -6201,12 +6212,19 @@ icValidateStatus CIccTagLut16::Validate(std::string sigPath, std::string &sRepor
         nOutput = 1;
       }
 
-      if (m_CurvesB) {
+      // #3128: with an XYZ input space, SetColorSpaces() moves the input tables to
+      // m_CurvesM and leaves zero-entry identity curves in m_CurvesB
+      // (m_bUseMCurvesAsBCurves); Write() reads them back from m_CurvesM.  Checking
+      // m_CurvesB here reported "input tables require 2 to 4096 entries, not 0" for
+      // every BToA/gamut lut16Type on a PCSXYZ profile, whatever was stored.
+      LPIccCurve *pInputCurves = m_bUseMCurvesAsBCurves ? m_CurvesM : m_CurvesB;
+
+      if (pInputCurves) {
         for (icUInt32Number i=0; i<nInput; i++) {
-          if (m_CurvesB[i]) {
-            rv = icMaxStatus(rv, m_CurvesB[i]->Validate(sigPath+icGetSigPath(GetType()), sReport, pProfile));
-            if (m_CurvesB[i]->GetType()==icSigCurveType) {
-              CIccTagCurve *pTagCurve = (CIccTagCurve*)m_CurvesB[i];
+          if (pInputCurves[i]) {
+            rv = icMaxStatus(rv, pInputCurves[i]->Validate(sigPath+icGetSigPath(GetType()), sReport, pProfile));
+            if (pInputCurves[i]->GetType()==icSigCurveType) {
+              CIccTagCurve *pTagCurve = (CIccTagCurve*)pInputCurves[i];
               icUInt32Number nCurveEntries = pTagCurve->GetSize();
               if (nCurveEntries < 2 || nCurveEntries > 4096) {
                 sReport += icMsgValidateCriticalError;
@@ -6225,6 +6243,13 @@ icValidateStatus CIccTagLut16::Validate(std::string sigPath, std::string &sRepor
             rv = icMaxStatus(rv, icValidateCriticalError);
           }
         }
+      }
+      else if (nInput) {
+        // Write() refuses a LUT without input tables; say so here too.
+        sReport += icMsgValidateCriticalError;
+        sReport += sSigPathName;
+        sReport += " - Incorrect number of B-curves.\n";
+        rv = icMaxStatus(rv, icValidateCriticalError);
       }
 
       if (m_Matrix) {
