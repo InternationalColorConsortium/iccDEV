@@ -98,7 +98,7 @@ jobs:
             build-essential cmake libheif-dev libjpeg-dev libpng-dev libtiff-dev \
             libxml2-dev nlohmann-json3-dev pkg-config zlib1g-dev
 
-      - name: Build native import test tools
+      - name: Build native import and TIFF test tools
         if: matrix.python-version == '3.14'
         env:
           BASH_ENV: /dev/null

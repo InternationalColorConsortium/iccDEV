@@ -48,6 +48,7 @@
 #include <ctime>
 #include <string>
 
+#include "IccCmdLineUtil.h"
 #include "IccUtil.h"
 
 #if defined(_WIN32)
