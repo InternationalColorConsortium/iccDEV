@@ -10,8 +10,8 @@ profile sequence.
 
 | Form | Token shape |
 |---|---|
-| JSON | `iccApplyProfiles [--threads N] [--ifd N] --cfg config_file` |
-| Direct | `iccApplyProfiles [--threads N] [--ifd N] [--exportcfg config_file] src_tiff dst_tiff encoding compression planar embed interpolation profile intent ...` |
+| JSON | `iccApplyProfiles [--threads N] [--ifd N] [--source-base] --cfg config_file` |
+| Direct | `iccApplyProfiles [--threads N] [--ifd N] [--source-base] [--exportcfg config_file] src_tiff dst_tiff encoding compression planar embed interpolation profile intent ...` |
 
 Global options are parsed before either form. `--threads N` accepts 0 through
 `CIccThreadedCmm::GetMaxThreads()` (currently 256); zero requests hardware
@@ -36,6 +36,7 @@ trailing direct-mode token is rejected rather than ignored.
 |---|---|---|
 | `src_tiff`, `dst_tiff` | paths | Input and destination TIFF files. |
 | `--ifd N`, `imageFiles.srcIfd` | main-chain TIFF directory 0 through 4095 | Select one source IFD; CLI selection overrides JSON and both default to 0. |
+| `--source-base`, `imageFiles.srcBase` | CLI flag or JSON boolean, default false | Apply a Gray profile to the first sample of an unprofiled grayscale TIFF with unspecified trailing samples. |
 | `encoding` | 0, 1, 2, 3 | Preserve source, 8-bit, 16-bit, or float output samples. |
 | `compression` | 0, 1 | No compression or LZW compression. |
 | `planar` | 0, 1 | Contiguous or separate TIFF planes. |

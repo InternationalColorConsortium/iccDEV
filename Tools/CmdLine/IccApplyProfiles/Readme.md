@@ -28,6 +28,28 @@ opening an image. The same versions appear at the top of the usage banner.
 
 ## TIFF Pixel Encoding
 
+For a standalone spectral TIFF, both `iccApplyProfiles` and `iccSpecSepToTiff`
+write a grayscale photometric with one unspecified `ExtraSamples` entry (tag
+338, value 0) per band after the first. Six, 36 and 81 bands therefore carry
+5, 35 and 80 entries. Tag 338 describes the TIFF layout. The source profile
+describes the encoded channels and their order.
+
+Use the embedded source profile (`-embedded`) or one that describes the same
+encoding. For example, the SpectralEncoding ICS six-channel profile takes six
+stored values and produces 36 reflectance samples. A Gray profile cannot
+replace it, even when the TIFF lists five unspecified extra samples. An older
+spectral TIFF missing tag 338 can still be read with its matching profile.
+When decoding six channels directly to 36 bands, set destination embedding
+to 0 or finish the chain with a profile for the 36-band output.
+[SpectralEncoding ICS, §6.2, Table 3](https://github.com/InternationalColorConsortium/ICS-POC/blob/f88f6a7f315e931b15d3c98a5be43098c8798a37/SpectralEncoding/ICS-SpectralEncoding.pdf)
+
+For an **unprofiled** grayscale TIFF with unspecified trailing samples, assign
+a profile for the complete band stack, or use `--source-base` with a Gray
+profile to process only the first sample. In JSON set `imageFiles.srcBase`
+to `true` for that choice. Tag 338 supplies no band names or
+wavelengths. When the channel order is undocumented, the caller must know it
+to assign a full-band profile.
+
 Stripped and tiled input use the same device-sample encoding. Tiled input
 supports 8-bit unsigned, 16-bit unsigned, and 32-bit float samples, interleaved
 or in separate planes, with top-left orientation. Partial edge tiles are clipped

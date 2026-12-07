@@ -186,6 +186,21 @@ void icPrintTiffRuntimeNotice(FILE *stream)
     fputc('\n', stream);
 }
 
+unsigned int icTiffOutputPhoto(icColorSpaceSignature space)
+{
+  switch (space) {
+  case icSigRgbData:
+    return PHOTO_RGB;
+  case icSigCmykData:
+    return PHOTO_SEPARATED;
+  case icSigLabData:
+    return PHOTO_ICCLAB;
+  default:
+    // A band count alone does not establish RGB primaries or printing inks.
+    return PHOTO_MINISBLACK;
+  }
+}
+
 namespace {
 
 const icUInt16Number kMaxTiffSamples = std::numeric_limits<icUInt16Number>::max();
@@ -936,6 +951,27 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
   if (nSamples == 0 || nSamples > kMaxTiffSamples || nExtraSamples > nSamples)
     return false;
 
+  unsigned int baseSamples = 1;
+  switch (nPhoto) {
+  case PHOTO_RGB:
+  case PHOTO_CIELAB:
+  case PHOTO_ICCLAB:
+    baseSamples = 3;
+    break;
+  case PHOTO_SEPARATED:
+    baseSamples = 4;
+    break;
+  case PHOTO_MINISBLACK:
+  case PHOTO_MINISWHITE:
+    break;
+  default:
+    return false;
+  }
+  if (nSamples < baseSamples ||
+      (nExtraSamples && nExtraSamples != nSamples - baseSamples))
+    return false;
+  nExtraSamples = nSamples - baseSamples;
+
   if (pExtraSampleValues) {
     if (pExtraSampleValues->size() != nExtraSamples)
       return false;
@@ -996,30 +1032,20 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
 
   switch(nPhoto) {
   case PHOTO_RGB:
-    if (m_nSamples - m_nExtraSamples != 3)
-      return false;
     m_nPhoto = PHOTOMETRIC_RGB;
     break;
 
   case PHOTO_SEPARATED:
     // Without explicit ink metadata, TIFF defaults to four CMYK inks.
-    if (m_nSamples != 4 || m_nExtraSamples != 0)
-      return false;
     m_nPhoto = PHOTOMETRIC_SEPARATED;
     break;
 
   case PHOTO_MINISBLACK:
-    if (m_nSamples-m_nExtraSamples==3) 
-      m_nPhoto = PHOTOMETRIC_RGB;
-    else
-      m_nPhoto = PHOTOMETRIC_MINISBLACK;
+    m_nPhoto = PHOTOMETRIC_MINISBLACK;
     break;
 
   case PHOTO_MINISWHITE:
-    if (m_nSamples==4)
-      m_nPhoto = PHOTOMETRIC_SEPARATED;
-    else
-      m_nPhoto = PHOTOMETRIC_MINISWHITE;
+    m_nPhoto = PHOTOMETRIC_MINISWHITE;
     break;
 
   case PHOTO_CIELAB:
@@ -1130,7 +1156,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
   // an output image today; setting them here keeps that from becoming a trap.  This
   // is the one place the write path knows the answer: the tag is written exactly
   // when m_nExtraSamples is nonzero, and nothing repairs a directory we author, so
-  // the effective count is the requested one.
+  // the effective count equals the number of entries written.
   m_bExtraSamplesStored = (m_nExtraSamples != 0);
   m_extraSamplesTag = m_nExtraSamples ? ExtraSamplesTagPresent : ExtraSamplesTagAbsent;
   m_nEffectiveExtraSamples = m_nExtraSamples;
@@ -1138,8 +1164,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
   // have re-opened exactly the trap this block exists to close: a Create()d object
   // would answer HasStoredExtraSamplesCount() == false, which the header defines as
   // "could not determine -- unreadable, non-TIFF, or BigTIFF".  None of those is true
-  // of a directory we just authored from a count we were handed.  Nothing repairs a
-  // directory we write, so the stored count IS the requested one.
+  // of a directory we just authored. Its stored count is already known.
   m_bStoredExtraSamplesKnown = true;
   m_nStoredExtraSamplesCount = m_nExtraSamples;
   m_bStoredExtraSamplesValuesKnown = m_nExtraSamples != 0;

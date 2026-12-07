@@ -791,6 +791,10 @@ static bool readValidateProfile(const char *profilePath,
     return false;
 
   dataSpace = (icColorSpaceSignature)profileForSamples->m_Header.colorSpace;
+  icColorSpaceSignature parent = profileForSamples->GetParentColorSpace();
+  unsigned int parentSamples = icGetSpaceSamples(parent);
+  if (parentSamples && parentSamples <= tiffSamples)
+    dataSpace = parent;
   return true;
 }
 
@@ -1515,19 +1519,18 @@ int main(int argc, char* argv[]) {
 #endif
 
   CTiffImg outfile;
-  unsigned int photo = PHOTO_MINISBLACK;
-  unsigned int nExtraSamples = nSamples > 1 ? (unsigned int)nSamples - 1 : 0;
-  if (explicitRgb) {
-    photo = PHOTO_RGB;
-    nExtraSamples = static_cast<unsigned int>(extraSampleValues.size());
-  }
-  else if (dataSpace == icSigRgbData || dataSpace == icSigCmykData) {
-    photo = dataSpace == icSigRgbData ? PHOTO_RGB : PHOTO_SEPARATED;
-    nExtraSamples = 0;
-  }
+  const unsigned int photo = explicitRgb ? PHOTO_RGB : icTiffOutputPhoto(dataSpace);
+  const unsigned int baseSamples =
+    photo == PHOTO_RGB || photo == PHOTO_CIELAB || photo == PHOTO_ICCLAB ? 3 :
+    photo == PHOTO_SEPARATED ? 4 : 1;
+  const unsigned int nExtraSamples = nSamples > baseSamples ?
+    static_cast<unsigned int>(nSamples - baseSamples) : 0;
   const unsigned int outputPhotometric =
     photo == PHOTO_RGB ? PHOTOMETRIC_RGB :
-    photo == PHOTO_SEPARATED ? PHOTOMETRIC_SEPARATED : PHOTOMETRIC_MINISBLACK;
+    photo == PHOTO_SEPARATED ? PHOTOMETRIC_SEPARATED :
+    photo == PHOTO_CIELAB ? PHOTOMETRIC_CIELAB :
+    photo == PHOTO_ICCLAB ? PHOTOMETRIC_ICCLAB :
+    photo == PHOTO_MINISWHITE ? PHOTOMETRIC_MINISWHITE : PHOTOMETRIC_MINISBLACK;
 
   // xRes/yRes above are copied straight from the input, so the input's unit has to be
   // carried across with them.  Leaving it to default meant a centimetre-based source
@@ -1560,7 +1563,7 @@ int main(int argc, char* argv[]) {
   }
   const std::filesystem::path stagedOutput = stageDirectory / "output.tif";
   if (!outfile.Create(stagedOutput.string().c_str(), f->GetWidth(), f->GetHeight(), f->GetBitsPerSample(), photo,
-                     (unsigned int)nSamples, nExtraSamples, xRes, yRes, bCompress, bSep,
+                     (unsigned int)nSamples, 0, xRes, yRes, bCompress, bSep,
                      f->GetResolutionUnit(), tileWidth, tileHeight, bigTiff,
                      0, NULL, explicitRgb ? &extraSampleValues : NULL,
                      explicitRgb ? f->GetSampleFormat() : 0,
@@ -1779,7 +1782,10 @@ int main(int argc, char* argv[]) {
   printf("SamplesPerPixel:   %zu\n", nSamples);
   printf("Photometric:       %s (%u)\n",
          photo == PHOTO_RGB ? "RGB" :
-         photo == PHOTO_SEPARATED ? "Separated" : "MinIsBlack", outputPhotometric);
+         photo == PHOTO_SEPARATED ? "Separated" :
+         photo == PHOTO_CIELAB ? "CIELab" :
+         photo == PHOTO_ICCLAB ? "ICCLab" :
+         photo == PHOTO_MINISWHITE ? "MinIsWhite" : "MinIsBlack", outputPhotometric);
   printf("ExtraSamples:      %u%s\n", nExtraSamples,
          explicitRgb ? " explicitly declared" :
          nExtraSamples ? " unspecified" : "");

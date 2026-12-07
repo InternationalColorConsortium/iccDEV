@@ -85,6 +85,9 @@ namespace iccDEV {
 std::string icTiffRuntimeVersion();
 void icPrintTiffRuntimeNotice(FILE *stream);
 
+// Choose a TIFF photometric for already encoded samples in this data space.
+unsigned int icTiffOutputPhoto(icColorSpaceSignature space);
+
 class CTiffImg
 {
 public:
@@ -106,12 +109,14 @@ public:
   // that do not care keep compiling unchanged and keep writing inch-based output,
   // while the tools that copy a source image's resolution can now carry its unit
   // across as well (#2220).
+  // The photometric determines the base component count. Zero nExtraSamples
+  // derives the count; a nonzero count must agree with the layout.
   // pPreopenedTiff is an optional, exclusively created TIFF handle for a
   // staged output. Create() takes ownership even when validation fails; the
   // ordinary path-based callers pass the default NULL and keep their policy.
   // pExtraSampleValues optionally names one TIFF ExtraSamples value per extra
-  // channel. NULL retains the existing all-unspecified output. The vector is
-  // validated before any output path is opened.
+  // channel. NULL writes unspecified values. The vector is validated before
+  // any output path is opened.
   // nSampleFormat=0 retains the legacy unsigned/IEEE-float depth inference.
   // Explicit sample format and Orientation preserve raw samples without a
   // coordinate or numeric transform. Volumes require tiles and are written
@@ -208,12 +213,8 @@ public:
   // reads it out of the IFD directly instead; see GetStoredExtraSamplesCount() below
   // when you need the count the file actually carries.
   //
-  // That matters because colour management keys off this value:
-  // iccApplyProfiles can match a profile against sn-sen instead of sn, so on
-  // such a file a profile is matched against the repaired channel split rather than
-  // the file's own.  The behaviour predates #2386 and is unchanged by it -- which
-  // split is correct is the carrier-contract question open on #2379/#2385, so it is
-  // deliberately not decided here.
+  // A repaired layout alone cannot identify which samples a source ICC profile
+  // describes. A spectral profile can consume all the stored bands.
   unsigned int GetExtraSamples() { return m_nExtraSamples; }
   // Whether libtiff exposes an ExtraSamples declaration for the open image.  It comes
   // from the TIFFGetField() return, which tracks libtiff's field-present bit and is
@@ -238,8 +239,7 @@ public:
   // and the plain getter therefore returned nothing.  Equal to GetExtraSamples() in
   // every case except that one, which is exactly the case it exists for: an 81-band
   // spectral image with no tag 338 leaves GetExtraSamples() at 0 while libtiff sizes
-  // the image as 1 colour channel plus 80 non-colour.  Reporting only -- feeding it
-  // to colour management would reclassify those spectral bands as alpha.
+  // the image as 1 colour channel plus 80 non-colour.
   unsigned int GetEffectiveExtraSamples() const { return m_nEffectiveExtraSamples; }
   // Whether the ExtraSamples count the FILE stores could be recovered, and what it is.
   //
@@ -255,9 +255,8 @@ public:
   // reflects libtiff's view.  A stored count of 0 is a legitimate value, so the flag
   // is what gates use of the number.
   //
-  // Reporting only, like GetEffectiveExtraSamples(). Which count colour management
-  // should key off is the carrier-contract question open on #2379/#2385 and is not
-  // decided here; iccApplyProfiles still uses GetExtraSamples().
+  // Source-profile selection checks this count against libtiff's working count
+  // before trusting tag 338. The values below preserve the on-disk types.
   bool HasStoredExtraSamplesCount() const { return m_bStoredExtraSamplesKnown; }
   unsigned int GetStoredExtraSamplesCount() const { return m_nStoredExtraSamplesCount; }
   // Exact tag-338 SHORT values from the selected on-disk IFD, independent of
