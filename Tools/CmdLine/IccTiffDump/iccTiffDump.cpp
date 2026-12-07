@@ -953,9 +953,7 @@ int main(int argc, icChar* argv[])
   // stored figure is available to compare -- see HasStoredExtraSamplesCount().  When
   // the two disagree, print both and name the repair; the reader needs the stored one
   // to know the file is malformed and the effective one to understand the layout the
-  // rest of libtiff is using.  Reporting only: iccApplyProfiles still consumes the
-  // repaired count, and which of the two SHOULD drive colour management is the
-  // carrier-contract question open on #2379/#2385, deliberately not decided here.
+  // rest of libtiff is using.
   unsigned int nExtra = SrcImg.GetExtraSamples();
   unsigned int nEffectiveExtra = SrcImg.GetEffectiveExtraSamples();
   if (SrcImg.HasStoredExtraSamples()) {

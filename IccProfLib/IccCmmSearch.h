@@ -184,6 +184,7 @@ public:
 
   ///Returns the number of profiles/transforms added 
   virtual icUInt32Number GetNumXforms() const { return m_nAttached; }
+  CIccProfile* GetSourceProfile() const { return m_pSrcProfile; }
 
   virtual void IterateXforms(IXformIterator* /*pIterater*/) const {}
 

@@ -107,6 +107,7 @@ public:
   /// True when JSON or CLI explicitly selected an IFD, including IFD 0.
   /// Preserves explicit zero through toJson() and supplies receipt provenance.
   bool m_srcIfdSpecified;
+  bool m_srcBase;
 	icFloatColorEncoding m_dstEncoding;
 	icDstBool m_dstCompression;
 	icDstBool m_dstPlanar;

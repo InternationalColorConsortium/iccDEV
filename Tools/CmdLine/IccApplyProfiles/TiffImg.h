@@ -82,6 +82,9 @@ namespace iccDEV {
 // version reports to its first line while reading the linked runtime library.
 std::string icTiffRuntimeVersion();
 
+// Choose a TIFF photometric for already encoded samples in this data space.
+unsigned int icTiffOutputPhoto(icColorSpaceSignature space);
+
 class CTiffImg
 {
 public:
@@ -98,6 +101,8 @@ public:
   // that do not care keep compiling unchanged and keep writing inch-based output,
   // while the tools that copy a source image's resolution can now carry its unit
   // across as well (#2220).
+  // The photometric determines the base component count. Zero nExtraSamples
+  // derives the count; a nonzero count must agree. Extra samples are unspecified.
   bool Create(const char *szFname, unsigned int nWidth, unsigned int nHeight,
               unsigned int nBPS, unsigned int nPhoto, unsigned int nSamples, unsigned int nExtraSamples,
               float fXRes, float fYRes, bool bCompress=true, bool bSep=false,
@@ -169,12 +174,8 @@ public:
   // reads it out of the IFD directly instead; see GetStoredExtraSamplesCount() below
   // when you need the count the file actually carries.
   //
-  // That matters because colour management keys off this value:
-  // iccApplyProfiles can match a profile against sn-sen instead of sn, so on
-  // such a file a profile is matched against the repaired channel split rather than
-  // the file's own.  The behaviour predates #2386 and is unchanged by it -- which
-  // split is correct is the carrier-contract question open on #2379/#2385, so it is
-  // deliberately not decided here.
+  // A repaired layout alone cannot identify which samples a source ICC profile
+  // describes. A spectral profile can consume all the stored bands.
   unsigned int GetExtraSamples() { return m_nExtraSamples; }
   // Whether tag 338 was present in the IFD at all.  This is the one thing that IS
   // exact: it comes from the TIFFGetField() return, which tracks the field-present
@@ -186,8 +187,7 @@ public:
   // and the plain getter therefore returned nothing.  Equal to GetExtraSamples() in
   // every case except that one, which is exactly the case it exists for: an 81-band
   // spectral image with no tag 338 leaves GetExtraSamples() at 0 while libtiff sizes
-  // the image as 1 colour channel plus 80 non-colour.  Reporting only -- feeding it
-  // to colour management would reclassify those spectral bands as alpha.
+  // the image as 1 colour channel plus 80 non-colour.
   unsigned int GetEffectiveExtraSamples() const { return m_nEffectiveExtraSamples; }
   // Whether the ExtraSamples count the FILE stores could be recovered, and what it is.
   //
@@ -201,10 +201,6 @@ public:
   // and NOT "tag 338 absent",
   // which is HasStoredExtraSamples(). Keep the two apart: a stored count of 0 is a
   // legitimate value, so the flag is what gates use of the number.
-  //
-  // Reporting only, like GetEffectiveExtraSamples(). Which count colour management
-  // should key off is the carrier-contract question open on #2379/#2385 and is not
-  // decided here; iccApplyProfiles still uses GetExtraSamples().
   bool HasStoredExtraSamplesCount() const { return m_bStoredExtraSamplesKnown; }
   unsigned int GetStoredExtraSamplesCount() const { return m_nStoredExtraSamplesCount; }
   unsigned int GetCompress() { return m_nCompress; }
