@@ -51,7 +51,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
+#include <utility>
 #include <vector>
 #include "IccCmm.h"
 #include "IccUtil.h"
@@ -101,6 +103,13 @@ IdList tiff_photo_types[] = {
   {PHOTOMETRIC_LOGL,       "LogL"},
   {PHOTOMETRIC_LOGLUV,     "LogLuv"},
   {UNKNOWNID,              "Unknown"},
+};
+
+IdList extra_sample_types[] = {
+  {EXTRASAMPLE_UNSPECIFIED, "Unspecified"},
+  {EXTRASAMPLE_ASSOCALPHA, "Associated alpha"},
+  {EXTRASAMPLE_UNASSALPHA, "Unassociated alpha"},
+  {UNKNOWNID, "Unknown"},
 };
 
 // TIFFTAG_RESOLUTIONUNIT was never reported, so every image was printed as though its
@@ -285,13 +294,20 @@ static bool WriteEmbeddedIccProfile(const char* szFname,
   return true;
 }
 
-void Usage(FILE *stream)
+static void PrintVersion(FILE *stream)
 {
   fprintf(stream, "iccTiffDump built with IccProfLib version " ICCPROFLIBVER "\n");
-  fprintf(stream, "libtiff: %s\n\n", icTiffRuntimeVersion().c_str());
+  fputs("Copyright (c) 2003-2026 International Color Consortium.\n", stream);
+  icPrintTiffRuntimeNotice(stream);
+}
+
+void Usage(FILE *stream)
+{
+  PrintVersion(stream);
+  fputc('\n', stream);
   fprintf(stream, "Usage: iccTiffDump {--evidence-json} {--ifd N} tiff_file {exported_icc_file}\n");
   fprintf(stream, "       iccTiffDump {--evidence-json} --list-directories tiff_file\n\n");
-  fprintf(stream, "  --version prints tool and linked-library versions only.\n");
+  fprintf(stream, "  --version prints the tool and linked-library versions and copyright notices.\n");
   fprintf(stream, "IFD indexes are zero-based main-chain directories. Listing does not extract or validate ICC data.\n");
   fprintf(stream, "Inspection is metadata-only; it does not assert pixel decoding or SVS compatibility.\n\n");
   fprintf(stream, "Values reflect libtiff's interpretation, including defaults and repairs, not a raw IFD dump.\n");
@@ -342,9 +358,30 @@ static void EmitWriteEvidenceJson(const char* tiffPath, const char* outputPath,
   EmitTiffDiagnosticsJson();
   printf(",");
   printf("\"input\":\"%s\",", icJsonEscape(tiffPath).c_str());
-  printf("\"directory\":%u,\"bigTiff\":%s,\"tiled\":%s,\"tileWidth\":%u,\"tileHeight\":%u,",
+  printf("\"directory\":%u,\"bigTiff\":%s,\"tiled\":%s,\"tileWidth\":%u,\"tileHeight\":%u,"
+         "\"tileDepth\":%u,\"imageDepth\":%u,\"orientation\":%u,",
          image.GetDirectory(), image.IsBigTiff() ? "true" : "false",
-         image.IsTiled() ? "true" : "false", image.GetTileWidth(), image.GetTileHeight());
+         image.IsTiled() ? "true" : "false", image.GetTileWidth(), image.GetTileHeight(),
+         image.IsTiled() ? image.GetTileDepth() : 0,
+         image.GetImageDepth(), image.GetOrientation());
+  // Unlike most fields in this receipt, these values come from the selected
+  // IFD bytes. libtiff can repair its in-memory ExtraSamples count and values.
+  printf("\"extraSamplesTagPresent\":%s,",
+         image.HasStoredExtraSamples() ? "true" : "false");
+  printf("\"effectiveExtraSamplesCount\":%u,", image.GetEffectiveExtraSamples());
+  if (image.HasStoredExtraSamplesCount())
+    printf("\"storedExtraSamplesCount\":%u,", image.GetStoredExtraSamplesCount());
+  else
+    printf("\"storedExtraSamplesCount\":null,");
+  if (image.HasStoredExtraSamplesValues()) {
+    const auto &values = image.GetStoredExtraSamplesValues();
+    printf("\"storedExtraSamplesValues\":[");
+    for (size_t i = 0; i < values.size(); ++i)
+      printf("%s%u", i ? "," : "", static_cast<unsigned int>(values[i]));
+    printf("],");
+  }
+  else
+    printf("\"storedExtraSamplesValues\":null,");
   printf("\"output\":\"%s\",", icJsonEscape(outputPath).c_str());
   // ICCDEV_FLAG_WRITE asserts that a profile was written out.  Emitting it
   // unconditionally also claimed it for `iccTiffDump --evidence-json in.tif`,
@@ -600,6 +637,77 @@ static std::string TiffDumpGeometry(TIFF *tif, unsigned int directory)
 }
 #endif
 
+struct TiffInventoryDirectory
+{
+  uint32_t width, height, tileWidth, tileHeight, imageDepth, tileDepth, blockCount;
+  uint16_t photo, bitsPerSample, samplesPerPixel, planar, sampleFormat, orientation, compression;
+  unsigned int profileLength;
+  bool tiled, bigTiff, codecAvailable;
+  std::vector<uint64_t> subIfdOffsets;
+};
+
+static const size_t kMaxInventorySubIfdOffsets = 1u << 20;
+
+static bool ReadInventoryDirectory(TIFF *tif, unsigned int directory,
+                                   TiffInventoryDirectory &row,
+                                   size_t &totalSubIfdOffsets)
+{
+  const char *missing = NULL;
+  if (!TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &row.width))
+    missing = "ImageWidth";
+  else if (!TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &row.height))
+    missing = "ImageLength";
+  else if (!TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &row.photo))
+    missing = "PhotometricInterpretation";
+  else if (!TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &row.bitsPerSample))
+    missing = "BitsPerSample";
+
+  row.tiled = TIFFIsTiled(tif) != 0;
+  if (!missing && row.tiled) {
+    if (!TIFFGetField(tif, TIFFTAG_TILEWIDTH, &row.tileWidth))
+      missing = "TileWidth";
+    else if (!TIFFGetField(tif, TIFFTAG_TILELENGTH, &row.tileHeight))
+      missing = "TileLength";
+  }
+  if (missing) {
+    fprintf(stderr, "Cannot inventory TIFF IFD %u: missing %s\n",
+            directory, missing);
+    return false;
+  }
+
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &row.samplesPerPixel);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &row.planar);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLEFORMAT, &row.sampleFormat);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &row.orientation);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_IMAGEDEPTH, &row.imageDepth);
+  if (row.tiled)
+    TIFFGetFieldDefaulted(tif, TIFFTAG_TILEDEPTH, &row.tileDepth);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_COMPRESSION, &row.compression);
+  unsigned char *profile = NULL;
+  TIFFGetField(tif, TIFFTAG_ICCPROFILE, &row.profileLength, &profile);
+  if (!profile)
+    row.profileLength = 0;
+
+  uint16_t subCount = 0;
+  uint64_t *subOffsets = NULL;
+  TIFFGetField(tif, TIFFTAG_SUBIFD, &subCount, &subOffsets);
+  if (subCount && !subOffsets) {
+    fprintf(stderr, "Cannot inventory TIFF IFD %u: missing SubIFD offsets\n", directory);
+    return false;
+  }
+  if (subCount > kMaxInventorySubIfdOffsets - totalSubIfdOffsets) {
+    fprintf(stderr, "Cannot inventory TIFF IFD %u: too many SubIFD offsets\n", directory);
+    return false;
+  }
+  if (subCount)
+    row.subIfdOffsets.assign(subOffsets, subOffsets + subCount);
+  totalSubIfdOffsets += subCount;
+  row.bigTiff = TIFFIsBigTIFF(tif) != 0;
+  row.codecAvailable = TIFFIsCODECConfigured(row.compression) != 0;
+  row.blockCount = row.tiled ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif);
+  return true;
+}
+
 static bool ListDirectories(const char *path, bool evidence
 #ifdef ICCDEV_TELEMETRY
                             , CIccTiffTelemetry *telemetry,
@@ -651,80 +759,84 @@ static bool ListDirectories(const char *path, bool evidence
     phaseStart = CIccTiffTelemetry::Now();
   }
 #endif
+  TIFF *tif = image.GetTiffHandle();
+  std::vector<TiffInventoryDirectory> rows;
+  size_t totalSubIfdOffsets = 0;
+  try {
+    rows.reserve(count);
+  } catch (const std::bad_alloc &) {
+    fprintf(stderr, "Cannot inventory TIFF directories: out of memory\n");
+    return false;
+  }
+  for (unsigned int i = 0; i < count; i++) {
+    // Walk the already open main IFD chain once. Collect metadata before
+    // writing stdout so a malformed later IFD cannot leave partial JSON.
+    if (i && !TIFFReadDirectory(tif)) {
+      fprintf(stderr, "Cannot read TIFF IFD %u during inventory\n", i);
+      return false;
+    }
+    TiffInventoryDirectory row = {};
+    row.imageDepth = 1;
+    row.tileDepth = 1;
+    try {
+      if (!ReadInventoryDirectory(tif, i, row, totalSubIfdOffsets))
+        return false;
+#ifdef ICCDEV_TELEMETRY
+      if (telemetry) {
+        stats->directoriesVisited++;
+        stats->profileBytes += row.profileLength;
+        stats->geometry = TiffDumpGeometry(tif, i);
+        stats->Record("directory_inspected",
+                      "\"directory_profile_bytes\":" + std::to_string(row.profileLength));
+      }
+#endif
+      rows.push_back(std::move(row));
+    } catch (const std::bad_alloc &) {
+      fprintf(stderr, "Cannot inventory TIFF directories: out of memory\n");
+      return false;
+    }
+  }
   if (evidence)
     printf("{\"schema\":\"iccdev-tiff-inventory/v1\",\"directories\":[");
-  TIFF *tif = image.GetTiffHandle();
-  for (unsigned int i = 0; i < count; i++) {
-    // TIFFSetDirectory(i) traverses the main IFD chain from its start. Walk
-    // forward on the already open handle so listing many IFDs stays linear.
-    if (i && !TIFFReadDirectory(tif))
-      return false;
-    uint32_t width = 0, height = 0, tileWidth = 0, tileHeight = 0;
-    uint16_t photo = 0, bitsPerSample = 0, samplesPerPixel = 0;
-    uint16_t planar = 0, sampleFormat = 0, orientation = 0, compression = 0;
-    if (!TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width) ||
-        !TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height) ||
-        !TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &photo) ||
-        !TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bitsPerSample))
-      return false;
-    const bool tiled = TIFFIsTiled(tif) != 0;
-    if (tiled && (!TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tileWidth) ||
-                  !TIFFGetField(tif, TIFFTAG_TILELENGTH, &tileHeight)))
-      return false;
-    TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
-    TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planar);
-    TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLEFORMAT, &sampleFormat);
-    TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &orientation);
-    TIFFGetFieldDefaulted(tif, TIFFTAG_COMPRESSION, &compression);
-    unsigned char *profile = NULL;
-    unsigned int length = 0;
-    TIFFGetField(tif, TIFFTAG_ICCPROFILE, &length, &profile);
-    if (!profile)
-      length = 0;
-#ifdef ICCDEV_TELEMETRY
-    if (telemetry) {
-      stats->directoriesVisited++;
-      stats->profileBytes += length;
-      stats->geometry = TiffDumpGeometry(tif, i);
-      stats->Record("directory_inspected",
-                    "\"directory_profile_bytes\":" + std::to_string(length));
-    }
-#endif
-    // SubIFDs are reported as opaque offsets, never recursively traversed.
-    uint16_t subCount = 0;
-    uint64_t *subOffsets = NULL;
-    TIFFGetField(tif, TIFFTAG_SUBIFD, &subCount, &subOffsets);
+  for (unsigned int i = 0; i < rows.size(); i++) {
+    const TiffInventoryDirectory &row = rows[i];
     if (evidence) {
       printf("%s{\"directory\":%u,\"width\":%u,\"height\":%u,\"bigTiff\":%s,"
-             "\"tiled\":%s,\"tileWidth\":%u,\"tileHeight\":%u,\"compression\":%u,"
+             "\"tiled\":%s,\"tileWidth\":%u,\"tileHeight\":%u,\"tileDepth\":%u,"
+             "\"imageDepth\":%u,\"compression\":%u,"
              "\"codecAvailable\":%s,\"iccLength\":%u,\"bitsPerSample\":%u,"
              "\"samplesPerPixel\":%u,\"photometric\":%u,\"photometricName\":\"%s\","
              "\"planar\":%u,\"sampleFormat\":%u,"
              "\"orientation\":%u,\"blockCount\":%u,\"subIfdOffsets\":[",
-             i ? "," : "", i, width, height,
-             TIFFIsBigTIFF(tif) ? "true" : "false", tiled ? "true" : "false",
-             tileWidth, tileHeight, compression,
-             TIFFIsCODECConfigured(compression) ? "true" : "false",
-             length, bitsPerSample, samplesPerPixel, photo,
-             GetId(photo, tiff_photo_types), planar,
-             sampleFormat, orientation,
-             tiled ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif));
-      for (unsigned int s = 0; s < subCount; s++)
-        printf("%s%llu", s ? "," : "", static_cast<unsigned long long>(subOffsets[s]));
+             i ? "," : "", i, row.width, row.height,
+             row.bigTiff ? "true" : "false", row.tiled ? "true" : "false",
+             row.tileWidth, row.tileHeight, row.tiled ? row.tileDepth : 0,
+             row.imageDepth, row.compression,
+             row.codecAvailable ? "true" : "false",
+             row.profileLength, row.bitsPerSample, row.samplesPerPixel, row.photo,
+             GetId(row.photo, tiff_photo_types), row.planar,
+             row.sampleFormat, row.orientation, row.blockCount);
+      for (size_t s = 0; s < row.subIfdOffsets.size(); s++)
+        printf("%s%llu", s ? "," : "",
+               static_cast<unsigned long long>(row.subIfdOffsets[s]));
       printf("]}");
     }
     else {
-      printf("IFD %u: %u x %u, %s, ", i, width, height,
-             TIFFIsBigTIFF(tif) ? "BigTIFF" : "TIFF");
-      if (tiled)
-        printf("tiled, tile %u x %u, ", tileWidth, tileHeight);
+      printf("IFD %u: %u x %u, ImageDepth %u, Orientation %u, %s, ",
+             i, row.width, row.height, row.imageDepth, row.orientation,
+             row.bigTiff ? "BigTIFF" : "TIFF");
+      if (row.tiled)
+        printf("tiled, tile %u x %u x %u, ",
+               row.tileWidth, row.tileHeight, row.tileDepth);
       else
         printf("stripped, ");
       printf("compression %u, photometric %u (%s), ICC %u bytes "
              "(libtiff interpretation)\n",
-             compression, photo, GetId(photo, tiff_photo_types), length);
-      for (unsigned int s = 0; s < subCount; s++)
-        printf("  SubIFD offset: %llu\n", static_cast<unsigned long long>(subOffsets[s]));
+             row.compression, row.photo, GetId(row.photo, tiff_photo_types),
+             row.profileLength);
+      for (size_t s = 0; s < row.subIfdOffsets.size(); s++)
+        printf("  SubIFD offset: %llu\n",
+               static_cast<unsigned long long>(row.subIfdOffsets[s]));
     }
   }
   if (evidence) {
@@ -753,8 +865,7 @@ int main(int argc, icChar* argv[])
   std::vector<icChar*> positional;
   const bool bareInvocation = argc <= 1;
   if (argc == 2 && !stricmp(argv[1], "--version")) {
-    printf("iccTiffDump IccProfLib=" ICCPROFLIBVER "\n");
-    printf("libtiff: %s\n", icTiffRuntimeVersion().c_str());
+    PrintVersion(stdout);
     return 0;
   }
 #ifdef ICCDEV_TELEMETRY
@@ -893,7 +1004,8 @@ int main(int argc, icChar* argv[])
   }
 #endif
   if (!opened) {
-    fprintf(stderr, "\nFile [%s] cannot be opened.\n", srcName.c_str());
+    if (!g_tiffErrors)
+      fprintf(stderr, "\nUnable to inspect TIFF file [%s].\n", srcName.c_str());
     return 1;
   }
 
@@ -906,6 +1018,12 @@ int main(int argc, icChar* argv[])
   printf("Layout:            %s\n", SrcImg.IsTiled() ? "Tiled" : "Stripped");
   if (SrcImg.IsTiled())
     printf("Tile size:         %u x %u\n", SrcImg.GetTileWidth(), SrcImg.GetTileHeight());
+  printf("Orientation:       %u\n", SrcImg.GetOrientation());
+  printf("ImageDepth:        %u\n", SrcImg.GetImageDepth());
+  if (SrcImg.IsTiled())
+    printf("TileDepth:         %u\n", SrcImg.GetTileDepth());
+  else
+    printf("TileDepth:         not applicable (stripped)\n");
   printf("Block count:       %u\n", SrcImg.IsTiled() ? TIFFNumberOfTiles(SrcImg.GetTiffHandle()) :
                                                     TIFFNumberOfStrips(SrcImg.GetTiffHandle()));
   printf("Codec available:   %s (not a pixel decode check)\n",
@@ -972,14 +1090,40 @@ int main(int argc, icChar* argv[])
   else if (nEffectiveExtra)
     printf("ExtraSamples:      not stored; libtiff treats %u of %u samples as non-color\n",
       nEffectiveExtra, SrcImg.GetSamples());
+  if (SrcImg.HasStoredExtraSamples()) {
+    if (SrcImg.HasStoredExtraSamplesValues()) {
+      const auto &values = SrcImg.GetStoredExtraSamplesValues();
+      printf("ExtraSamples values: ");
+      if (values.empty())
+        printf("(none)");
+      for (size_t i = 0; i < values.size(); ++i)
+        printf("%s%u (%s)", i ? ", " : "",
+               static_cast<unsigned int>(values[i]),
+               GetId(values[i], extra_sample_types));
+      printf("\n");
+    }
+    else
+      printf("ExtraSamples values: unavailable (stored tag values could not be read)\n");
+  }
   const unsigned int photometric = SrcImg.GetTiffPhotometric();
   const char *photometricName = GetId(photometric, tiff_photo_types);
   if (!strcmp(photometricName, "Unknown"))
     printf("Photometric:       Unknown (%u)\n", photometric);
   else
     printf("Photometric:       %s\n", photometricName);
-  if (SrcImg.GetBytesPerLine())
-    printf("BytesPerLine:      %u\n", SrcImg.GetBytesPerLine());
+  uint16_t hSubsample = 0, vSubsample = 0;
+  const bool subsampledYcbcr =
+    photometric == PHOTOMETRIC_YCBCR &&
+    TIFFGetFieldDefaulted(SrcImg.GetTiffHandle(), TIFFTAG_YCBCRSUBSAMPLING,
+                          &hSubsample, &vSubsample) == 1 &&
+    (hSubsample != 1 || vSubsample != 1);
+  if (SrcImg.GetBytesPerLine()) {
+    if (subsampledYcbcr)
+      printf("BytesPerLine:      %u (nominal full-resolution row; subsampled YCbCr storage is block-interleaved)\n",
+             SrcImg.GetBytesPerLine());
+    else
+      printf("BytesPerLine:      %u\n", SrcImg.GetBytesPerLine());
+  }
   else
     printf("BytesPerLine:      unavailable (unsupported pixel geometry)\n");
   const float xResolution = SrcImg.GetXRes();

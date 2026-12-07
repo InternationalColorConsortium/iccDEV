@@ -3,8 +3,13 @@
 
 """Shared MCP/REST TIFF option and output contracts."""
 
+import asyncio
 import base64
+import io
+import json
+import os
 from pathlib import Path
+import shutil
 import sys
 
 import pytest
@@ -13,6 +18,92 @@ from starlette.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from iccdev_mcp import cli_tools, profiles, server
 from iccdev_mcp.rest_api import create_app
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SPECTRAL = ROOT / "Testing" / "Spectral"
+
+
+@pytest.fixture(scope="module")
+def native_tiff_tools():
+    configured = os.environ.get("ICCDEV_TOOLS_DIR")
+    for name in ("iccSpecSepToTiff", "iccTiffDump"):
+        tool = cli_tools._find_tool(name)
+        if configured:
+            assert tool and Path(tool).resolve().is_relative_to(Path(configured).resolve()), (
+                f"{name} is missing from ICCDEV_TOOLS_DIR={configured}"
+            )
+        elif not tool:
+            pytest.skip(f"{name} is unavailable")
+
+
+def _mcp_call(name, arguments):
+    result = asyncio.run(server.mcp.call_tool(name, arguments))
+    assert not result.is_error, result.content
+    return result.structured_content or json.loads(result.content[0].text)
+
+
+def test_native_spectral_band_order(native_tiff_tools, monkeypatch):
+    import numpy as np
+    import tifffile
+
+    prefix = ROOT / ".github" / "ci" / "test-data" / "spectral" / "spec_"
+    monkeypatch.setenv("ICCDEV_PROFILE_DIRS", str(prefix.parent))
+    result = _mcp_call("spec_sep_to_tiff", {
+        "input_prefix": str(prefix), "start": 10, "end": 1, "increment": -1,
+    })
+    assert result["returncode"] == 0, result["stderr"]
+    output = base64.b64decode(result["output_base64"], validate=True)
+    pixels = tifffile.imread(io.BytesIO(output))
+    assert pixels.shape == (4, 4, 10) and pixels.dtype == np.uint16
+    for index in range(10):
+        source = tifffile.imread(f"{prefix}{10 - index}")
+        np.testing.assert_array_equal(pixels[:, :, index], source)
+
+
+def test_native_spectral_bispectral_roundtrip(native_tiff_tools, tmp_path):
+    import tifffile
+
+    source = SPECTRAL / "bispectral" / "gray-bs0004.tif"
+    profile = source.with_suffix(".icc")
+    band_dir = tmp_path / "bands"
+    split = cli_tools._run_tool("iccSpecSepToTiff", ["--split", str(source), str(band_dir)])
+    assert split["returncode"] == 0, split["stderr"]
+    with TestClient(create_app()) as client:
+        response = client.post("/api/spec-sep", json={
+            "input_prefix": str(band_dir / "band_"), "start": 1, "end": 1,
+            "increment": 1, "profile": str(profile),
+        })
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["returncode"] == 0, result["stderr"]
+    rebuilt = tmp_path / "rebuilt.tif"
+    rebuilt.write_bytes(base64.b64decode(result["output_base64"], validate=True))
+    profile_bytes = profile.read_bytes()
+    with tifffile.TiffFile(rebuilt) as tif:
+        page = tif.pages[0]
+        assert page.asarray().tolist() == [[0, 64], [128, 255]]
+        assert page.tags[34675].value == profile_bytes
+    dump = _mcp_call("tiff_dump", {"path": str(rebuilt), "evidence_json": True})
+    assert dump["returncode"] == 0, dump["stderr"]
+    assert json.loads(dump["stdout"])["embeddedProfileId"] == profile_bytes[84:100].hex()
+
+
+def test_native_spectral_decode_failure(native_tiff_tools, tmp_path):
+    source = SPECTRAL / "invalid" / "deflate-tile-adler-fail.tif"
+    with TestClient(create_app()) as client:
+        response = client.get("/api/tiff-dump", params={"path": str(source), "evidence_json": "true"})
+    assert response.status_code == 200, response.text
+    dump = response.json()
+    assert dump["returncode"] == 0, dump["stderr"]
+    assert json.loads(dump["stdout"])["tiled"] is True
+    shutil.copyfile(source, tmp_path / "band_1")
+    result = _mcp_call("spec_sep_to_tiff", {
+        "input_prefix": str(tmp_path / "band_"), "start": 1, "end": 1, "increment": 1,
+    })
+    assert result["returncode"] == 1
+    assert "Error reading slice 0, row 0" in result["stderr"]
+    assert "output_base64" not in result
 
 
 @pytest.mark.parametrize("kwargs", [

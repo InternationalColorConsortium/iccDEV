@@ -24,7 +24,12 @@ correct profile or transform results.
    `iccHeifDump`, `iccProfilePlot`, and `iccPawgReport`, then verify
    `$Build\bin\Release\iccToJson.exe`, `iccFromJson.exe`, and
    `iccPawgReport.exe` exist before running `run_local_qa()`.
-4. Reproduce with the smallest exact command:
+4. Record the literal failed command and first MATLAB error before diagnosing
+   the cause. For a test failure, check the existing private MEX, selected
+   build directory, Java, and required Release tools, then reproduce the
+   affected MATLAB entry point without rebuilding. Do not infer a compiler
+   failure from `PATH` length or an installer log. If required artifacts are
+   missing or stale, or relevant source changed, rebuild with:
 
    ```powershell
    $Repo = (git rev-parse --show-toplevel).Trim()
@@ -181,10 +186,10 @@ correct profile or transform results.
 10. Before interactive MATLAB Desktop validation, derive `repo_root` from either
    the repository root or its `matlab` subdirectory, then add the package and
    tests using absolute paths. Do not assume `pwd` is the repository root.
-11. Run `run_ci_qa()` once. It covers the MATLAB/MEX regressions, native HEIF
-    wrapper, PAWG Q1, gamma fixture, plots, and the read-profile and transform
-    examples. If Docker Desktop is running
-    but MATLAB reports that `docker` is not recognized, call
+11. Run `run_ci_qa()` once, unless it already ran during reproduction. It
+    covers the MATLAB/MEX regressions, native HEIF wrapper, PAWG Q1, gamma
+    fixture, plots, and the read-profile and transform examples. If Docker
+    Desktop is running but MATLAB reports that `docker` is not recognized, call
     `add_docker_path(docker_cli_directory)` with a user-selected directory
     containing the Docker CLI, verify `system('docker version')`, then run
     `run_docker_qa()` to cover the skipped Docker group. Do not publish
@@ -197,6 +202,14 @@ correct profile or transform results.
     must explain row semantics and show runnable single and batch examples.
     Present visible interactive UI behavior before hidden automation variants,
     and show how to close figures created for noninteractive checks.
+    Run `matlab/examples/spectral_tiff_assurance.m` separately for optional
+    spectral TIFF checks, with `ICCDEV_BUILD_DIR` pointing to a Release build
+    of the same checkout. Check that this build's `iccSpecSepToTiff --help`
+    lists `--split`; an older tool from another build tree cannot run the
+    assurance script. `matlab/examples/spectral_viewer.m` requires an
+    R2025a+ desktop and the Hyperspectral Imaging Library add-on; its manual
+    viewer inspection is outside `run_ci_qa`. Supplied wavelengths and false
+    color do not prove TIFF wavelength metadata or an ICC transform.
 12. Preserve unrelated generated files and report exact validation results.
 13. Review staged and untracked files for credentials, licenses, tokens,
     personal data, and local MATLAB Project metadata before any push.

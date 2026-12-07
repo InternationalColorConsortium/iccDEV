@@ -130,6 +130,10 @@ node throughput.
 | `iccPawgReport` | Emit machine-readable assessment results; Q1 includes structured, unrounded round-trip metrics | `iccPawgReport --json Testing/sRGB_v4_ICC_preference.icc` |
 | `iccPawgReport` | Emit gated QA evidence flags | `iccPawgReport --qa-flags --evidence-json Testing/sRGB_v4_ICC_preference.icc` |
 | `iccSpecSepToTiff` | Combine spectral separation TIFFs | `iccSpecSepToTiff output.tif 0 0 .github/ci/test-data/spectral/spec_ 1 10 1` |
+| `iccSpecSepToTiff --photometric rgb` | Combine R/G/B bands into an RGB TIFF without requiring a profile | `iccSpecSepToTiff --photometric rgb rgb-unprofiled.tif 0 0 .github/ci/test-data/issue-3144-specsep-rgb/rgb_ 1 3 1` |
+| `iccSpecSepToTiff --split` | Split the cow TIFF into 81 raw single-sample TIFFs in a new directory | `iccSpecSepToTiff --split Testing/hybrid/Data/smCows380_5_780.tif cow-bands` |
+| `iccSpecSepToTiff --split --all-ifds` | Split every main IFD into nested band directories | `iccSpecSepToTiff --split --all-ifds Testing/Spectral/ifd/mixed-three-ifds.tif mixed-bands` |
+| `iccSpecSepToTiff --split --ifd-range` | Split an inclusive range of main IFDs | `iccSpecSepToTiff --split --ifd-range 1:2 Testing/Spectral/ifd/mixed-three-ifds.tif ranged-bands` |
 | `iccV5DspObsToV4Dsp` | Convert v5 display/observer profiles to v4 display | `iccV5DspObsToV4Dsp display.icc observer.icc output.icc` |
 | `iccFromCube` | Convert `.cube` 3D LUT to ICC.2 DeviceLink | `iccFromCube input.cube output.icc` |
 | `iccBenchApply` | Measure profile-chain apply throughput and checksums | `iccBenchApply -suite -csv -threads 1,2,8` |
@@ -142,43 +146,66 @@ than `CTiffImg`'s normalized processing value. Inventory JSON uses
 `--evidence-json --list-directories`; SubIFDs are not followed.
 An unrecognized photometric code appears as `Unknown (N)` in the plain report,
 while inventory JSON retains `N` in `photometric`.
-Values are libtiff's interpretation, including defaults and repairs, not a raw
-IFD dump. TIFF warnings/errors remain on stderr and are counted in plain and
+Values are libtiff's interpretation, including defaults and repairs, except
+that selected-IFD `ExtraSamples` count and values are read from the stored tag.
+TIFF warnings/errors remain on stderr and are counted in plain and
 JSON reports (`tiffDiagnostics`). A `StripByteCounts` recovery warning means
 libtiff substituted estimates, not that the file is valid. Exit 0 means the
 requested inspection/extraction succeeded, not that TIFF structure or pixels
 were validated; JSON explicitly reports `tiffValidation: "not-performed"`.
-Only inventory walks the full main-directory chain.
+`iccTiffDump` inventory walks the full main-directory chain; a selected-IFD
+inspection does not. SpecSep's `--all-ifds` and `--ifd-range` split modes also
+walk the main chain and publish one nested band directory per selected IFD.
 
 `iccApplyProfiles` accepts tiled input and enables tiled output with paired
 `imageFiles.dstTileWidth`/`dstTileHeight` (positive multiples of 16); set
-`dstBigTiff: true` for BigTIFF output. `iccSpecSepToTiff` accepts tiled grayscale
+`dstBigTiff: true` for BigTIFF output. SpecSep assembly accepts tiled grayscale
 inputs and offers `--tiles WIDTH HEIGHT` and `--bigtiff` for output. Defaults
 remain classic stripped TIFF with the existing NONE/LZW compression controls.
 Both processors default to main IFD 0; `--ifd N` selects a zero-based main
 directory, and ApplyProfiles also accepts `imageFiles.srcIfd` in its JSON
 configuration. Other main IFDs and SubIFDs are not copied. A warning and
 structured provenance make that omission visible when present.
-Tiles support 8/16-bit unsigned and 32-bit float samples; decoded strip and
-tile-band buffers default to a 256 MiB limit. Trusted runs can raise the
+ApplyProfiles and legacy SpecSep assembly tiles support 8/16-bit unsigned and
+32-bit float samples; decoded strip and tile-band buffers default to a 256 MiB
+limit. Trusted runs can raise the
 per-buffer budget with `ICCDEV_TIFF_MAX_DECODE_MIB`; this does not limit TIFF
 file size, total pixels, IFD metadata, or embedded ICC profile size, and it is
 not a total-process RSS guarantee. Leave headroom for row buffers, profile/CMM
 state, worker threads, libtiff, and other allocations when raising it.
-`iccSpecSepToTiff` also applies that value as the combined decoded tile-band
+SpecSep assembly also applies that value as the combined decoded tile-band
 budget for its concurrently open inputs. With stable input paths, it rejects
 a band that would exceed the remaining budget before allocation; a path swap
 between metadata and pixel opens can cause transient allocation before its
 post-open check rejects the input. These options
 do not imply SVS-specific decoding, ROI, SubIFD processing, or pyramid rewriting.
 
-`iccSpecSepToTiff` treats the input argument as a filename prefix and appends
+During assembly, `iccSpecSepToTiff` treats the input argument as a filename prefix and appends
 each channel number from `start` through `end`. For a single input named
 `spec_3`, pass prefix `spec_` with `start=3` and `end=3`. The prefix is literal,
 not a `printf` pattern: `spec_%03d.tif` opens `spec_%03d.tif1`, not `spec_001.tif`.
 
-The tool validates an optional embedded profile before creating the TIFF. Its
-A-side data colour-space sample count must match `SamplesPerPixel`. See the
+Assembly validates an optional profile before creating the TIFF. By default,
+its A-side data colour-space sample count must match `SamplesPerPixel`.
+Explicit `--photometric rgb` requires three MinIsBlack R/G/B input bands
+without `ExtraSamples` tags and permits unprofiled RGB output. Raw split and
+explicit RGB reassembly accept unsigned or signed 8-, 16-, 32-, or 64-bit
+integers and IEEE 16-, 32-, or 64-bit floats. For additional bands, pass one
+repeatable `--extra-sample unspecified|associated-alpha|unassociated-alpha`
+per band,
+with at most one alpha band; an optional profile must have RGB data space
+describing the three colour channels. The alpha options declare stored sample
+meaning and never change
+the values. In split mode, each `band_1` through `band_N` file holds one
+unprofiled sample plane and preserves orientation and stored raster order.
+Tiled single-IFD volumes produce one tiled band per sample with the source
+`ImageDepth` and `TileDepth=1`; stripped volumes are unsupported. Explicit RGB
+reassembly of volume bands automatically writes a tiled BigTIFF. Input volume
+tiles with `TileDepth > 1` use bounded raw bytes through libtiff's user-buffer
+decoder, subject to linked codec support; depth-one tiles use normal decoding.
+Legacy LZW output remains limited to 8-, 16-, or 32-bit samples; explicit RGB
+also supports 64-bit LZW output.
+Use `iccTiffDump` on the source to extract the original profile. See the
 [iccSpecSepToTiff manual](../Tools/CmdLine/IccSpecSepToTiff/Readme.md) for
 profile restrictions and channel order.
 

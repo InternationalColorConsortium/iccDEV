@@ -730,6 +730,10 @@ jobs:
           python -m pip freeze | sort > "$LOGDIR/python-build-env-${RUNNER_OS}-${PYTHON_VERSION}.txt"
           cd "${WORKSPACE_DIR}"
 
+          test -x "${ICCDEV_BUILD_DIR}/Tools/IccTiffDump/iccTiffDump" || {
+            echo "Required Python parity tool is missing: iccTiffDump" >&2
+            exit 1
+          }
           echo "=== Running Python/Cython unit tests ==="
           python -m pytest --rootdir "${WORKSPACE_DIR}" \
             --import-mode=importlib python/tests -v --tb=short \

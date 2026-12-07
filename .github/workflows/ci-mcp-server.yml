@@ -98,7 +98,7 @@ jobs:
             build-essential cmake libjpeg-dev libpng-dev libtiff-dev \
             libxml2-dev nlohmann-json3-dev zlib1g-dev
 
-      - name: Build native import test tools
+      - name: Build native import and TIFF test tools
         if: matrix.python-version == '3.14'
         env:
           BASH_ENV: /dev/null
@@ -109,12 +109,12 @@ jobs:
           cmake -S Build/Cmake -B build-mcp-import \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_TESTS=OFF \
-            -DENABLE_IMAGE_TOOLS=OFF \
+            -DENABLE_IMAGE_TOOLS=ON \
             -DENABLE_WXWIDGETS=OFF
           cmake --build build-mcp-import --parallel 4 --target \
-            iccFromXml iccFromJson iccToJson
+            iccFromXml iccFromJson iccToJson iccTiffDump iccSpecSepToTiff
 
-      - name: Run native file import boundaries
+      - name: Run native import and spectral TIFF tests
         if: matrix.python-version == '3.14'
         env:
           BASH_ENV: /dev/null
@@ -126,6 +126,7 @@ jobs:
           unset GITHUB_TOKEN || true
           python -m pytest iccdev-mcp/tests/test_security_boundaries.py -q \
             -k 'test_xml_include_is_local_cli_only or test_json_tint_file_is_local_cli_only'
+          python -m pytest iccdev-mcp/tests/test_tiff_contracts.py -q -k native_spectral
 
       - name: Build MCP wheel
         env:

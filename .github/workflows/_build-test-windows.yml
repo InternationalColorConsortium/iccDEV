@@ -275,7 +275,7 @@ jobs:
           $env:ICCDEV_BUILD_DIR = "$env:GITHUB_WORKSPACE\out\vs2022-vcpkg"
           $env:ICCDEV_TOOLS_DIR = "$env:GITHUB_WORKSPACE\out\vs2022-vcpkg\bin\Release"
           $requiredParityTools = @(
-            'iccDumpProfile', 'iccRoundTrip'
+            'iccDumpProfile', 'iccRoundTrip', 'iccTiffDump'
           )
           foreach ($tool in $requiredParityTools) {
             $toolPath = Join-Path $env:ICCDEV_TOOLS_DIR "$tool.exe"

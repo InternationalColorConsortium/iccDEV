@@ -47,6 +47,16 @@ if (-not $VsInstall) {
   throw 'A Visual Studio installation with the MSVC x64 tools was not found.'
 }
 
+$CmakeCommand = Get-Command cmake -CommandType Application -ErrorAction SilentlyContinue
+if ($CmakeCommand) {
+  $CmakeExe = $CmakeCommand.Source
+} else {
+  $CmakeExe = Join-Path $VsInstall 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+}
+if (-not (Test-Path -LiteralPath $CmakeExe -PathType Leaf)) {
+  throw 'CMake was not found on PATH or in Visual Studio. Install the CMake component.'
+}
+
 if ($env:VCPKG_ROOT) {
   $VcpkgRoot = $env:VCPKG_ROOT
 } else {
@@ -91,7 +101,7 @@ $ConfigureArgs = @(
   '-DENABLE_IMAGE_TOOLS=ON'
   '-DENABLE_CMM_TOOLS=ON'
 )
-cmake @ConfigureArgs
+& $CmakeExe @ConfigureArgs
 if ($LASTEXITCODE -ne 0) {
   throw "CMake configure failed with exit code $LASTEXITCODE."
 }
@@ -104,7 +114,7 @@ $BuildArgs = @(
     'iccPawgQ1QualityContractTest'
   '--', '/m'
 )
-cmake @BuildArgs
+& $CmakeExe @BuildArgs
 if ($LASTEXITCODE -ne 0) {
   throw "Required MATLAB targets failed with exit code $LASTEXITCODE."
 }
@@ -115,7 +125,7 @@ $StageArgs = @(
   '-DICCDEV_CONFIG=Release'
   '-P', (Join-Path $Repo 'Build\Cmake\StageWindowsRuntime.cmake')
 )
-cmake @StageArgs
+& $CmakeExe @StageArgs
 if ($LASTEXITCODE -ne 0) {
   throw "Windows runtime staging failed with exit code $LASTEXITCODE."
 }
@@ -147,7 +157,7 @@ $AllBuildArgs = @(
   '--target', 'ALL_BUILD'
   '--', '/m'
 )
-cmake @AllBuildArgs
+& $CmakeExe @AllBuildArgs
 if ($LASTEXITCODE -ne 0) {
   throw "Complete Windows build failed with exit code $LASTEXITCODE."
 }
@@ -242,10 +252,13 @@ if ($MatlabPathEntries -notcontains $MatlabDir) {
 
 Fully restart MATLAB Desktop after changing user environment variables.
 
-### MATLAB Desktop validation session
+### Reuse an existing MEX for MATLAB QA
 
-MATLAB Desktop can start in either the repository root or its `matlab`
-subdirectory. Use this self-locating setup before running QA:
+If the native sources and MEX gateway have not changed since the last
+successful build, run QA without rebuilding. MATLAB Desktop can start in
+either the repository root or its `matlab` subdirectory. The following
+preflight checks the JVM, platform-native MEX, and every Release tool used by
+`run_ci_qa` before running it:
 
 ```matlab
 repo_root = pwd;
@@ -259,24 +272,34 @@ cd(repo_root);
 addpath(fullfile(repo_root, 'matlab'));
 addpath(fullfile(repo_root, 'matlab', 'tests'));
 
+assert(usejava('jvm'), ...
+  'Enable a supported Java runtime before running MATLAB QA.');
+mex_file = fullfile(repo_root, 'matlab', '+iccdev', 'private', ...
+  ['icc_mex.' mexext()]);
+assert(exist(mex_file, 'file') == 3, ...
+  'Build the platform-native private icc_mex gateway before MATLAB QA.');
+
 build_dir = getenv('ICCDEV_BUILD_DIR');
 assert(~isempty(build_dir) && exist(build_dir, 'dir') == 7, ...
   'Set ICCDEV_BUILD_DIR to a configured iccDEV build directory.');
-assert(exist(fullfile(build_dir, 'bin', 'Release', ...
-  'iccProfilePlot.exe'), 'file') == 2, 'Build iccProfilePlot before MATLAB QA.');
-assert(exist(fullfile(build_dir, 'bin', 'Release', ...
-  'iccPawgReport.exe'), 'file') == 2, 'Build iccPawgReport before MATLAB QA.');
-assert(exist(fullfile(build_dir, 'bin', 'Release', ...
-  'iccToJson.exe'), 'file') == 2, 'Build iccToJson before MATLAB QA.');
-assert(exist(fullfile(build_dir, 'bin', 'Release', ...
-  'iccFromJson.exe'), 'file') == 2, 'Build iccFromJson before MATLAB QA.');
-assert(exist(fullfile(build_dir, 'bin', 'Release', ...
-  'iccHeifDump.exe'), 'file') == 2, 'Build iccHeifDump before MATLAB QA.');
+required_tools = {'iccToJson.exe', 'iccFromJson.exe', ...
+  'iccHeifDump.exe', 'iccProfilePlot.exe', 'iccPawgReport.exe'};
+for i = 1:numel(required_tools)
+  tool_file = fullfile(build_dir, 'bin', 'Release', required_tools{i});
+  assert(exist(tool_file, 'file') == 2, ...
+    'Build and stage %s before MATLAB QA.', required_tools{i});
+end
 
-run_local_qa();
-test_add_docker_path();
-test_plot();
+summary = run_ci_qa();
+disp(summary);
 ```
+
+`run_ci_qa` also checks the MEX and build directory, runs the native HEIF
+smoke, plotting, and the comprehensive MATLAB suite, then runs two examples.
+Only a separately tested Docker interoperability group may skip. A working
+hyperspectral viewer does not establish that this MEX and native-tool suite
+passed. Rebuild the MEX only when it is missing or its source or linked library
+has changed.
 
 The Windows setup above persists `ICCDEV_BUILD_DIR`; use `setenv` only when
 selecting a different configured build for the current MATLAB process.
@@ -461,6 +484,63 @@ try {
 `CreateAllProfiles.bat clean` removes only generated outputs and preserves
 committed negative-test fixtures. The complete corpus contains 213 profiles.
 
+## Spectral TIFF assurance and viewer
+
+The spectral TIFF command-line check is separate from MATLAB's interactive
+viewer. In the PowerShell session configured above, build the two TIFF tools
+from this checkout and verify that its `iccSpecSepToTiff --help` advertises
+`--split`. A binary from another checkout may predate that option:
+
+```powershell
+& $CmakeExe --build $Build --config Release --target iccTiffDump iccSpecSepToTiff -- /m
+if ($LASTEXITCODE -ne 0) { throw 'The spectral TIFF tools failed to build.' }
+& $CmakeExe @StageArgs
+if ($LASTEXITCODE -ne 0) { throw 'Windows runtime staging failed.' }
+$SpecSepTool = Join-Path $Build 'bin\Release\iccSpecSepToTiff.exe'
+$SpecSepHelp = & $SpecSepTool --help 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0 -or $SpecSepHelp -notmatch '--split') {
+  throw 'iccSpecSepToTiff lacks --split; build this checkout, not another revision.'
+}
+$env:ICCDEV_BUILD_DIR = $Build
+```
+
+With `ICCDEV_BUILD_DIR` pointing to this checkout's Release binaries, run the
+assurance script in MATLAB R2016b or later from the repository root:
+
+```matlab
+repo_root = pwd;
+setenv('ICCDEV_BUILD_DIR', fullfile(repo_root, 'msvc'));
+run(fullfile(repo_root, 'matlab', 'examples', ...
+  'spectral_tiff_assurance.m'));
+```
+
+It compares every decoded pixel in all 81 bands of the checked-in spectral
+cow before and after split/reassembly, and compares the embedded ICC profile
+bytes independently. It also checks the clean 2-by-2 bi-spectral TIFF against
+its four expected grayscale values and its standalone 512-byte ICC.2 profile,
+then verifies both survive extraction and split/reassembly. These are data and
+profile checks, not a display-color judgment. The bi-spectral profile is an
+ICC.2 fixture, not an ICS subclass example.
+
+For an optional visual review in desktop MATLAB R2025a or later, with the
+[Hyperspectral Imaging Library for Image Processing Toolbox](https://www.mathworks.com/help/images/hyperspectral-image-processing.html)
+installed, run:
+
+```matlab
+repo_root = pwd;
+run(fullfile(repo_root, 'matlab', 'examples', 'spectral_viewer.m'));
+```
+
+The viewer script supplies the 81 wavelengths `380:5:780` to
+[`imhypercube`](https://www.mathworks.com/help/images/ref/imhypercube.html)
+and checks that they match the imported band count before opening
+[`hyperspectralViewer`](https://www.mathworks.com/help/images/ref/hyperspectralviewer-app.html).
+The wavelength assignment is supplied by the caller; a TIFF pixel array alone
+does not establish its wavelengths. The viewer's false-color image is not an
+ICC-managed spectral-to-display conversion. The checked-in MetaCow source
+visibly includes an RIT attribution strip, so use the small synthetic fixtures
+for watermark-free image QA.
+
 ## Profile Plotting
 
 `iccdev.plot` renders every graph visualization exposed by the data-first
@@ -553,7 +633,7 @@ directories, or `PATH`; use `BuildDir` or `PawgTool` to select it explicitly.
 Run the native Q1 contract from PowerShell:
 
 ```powershell
-cmake --build $Build --config Release `
+& $CmakeExe --build $Build --config Release `
   --target iccPawgQ1QualityContractTest -- /m
 ctest --test-dir $Build -C Release `
   -R '^iccdev\.pawg-q1-quality-contract$' `
@@ -567,7 +647,7 @@ suite. The Windows profile fixture uses a disposable copy of `Testing/`, so it
 does not modify the generated profiles used by MATLAB Desktop:
 
 ```powershell
-cmake --build $Build --config Release --target build-test-binaries -- /m
+& $CmakeExe --build $Build --config Release --target build-test-binaries -- /m
 ctest --test-dir $Build -C Release --output-on-failure --no-tests=error
 if ($LASTEXITCODE -ne 0) {
   throw "Windows CTest failed with exit code $LASTEXITCODE."
@@ -622,7 +702,7 @@ $NativeBuildArgs = @(
   '--config', 'Release'
   '--target', 'iccLuminanceNormalizationTest'
 )
-cmake @NativeBuildArgs
+& $CmakeExe @NativeBuildArgs
 
 $NativeTestArgs = @(
   '--test-dir', $Build
@@ -866,6 +946,13 @@ same image.
 | Only Debug libraries are found | Build `IccProfLib2-static` with `--config Release`. |
 | CMM tests skip | Generate or copy compatible profiles into `Testing/Display`. |
 | Stale behavior after rebuild | Close handles, run `clear classes`, run `clear mex`, then rebuild. |
+
+A MATLAB installer message saying `Path too long, cannot update path
+environment value` records a failed OS PATH registration step. It does not
+identify the cause of a later `mex` or `run_ci_qa` failure. Launch MATLAB via
+its discovered executable path and check the selected compiler and first
+MATLAB error before changing `PATH`; replacing the entire `PATH` can also hide
+Visual Studio and vcpkg tools.
 
 ## QA Checklist
 

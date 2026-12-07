@@ -37,7 +37,7 @@ Java runtime, install a supported JRE and select it with `jenv`.
 Prebuilt release bundles include native MEX gateways for Windows x64, Linux
 x86_64, and Apple Silicon macOS, built and tested with MATLAB R2023b. GNU
 Octave and other architectures continue to use the source-build workflow below.
-See <a href="../docs/using-iccdev.md">docs/using-iccdev.md</a> for prebuilt
+See <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/docs/using-iccdev.md">docs/using-iccdev.md</a> for prebuilt
 installation and compatibility details.
 
 Windows MATLAB Desktop users should follow the portable MSVC/vcpkg setup,
@@ -307,7 +307,7 @@ arrays to avoid quoting and line-continuation errors.
 ```powershell
 $Repo = (git rev-parse --show-toplevel).Trim()
 $Build = Join-Path $Repo 'msvc'
-# Discover $Toolchain as documented in docs/matlab-bindings.md.
+# Discover $Toolchain and $CmakeExe as documented in docs/matlab-bindings.md.
 $ConfigureArgs = @(
   '-S', (Join-Path $Repo 'Build\Cmake')
   '-B', $Build
@@ -316,17 +316,21 @@ $ConfigureArgs = @(
   "-DCMAKE_TOOLCHAIN_FILE=$Toolchain"
   '-DENABLE_TESTS=ON'
   '-DENABLE_TOOLS=ON'
+  '-DENABLE_IMAGE_TOOLS=ON'
 )
-cmake @ConfigureArgs
+& $CmakeExe @ConfigureArgs
+if ($LASTEXITCODE -ne 0) {
+  throw "CMake configure failed with exit code $LASTEXITCODE."
+}
 $BuildArgs = @(
   '--build', $Build
   '--config', 'Release'
   '--target', 'IccProfLib2-static', 'IccJSON2-static', 'iccToJson',
-    'iccFromJson', 'iccProfilePlot', 'iccPawgReport',
+    'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport',
     'iccPawgQ1QualityContractTest'
   '--', '/m'
 )
-cmake @BuildArgs
+& $CmakeExe @BuildArgs
 if ($LASTEXITCODE -ne 0) {
   throw "Required MATLAB targets failed with exit code $LASTEXITCODE."
 }
@@ -336,7 +340,7 @@ $StageArgs = @(
   '-DICCDEV_CONFIG=Release'
   '-P', (Join-Path $Repo 'Build\Cmake\StageWindowsRuntime.cmake')
 )
-cmake @StageArgs
+& $CmakeExe @StageArgs
 if ($LASTEXITCODE -ne 0) {
   throw "Windows runtime staging failed with exit code $LASTEXITCODE."
 }
@@ -344,7 +348,8 @@ $PlotTool = Join-Path $Build 'bin\Release\iccProfilePlot.exe'
 $PawgTool = Join-Path $Build 'bin\Release\iccPawgReport.exe'
 $ToJsonTool = Join-Path $Build 'bin\Release\iccToJson.exe'
 $FromJsonTool = Join-Path $Build 'bin\Release\iccFromJson.exe'
-foreach ($RequiredTool in @($PlotTool, $PawgTool, $ToJsonTool, $FromJsonTool)) {
+$HeifTool = Join-Path $Build 'bin\Release\iccHeifDump.exe'
+foreach ($RequiredTool in @($PlotTool, $PawgTool, $ToJsonTool, $FromJsonTool, $HeifTool)) {
   if (-not (Test-Path $RequiredTool -PathType Leaf)) {
     throw "Required MATLAB QA tool was not built: $RequiredTool"
   }
@@ -358,9 +363,9 @@ build_mex('BuildDir', fullfile(repo_root, 'msvc'));
 
 When `ICC_USE_ZLIB=ON`, `build_mex` reads `CMakeCache.txt`, links the matching
 vcpkg zlib import library, and copies its runtime DLL beside `icc_mex`.
-`iccToJson`, `iccFromJson`, `iccProfilePlot`, and `iccPawgReport` are required
-QA prerequisites; do not defer any of these targets until after MATLAB testing
-starts.
+`iccToJson`, `iccFromJson`, `iccHeifDump`, `iccProfilePlot`, and
+`iccPawgReport` are required QA prerequisites; do not defer any of these
+targets until after MATLAB testing starts.
 
 Then render every graph exposed by a profile:
 
@@ -402,8 +407,14 @@ Windows, use PowerShell `$env:ICCDEV_BUILD_DIR = $Build`.
 
 ## Testing
 
+For a current Windows Release MEX and build, use the no-rebuild preflight in
+[MATLAB bindings and QA](../docs/matlab-bindings.md#reuse-an-existing-mex-for-matlab-qa).
+The same entry point can be run from the repository root:
+
 ```matlab
-repo_root = fileparts(fileparts(which('build_mex')));
+repo_root = pwd;
+assert(exist(fullfile(repo_root, 'Build', 'Cmake'), 'dir') == 7, ...
+  'Start MATLAB in the iccDEV repository root.');
 build_dir = fullfile(repo_root, 'msvc');
 setenv('ICCDEV_BUILD_DIR', build_dir);
 assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
@@ -414,15 +425,62 @@ assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
   'iccToJson.exe')), 'Build iccToJson before MATLAB QA.');
 assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
   'iccFromJson.exe')), 'Build iccFromJson before MATLAB QA.');
-addpath('matlab');
-addpath('matlab/tests');
-run_local_qa();
-test_add_docker_path();
-test_plot();
+assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
+  'iccHeifDump.exe')), 'Build iccHeifDump before MATLAB QA.');
+addpath(fullfile(repo_root, 'matlab'));
+addpath(fullfile(repo_root, 'matlab', 'tests'));
+summary = run_ci_qa();
+disp(summary);
 ```
 
-`run_local_qa` includes the regression suite, PAWG Q1, profile, bulk transform,
-apply-handle, and missing-profile checks.
+`run_ci_qa` includes the regression suite, PAWG Q1, native HEIF smoke,
+plotting, profile, bulk transform, apply-handle, and missing-profile checks.
+It requires a Java-enabled runtime and a platform-native private MEX gateway.
+
+### Spectral TIFF assurance and viewer
+
+Use `ICCDEV_BUILD_DIR` from this checkout; binaries from another revision may
+lack `--split`. In the PowerShell session configured above, build the TIFF
+tools and check the CLI before running MATLAB:
+
+```powershell
+& $CmakeExe --build $Build --config Release --target iccTiffDump iccSpecSepToTiff -- /m
+if ($LASTEXITCODE -ne 0) { throw 'The spectral TIFF tools failed to build.' }
+& $CmakeExe @StageArgs
+if ($LASTEXITCODE -ne 0) { throw 'Windows runtime staging failed.' }
+$SpecSepTool = Join-Path $Build 'bin\Release\iccSpecSepToTiff.exe'
+$SpecSepHelp = & $SpecSepTool --help 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0 -or $SpecSepHelp -notmatch '--split') {
+  throw 'iccSpecSepToTiff lacks --split; build this checkout, not another revision.'
+}
+$env:ICCDEV_BUILD_DIR = $Build
+```
+
+From the repository root in MATLAB R2016b or later, the assurance script
+compares all 81 decoded cow bands after split/reassembly. It also checks the
+clean 2-by-2 bi-spectral fixture's grayscale pixels and ICC.2 profile bytes:
+
+```matlab
+repo_root = pwd;
+setenv('ICCDEV_BUILD_DIR', fullfile(repo_root, 'msvc'));
+run(fullfile(repo_root, 'matlab', 'examples', 'spectral_tiff_assurance.m'));
+```
+
+The optional viewer script uses the Hyperspectral Imaging Library for Image
+Processing Toolbox in desktop MATLAB R2025a or later. It checks the supplied
+`380:5:780` wavelength vector against the 81 imported bands before opening
+the viewer:
+
+```matlab
+repo_root = pwd;
+run(fullfile(repo_root, 'matlab', 'examples', 'spectral_viewer.m'));
+```
+
+Viewer false color is not an ICC spectral-to-display transform. The original
+MetaCow image has a visible RIT attribution strip; use the synthetic fixtures
+for watermark-free image QA. See the
+[spectral TIFF guidance](../docs/matlab-bindings.md#spectral-tiff-assurance-and-viewer)
+for requirements and interpretation.
 
 Run the PAWG Q1 audit directly when investigating round-trip quality:
 
@@ -456,7 +514,7 @@ $NativeBuildArgs = @(
   '--config', 'Release'
   '--target', 'iccCurveGammaU8Fixed8Test'
 )
-cmake @NativeBuildArgs
+& $CmakeExe @NativeBuildArgs
 $NativeTestArgs = @(
   '--test-dir', $Build
   '-C', 'Release'
@@ -514,7 +572,7 @@ $NativeBuildArgs = @(
   '--config', 'Release'
   '--target', 'iccLuminanceNormalizationTest'
 )
-cmake @NativeBuildArgs
+& $CmakeExe @NativeBuildArgs
 $NativeTestArgs = @(
   '--test-dir', $Build
   '-C', 'Release'
@@ -545,7 +603,7 @@ local Windows build root is always `repo\msvc`:
 ```powershell
 $Repo = (git rev-parse --show-toplevel).Trim()
 $Build = Join-Path $Repo 'msvc'
-cmake --build $Build --config Release --target iccColorimetryMethodsTest -- /m
+& $CmakeExe --build $Build --config Release --target iccColorimetryMethodsTest -- /m
 $ColorimetryTestArgs = @(
   '--test-dir', $Build
   '-C', 'Release'
@@ -605,7 +663,7 @@ $ColorimetryBuildArgs = @(
   '--config', 'Release'
   '--target', 'iccColorimetryMethodsTest'
 )
-cmake @ColorimetryBuildArgs
+& $CmakeExe @ColorimetryBuildArgs
 $ColorimetryTestArgs = @(
   '--test-dir', $Build
   '-C', 'Release'

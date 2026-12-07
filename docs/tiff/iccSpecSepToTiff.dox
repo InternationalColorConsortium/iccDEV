@@ -3,17 +3,170 @@
 
 \tableofcontents
 
-\section specsep_cli Positional arguments after option removal
+\section specsep_split Split a multi-sample TIFF
+
+`iccSpecSepToTiff --split [--ifd N|--all-ifds|--ifd-range FIRST:LAST] INPUT NEW_DIRECTORY`
+writes one single-sample TIFF per stored sample in each selected main IFD.
+The default selects IFD 0. `--all-ifds` selects the whole main chain;
+`--ifd-range FIRST:LAST` selects an inclusive zero-based range. The selectors
+are mutually exclusive and do not follow SubIFDs or interpret ImageJ C/Z/T
+axes. Place `--split` first and choose a new destination directory. A selected
+IFD may describe a two-dimensional image or a tiled volume with
+`ImageDepth` greater than 1. Stripped volumes are unsupported because TIFF
+strip indexing has no slice coordinate. Volume tiles with `TileDepth` greater
+than 1 use bounded raw tile bytes through libtiff's user-buffer decoder;
+supported codecs depend on the linked libtiff. `TileDepth=1` uses the normal
+decoded-tile path. The decoder caches one depth group's tile rows when they
+fit the configured decode limit; otherwise, it permits at most eight slices
+per depth tile to bound repeated decoding.
+`ImageDepth` and `TileDepth` are SGI TIFF extension tags, distinct from TIFF
+6.0's RGB and `ExtraSamples` rules.
+Split accepts orientations 1 through 8, unsigned or signed 8-, 16-, 32-, or
+64-bit integers, and IEEE 16-, 32-, or 64-bit floats. MinIsBlack accepts 1
+through 256 samples, including extra samples. RGB uses the first three samples
+as R, G, and B and requires
+one ordered `ExtraSamples` declaration per trailing sample. The raw tag count
+must equal `SamplesPerPixel - 3`. Values 0 (unspecified), 1 (associated alpha),
+and 2 (unassociated alpha) are accepted, with at most one alpha. Mismatched or
+malformed declarations are rejected before the band directory is published.
+Strips, tiles, contiguous samples and separate planes are supported.
+
+For one selected IFD, the extensionless files `band_1` through `band_N`
+are directly under the new directory. Multi-IFD selectors put each IFD's
+bands under `ifd_0000/`, `ifd_0001/`, and so on. The selected IFD's sample
+count determines `N`; a one-sample IFD yields only `band_1`. Each band
+preserves sample order, bit depth, dimensions and pixel values.
+Source resolution values pass through libtiff's floating-point API; missing
+or nonpositive X/Y values become 96
+pixels per unit, and an absent unit defaults to inches. The physical
+resolution may round slightly during conversion. The complete parent
+directory becomes visible at its final path only after every selected IFD
+and band closes successfully. A late failure publishes none of the selected
+IFDs. On POSIX it retains
+mode 0700 regardless of umask; band-file permissions follow umask but remain
+limited by the directory. Change permissions after completion if sharing is
+intended. Each band is grayscale and unprofiled. For RGB, `band_1` through
+`band_3` hold raw R, G, and B values, and later bands hold raw extra-sample
+values. Split preserves their order, numeric values, `SampleFormat`,
+`BitsPerSample`, and `Orientation` without rotating pixels, alpha
+multiplication, or colour conversion. Each volume band is a tiled TIFF with
+the source `ImageDepth` and `TileDepth=1`, even when the input tile
+depth is larger. If present, the source RGB ICC profile
+describes all three colour channels and is not copied to an individual band.
+To reassemble with the original profile, extract it from the same source IFD
+with \ref tiffdump_lane "iccTiffDump" and pass it to assembly.
+
+From the repository root with the current tool on `PATH`, this known-good
+example splits the checked-in 81-sample cow TIFF into a new directory and
+inspects its first band:
+
+\code{.sh}
+iccSpecSepToTiff --split Testing/hybrid/Data/smCows380_5_780.tif cow-bands
+iccTiffDump cow-bands/band_1
+\endcode
+
+For an RGB channel extraction example, use this checked-in RGB fixture:
+
+\code{.sh}
+iccSpecSepToTiff --split Testing/ApplyDataFiles/seed-tiff-none-rgb-8x8.tif rgb-bands
+iccTiffDump rgb-bands/band_1
+\endcode
+
+The portable corpus includes a heterogeneous three-IFD TIFF. These direct
+commands publish all main IFDs or only IFDs 1 and 2 to separate destinations:
+
+\code{.sh}
+iccSpecSepToTiff --split --all-ifds Testing/Spectral/ifd/mixed-three-ifds.tif mixed-all
+iccSpecSepToTiff --split --ifd-range 1:2 Testing/Spectral/ifd/mixed-three-ifds.tif mixed-last-two
+iccTiffDump mixed-all/ifd_0002/band_1
+\endcode
+
+For a user-supplied RGBA TIFF with unassociated alpha, split all four stored
+samples and declare the trailing alpha when reassembling those bands:
+
+\code{.sh}
+iccSpecSepToTiff --split input-rgba.tif rgba-bands
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-roundtrip.tif 0 0 rgba-bands/band_ 1 4 1
+\endcode
+
+Use a fresh destination for every input. For corpus QA, confirm the binary with
+`command -v iccSpecSepToTiff` and `iccSpecSepToTiff --version`, then create a
+new output parent before running the CLI on each regular file:
+
+\code{.sh}
+mkdir /tmp/iccdev-specsep-corpus-bands
+for t in /mnt/e/tiff/*.ti*; do [ -f "$t" ] || continue; printf 'input=%s\n' "$t"; iccSpecSepToTiff --split "$t" "/tmp/iccdev-specsep-corpus-bands/${t##*/}"; printf 'exit=%s\n' "$?"; done
+\endcode
+
+The loop requires each child directory to be absent. Reusing one `foo/` path
+can mask successful inputs with an existing-destination error. Classify each
+file by exit status and the final split summary, not by a libtiff warning
+alone. Unsupported photometrics are expected rejections; a timeout, signal,
+sanitizer finding, or missing bands after a success summary needs investigation.
+RGB (photometric 2), including ordered declared extra samples, is supported;
+Separated (5) and CIELab (8) remain outside the split contract. Run the loop
+without `set -e` so an expected rejection does not stop later inputs before
+its status is printed.
+
+In builds configured with `ICCDEV_ENABLE_TELEMETRY=ON`, split accepts human
+progress on stderr or a new JSONL sidecar; both examples still require a new
+band directory, and the JSONL file path must also be new:
+
+\code{.sh}
+iccSpecSepToTiff --split --telemetry=human Testing/hybrid/Data/smCows380_5_780.tif cow-bands-human
+iccSpecSepToTiff --split --telemetry=jsonl --telemetry-file cow-split.jsonl Testing/hybrid/Data/smCows380_5_780.tif cow-bands-jsonl
+\endcode
+
+`progress` reports `completed_rows`, `total_rows`, `completed_band_rows`,
+`total_band_rows`, and `percent_rows` after the first row and at up to ten
+later milestones. The `run_completed` event follows band finalization and
+directory publication. `geometry_ready` and `run_completed` include the raw
+`input_photometric` and `input_sample_kind` (`rgb_channels` or `raw_samples`).
+Handled split conversion failures after telemetry
+starts emit `run_failed` with stage, reason, and row counts. If writable, a
+fallback event after an exception or telemetry-write failure carries status,
+stage, and reason (`early_exit`), without row counts. Option parsing and
+receipt creation can fail before `run_started`. A final receipt write failure
+can return nonzero after the bands are published.
+Without telemetry compiled in, split rejects telemetry flags and points to
+`ICCDEV_ENABLE_TELEMETRY=ON`.
+Multi-IFD split accepts only the default or explicit
+`--telemetry=off`; human and JSONL receipts describe one selected IFD and
+are rejected for `--all-ifds` and `--ifd-range`.
+
+\section specsep_cli Assemble numbered single-channel TIFFs
 
 `iccSpecSepToTiff` combines numbered, single-channel grayscale TIFF inputs
-into one multi-sample TIFF. A matching RGB or CMYK profile sets the output's
-RGB or Separated photometric interpretation; those input bands must already
-contain R/G/B or C/M/Y/K device values in that order. Other band stacks use
-MinIsBlack with unspecified extra samples beyond the first. This tool combines
-samples; it does not convert spectral measurements to device colour.
+into one multi-sample TIFF. `--photometric rgb` selects RGB output from three
+MinIsBlack R/G/B input bands without requiring an ICC profile. Explicit RGB
+accepts unsigned or signed 8-, 16-, 32-, or 64-bit integers and IEEE 16-, 32-,
+or 64-bit floats. It retains the common `SampleFormat`, `BitsPerSample`,
+`Orientation`, and `ImageDepth`. A volume automatically selects tiled BigTIFF
+output with 16 × 16 tiles unless `--tiles` specifies another size; its
+`TileDepth` is 1. Each input must have no `ExtraSamples` tag. For each
+additional input band, supply one `--extra-sample` declaration in band order:
+`unspecified` (TIFF value 0), `associated-alpha` (1), or
+`unassociated-alpha` (2). At most one extra band may be alpha. A supplied
+profile must have RGB data space describing the three colour channels, not
+the extra samples. The command copies sample values without multiplying or
+unmultiplying alpha; associated-alpha input must already be premultiplied.
+Without explicit RGB, a matching RGB or CMYK profile selects RGB or Separated
+output, and other band stacks use MinIsBlack with unspecified extra samples
+beyond the first. The numbered bands must already contain R/G/B or C/M/Y/K
+device values in that order. This tool combines samples; it does not convert
+spectral measurements to device colour.
+
+From the repository root, the checked-in three-band fixture can be assembled
+as an unprofiled RGB TIFF with one direct command:
+
+\code{.sh}
+iccSpecSepToTiff --photometric rgb rgb-unprofiled.tif 0 0 .github/ci/test-data/issue-3144-specsep-rgb/rgb_ 1 3 1
+\endcode
 
 The parser first removes recognized options from
-any position in `argv`: `--ifd N`, `--tiles WIDTH HEIGHT`, `--bigtiff`, and,
+any position in `argv`: `--ifd N`, `--tiles WIDTH HEIGHT`, `--bigtiff`,
+`--photometric rgb`, repeatable `--extra-sample` followed by
+`unspecified`, `associated-alpha`, or `unassociated-alpha`, and,
 when telemetry is compiled in, the telemetry/file options. It then rebuilds
 `argv` from the remaining positional tokens. The reduced `argc` must be 8
 (program plus seven fields) or 9 (with an optional profile):
@@ -26,10 +179,11 @@ when telemetry is compiled in, the telemetry/file options. It then rebuilds
 | `argv[3]` | sep | Literal `0` (interleaved) or `1` (separate) |
 | `argv[4]` | infile_prefix | Literal prefix; channel number is appended |
 | `argv[5]`, `[6]`, `[7]` | start, end, incr | Signed decimal range; nonzero step must land exactly on end |
-| `argv[8]` | profile | Optional conformant, embeddable ICC profile whose A-side sample count matches the output |
+| `argv[8]` | profile | Optional conformant, embeddable ICC profile matching the colour channels: three RGB channels in explicit RGB mode, or total `SamplesPerPixel` otherwise |
 
 Abstract and DeviceLink profiles cannot be embedded in an image and are
-rejected before output creation.
+rejected before output creation. NamedColor profiles describe lists of named
+colours rather than raster pixel values and are also rejected.
 
 `--ifd N` selects the same zero-based main-chain IFD, 0 through 4095, from
 every input; the default is 0. Other main IFDs and selected-directory SubIFDs
@@ -38,17 +192,24 @@ by 16. `--bigtiff` selects BigTIFF rather than the classic TIFF default.
 Duplicate, malformed, or unknown `--` options and an unavailable selected IFD
 fail before output creation. Mixed help/version requests are rejected; the
 literal prefix is not a `printf` pattern.
+`--extra-sample` is valid only with explicit `--photometric rgb`; the number
+of declarations must equal the number of input bands after R/G/B. Explicit
+RGB rejects MinIsWhite rather than inverting its values. Legacy MinIsWhite
+assembly retains its inversion behavior. Legacy LZW output supports 8-, 16-,
+or 32-bit samples; explicit RGB also supports 64-bit LZW output.
 
-\dotfile specsep-lane.dot "iccSpecSepToTiff option parsing and image assembly"
+\dotfile specsep-lane.dot "iccSpecSepToTiff split and assembly paths"
 
 \section specsep_help Help, output, and receipts
 
-`-h`, `--help`, and `--version` succeed only as standalone invocations.
-Malformed or incomplete conversions print diagnostics to stderr. Mixed
-help/version requests and unknown long options fail with status 1. Most older
-conversion failure paths return `-1` (exit 255 on POSIX).
+`-h`, `--help`, and `--version` are standalone options. For split-specific
+usage, run `iccSpecSepToTiff --split --help`.
+Malformed or incomplete conversions print diagnostics to stderr and return
+status 1, as do mixed help/version requests and unknown long options.
+Standalone help, version, and completed conversions return 0. For assembly,
+`--` ends option parsing; all later tokens are literal positional arguments.
 
-For each input in turn, its main chain is inventoried without pixel decoding,
+During assembly, each input's main chain is inventoried without pixel decoding,
 then its selected IFD is opened for pixels. Dimensions, resolution, sample encoding,
 and photometric layout must match. The optional profile is checked before
 output creation. The tool writes one output IFD, with optional tiled and
@@ -59,6 +220,11 @@ path. An existing destination must be a writable regular non-symlink file
 and cannot alias an input or profile.
 Telemetry-enabled builds report selected IFD provenance,
 aggregate main-IFD counts, ignored SubIFD references, and read/write work.
+Assembly `geometry_ready` includes `photometric_request` (`rgb` or `auto`)
+and `declared_extra_sample_count`; `run_completed` includes numeric
+`output_photometric` and `extra_sample_count`. The normal stdout summary also
+names the photometric interpretation and extra-sample types. Use
+\ref tiffdump_lane "iccTiffDump" to inspect the complete stored tag.
 
 See \ref tiff_processing_pipeline "TIFF image processing pipeline" for the
 cross-tool view and `Tools/CmdLine/IccSpecSepToTiff/Readme.md` for limits and

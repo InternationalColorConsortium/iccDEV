@@ -12,6 +12,13 @@ profiles, examples, and native handle lifecycle behavior.
    only in explicitly Unix-shell commands.
 2. Check `git status` and preserve existing generated profiles and local test
    artifacts.
+   For a reported test failure in an already-built tree, record the literal
+   failing command and first MATLAB error. Follow the existing-MEX preflight
+   in `docs/matlab-bindings.md` to check the selected build directory, Java,
+   private MEX, and required Release tools, then reproduce the affected entry
+   point without rebuilding. Use the build commands in steps 4-5 when artifacts
+   are missing or stale, or relevant source changed. A long `PATH` or an
+   installer log alone does not establish a `cl` or MEX failure.
 3. Confirm MATLAB has an installed C++ compiler:
 
    ```powershell
@@ -148,7 +155,8 @@ profiles, examples, and native handle lifecycle behavior.
     native CTest is authoritative for the compiled reduction methods.
     Never present shell `export` as MATLAB or Windows syntax. MATLAB uses
     `setenv`, and PowerShell uses `$env:NAME = value`.
-11. Run:
+11. Run once, unless the same suite already ran during the existing-build
+    reproduction:
 
    ```matlab
    repo_root = pwd;
@@ -164,6 +172,17 @@ profiles, examples, and native handle lifecycle behavior.
 
    `run_ci_qa` runs each MATLAB/MEX regression once and retains the profile and
    transform example smoke checks.
+
+   For optional spectral TIFF assurance, run
+   `matlab/examples/spectral_tiff_assurance.m` separately. Set
+   `ICCDEV_BUILD_DIR` to a Release build of this checkout and confirm its
+   `iccSpecSepToTiff --help` includes `--split` before running the script. A
+   tool built from an earlier revision in another build tree cannot exercise
+   this branch's split behavior. On an R2025a+ desktop with the Hyperspectral
+   Imaging Library add-on, run
+   `matlab/examples/spectral_viewer.m` for manual inspection. The viewer is
+   outside `run_ci_qa`; its supplied wavelengths and false-color display are
+   not TIFF wavelength metadata or an ICC color transform.
 
    For local workflow/security iteration, use
    `.github/scripts/preflight-safety-checks.sh --fast-lane=matlab`. Do not run
