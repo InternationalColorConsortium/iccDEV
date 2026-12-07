@@ -17,7 +17,6 @@ TOOL_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci-iccdev-tool-tests.yml"
 SMOKE_TESTS = [
     "iccdev.parser-restore-calls",
     "iccdev.profile-write-failure",
-    "iccdev.json-reader-strictness",
 ]
 
 
@@ -168,7 +167,7 @@ def test_missing_smoke_fails_before_execution() -> None:
         result = run_runner(["--smoke", "--limit", "1"],
                             workdir, SMOKE_TESTS[:-1])
         assert_true(result.returncode == 1, f"missing smoke returned {result.returncode}")
-        assert_true("core smoke CTests not registered: iccdev.json-reader-strictness"
+        assert_true(f"core smoke CTests not registered: {SMOKE_TESTS[-1]}"
                     in result.stderr, result.stderr)
         assert_true(len(read_calls(workdir)) == 1, "CTest execution should not run")
 

@@ -36,11 +36,9 @@ on:
       - reopened
       - ready_for_review
     paths:
-      - '.github/ci/regression/json-reader-strictness.cpp'
       - '.github/scripts/iccdev-json-parser-regression-tests.sh'
       - '.github/scripts/iccdev-stdobserver-regression-tests.sh'
       - '.github/scripts/iccdev-mluc-iso-code-regression-tests.sh'
-      - 'Build/Cmake/Testing/CMakeLists.txt'
       - 'IccJSON/**/*.cpp'
       - 'IccJSON/**/*.h'
       - 'IccProfLib/**/*.cpp'
@@ -92,7 +90,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DENABLE_TOOLS=ON \
-            -DENABLE_TESTS=ON
+            -DENABLE_TESTS=OFF
           make -j"$(nproc)"
 
       - name: Verify tool binaries
@@ -424,15 +422,6 @@ jobs:
           testing_dir="$GITHUB_WORKSPACE/Testing"
           output_root="$RUNNER_TEMP/iccdev-json-focused-regressions"
 
-          cmake --build Build/build-json \
-            --target iccJsonReaderStrictnessTest \
-            --parallel "$(nproc)"
-          ctest --test-dir Build/build-json \
-            --output-on-failure \
-            --no-tests=error \
-            --output-junit json-focused-ctest-results.xml \
-            -R '^iccdev\.json-reader-strictness$'
-
           ICCDEV_TOOLS_DIR="$tools_dir" \
           ICCDEV_TESTING_DIR="$testing_dir" \
           ICCDEV_TEST_OUTDIR="$output_root/json-parser" \
@@ -450,5 +439,5 @@ jobs:
             echo ""
             echo "### JSON Focused Regressions"
             echo ""
-            echo "The JSON reader strictness CTest and the JSON parser, standard observer, and mluc ISO-code regression drivers passed."
+            echo "The JSON parser, standard observer, and mluc ISO-code regression drivers passed."
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized

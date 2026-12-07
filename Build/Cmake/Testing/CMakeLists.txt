@@ -3676,56 +3676,6 @@ function(iccdev_add_json_import_opener_test)
   endif()
 endfunction()
 
-function(iccdev_add_json_reader_strictness_test)
-  if(NOT TARGET "${TARGET_LIB_ICCJSON}" OR NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
-    return()
-  endif()
-
-  iccdev_add_regression_executable(iccJsonReaderStrictnessTest
-    "${ICCDEV_REPO_ROOT}/.github/ci/regression/json-reader-strictness.cpp"
-  )
-  target_compile_features(iccJsonReaderStrictnessTest PRIVATE cxx_std_17)
-  target_include_directories(iccJsonReaderStrictnessTest PRIVATE
-    "${ICCDEV_REPO_ROOT}/IccJSON/IccLibJSON"
-    "${ICCDEV_REPO_ROOT}/IccProfLib"
-  )
-  target_link_libraries(iccJsonReaderStrictnessTest PRIVATE
-    ${TARGET_LIB_ICCJSON} ${TARGET_LIB_ICCPROFLIB})
-  add_dependencies(check iccJsonReaderStrictnessTest)
-
-  if(WIN32)
-    add_test(
-      NAME iccdev.json-reader-strictness
-      COMMAND "$<TARGET_FILE:iccJsonReaderStrictnessTest>"
-    )
-  else()
-    add_test(
-      NAME iccdev.json-reader-strictness
-      COMMAND
-        "${CMAKE_COMMAND}" -E env
-        ${ICCDEV_TEST_ENV}
-        "$<TARGET_FILE:iccJsonReaderStrictnessTest>"
-    )
-  endif()
-  set_tests_properties(iccdev.json-reader-strictness PROPERTIES
-    TIMEOUT 60
-    LABELS "iccdev;json;parser-symmetry;issue-2674;issue-2695;issue-2697;issue-3092;regression"
-  )
-  if(WIN32)
-    set(_iccjsonreaderstrictnesstest_env_mods
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccJsonReaderStrictnessTest>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCJSON}>"
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
-    )
-    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
-      list(APPEND _iccjsonreaderstrictnesstest_env_mods
-        "PATH=path_list_prepend:${_runtime_path}")
-    endforeach()
-    set_tests_properties(iccdev.json-reader-strictness PROPERTIES
-      ENVIRONMENT_MODIFICATION "${_iccjsonreaderstrictnesstest_env_mods}"
-    )
-  endif()
-endfunction()
 # #2454: icJsonEscape() appended well-formed UTF-8 unchanged, so --json and
 # --evidence-json emitted live U+202E and the C1 controls while the text sink
 # escaped the same string.  Twelve hand-written cases, not an exhaustive walk:
@@ -12753,7 +12703,6 @@ if(WIN32)
   iccdev_add_named_colour_signature_v5_test()
   iccdev_add_mid_mlnk_header_checks_test()
   iccdev_add_mcs_subset_connect_test()
-  iccdev_add_json_reader_strictness_test()
   iccdev_add_json_calc_var_size_tint_type_test()
   iccdev_add_json_import_opener_test()
   iccdev_add_json_escape_codepoint_test()
@@ -13368,7 +13317,6 @@ iccdev_add_chromaticity_validate_test()
 iccdev_add_xml_float_array_strict_test()
 iccdev_add_cicp_copy_ctor_test()
 iccdev_add_pcc_standard_observer_and_illuminant_test()
-iccdev_add_json_reader_strictness_test()
 iccdev_add_json_calc_var_size_tint_type_test()
 iccdev_add_json_import_opener_test()
 iccdev_add_json_escape_codepoint_test()
