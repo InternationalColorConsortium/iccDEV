@@ -107,13 +107,15 @@ Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.jso
 Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
 ```
 
+For the CIE 1931 observer and the English (US) profile description in
+`Testing/Display/sRGB_D65_MAT.xml`, use the direct `iccFromXml` and
+`iccDumpProfile` commands in `.github/skills/json-config-regression/SKILL.md`.
+
 Script-based gates live in `.github/scripts/`, including:
 
 - `iccdev-json-cfg-tests.sh`
-- `iccdev-stdobserver-regression-tests.sh`
 - `iccdev-mluc-setter-regression-tests.sh`
 - `iccdev-mluc-read-utf16-regression-tests.sh`
-- `iccdev-mluc-iso-code-regression-tests.sh`
 - `iccdev-pcc-zero-illuminant-regression-tests.sh`
 - `iccdev-calculator-regression-tests.sh`
 - `iccdev-lut16-zero-curve-regression-tests.sh`

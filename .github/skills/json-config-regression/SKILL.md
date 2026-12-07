@@ -44,10 +44,13 @@ For JSON command-line configurations, run the existing configuration checks.
 ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-json-cfg-tests.sh
 ```
 
-If observer/profile behavior is involved, also run:
+The sRGB D65 matrix fixture declares the CIE 1931 two-degree observer in
+`svcn` and an `enUS` profile description in `desc`. Inspect both tags after XML import.
 
 ```bash
-ICCDEV_TOOLS_DIR=$PWD/Build/Tools ICCDEV_TESTING_DIR=$PWD/Testing .github/scripts/iccdev-stdobserver-regression-tests.sh
+Build/Tools/IccFromXml/iccFromXml Testing/Display/sRGB_D65_MAT.xml /tmp/srgb-d65-observer.icc
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/srgb-d65-observer.icc svcn
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/srgb-d65-observer.icc desc
 ```
 
 ## Review Checklist

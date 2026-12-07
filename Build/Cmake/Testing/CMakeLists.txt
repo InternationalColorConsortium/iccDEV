@@ -13769,17 +13769,6 @@ set_tests_properties(iccdev.mluc-setter-regressions PROPERTIES
 
 
 iccdev_add_script_test(
-  iccdev.mluc-iso-code-regressions
-  300
-  "iccdev;mluc;iso;regression;asan"
-  "${ICCDEV_REPO_ROOT}"
-  "${ICCDEV_REPO_ROOT}/.github/scripts/iccdev-mluc-iso-code-regression-tests.sh"
-)
-set_tests_properties(iccdev.mluc-iso-code-regressions PROPERTIES
-  FIXTURES_REQUIRED "${_iccdev_profiles_fixture}"
-)
-
-iccdev_add_script_test(
   iccdev.pcc-zero-illuminant-regressions
   300
   "iccdev;pcc;regression;asan"

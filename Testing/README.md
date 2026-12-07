@@ -132,6 +132,27 @@ iccFromXml Build/metadata-returned.xml Build/metadata-via-xml.icc
 For a color-transform round trip on the same display profile, run
 `iccRoundTrip Build/metadata-xml.icc`.
 
+## Standard observers and localized descriptions
+
+From the repository root, convert the two tracked XML profiles and read their
+`svcn` tags. The camera profile names the CIE 1931 two-degree observer. The
+D65 profile names the CIE 1964 ten-degree observer.
+
+```sh
+iccFromXml Testing/Calc/CameraModel.xml Build/observer-1931.icc
+iccDumpProfile Build/observer-1931.icc svcn
+iccFromXml Testing/PCC/Spec400_10_700-D65_10deg-MAT.xml Build/observer-1964.icc
+iccDumpProfile Build/observer-1964.icc svcn
+```
+
+To inspect an English (US) `mluc` record, validate the metadata fixture and
+dump its `desc` tag. The source specifies language `en` and country `US`.
+
+```sh
+iccFromJson Testing/Format/metadata-numeric-coverage.json Build/metadata-json.icc
+iccDumpProfile -v Build/metadata-json.icc desc
+```
+
 ## Specialized Profile Lanes
 
 | Scripts | Working directory | Purpose |
