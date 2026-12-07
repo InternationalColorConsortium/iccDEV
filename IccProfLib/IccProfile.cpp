@@ -2601,12 +2601,9 @@ bool CIccProfile::IsTypeValid(icTagSignature tagSig, icTagTypeSignature typeSig,
         else
           return false;
 
-      case icSigTagStructType:
-        if (m_Header.version >= icVersionNumberV5 &&
-            structSig==icSigBRDFStruct)
-          return true;
-        else
-          return false;
+      // ICC.2:2023 9.2.1-9.2.4 permit lutAToBType or multiProcessElementsType
+      // only.  A brdfTransformStructure belongs in the BRDF parameter tags, so
+      // a tagStructType falls to the default and is refused (#3080).
 
       default:
         return false;
@@ -2636,12 +2633,7 @@ bool CIccProfile::IsTypeValid(icTagSignature tagSig, icTagTypeSignature typeSig,
           else
             return false;
 
-        case icSigTagStructType:
-          if (m_Header.version >= icVersionNumberV5 &&
-            structSig==icSigBRDFStruct)
-            return true;
-          else
-            return false;
+        // No tagStructType here either: ICC.2:2023 9.2.4 (#3080).
 
         default:
           return false;
