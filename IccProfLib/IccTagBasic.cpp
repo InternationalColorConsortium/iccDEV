@@ -8604,7 +8604,6 @@ bool CIccTagMultiLocalizedUnicode::Read(icUInt32Number size, CIccIO *pIO)
 
   icUInt32Number i; 
   CIccLocalizedUnicode Unicode;
-  icUInt32Number nLastPos = 0;
 
   // Hard-cap nNumRec so we neither loop forever nor overflow the bounds
   // arithmetic below. 65536 localized records is already well beyond any
@@ -8617,6 +8616,14 @@ bool CIccTagMultiLocalizedUnicode::Read(icUInt32Number size, CIccIO *pIO)
       static_cast<icUInt64Number>(nNumRec) * nRecSize;
   if (nStringDataStart > size)
     return false;
+
+  // ICC.1:2022 10.15 gives an mluc tag no length of its own, so where it ends
+  // has to be worked out from its contents: after the record table, or after
+  // the last string stored past it, whichever is later. A reader that embeds an
+  // mluc (a profile sequence description) reads its next field from where this
+  // one leaves the stream, so the end must be right. An empty string stores
+  // nothing, so its record's offset does not count toward the end (#3168).
+  icUInt32Number nLastPos = (icUInt32Number)nStringDataStart;
 
   for (i=0; i<nNumRec; i++) {
     // 64-bit widened bounds check: 4*4 header + (i+1)*12 records.
@@ -8646,7 +8653,7 @@ bool CIccTagMultiLocalizedUnicode::Read(icUInt32Number size, CIccIO *pIO)
       return false;
 
     //Find out position of the end of last named record
-    if (nOffset+nLength > nLastPos)
+    if (nLength && nOffset+nLength > nLastPos)
       nLastPos = nOffset + nLength;
 
     nNumChar = nLength / sizeof(icUInt16Number);
@@ -8669,8 +8676,7 @@ bool CIccTagMultiLocalizedUnicode::Read(icUInt32Number size, CIccIO *pIO)
   }
 
   //Now seek past the last named record
-  if (nLastPos > 0)
-    pIO->Seek(nTagPos+nLastPos, icSeekSet);
+  pIO->Seek(nTagPos+nLastPos, icSeekSet);
 
   return true;
 }
