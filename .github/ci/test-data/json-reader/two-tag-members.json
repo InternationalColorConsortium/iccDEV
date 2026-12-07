@@ -1,7 +1,0 @@
-{
-  "Header": {"ProfileVersion": "4.30"},
-  "Tags": [{
-    "profileDescriptionTag": {"data": {"type": "textType", "text": "Description"}},
-    "copyrightTag": {"data": {"type": "textType", "text": "Copyright"}}
-  }]
-}

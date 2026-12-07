@@ -509,6 +509,12 @@ script output and still leave a deterministic pass/fail condition.
 
 ## CI Coverage
 
+The Describe API and JSON reader strictness CTests have been retired. This
+removes dedicated coverage of the `IDescribeSink` and `DescribeOptions` API,
+spectral step-count boundaries, the single-member rule for JSON tag entries,
+and the handling of missing, empty or unknown multi-process elements. The
+recent-test selector uses a mock inventory to check which tests it selects.
+
 The `ci-json-python` orchestrator calls the reusable Unix and Windows build
 workflows. The Windows reusable workflow serially builds its CTest helper
 binaries, runs CTest discovery, and executes CTest with JUnit output. The Unix

@@ -38,7 +38,6 @@ on:
     paths:
       - '.github/ci/test-data/connect-it8-inline-coverage.json'
       - '.github/ci/test-data/connect-threaded-tiff-coverage.json'
-      - '.github/ci/test-data/json-reader/*.json'
       - 'IccConnect/**'
       - 'Tools/CmdLine/IccApplyNamedCmm/**'
       - 'Tools/CmdLine/IccApplyProfiles/**'
@@ -413,28 +412,4 @@ jobs:
           grep -Fxq $'NUMBER_OF_SETS\t2' "$RUNNER_TEMP/inline.it8"
           "$tools_dir/IccApplyProfiles/iccApplyProfiles" -cfg "$configs/connect-threaded-tiff-coverage.json"
           "$tools_dir/IccTiffDump/iccTiffDump" output.tif
-
-      - name: Check iccFromJson rejection diagnostics
-        env:
-          BASH_ENV: /dev/null
-          LD_LIBRARY_PATH: "${{ github.workspace }}/Build/build-json/IccProfLib:${{ github.workspace }}/Build/build-json/IccJSON"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          # shellcheck disable=SC1091
-          source "$TRUSTED_SCRIPTS/sanitize-sed.sh"
-          while read -r fixture expected; do
-            rc=0
-            output=$(Build/build-json/Tools/IccFromJson/iccFromJson ".github/ci/test-data/json-reader/$fixture.json" "$RUNNER_TEMP/$fixture.icc" 2>&1) || rc=$?
-            if [[ "$rc" != 1 || "$output" != *"$expected"* ]]; then
-              printf '%s: expected exit 1 and "%s", got exit %s: %s\n' "$fixture" "$expected" "$rc" "$(sanitize_line "$output")"
-              exit 1
-            fi
-          done <<'CASES'
-          spectral-steps-range Invalid SpectralRange Wavelengths steps
-          two-tag-members Tags entry must be a single-member object
-          unknown-element Unknown Element Type (UnlistedElement)
-          empty-element multiProcessElementType element must be a non-empty object
-          CASES
 

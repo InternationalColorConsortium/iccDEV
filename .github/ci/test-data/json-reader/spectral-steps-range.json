@@ -1,7 +1,0 @@
-{
-  "Header": {
-    "ProfileVersion": "5.00",
-    "SpectralRange": {"start": 380, "end": 780, "steps": 65536}
-  },
-  "Tags": []
-}

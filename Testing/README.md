@@ -131,13 +131,6 @@ iccFromXml Build/metadata-returned.xml Build/metadata-via-xml.icc
 For a color-transform round trip on the same display profile, run
 `iccRoundTrip Build/metadata-xml.icc`.
 
-The following input sets the spectral step count to 65536. `iccFromJson`
-reports `Invalid SpectralRange Wavelengths steps` and exits with status 1.
-
-```sh
-iccFromJson .github/ci/test-data/json-reader/spectral-steps-range.json Build/rejected.icc
-```
-
 ## JSON command-line configurations
 
 Run these commands from the repository root so the profile and image paths

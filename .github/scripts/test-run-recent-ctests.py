@@ -119,14 +119,14 @@ def test_limit_ten_selects_last_ten_tests() -> None:
 def test_smoke_plus_recent_selects_core_coverage() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
-        tests = ["iccdev.test.01", *SMOKE_TESTS, "iccdev.test.02"]
+        tests = ["iccdev.test.01", *SMOKE_TESTS, "iccdev.iccconnect-config-parser"]
         result = run_runner(
             ["--smoke", "--limit", "1", "--selection-output", str(workdir / "selected.txt")],
             workdir, tests,
         )
         assert_true(result.returncode == 0, result.stderr)
         selected = (workdir / "selected.txt").read_text(encoding="ascii").splitlines()
-        assert_true(selected == [*SMOKE_TESTS, "iccdev.test.02"],
+        assert_true(selected == [*SMOKE_TESTS, tests[-1]],
                     f"wrong smoke selection: {selected}")
         calls = read_calls(workdir)
         assert_true("-R" in calls[1], f"missing -R in smoke run: {calls[1]}")
@@ -150,7 +150,7 @@ def test_smoke_deduplicates_recent_test() -> None:
 def test_smoke_without_limit_keeps_full_suite() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
-        tests = ["iccdev.test.01", *SMOKE_TESTS, "iccdev.test.02"]
+        tests = ["iccdev.test.01", *SMOKE_TESTS]
         result = run_runner(
             ["--smoke", "--selection-output", str(workdir / "selected.txt")],
             workdir, tests,
