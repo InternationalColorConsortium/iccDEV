@@ -29,6 +29,10 @@ Usage:
 
 The generated header and the FETCHED_ON date are committed; rerunning with the
 same CSVs is deterministic.
+
+A row whose signature is malformed cannot be encoded. The generator then exits
+1 without writing the header, listing the rows on stderr; --allow-skipped
+writes the header without them and lists them in a note in the header.
 """
 
 import argparse
@@ -254,6 +258,12 @@ def main():
         action="store_true",
         help="add the canonical LICENSE.md notice to the committed generated header",
     )
+    ap.add_argument(
+        "--allow-skipped",
+        action="store_true",
+        help="write the header even when rows with a malformed signature were "
+             "skipped; they are listed in a note in the header",
+    )
     args = ap.parse_args()
 
     if args.normalize_license_notice:
@@ -286,14 +296,31 @@ def main():
     if t_skip:
         notes.append("tag rows skipped (malformed signature): %s" % ", ".join(t_skip))
 
+    print("manufacturers: %d  cmm: %d  private-tag-ranges: %d"
+          % (len(manuf), len(cmm), len(ranges)))
+
+    # A skipped row is a registration missing from the header, and the
+    # validator then reports that signature as unregistered.  The generator
+    # used to print the skip, record it in a header note and exit 0, so a
+    # regeneration could silently drop an entry the committed header had
+    # (#3065 item 17: the Sun private-tag range, whose start the registry
+    # CSV writes as "0").  Refuse instead, and leave the committed header
+    # untouched, unless --allow-skipped says the loss is accepted.
+    if m_skip or c_skip or t_skip:
+        print("skipped (malformed): manuf=%s cmm=%s tag=%s" % (m_skip, c_skip, t_skip),
+              file=sys.stderr)
+        if not args.allow_skipped:
+            print("error: %d registry row(s) have a malformed signature and would be "
+                  "missing from the header; %s was not written. Correct the rows in "
+                  "the registry, or pass --allow-skipped to write the header without them."
+                  % (len(m_skip) + len(c_skip) + len(t_skip), os.path.normpath(OUT)),
+                  file=sys.stderr)
+            return 1
+
     header = emit(manuf, cmm, ranges, fetched_on, notes)
     with open(os.path.normpath(OUT), "w", encoding="utf-8") as fh:
         fh.write(header)
 
-    print("manufacturers: %d  cmm: %d  private-tag-ranges: %d"
-          % (len(manuf), len(cmm), len(ranges)))
-    if m_skip or c_skip or t_skip:
-        print("skipped (malformed): manuf=%s cmm=%s tag=%s" % (m_skip, c_skip, t_skip))
     print("wrote %s" % os.path.normpath(OUT))
     return 0
 
