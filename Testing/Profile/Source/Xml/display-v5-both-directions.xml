@@ -1,0 +1,113 @@
+<?xml version='1.0' encoding='utf-8'?>
+<IccProfile>
+  <Header>
+    <ProfileVersion>4.30</ProfileVersion>
+    <ProfileDeviceClass>mntr</ProfileDeviceClass>
+    <DataColourSpace>RGB </DataColourSpace>
+    <PCS>XYZ </PCS>
+    <CreationDateTime>2026-01-01T00:00:00</CreationDateTime>
+    <ProfileFlags EmbeddedInFile="false" UseWithEmbeddedDataOnly="false" />
+    <PCSIlluminant>
+      <XYZNumber X="0.964202880859375" Y="1" Z="0.8249053955078125" />
+    </PCSIlluminant>
+  </Header>
+  <Tags>
+    <profileDescriptionTag>
+      <multiLocalizedUnicodeType>
+        <LocalizedText LanguageCountry="enUS">Display control</LocalizedText>
+      </multiLocalizedUnicodeType>
+    </profileDescriptionTag>
+    <copyrightTag>
+      <multiLocalizedUnicodeType>
+        <LocalizedText LanguageCountry="enUS">Public domain</LocalizedText>
+      </multiLocalizedUnicodeType>
+    </copyrightTag>
+    <mediaWhitePointTag>
+      <XYZArrayType>
+        <XYZNumber X="0.964202880859375" Y="1" Z="0.8249053955078125" />
+      </XYZArrayType>
+    </mediaWhitePointTag>
+    <redColorantTag>
+      <XYZArrayType>
+        <XYZNumber X="0.5" Y="0.25" Z="0" />
+      </XYZArrayType>
+    </redColorantTag>
+    <greenColorantTag>
+      <XYZArrayType>
+        <XYZNumber X="0.25" Y="0.5" Z="0.125" />
+      </XYZArrayType>
+    </greenColorantTag>
+    <blueColorantTag>
+      <XYZArrayType>
+        <XYZNumber X="0.125" Y="0.125" Z="0.5" />
+      </XYZArrayType>
+    </blueColorantTag>
+    <redTRCTag>
+      <curveType>
+        <Curve />
+      </curveType>
+    </redTRCTag>
+    <greenTRCTag>
+      <curveType>
+        <Curve />
+      </curveType>
+    </greenTRCTag>
+    <blueTRCTag>
+      <curveType>
+        <Curve />
+      </curveType>
+    </blueTRCTag>
+    <embeddedV5ProfileTag>
+      <embeddedProfileType>
+        <IccProfile>
+          <Header>
+            <ProfileVersion>5.10</ProfileVersion>
+            <ProfileDeviceClass>mntr</ProfileDeviceClass>
+            <DataColourSpace>RGB </DataColourSpace>
+            <PCS>XYZ </PCS>
+            <CreationDateTime>2026-01-01T00:00:00</CreationDateTime>
+            <ProfileFlags EmbeddedInFile="true" UseWithEmbeddedDataOnly="false" />
+            <PCSIlluminant>
+              <XYZNumber X="0.964202880859375" Y="1" Z="0.8249053955078125" />
+            </PCSIlluminant>
+          </Header>
+          <Tags>
+            <profileDescriptionTag>
+              <multiLocalizedUnicodeType>
+                <LocalizedText LanguageCountry="enUS">Display control</LocalizedText>
+              </multiLocalizedUnicodeType>
+            </profileDescriptionTag>
+            <copyrightTag>
+              <multiLocalizedUnicodeType>
+                <LocalizedText LanguageCountry="enUS">Public domain</LocalizedText>
+              </multiLocalizedUnicodeType>
+            </copyrightTag>
+            <mediaWhitePointTag>
+              <XYZArrayType>
+                <XYZNumber X="0.964202880859375" Y="1" Z="0.8249053955078125" />
+              </XYZArrayType>
+            </mediaWhitePointTag>
+            <AToB1Tag>
+              <multiProcessElementType>
+                <MultiProcessElements InputChannels="3" OutputChannels="3">
+                  <MatrixElement InputChannels="3" OutputChannels="3">
+                    <MatrixData>1 0 0 0 1 0 0 0 1</MatrixData>
+                  </MatrixElement>
+                </MultiProcessElements>
+              </multiProcessElementType>
+            </AToB1Tag>
+            <BToA1Tag>
+              <multiProcessElementType>
+                <MultiProcessElements InputChannels="3" OutputChannels="3">
+                  <MatrixElement InputChannels="3" OutputChannels="3">
+                    <MatrixData>1 0 0 0 1 0 0 0 1</MatrixData>
+                  </MatrixElement>
+                </MultiProcessElements>
+              </multiProcessElementType>
+            </BToA1Tag>
+          </Tags>
+        </IccProfile>
+      </embeddedProfileType>
+    </embeddedV5ProfileTag>
+  </Tags>
+</IccProfile>

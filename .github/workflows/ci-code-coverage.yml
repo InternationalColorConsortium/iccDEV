@@ -511,11 +511,90 @@ jobs:
 
           # Authored XML controls reach the child-only Abstract transform,
           # colorantInfoTag order, and ICC.1-child rejection paths.
-          iccFromXml Testing/Profile/Source/Xml/abstract-child-d2b0.xml "${RUNNER_TEMP}/iccdev-embedded-abstract-child-d2b0.icc"
-          if iccFromXml Testing/Profile/Source/Xml/abstract-host-d2b0-only.xml "${RUNNER_TEMP}/iccdev-embedded-abstract-host-d2b0-only.icc"; then exit 1; else test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-abstract-host-d2b0-only.icc"; fi
-          if iccFromXml Testing/Profile/Source/Xml/clin-swapped.xml "${RUNNER_TEMP}/iccdev-embedded-clin-swapped.icc"; then exit 1; else test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-clin-swapped.icc"; fi
-          if iccFromXml Testing/Profile/Source/Xml/v4-embedded-child.xml "${RUNNER_TEMP}/iccdev-embedded-v4-child.icc"; then exit 1; else test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-v4-child.icc"; fi
+          iccFromXml Testing/Profile/Source/Xml/abstract-child-d2b0.xml \
+            "${RUNNER_TEMP}/iccdev-embedded-abstract-child-d2b0.icc"
+          if iccFromXml Testing/Profile/Source/Xml/abstract-host-d2b0-only.xml \
+            "${RUNNER_TEMP}/iccdev-embedded-abstract-host-d2b0-only.icc"; then
+            exit 1
+          else
+            test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-abstract-host-d2b0-only.icc"
+          fi
+          if iccFromXml Testing/Profile/Source/Xml/clin-swapped.xml \
+            "${RUNNER_TEMP}/iccdev-embedded-clin-swapped.icc"; then
+            exit 1
+          else
+            test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-clin-swapped.icc"
+          fi
+          if iccFromXml Testing/Profile/Source/Xml/v4-embedded-child.xml \
+            "${RUNNER_TEMP}/iccdev-embedded-v4-child.icc"; then
+            exit 1
+          else
+            test "$?" -eq 1 && test -s "${RUNNER_TEMP}/iccdev-embedded-v4-child.icc"
+          fi
           iccFromXml Testing/Profile/Source/Xml/clin-ordered.xml "${RUNNER_TEMP}/iccdev-embedded-clin-ordered.icc"
+
+          # #3171: a reverse-only Display child uses the complete ICC.1 host
+          # matrix/TRC path for forward processing. A child-owned AToB1 still wins.
+          iccFromXml Testing/Profile/Source/Xml/display-v5-reverse-only.xml "${RUNNER_TEMP}/iccdev-display-reverse.icc"
+          iccFromXml Testing/Profile/Source/Xml/display-v5-both-directions.xml "${RUNNER_TEMP}/iccdev-display-both.icc"
+          iccFromXml Testing/Profile/Source/Xml/display-v5-description-only.xml \
+            "${RUNNER_TEMP}/iccdev-display-description.icc"
+          "${tool_path}" -v 1 "${RUNNER_TEMP}/iccdev-display-reverse.icc" > "${RUNNER_TEMP}/iccdev-display-reverse.dump"
+          grep -Fq "Profile is valid for version 4.30" "${RUNNER_TEMP}/iccdev-display-reverse.dump"
+          iccApplyNamedCmm Testing/Display/RgbTest.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-reverse.icc" 0 > "${RUNNER_TEMP}/iccdev-display-host.txt"
+          iccApplyNamedCmm Testing/Display/RgbTest.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-reverse.icc" 10000 > "${RUNNER_TEMP}/iccdev-display-child.txt"
+          cmp "${RUNNER_TEMP}/iccdev-display-host.txt" "${RUNNER_TEMP}/iccdev-display-child.txt"
+          iccApplyNamedCmm Testing/ApplyDataFiles/XYZValue.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-reverse.icc" 1 > "${RUNNER_TEMP}/iccdev-display-reverse-host.txt"
+          iccApplyNamedCmm Testing/ApplyDataFiles/XYZValue.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-reverse.icc" 10001 > "${RUNNER_TEMP}/iccdev-display-reverse-child.txt"
+          if cmp -s "${RUNNER_TEMP}/iccdev-display-reverse-host.txt" \
+            "${RUNNER_TEMP}/iccdev-display-reverse-child.txt"; then
+            echo "::error title=Embedded Display::Child BToA1 was not selected"
+            exit 1
+          fi
+          iccApplyNamedCmm Testing/Display/RgbTest.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-both.icc" 1 > "${RUNNER_TEMP}/iccdev-display-both-host.txt"
+          iccApplyNamedCmm Testing/Display/RgbTest.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-both.icc" 10001 > "${RUNNER_TEMP}/iccdev-display-both-child.txt"
+          test -s "${RUNNER_TEMP}/iccdev-display-both-host.txt"
+          test -s "${RUNNER_TEMP}/iccdev-display-both-child.txt"
+          if cmp -s "${RUNNER_TEMP}/iccdev-display-both-host.txt" \
+            "${RUNNER_TEMP}/iccdev-display-both-child.txt"; then
+            echo "::error title=Embedded Display::Child AToB1 was not selected"
+            exit 1
+          fi
+          # No child forward path: use the complete host transform, including
+          # its absolute media white point.
+          iccApplyNamedCmm Testing/Display/RgbTest.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-description.icc" 3 > "${RUNNER_TEMP}/iccdev-display-description-host.txt"
+          iccApplyNamedCmm Testing/Display/RgbTest.txt 3 0 \
+            "${RUNNER_TEMP}/iccdev-display-description.icc" 10003 \
+            > "${RUNNER_TEMP}/iccdev-display-description-child.txt"
+          cmp "${RUNNER_TEMP}/iccdev-display-description-host.txt" \
+            "${RUNNER_TEMP}/iccdev-display-description-child.txt"
+
+          # Exercise the embedded profile through independent reporting and
+          # XML/JSON return paths; both returned ICC blobs should be identical.
+          iccRoundTrip "${RUNNER_TEMP}/iccdev-display-reverse.icc" 1 0 \
+            > "${RUNNER_TEMP}/iccdev-display-roundtrip.txt"
+          grep -F "Max DeltaE:" "${RUNNER_TEMP}/iccdev-display-roundtrip.txt"
+          iccPawgReport "${RUNNER_TEMP}/iccdev-display-reverse.icc" \
+            > "${RUNNER_TEMP}/iccdev-display-pawg.txt"
+          grep -F "Overall:" "${RUNNER_TEMP}/iccdev-display-pawg.txt"
+          iccToXml "${RUNNER_TEMP}/iccdev-display-reverse.icc" \
+            "${RUNNER_TEMP}/iccdev-display-returned.xml"
+          iccToJson "${RUNNER_TEMP}/iccdev-display-reverse.icc" \
+            "${RUNNER_TEMP}/iccdev-display-returned.json"
+          iccFromXml "${RUNNER_TEMP}/iccdev-display-returned.xml" \
+            "${RUNNER_TEMP}/iccdev-display-via-xml.icc"
+          iccFromJson "${RUNNER_TEMP}/iccdev-display-returned.json" \
+            "${RUNNER_TEMP}/iccdev-display-via-json.icc"
+          cmp "${RUNNER_TEMP}/iccdev-display-reverse.icc" "${RUNNER_TEMP}/iccdev-display-via-xml.icc"
+          cmp "${RUNNER_TEMP}/iccdev-display-reverse.icc" "${RUNNER_TEMP}/iccdev-display-via-json.icc"
+          printf 'Embedded Display forward selection passed\n'
 
       - name: "Exercise profiles with iccDumpProfile"
         run: |

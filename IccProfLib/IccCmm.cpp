@@ -9441,6 +9441,83 @@ const icChar* CIccCmm::GetStatusText(icStatusCMM stat)
   }
 }
 
+// An ICC.2 Display child with no forward tags cannot process a forward
+// RGB-to-XYZ request. OpenIccProfile(..., true) selects the child tag directory,
+// so use the complete ICC.1 host matrix/TRC path for this direction. Keep a
+// child with any forward tags selected; its tag precedence is handled below.
+static bool icNeedsHostDisplayForward(const CIccProfile *pChild, bool bInput,
+                                     icXformLutType nLutType)
+{
+  if (!pChild || !bInput ||
+      (nLutType != icXformLutColor && nLutType != icXformLutColorimetric) ||
+      pChild->GetParentColorSpace() != icSigRgbData ||
+      pChild->m_Header.version < icVersionNumberV5 ||
+      pChild->m_Header.deviceClass != icSigDisplayClass ||
+      pChild->m_Header.colorSpace != icSigRgbData ||
+      pChild->m_Header.pcs != icSigXYZData || pChild->m_Header.spectralPCS)
+    return false;
+
+  const icSignature forwardLuts[] = {
+    icSigAToB0Tag, icSigAToB1Tag, icSigAToB2Tag, icSigAToB3Tag,
+    icSigDToB0Tag, icSigDToB1Tag, icSigDToB2Tag, icSigDToB3Tag
+  };
+  for (icSignature sig : forwardLuts) {
+    if (pChild->IsTagPresent(sig))
+      return false;
+  }
+
+  const icSignature matrixTags[] = {
+    icSigRedMatrixColumnTag, icSigGreenMatrixColumnTag, icSigBlueMatrixColumnTag,
+    icSigRedTRCTag, icSigGreenTRCTag, icSigBlueTRCTag
+  };
+  for (icSignature sig : matrixTags) {
+    if (pChild->IsTagPresent(sig))
+      return false;
+  }
+  return true;
+}
+
+static bool icHasHostDisplayForward(CIccProfile *pHost)
+{
+  if (!pHost || pHost->m_Header.version >= icVersionNumberV5 ||
+      pHost->m_Header.deviceClass != icSigDisplayClass ||
+      pHost->m_Header.colorSpace != icSigRgbData ||
+      pHost->m_Header.pcs != icSigXYZData || pHost->m_Header.spectralPCS)
+    return false;
+
+  const icSignature columns[] = {
+    icSigRedMatrixColumnTag, icSigGreenMatrixColumnTag, icSigBlueMatrixColumnTag
+  };
+  for (icSignature sig : columns) {
+    CIccTag *pTag = pHost->FindTag(sig);
+    if (!pTag || pTag->GetType() != icSigXYZType ||
+        !static_cast<CIccTagXYZ *>(pTag)->GetSize())
+      return false;
+  }
+
+  const icSignature curves[] = {
+    icSigRedTRCTag, icSigGreenTRCTag, icSigBlueTRCTag
+  };
+  for (icSignature sig : curves) {
+    CIccTag *pTag = pHost->FindTag(sig);
+    if (!pTag || (pTag->GetType() != icSigCurveType &&
+                  pTag->GetType() != icSigParametricCurveType))
+      return false;
+  }
+  return true;
+}
+
+static CIccProfile *icSelectHostDisplayForward(CIccProfile *pChild,
+                                               CIccProfile *pHost)
+{
+  if (icHasHostDisplayForward(pHost)) {
+    delete pChild;
+    return pHost;
+  }
+  delete pHost;
+  return pChild;
+}
+
 /**
  **************************************************************************
  * Name: CIccCmm::AddXform
@@ -9472,6 +9549,11 @@ icStatusCMM CIccCmm::AddXform(const icChar *szProfilePath,
 
   if (!pProfile) 
     return icCmmStatCantOpenProfile;
+
+  if (bUseSubProfile && icNeedsHostDisplayForward(pProfile, !m_bLastInput, nLutType)) {
+    CIccProfile *pHost = OpenIccProfile(szProfilePath, false);
+    pProfile = icSelectHostDisplayForward(pProfile, pHost);
+  }
 
   icStatusCMM rv = AddXform(pProfile, nIntent, nInterp, pPcc, nLutType, bUseD2BxB2DxTags, pHintManager);
   // AddXform took ownership of the profile pointer, or deleted it if there was an error
@@ -9525,6 +9607,11 @@ icStatusCMM CIccCmm::AddXform(icUInt8Number *pProfileMem,
     delete pFile;
     delete pProfile;
     return icCmmStatCantOpenProfile;
+  }
+
+  if (bUseSubProfile && icNeedsHostDisplayForward(pProfile, !m_bLastInput, nLutType)) {
+    CIccProfile *pHost = OpenIccProfile(pProfileMem, nProfileLen, false);
+    pProfile = icSelectHostDisplayForward(pProfile, pHost);
   }
 
   icStatusCMM rv = AddXform(pProfile, nIntent, nInterp, pPcc, nLutType, bUseD2BxB2DxTags, pHintManager);
@@ -12219,6 +12306,11 @@ icStatusCMM CIccNamedColorCmm::AddXform(const icChar *szProfilePath,
 
   if (!pProfile) 
     return icCmmStatCantOpenProfile;
+
+  if (bUseSubProfile && icNeedsHostDisplayForward(pProfile, !m_bLastInput, nLutType)) {
+    CIccProfile *pHost = OpenIccProfile(szProfilePath, false);
+    pProfile = icSelectHostDisplayForward(pProfile, pHost);
+  }
 
   icStatusCMM rv = AddXform(pProfile, nIntent, nInterp, pPcc, nLutType, bUseD2BxB2DxTags, pHintManager);
   // AddXform took ownership of the profile pointer, or deleted it if there was an error

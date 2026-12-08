@@ -33,6 +33,25 @@ iccDumpProfile -v 1 /tmp/iccdev-embedded-v4-embedded-child.icc
 # Named-color superset with a matching child colorantInfoTag order: valid.
 iccFromXml ../Profile/Source/Xml/clin-ordered.xml /tmp/iccdev-embedded-clin-ordered.icc
 iccDumpProfile -v 1 /tmp/iccdev-embedded-clin-ordered.icc
+#
+# #3171: the reverse-only Display child uses the host's forward RGB matrix/TRC.
+# Expected: valid dump; host intent 0 and child intent 10000 print equal XYZ rows.
+iccFromXml ../Profile/Source/Xml/display-v5-reverse-only.xml /tmp/iccdev-embedded-display-reverse.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-display-reverse.icc
+iccApplyNamedCmm ../Display/RgbTest.txt 3 0 /tmp/iccdev-embedded-display-reverse.icc 0
+iccApplyNamedCmm ../Display/RgbTest.txt 3 0 /tmp/iccdev-embedded-display-reverse.icc 10000
+# Reverse intent 10001 uses the child's BToA1, unlike the host's intent 1.
+iccApplyNamedCmm ../ApplyDataFiles/XYZValue.txt 3 0 /tmp/iccdev-embedded-display-reverse.icc 1
+iccApplyNamedCmm ../ApplyDataFiles/XYZValue.txt 3 0 /tmp/iccdev-embedded-display-reverse.icc 10001
+# With a child-owned AToB1, intent 10001 uses its identity matrix, unlike the host.
+iccFromXml ../Profile/Source/Xml/display-v5-both-directions.xml /tmp/iccdev-embedded-display-both.icc
+iccApplyNamedCmm ../Display/RgbTest.txt 3 0 /tmp/iccdev-embedded-display-both.icc 1
+iccApplyNamedCmm ../Display/RgbTest.txt 3 0 /tmp/iccdev-embedded-display-both.icc 10001
+# A child with no transform tags uses the host, including absolute media white.
+iccFromXml ../Profile/Source/Xml/display-v5-description-only.xml /tmp/iccdev-embedded-display-description.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-display-description.icc
+iccApplyNamedCmm ../Display/RgbTest.txt 3 0 /tmp/iccdev-embedded-display-description.icc 3
+iccApplyNamedCmm ../Display/RgbTest.txt 3 0 /tmp/iccdev-embedded-display-description.icc 10003
 # iccDumpProfile returns zero for noncompliance and 255 for critical errors;
 # read its printed verdict. Abstract and scanner controls lack round-trip
 # transforms; run eligible RoundTrip, PAWG, and format checks separately with

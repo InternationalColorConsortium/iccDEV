@@ -8,6 +8,16 @@ iccRoundTrip /tmp/iccdev-embedded-CMYK-W_Overprint_Profile.icc 1 0
 # Compare PAWG C1/C4 and detailed dump verdicts. Q4 lacks characterization data.
 iccPawgReport /tmp/iccdev-embedded-CMYK-W_Overprint_Profile.icc
 iccPawgReport /tmp/iccdev-embedded-clin-swapped.icc
+# #3171 Display host: inspect both RoundTrip maxima and the PAWG C5 ICC5 warning.
+iccRoundTrip /tmp/iccdev-embedded-display-reverse.icc 1 0
+iccPawgReport /tmp/iccdev-embedded-display-reverse.icc
+# Convert the authored Display ICC to XML/JSON and back; inspect returned blobs.
+iccToXml /tmp/iccdev-embedded-display-reverse.icc /tmp/iccdev-embedded-display-reverse-returned.xml
+iccToJson /tmp/iccdev-embedded-display-reverse.icc /tmp/iccdev-embedded-display-reverse-returned.json
+iccFromXml /tmp/iccdev-embedded-display-reverse-returned.xml /tmp/iccdev-embedded-display-reverse-via-xml.icc
+iccFromJson /tmp/iccdev-embedded-display-reverse-returned.json /tmp/iccdev-embedded-display-reverse-via-json.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-display-reverse-via-xml.icc
+iccDumpProfile -v 1 /tmp/iccdev-embedded-display-reverse-via-json.icc
 # Paired authored clin JSON documents should match the XML-to-ICC verdicts.
 iccFromJson ../Profile/Source/Json/clin-swapped.json /tmp/iccdev-embedded-clin-swapped-from-json.icc
 iccFromJson ../Profile/Source/Json/clin-ordered.json /tmp/iccdev-embedded-clin-ordered-from-json.icc
