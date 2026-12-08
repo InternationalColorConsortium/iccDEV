@@ -150,6 +150,13 @@ profiles, examples, and native handle lifecycle behavior.
     `setenv`, and PowerShell uses `$env:NAME = value`.
 11. Run:
 
+   MATLAB R2026b does not bundle Java. If `usejava('jvm')` is false in a batch
+   process, set `$env:ICCDEV_JRE_HOME = $OpenJdkHome` in PowerShell, where
+   `$OpenJdkHome` is a supported OpenJDK installation root, then put
+   `jenv(getenv('ICCDEV_JRE_HOME')); assert(usejava('jvm'));` at the start of
+   that same `-batch` command. A selection made in a separate earlier batch
+   process may not carry into this run. The MEX gateway itself needs no Java.
+
    ```matlab
    repo_root = pwd;
    if exist(fullfile(repo_root, 'Build', 'Cmake'), 'dir') ~= 7

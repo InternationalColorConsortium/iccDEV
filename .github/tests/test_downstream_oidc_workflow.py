@@ -93,6 +93,42 @@ def test_planner_failure_cannot_release_incomplete_producer_outputs():
     assert "gh release create" in steps[publish]["run"]
 
 
+def test_qa_branch_checks_release_archives_without_publishing():
+    release = load_jobs()["release"]
+    qa_ref = "github.ref == 'refs/heads/ci-qa-docker-testing'"
+    publishing_refs = {
+        "github.ref == 'refs/heads/master'",
+        "github.ref == 'refs/heads/ci-fix-windows-packaging-failure'",
+        "github.ref == 'refs/heads/ci-publish-colourbill-ctrl'",
+    }
+    assert qa_ref in release["if"]
+    assert "'release'" in release["environment"]["name"]
+
+    steps = release["steps"]
+    by_name = {step["name"]: step for step in steps}
+    package = by_name["Package release archives"]
+    checksums = by_name["Generate release checksums"]
+    preview = by_name["Upload ColorSpace release QA archives"]
+    attest = by_name["Attest release archive provenance"]
+    publish = by_name["Create latest release"]
+    summary = by_name["Summary Report"]
+    assert steps.index(package) < steps.index(checksums) < steps.index(preview)
+    assert steps.index(preview) < steps.index(attest) < steps.index(publish)
+    assert preview["if"] == "${{ " + qa_ref + " }}"
+    assert "actions/upload-artifact@" in preview["uses"]
+    for name in (
+        "linux-gcc", "linux-clang", "macos-clang", "windows-msvc", "wasm-release"
+    ):
+        assert f"release-assets/iccdev-{name}.zip" in preview["with"]["path"]
+    for name in ("SHA256SUMS", "SHA512SUMS"):
+        assert f"release-assets/{name}" in preview["with"]["path"]
+    for step in (attest, publish):
+        assert qa_ref not in step["if"]
+        assert set(re.findall(r"github\.ref == 'refs/heads/[^']+'", step["if"])) == publishing_refs
+    assert summary["env"]["QA_PREVIEW"] == "${{ " + qa_ref + " }}"
+    assert "no release tag created" in summary["run"]
+
+
 @pytest.mark.parametrize("publisher, expected", PUBLISHERS.items())
 def test_each_publisher_needs_its_own_gate_and_validated_stage(publisher, expected):
     gate_output, stage_id, target_id = expected

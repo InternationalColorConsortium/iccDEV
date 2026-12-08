@@ -226,6 +226,8 @@ jobs:
           {
             echo "### JSON Round-Trip Results"
             echo ""
+            echo "PASS requires equal ICC size; ColorSpace SDR/HDR profiles also require identical ICC bytes."
+            echo ""
             echo "| Status | Profile | Original | JSON | Round-Trip | Delta |"
             echo "|--------|---------|----------|------|------------|-------|"
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
@@ -328,7 +330,17 @@ jobs:
             rt_size=$(stat -c%s "$rt_out")
             echo "[JSON-RT] FROMJSON_OK profile=${safe_rel} roundtrip_bytes=${rt_size} roundtrip=${rt_out}"
 
-            if [ "$orig_size" -eq "$rt_size" ]; then
+            byte_match=1
+            case "$rel" in
+              ColorSpace/SDR/*.icc|ColorSpace/HDR/*.icc)
+                if ! cmp -s "$f" "$rt_out"; then
+                  byte_match=0
+                  echo "[JSON-RT] BYTE_DIFF profile=${safe_rel} original=${f} roundtrip=${rt_out}"
+                fi
+                ;;
+            esac
+
+            if [ "$orig_size" -eq "$rt_size" ] && [ "$byte_match" -eq 1 ]; then
               PASS=$((PASS+1))
               profile_status="PASS"
               if [ "$rel" = "Display/LCDDisplay.icc" ]; then

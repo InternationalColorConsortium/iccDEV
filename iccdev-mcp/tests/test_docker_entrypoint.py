@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 import importlib.util
 import io
 import json
@@ -75,42 +74,43 @@ def test_container_cleans_up_and_logs_on_failure(monkeypatch, tmp_path):
 
 def _write_stub(bin_dir: Path, name: str) -> None:
     stub = bin_dir / name
-    stub.write_text(
+    stub.write_bytes((
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
-        "printf '%s\\n' \"$@\"\n",
-        encoding="ascii",
-    )
+        "printf '%s\\n' \"$@\"\n"
+    ).encode("ascii"))
     stub.chmod(0o755)
+
+
+def _run_entrypoint(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    # Keep paths POSIX-relative for bash launched through WSL on Windows.
+    (tmp_path / "docker-entrypoint.sh").write_bytes(ENTRYPOINT.read_bytes())
+    (tmp_path / "run-entrypoint.sh").write_bytes(
+        b'#!/usr/bin/env bash\nPATH="$PWD/bin:$PATH"\n'
+        b'exec bash ./docker-entrypoint.sh "$@"\n'
+    )
+    return subprocess.run(
+        ["bash", "./run-entrypoint.sh", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
 
 
 def test_leading_option_runs_default_mcp_command(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _write_stub(bin_dir, "iccdev-mcp")
-    env = os.environ.copy()
-    env["PATH"] = f"{bin_dir}:{env['PATH']}"
-
-    result = subprocess.run(
-        ["bash", str(ENTRYPOINT), "--help"],
-        check=False,
-        capture_output=True,
-        text=True,
-        env=env,
-    )
+    result = _run_entrypoint(tmp_path, "--help")
 
     assert result.returncode == 0
     assert result.stdout == "--help\n"
     assert result.stderr == ""
 
 
-def test_unknown_command_is_passed_through():
-    result = subprocess.run(
-        ["bash", str(ENTRYPOINT), "printf", "%s", "passthrough"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+def test_unknown_command_is_passed_through(tmp_path):
+    result = _run_entrypoint(tmp_path, "printf", "%s", "passthrough")
 
     assert result.returncode == 0
     assert result.stdout == "passthrough"

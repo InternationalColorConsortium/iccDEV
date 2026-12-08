@@ -426,7 +426,10 @@ jobs:
               -name 'ctest-*.profraw' -size +0c -print | wc -l | tr -d ' '
           )"
 
-          ctest_total_line="$(grep -E 'tests failed out of [0-9]+|No tests were found' "$ctest_log" | tail -1 || true)"
+          ctest_total_line="$(
+            grep -E 'tests (passed|failed) out of [0-9]+|No tests were found' \
+              "$ctest_log" | tail -1 || true
+          )"
           ctest_time_line="$(grep -E '^Total Test time' "$ctest_log" | tail -1 || true)"
           large_profile_line="$(grep -E 'iccdev\.hybrid-pipeline' "$ctest_log" | tail -1 || true)"
           large_profile_seconds="n/a"
@@ -851,7 +854,7 @@ jobs:
           )"
 
           full_ctest_total_line="$(
-            grep -E 'tests failed out of [0-9]+|No tests were found' \
+            grep -E 'tests (passed|failed) out of [0-9]+|No tests were found' \
               "$full_ctest_log" | tail -1 || true
           )"
           full_ctest_time_line="$(grep -E '^Total Test time' "$full_ctest_log" | tail -1 || true)"

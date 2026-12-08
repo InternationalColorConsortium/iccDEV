@@ -1,0 +1,74 @@
+{
+  "IccProfile": {
+    "Header": {
+      "ProfileVersion": "4.40",
+      "ProfileDeviceClass": "spac",
+      "DataColourSpace": "RGB ",
+      "PCS": "XYZ ",
+      "CreationDateTime": "2026-12-08T12:00:00",
+      "CMMFlags": {"EmbeddedInFile": false, "UseWithEmbeddedDataOnly": false},
+      "RenderingIntent": "Relative",
+      "PCSIlluminant": [0.9642, 1.0, 0.8249],
+      "ProfileCreator": ""
+    },
+    "Tags": [
+      {"profileDescriptionTag": {"data": {
+        "type": "multiLocalizedUnicodeType",
+        "localizedStrings": [{"text": "BT.2020 SDR ColorSpace (BT.1886 gamma 2.4)", "language": "en", "country": "US"}]
+      }}},
+      {"copyrightTag": {"data": {
+        "type": "multiLocalizedUnicodeType",
+        "localizedStrings": [{"text": "Copyright 2026 International Color Consortium", "language": "en", "country": "US"}]
+      }}},
+      {"mediaWhitePointTag": {"data": {
+        "type": "XYZArrayType", "XYZ": [[0.9642, 1.0, 0.8249]]
+      }}},
+      {"chromaticAdaptationTag": {"data": {
+        "type": "s15Fixed16ArrayType",
+        "values": [
+          1.0478258180, 0.0229445938, -0.0501872863,
+          0.0296278088, 0.9904344268, -0.0170737991,
+          -0.0092407486, 0.0150514582, 0.7516878380
+        ]
+      }}},
+      {"AToB0Tag": {"data": {
+        "type": "lutAtoBType", "inputChannels": 3, "outputChannels": 3,
+        "mCurves": [
+          {"type": "ParametricCurve", "functionType": 0, "params": [2.4]},
+          {"type": "ParametricCurve", "functionType": 0, "params": [2.4]},
+          {"type": "ParametricCurve", "functionType": 0, "params": [2.4]}
+        ],
+        "matrix": {"e": [
+          0.6734486377, 0.1656808234, 0.1250705389,
+          0.2790590051, 0.6753180057, 0.0456229891,
+          -0.0019319479, 0.0299703931, 0.7968615548,
+          0, 0, 0
+        ]},
+        "bCurves": [
+          {"type": "Curve", "curveType": "identity"},
+          {"type": "Curve", "curveType": "identity"},
+          {"type": "Curve", "curveType": "identity"}
+        ]
+      }}},
+      {"BToA0Tag": {"data": {
+        "type": "lutBtoAType", "inputChannels": 3, "outputChannels": 3,
+        "bCurves": [
+          {"type": "Curve", "curveType": "identity"},
+          {"type": "Curve", "curveType": "identity"},
+          {"type": "Curve", "curveType": "identity"}
+        ],
+        "matrix": {"e": [
+          1.6473483529, -0.3936818981, -0.2360181643,
+          -0.6827318474, 1.6477146127, 0.0128202624,
+          0.0296718207, -0.0629258964, 1.2538687440,
+          0, 0, 0
+        ]},
+        "mCurves": [
+          {"type": "ParametricCurve", "functionType": 0, "params": [0.4166666667]},
+          {"type": "ParametricCurve", "functionType": 0, "params": [0.4166666667]},
+          {"type": "ParametricCurve", "functionType": 0, "params": [0.4166666667]}
+        ]
+      }}}
+    ]
+  }
+}

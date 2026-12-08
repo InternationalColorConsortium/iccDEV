@@ -15,6 +15,7 @@ const cp = require('child_process');
 
 const PKG_ROOT = __dirname;
 const TESTING = path.join(PKG_ROOT, 'Testing');
+const stageColorSpace = process.argv.includes('--stage-colorspace');
 
 if (!fs.existsSync(TESTING)) {
   console.error('regression.js: Testing/ not present in package; skipping');
@@ -279,6 +280,18 @@ if (unexpected.length) {
   for (const rel of unexpected.slice(0, 50)) console.error(`  ${rel}`);
   if (unexpected.length > 50) console.error(`  ... ${unexpected.length - 50} more`);
   process.exit(1);
+}
+if (stageColorSpace) {
+  const profiles = [...expectedIccs].filter(rel =>
+    /^ColorSpace\/(SDR|HDR)\/[^/]+\.icc$/.test(rel)).sort();
+  if (profiles.length !== 11) {
+    console.error(`FAIL: expected 11 authored ColorSpace ICCs, found ${profiles.length}`);
+    process.exit(1);
+  }
+  for (const rel of profiles) {
+    fs.copyFileSync(path.join(testingWork, rel), path.join(TESTING, rel));
+  }
+  console.log(`Staged ${profiles.length} ColorSpace ICCs in Testing/`);
 }
 console.log('\nPASS: WASM CreateAllProfiles.sh produced expected ICC outputs');
 process.exit(0);
