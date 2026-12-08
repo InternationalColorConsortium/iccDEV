@@ -436,6 +436,18 @@ call .\mkprofiles.bat
 
 cd .. || exit /b 1
 
+cd ColorSpace || exit /b 1
+if /i not "%~1"=="clean" goto do_ColorSpace
+del /F/Q SDR\*.icc HDR\*.icc 2>NUL
+goto end_ColorSpace
+:do_ColorSpace
+@echo on
+for %%F in (SDR\*.xml HDR\*.xml) do iccFromXml "%%F" "%%~dpnF.icc"
+@echo off
+:end_ColorSpace
+
+cd .. || exit /b 1
+
 REM ICC v2 LUT, matrix/TRC and gray TRC profiles.
 cd V2 || exit /b 1
 if /i not "%~1"=="clean" goto do_V2

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ICC.1:2022 + HDR Profiles amendment, 8.7.1.2. The AToB0/BToA0 pair is
+     a static SDR fallback for CMMs that do not process cicpTag. -->
+<IccProfile>
+  <Header>
+    <ProfileVersion>4.40</ProfileVersion>
+    <ProfileDeviceClass>spac</ProfileDeviceClass>
+    <DataColourSpace>RGB </DataColourSpace>
+    <PCS>XYZ </PCS>
+    <CreationDateTime>2026-12-08T12:00:00</CreationDateTime>
+    <ProfileFlags EmbeddedInFile="false" UseWithEmbeddedDataOnly="false"/>
+    <RenderingIntent>Relative Colorimetric</RenderingIntent>
+    <PCSIlluminant><XYZNumber X="0.9642" Y="1.0" Z="0.8249"/></PCSIlluminant>
+    <ProfileCreator></ProfileCreator>
+  </Header>
+  <Tags>
+    <profileDescriptionTag><multiLocalizedUnicodeType>
+      <LocalizedText LanguageCountry="enUS">BT.2100 HLG Narrow Range HDR ColorSpace</LocalizedText>
+    </multiLocalizedUnicodeType></profileDescriptionTag>
+    <copyrightTag><multiLocalizedUnicodeType>
+      <LocalizedText LanguageCountry="enUS">Copyright 2026 International Color Consortium</LocalizedText>
+    </multiLocalizedUnicodeType></copyrightTag>
+    <mediaWhitePointTag><XYZArrayType>
+      <XYZNumber X="0.9642" Y="1.0" Z="0.8249"/>
+    </XYZArrayType></mediaWhitePointTag>
+    <chromaticAdaptationTag><s15Fixed16ArrayType><Array>
+       1.0478860032  0.0229187651 -0.0502160953
+       0.0295817825  0.9904835185 -0.0170787077
+      -0.0092518808  0.0150726075  0.7516781337
+    </Array></s15Fixed16ArrayType></chromaticAdaptationTag>
+    <cicpTag><cicpType>
+      <cicpFields ColorPrimaries="9" TransferCharacteristics="18"
+                  MatrixCoefficients="0" VideoFullRangeFlag="0"/>
+    </cicpType></cicpTag>
+    <AToB0Tag><lutAtoBType>
+      <Channels InputChannels="3" OutputChannels="3"/>
+      <MCurves>
+        <ParametricCurve FunctionType="4">2.0 1.1678082192 -0.0730593607 0 0.0625610948 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">2.0 1.1678082192 -0.0730593607 0 0.0625610948 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">2.0 1.1678082192 -0.0730593607 0 0.0625610948 0 0</ParametricCurve>
+      </MCurves>
+      <Matrix e1="0.6734801879" e2="0.1656712067" e3="0.1250486055"
+              e4="0.2790425847" e5="0.6753444959" e6="0.0456129194"
+              e7="-0.0019334828" e8="0.0299828499" e9="0.7968506328"
+              e10="0" e11="0" e12="0"/>
+      <BCurves><Curve/><Curve/><Curve/></BCurves>
+    </lutAtoBType></AToB0Tag>
+    <BToA0Tag><lutBtoAType>
+      <Channels InputChannels="3" OutputChannels="3"/>
+      <BCurves><Curve/><Curve/><Curve/></BCurves>
+      <Matrix e1="1.6472324327" e2="-0.3936124879" e3="-0.2359668125"
+              e4="-0.6826173272" e5="1.6476123702" e6="0.0128103488"
+              e7="0.0296814829" e8="-0.0629492597" e9="1.2538857727"
+              e10="0" e11="0" e12="0"/>
+      <MCurves>
+        <ParametricCurve FunctionType="4">0.5 0.7332582279 0 0 0 0.0625610948 0.0625610948</ParametricCurve>
+        <ParametricCurve FunctionType="4">0.5 0.7332582279 0 0 0 0.0625610948 0.0625610948</ParametricCurve>
+        <ParametricCurve FunctionType="4">0.5 0.7332582279 0 0 0 0.0625610948 0.0625610948</ParametricCurve>
+      </MCurves>
+    </lutBtoAType></BToA0Tag>
+  </Tags>
+</IccProfile>

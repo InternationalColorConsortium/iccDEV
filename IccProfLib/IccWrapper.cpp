@@ -41,6 +41,7 @@ Copyright:  (c) see ICC Software License
 #include "IccWrapper.h"
 #include "IccCValidation.h"
 #include "IccApplyBPC.h"
+#include "IccUtil.h"
 
 #include <cstring>
 #include <limits>
@@ -95,6 +96,10 @@ icc_validation_status icc_validate_profile(const unsigned char *iccData,
     CIccProfile profile;
     std::string validationReport;
     icValidateStatus status = profile.ReadValidate(&io, validationReport);
+    // ReadValidate checks binary layout; Validate checks profile/tag semantics.
+    // A critical read error cleans up the profile, so only validate loaded data.
+    if (status != icValidateCriticalError)
+      status = icMaxStatus(status, profile.Validate(validationReport));
     CopyValidationReport(report, reportSize, validationReport);
     return static_cast<icc_validation_status>(status);
   }

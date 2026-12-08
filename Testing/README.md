@@ -345,6 +345,15 @@ scripts check for the inputs it produces.
   channels for interpolation and SIMD dispatch checks.
 - [`CMYK-3DLUTs`](CMYK-3DLUTs) contains CMYK calculator profiles that combine
   3D lookup tables, with input vectors for transform checks.
+- [`ColorSpace`](ColorSpace) contains paired v4 `spac` XML and JSON examples.
+  `SDR/` has BT.2020 with BT.1886 and Display P3 with the sRGB transfer; both
+  omit CICP under [ICC.1:2022](https://www.color.org/specifications/ICC.1-2022-05.pdf).
+  `HDR/` uses CICP and `A2B0`/`B2A0` SDR fallbacks under the
+  [approved HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf),
+  with [CRWL](https://registry.color.org/dicttype-metadata/crwl) and
+  [MDCV](https://registry.color.org/dicttype-metadata/mdcv) metadata variants.
+  `HDR/invalid/` contains intentional conformance failures. HAGC variants
+  await iccDEV tag/type support under the [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
 - [`Display`](Display) demonstrates spectral display modeling with observers
   selected at startup. The four `sRGB_D65_*` profiles place the break-point
   between the linear and power segments of the sRGB decoding curve at 0.0405,
