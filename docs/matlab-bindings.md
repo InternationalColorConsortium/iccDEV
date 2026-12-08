@@ -186,6 +186,17 @@ HEIF helpers do; if `usejava('jvm')` is false because your MATLAB release does
 not include a Java runtime, install a supported JRE and select it with
 `jenv` before calling those helpers.
 
+MATLAB R2026b does not bundle a JRE. For batch QA, set `$OpenJdkHome` to the
+root of a [supported OpenJDK installation](https://www.mathworks.com/support/requirements/openjdk.html).
+Select it in the same MATLAB batch process that runs the Java-backed tests;
+a separate earlier `-batch` selection may not be present in the next process:
+
+```powershell
+$env:ICCDEV_JRE_HOME = $OpenJdkHome
+$env:ICCDEV_REPO_ROOT = $Repo
+& $MatlabExe -batch "jenv(getenv('ICCDEV_JRE_HOME')); assert(usejava('jvm')); cd(getenv('ICCDEV_REPO_ROOT')); addpath(fullfile(pwd,'matlab')); addpath(fullfile(pwd,'matlab','tests')); test_iccdev()"
+```
+
 The Windows archive also includes the MEX zlib runtime when required by its
 build. It preserves the repository-relative support paths used by QA and
 examples:

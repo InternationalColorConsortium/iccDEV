@@ -5104,6 +5104,28 @@ icValidateStatus CIccTagCicp::Validate(std::string sigPath, std::string& sReport
     rv = icMaxStatus(rv, icValidateNonCompliant);
   }
 
+  // ICC.1 HDR ColorSpace Profiles amendment, 8.7.1.2. The HAGC transfer
+  // exception requires HAGC validation, which this implementation lacks.
+  if (pProfile->m_Header.deviceClass == icSigColorSpaceClass &&
+      pProfile->m_Header.version >= icVersionNumberV4_4 &&
+      pProfile->m_Header.version < icVersionNumberV5) {
+    if (pProfile->m_Header.colorSpace != icSigRgbData ||
+        pProfile->m_Header.pcs != icSigXYZData) {
+      sReport += icMsgValidateNonCompliant;
+      sReport += sSigPathName;
+      sReport += " - HDR ColorSpace profile requires RGB data and XYZ PCS.\r\n";
+      rv = icMaxStatus(rv, icValidateNonCompliant);
+    }
+
+    if (m_nTransferCharacteristics != 8 && m_nTransferCharacteristics != 16 &&
+        m_nTransferCharacteristics != 18) {
+      sReport += icMsgValidateNonCompliant;
+      sReport += sSigPathName;
+      sReport += " - HDR ColorSpace CICP TransferCharacteristics requires 8, 16, or 18 without supported HAGC.\r\n";
+      rv = icMaxStatus(rv, icValidateNonCompliant);
+    }
+  }
+
   return rv;
 }
 

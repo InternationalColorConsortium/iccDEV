@@ -247,6 +247,19 @@ scripts check for the inputs it produces.
 - [`Calc`](Calc) demonstrates modeling with Calculator
   MultiProcessElements. `srgbCalcTest` exercises all specified calculator
   operations.
+- [`CLUT`](CLUT) contains 3D CLUT profiles with 8, 9, 11, 14, and 15 output
+  channels for interpolation and vector-dispatch checks.
+- [`CMYK-3DLUTs`](CMYK-3DLUTs) contains CMYK 3D LUT profile examples and
+  input vectors for CMYK transform checks.
+- [`ColorSpace`](ColorSpace) contains paired v4 `spac` XML and JSON examples.
+  `SDR/` has BT.2020 with BT.1886 and Display P3 with the sRGB transfer; both
+  omit CICP under [ICC.1:2022](https://www.color.org/specifications/ICC.1-2022-05.pdf).
+  `HDR/` uses CICP and `A2B0`/`B2A0` SDR fallbacks under the
+  [approved HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf),
+  with [CRWL](https://registry.color.org/dicttype-metadata/crwl) and
+  [MDCV](https://registry.color.org/dicttype-metadata/mdcv) metadata variants.
+  `HDR/invalid/` contains intentional conformance failures. HAGC variants
+  await iccDEV tag/type support under the [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
 - [`Display`](Display) demonstrates spectral display modeling with observers
   selected at startup. The four `sRGB_D65_*` profiles place the break-point
   between the linear and power segments of the sRGB decoding curve at 0.0405,
@@ -263,12 +276,24 @@ scripts check for the inputs it produces.
   array coverage. `metadata-numeric-coverage` pins the issue #3092
   `u16Fixed16ArrayType` XML factory extension and unsigned writer path with
   values above 32767, and also covers 64-bit integers above 32 bits.
+- [`HDR`](HDR) contains BT.2100 HLG and PQ scene and display profiles for
+  full and narrow ranges, plus scene-to-display links.
+- [`hybrid`](hybrid) contains spectral and colorimetric profiles, overprint
+  examples, and image application fixtures.
+- [`ICS`](ICS) contains multi-part profile chains for Lab, XYZ, spectral
+  reflectance, and Rec.2100 HLG encodings.
+- [`mcs`](mcs) contains Material Color Space selectors and multi-channel spot
+  profiles for overprint preview workflows.
 - [`Named`](Named) contains named-color profiles with tints, spectral
   reflectance, fluorescence, and sparse notation.
+- [`Overprint`](Overprint) contains a 17-channel overprint profile, input
+  vectors, and its application scripts.
 - [`PCC`](PCC) contains abstract Profile Connection Condition profiles for
   multiple observers, illuminants, and colorimetric intents.
 - [`SpecRef`](SpecRef) contains profiles that convert and manipulate spectral
   reflectance, including six-channel abridged spectral encodings.
+- [`V2`](V2) contains legacy ICC v2 LUT and matrix/TRC profiles, including
+  gray and RGB examples with Lab or XYZ PCS.
 
 ## CI Round-Trip Classification
 

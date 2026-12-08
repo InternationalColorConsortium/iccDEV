@@ -271,6 +271,18 @@ call .\mkprofiles.bat
 
 cd ..
 
+cd ColorSpace
+if not "%1"=="clean" goto do_ColorSpace
+del /F/Q SDR\*.icc HDR\*.icc 2>NUL
+goto end_ColorSpace
+:do_ColorSpace
+@echo on
+for %%F in (SDR\*.xml HDR\*.xml) do iccFromXml "%%F" "%%~dpnF.icc"
+@echo off
+:end_ColorSpace
+
+cd ..
+
 REM Issue #1883: before these, the corpus held no ICC v2 profile at all -- a clean
 REM checkout's 210 profiles are 208 v5 and 2 v4, with no 'mft2' or 'mft1' tag
 REM anywhere -- so the v2 legacy Lab encoding path was exercised by nothing. These three cover

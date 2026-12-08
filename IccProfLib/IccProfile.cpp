@@ -2408,7 +2408,10 @@ bool CIccProfile::CheckTagExclusion(std::string &sReport) const
       m_Header.deviceClass != icSigColorEncodingClass) {
     if (GetTag(icSigGrayTRCTag) || GetTag(icSigRedTRCTag) || GetTag(icSigGreenTRCTag) ||
        GetTag(icSigBlueTRCTag) || GetTag(icSigRedColorantTag) || GetTag(icSigGreenColorantTag) ||
-       GetTag(icSigBlueColorantTag) || GetTag(icSigCicpTag))
+       GetTag(icSigBlueColorantTag) ||
+       (GetTag(icSigCicpTag) &&
+        (m_Header.deviceClass != icSigColorSpaceClass ||
+         m_Header.version < icVersionNumberV4_4 || m_Header.version >= icVersionNumberV5)))
     {
       sReport += icMsgValidateWarning;
       sReport += buf;

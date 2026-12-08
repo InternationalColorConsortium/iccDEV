@@ -132,6 +132,17 @@ CalcTest/calcUnderStack_vmax.icc	negative	critical	255	none	tracked	b6470cf53f98
 CalcTest/calcUnderStack_vmin.icc	negative	critical	255	none	tracked	cd1f4f7e1af19ab0025a2afccd460626ce7616236177fc7bc60baf0110c2faae	negative fixture: calculator evaluation stack underflow must be rejected
 CalcTest/calcUnderStack_vor.icc	negative	critical	255	none	tracked	154a8645e48e3cef1c72801488013b3d50dd252a3fb392f8c6f4685780d21628	negative fixture: calculator evaluation stack underflow must be rejected
 CalcTest/uio-CIccCalculatorFunc-CheckUnderflowOverflow-IccMpeCalc_cpp-Line4238.icc	negative	critical	255	none	tracked	e482d1defb841192735881d80b4b7ca0540f5b859164153f0be2080ce6167800	negative fixture: fuzz-derived malformed profile must be rejected
+ColorSpace/HDR/BT2100-HLG-Full-MDCV4000.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with HLG and MDCV metadata
+ColorSpace/HDR/BT2100-HLG-Full.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with full-range HLG
+ColorSpace/HDR/BT2100-HLG-Narrow.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with narrow-range HLG
+ColorSpace/HDR/BT2100-Linear-Full-CRWL100.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with linear transfer and CRWL metadata
+ColorSpace/HDR/BT2100-Linear-Full.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with linear transfer
+ColorSpace/HDR/BT2100-PQ-Full.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with full-range PQ
+ColorSpace/HDR/BT2100-PQ-Narrow.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with narrow-range PQ
+ColorSpace/HDR/P3D65-PQ-Full.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with full-range P3D65 PQ
+ColorSpace/HDR/P3D65-PQ-Narrow.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with narrow-range P3D65 PQ
+ColorSpace/SDR/BT2020-SDR-BT1886.icc	positive	valid	0	none	generated	-	ICC.1 SDR ColorSpace with BT.2020 primaries and BT.1886 transfer
+ColorSpace/SDR/DisplayP3-SDR.icc	positive	valid	0	none	generated	-	ICC.1 SDR ColorSpace with Display P3 primaries and sRGB transfer
 Display/GrayGSDF.icc	positive	valid	0	none	generated	-	conformant example profile; validates clean
 Display/LCDDisplay.icc	compatibility	warning	0	none	generated	-	baselined: spectralViewingConditions XYZ carries normalized luminance (#1811)
 Display/LaserProjector.icc	compatibility	warning	0	none	generated	-	baselined: spectralViewingConditions XYZ carries normalized luminance (#1811); a type 0 curve raises a negative base to a fractional power (#2547)

@@ -151,6 +151,91 @@ then
 		echo "JSON round-trip: FAIL"
 		RUNTEST_STATUS=1
 	fi
+	if [ -d ColorSpace ]
+	then
+		if [ ! -d ColorSpace/SDR ] || [ ! -d ColorSpace/HDR/invalid ]
+		then
+			echo "[FAIL] ColorSpace authored fixture directories are incomplete"
+			RUNTEST_STATUS=1
+		elif ! command -v iccFromXml > /dev/null || ! command -v iccDumpProfile > /dev/null
+		then
+			echo "[FAIL] ColorSpace authored checks require iccFromXml and iccDumpProfile"
+			RUNTEST_STATUS=1
+		else
+			for document in ColorSpace/SDR/*.json ColorSpace/HDR/*.json
+			do
+				if [ ! -f "$document" ]
+				then
+					echo "[FAIL] Missing authored ColorSpace JSON: $document"
+					RUNTEST_STATUS=1
+					continue
+				fi
+				rm -f "$JSON_RT_PROFILE"
+				if ! converter_output="$(iccFromJson "$document" "$JSON_RT_PROFILE" 2>&1)"
+				then
+					echo "[FAIL] Authored ColorSpace JSON import: $document"
+					printf '%s\n' "$converter_output"
+					RUNTEST_STATUS=1
+					continue
+				fi
+				if [ ! -s "$JSON_RT_PROFILE" ] || ! cmp -s "$JSON_RT_PROFILE" "${document%.json}.icc"
+				then
+					echo "[FAIL] Authored ColorSpace JSON/ICC byte parity: $document"
+					RUNTEST_STATUS=1
+					continue
+				fi
+				dump_rc=0
+				dump_report="$(iccDumpProfile -v "$JSON_RT_PROFILE" 2>&1)" || dump_rc=$?
+				if [ "$dump_rc" -eq 0 ] && printf '%s\n' "$dump_report" | grep -Fq 'Profile is valid for version'
+				then
+					echo "[OK] Authored ColorSpace JSON: $document"
+				else
+					echo "[FAIL] Authored ColorSpace JSON validation: $document"
+					printf '%s\n' "$dump_report"
+					RUNTEST_STATUS=1
+				fi
+			done
+			for document in ColorSpace/HDR/invalid/*.xml ColorSpace/HDR/invalid/*.json
+			do
+				if [ ! -f "$document" ]
+				then
+					echo "[FAIL] Missing invalid HDR ColorSpace fixture: $document"
+					RUNTEST_STATUS=1
+					continue
+				fi
+				case "$document" in
+					*.xml) converter=iccFromXml ;;
+					*.json) converter=iccFromJson ;;
+				esac
+				rm -f "$JSON_RT_PROFILE"
+				if converter_output="$("$converter" "$document" "$JSON_RT_PROFILE" 2>&1)"
+				then
+					echo "[FAIL] Invalid HDR ColorSpace was accepted: $document"
+					RUNTEST_STATUS=1
+					continue
+				fi
+				if [ ! -s "$JSON_RT_PROFILE" ]
+				then
+					echo "[FAIL] Invalid HDR ColorSpace did not reach validation: $document"
+					printf '%s\n' "$converter_output"
+					RUNTEST_STATUS=1
+					continue
+				fi
+				dump_rc=0
+				dump_report="$(iccDumpProfile -v "$JSON_RT_PROFILE" 2>&1)" || dump_rc=$?
+				if [ "$dump_rc" -eq 0 ] &&
+				   printf '%s\n' "$dump_report" | grep -Fq 'Profile violates ICC specification' &&
+				   printf '%s\n' "$dump_report" | grep -Fq 'HDR ColorSpace'
+				then
+					echo "[OK] Invalid HDR ColorSpace rejected: $document"
+				else
+					echo "[FAIL] Invalid HDR ColorSpace verdict: $document"
+					printf '%s\n' "$dump_report"
+					RUNTEST_STATUS=1
+				fi
+			done
+		fi
+	fi
 	rm -rf "$JSON_RT_DIR"
 else
 	echo "iccToJson/iccFromJson not found -- skipping JSON tests"

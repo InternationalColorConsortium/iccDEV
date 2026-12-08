@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IccProfile>
+  <!-- ICC.1:2022 8.7 ColorSpace class. Display P3 uses D65/P3 primaries and
+       the sRGB transfer function (W3C CSS Color 4 10.4). The LUT matrices
+       include Bradford adaptation to the ICC D50 PCS. -->
+  <Header>
+    <ProfileVersion>4.40</ProfileVersion>
+    <ProfileDeviceClass>spac</ProfileDeviceClass>
+    <DataColourSpace>RGB </DataColourSpace>
+    <PCS>XYZ </PCS>
+    <CreationDateTime>2026-12-08T12:00:00</CreationDateTime>
+    <ProfileFlags EmbeddedInFile="false" UseWithEmbeddedDataOnly="false"/>
+    <RenderingIntent>Relative</RenderingIntent>
+    <PCSIlluminant><XYZNumber X="0.9642" Y="1.0" Z="0.8249"/></PCSIlluminant>
+    <ProfileCreator></ProfileCreator>
+  </Header>
+  <Tags>
+    <profileDescriptionTag><multiLocalizedUnicodeType>
+      <LocalizedText LanguageCountry="enUS">Display P3 SDR ColorSpace (sRGB transfer)</LocalizedText>
+    </multiLocalizedUnicodeType></profileDescriptionTag>
+    <copyrightTag><multiLocalizedUnicodeType>
+      <LocalizedText LanguageCountry="enUS">Copyright 2026 International Color Consortium</LocalizedText>
+    </multiLocalizedUnicodeType></copyrightTag>
+    <mediaWhitePointTag><XYZArrayType>
+      <XYZNumber X="0.9642" Y="1.0" Z="0.8249"/>
+    </XYZArrayType></mediaWhitePointTag>
+    <chromaticAdaptationTag><s15Fixed16ArrayType><Array>
+      1.0478258180 0.0229445938 -0.0501872863
+      0.0296278088 0.9904344268 -0.0170737991
+      -0.0092407486 0.0150514582 0.7516878380
+    </Array></s15Fixed16ArrayType></chromaticAdaptationTag>
+    <AToB0Tag><lutAtoBType>
+      <Channels InputChannels="3" OutputChannels="3"/>
+      <MCurves>
+        <ParametricCurve FunctionType="4">2.4 0.9478672986 0.0521327014 0.0773993808 0.04045 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">2.4 0.9478672986 0.0521327014 0.0773993808 0.04045 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">2.4 0.9478672986 0.0521327014 0.0773993808 0.04045 0 0</ParametricCurve>
+      </MCurves>
+      <Matrix
+        e1="0.5150953307" e2="0.2919810091" e3="0.1571236602"
+        e4="0.2412003221" e5="0.6922225411" e6="0.0665771367"
+        e7="-0.0010498787" e8="0.0418678856" e9="0.7840819932"
+        e10="0" e11="0" e12="0"/>
+      <BCurves><Curve/><Curve/><Curve/></BCurves>
+    </lutAtoBType></AToB0Tag>
+    <BToA0Tag><lutBtoAType>
+      <Channels InputChannels="3" OutputChannels="3"/>
+      <BCurves><Curve/><Curve/><Curve/></BCurves>
+      <Matrix
+        e1="2.4041726614" e2="-0.9900304425" e3="-0.3977122532"
+        e4="-0.8423535936" e5="1.7989580161" e6="0.0160496046"
+        e7="0.0481985991" e8="-0.0973851982" e9="1.2739872820"
+        e10="0" e11="0" e12="0"/>
+      <MCurves>
+        <ParametricCurve FunctionType="4">0.4166666667 1.1371189658 0 12.92 0.0031308 -0.055 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">0.4166666667 1.1371189658 0 12.92 0.0031308 -0.055 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">0.4166666667 1.1371189658 0 12.92 0.0031308 -0.055 0</ParametricCurve>
+      </MCurves>
+    </lutBtoAType></BToA0Tag>
+  </Tags>
+</IccProfile>

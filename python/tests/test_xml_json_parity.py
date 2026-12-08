@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from .parity_helpers import first_rgb_profile, require_tool, run_tool
+from .parity_helpers import TESTING_DIR, first_rgb_profile, require_tool, run_tool
 
 
 pytestmark = [pytest.mark.parity, pytest.mark.cli]
@@ -51,3 +51,35 @@ def test_python_cli_blob_helpers_align_with_native_tools(tmp_path):
     assert "DeltaE" in helper_roundtrip
     assert "Round Trip" in native_roundtrip.output
     assert "DeltaE" in native_roundtrip.output
+
+
+@pytest.mark.parametrize("source_format", ["xml", "json"])
+@pytest.mark.parametrize(
+    ("stem", "expected_message"),
+    [
+        ("lab-pcs", "HDR ColorSpace profile requires RGB data and XYZ PCS"),
+        ("xyz-data-space", "HDR ColorSpace profile requires RGB data and XYZ PCS"),
+        (
+            "transfer-14-no-hagc",
+            "HDR ColorSpace CICP TransferCharacteristics requires 8, 16, or 18",
+        ),
+    ],
+)
+def test_python_validation_rejects_invalid_hdr_color_space(
+    tmp_path, source_format, stem, expected_message
+):
+    iccdev = pytest.importorskip("iccdev")
+    target = "IccFromXml" if source_format == "xml" else "IccFromJson"
+    tool = require_tool(target)
+    source = TESTING_DIR / "ColorSpace" / "HDR" / "invalid" / f"{stem}.{source_format}"
+    assert source.is_file(), source
+
+    blob_path = tmp_path / f"{stem}-{source_format}.icc"
+    flag = "-no-file-includes" if source_format == "xml" else "-no-file-imports"
+    conversion = run_tool(tool, source, blob_path, flag)
+    assert conversion.returncode == 1, conversion.output
+    assert blob_path.is_file(), conversion.output
+
+    result = iccdev.validate_profile_file(blob_path)
+    assert result.status is iccdev.ValidationStatus.NON_COMPLIANT
+    assert expected_message in result.report

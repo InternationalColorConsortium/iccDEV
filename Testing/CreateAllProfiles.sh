@@ -319,6 +319,28 @@ then
 fi
 cd ..
 
+echo "====================== ColorSpace =========================="
+
+cd ColorSpace
+rm -f SDR/*.icc HDR/*.icc
+if [ "$1" != "clean" ]
+then
+	set -x
+	iccFromXml SDR/BT2020-SDR-BT1886.xml SDR/BT2020-SDR-BT1886.icc || exit 1
+	iccFromXml SDR/DisplayP3-SDR.xml SDR/DisplayP3-SDR.icc || exit 1
+	iccFromXml HDR/BT2100-HLG-Full-MDCV4000.xml HDR/BT2100-HLG-Full-MDCV4000.icc || exit 1
+	iccFromXml HDR/BT2100-HLG-Full.xml HDR/BT2100-HLG-Full.icc || exit 1
+	iccFromXml HDR/BT2100-HLG-Narrow.xml HDR/BT2100-HLG-Narrow.icc || exit 1
+	iccFromXml HDR/BT2100-Linear-Full-CRWL100.xml HDR/BT2100-Linear-Full-CRWL100.icc || exit 1
+	iccFromXml HDR/BT2100-Linear-Full.xml HDR/BT2100-Linear-Full.icc || exit 1
+	iccFromXml HDR/BT2100-PQ-Full.xml HDR/BT2100-PQ-Full.icc || exit 1
+	iccFromXml HDR/BT2100-PQ-Narrow.xml HDR/BT2100-PQ-Narrow.icc || exit 1
+	iccFromXml HDR/P3D65-PQ-Full.xml HDR/P3D65-PQ-Full.icc || exit 1
+	iccFromXml HDR/P3D65-PQ-Narrow.xml HDR/P3D65-PQ-Narrow.icc || exit 1
+	set +x
+fi
+cd ..
+
 echo "====================== V2 =========================="
 
 # Issue #1883: before these, the corpus held no ICC v2 profile at all -- a clean

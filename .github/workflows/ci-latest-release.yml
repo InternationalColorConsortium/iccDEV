@@ -340,6 +340,38 @@ jobs:
             "echo \"Tools directory: \$SCRIPT_DIR\"" \
             > "$stage/path.sh"
           chmod +x "$stage/path.sh"
+          # Include the authored ColorSpace ICC blobs, not only their XML/JSON sources.
+          export LD_LIBRARY_PATH="$PWD/$stage${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          json_icc="$(mktemp)"
+          trap 'rm -f "$json_icc"' EXIT
+          colorspace_count=0
+          for xml in "$stage"/ColorSpace/SDR/*.xml "$stage"/ColorSpace/HDR/*.xml; do
+            json="${xml%.xml}.json"
+            icc="${xml%.xml}.icc"
+            if [ ! -s "$xml" ] || [ ! -s "$json" ]; then
+              echo "::error::Missing authored ColorSpace pair: $xml"
+              exit 1
+            fi
+            rm -f "$icc" "$json_icc"
+            "$stage/iccFromXml" "$xml" "$icc"
+            "$stage/iccFromJson" "$json" "$json_icc"
+            if [ ! -s "$icc" ] || ! cmp -s "$icc" "$json_icc"; then
+              echo "::error::ColorSpace XML/JSON ICC byte mismatch: $xml"
+              exit 1
+            fi
+            verdict="$("$stage/iccDumpProfile" -v "$icc" 2>&1)"
+            if ! grep -Fq 'Profile is valid for version' <<< "$verdict"; then
+              echo "::error::Invalid staged ColorSpace ICC: $xml"
+              exit 1
+            fi
+            colorspace_count=$((colorspace_count + 1))
+          done
+          if [ "$colorspace_count" -ne 11 ]; then
+            echo "::error::Expected 11 ColorSpace ICCs, staged $colorspace_count"
+            exit 1
+          fi
+          rm -f "$json_icc"
+          trap - EXIT
           # -h, not a bare invocation: since #2405 an incomplete operand list is a
           # failure (usage on stderr, non-zero), and this step runs under
           # "set -euo pipefail", so a bare call would abort the job on the first
@@ -672,6 +704,38 @@ jobs:
             done
             install_name_tool -add_rpath "@loader_path" "$target" || true
           done
+          # Include the authored ColorSpace ICC blobs, not only their XML/JSON sources.
+          export DYLD_LIBRARY_PATH="$PWD/$stage${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+          json_icc="$(mktemp)"
+          trap 'rm -f "$json_icc"' EXIT
+          colorspace_count=0
+          for xml in "$stage"/ColorSpace/SDR/*.xml "$stage"/ColorSpace/HDR/*.xml; do
+            json="${xml%.xml}.json"
+            icc="${xml%.xml}.icc"
+            if [ ! -s "$xml" ] || [ ! -s "$json" ]; then
+              echo "::error::Missing authored ColorSpace pair: $xml"
+              exit 1
+            fi
+            rm -f "$icc" "$json_icc"
+            "$stage/iccFromXml" "$xml" "$icc"
+            "$stage/iccFromJson" "$json" "$json_icc"
+            if [ ! -s "$icc" ] || ! cmp -s "$icc" "$json_icc"; then
+              echo "::error::ColorSpace XML/JSON ICC byte mismatch: $xml"
+              exit 1
+            fi
+            verdict="$("$stage/iccDumpProfile" -v "$icc" 2>&1)"
+            if ! grep -Fq 'Profile is valid for version' <<< "$verdict"; then
+              echo "::error::Invalid staged ColorSpace ICC: $xml"
+              exit 1
+            fi
+            colorspace_count=$((colorspace_count + 1))
+          done
+          if [ "$colorspace_count" -ne 11 ]; then
+            echo "::error::Expected 11 ColorSpace ICCs, staged $colorspace_count"
+            exit 1
+          fi
+          rm -f "$json_icc"
+          trap - EXIT
           # -h for the same reason as the Linux staging step above (#2405).
           for tool in iccApplyProfiles iccApplyNamedCmm iccApplySearch; do
             DYLD_LIBRARY_PATH="$stage${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
@@ -1013,6 +1077,7 @@ jobs:
             ForEach-Object { Copy-Item $_.FullName -Destination $stage -Force }
           foreach ($required in @(
             'iccDumpProfile.exe',
+            'iccFromXml.exe',
             'iccToJson.exe',
             'iccFromJson.exe',
             'iccPawgReport.exe',
@@ -1264,6 +1329,48 @@ jobs:
           set "PATH=%SCRIPT_DIR%;%PATH%"
           echo PATH updated for iccDEV tools: %SCRIPT_DIR%
           '@ | Set-Content -Path "$stage/path.bat" -Encoding ASCII
+          # Generate and validate the authored ColorSpace ICCs in the bundle.
+          $colorDirs = @('ColorSpace/SDR', 'ColorSpace/HDR') |
+            ForEach-Object { Join-Path $stage $_ }
+          $colorXml = @(Get-ChildItem -LiteralPath $colorDirs -File -Filter '*.xml' |
+            Sort-Object FullName)
+          if ($colorXml.Count -ne 11) {
+            throw "Expected 11 ColorSpace XML profiles, found $($colorXml.Count)"
+          }
+          $fromXml = Join-Path $stage 'iccFromXml.exe'
+          $fromJson = Join-Path $stage 'iccFromJson.exe'
+          $dumpTool = Join-Path $stage 'iccDumpProfile.exe'
+          $jsonScratch = Join-Path $env:RUNNER_TEMP 'iccdev-release-colorspace-json.icc'
+          foreach ($xml in $colorXml) {
+            $json = [IO.Path]::ChangeExtension($xml.FullName, '.json')
+            $icc = [IO.Path]::ChangeExtension($xml.FullName, '.icc')
+            if (-not (Test-Path -LiteralPath $json -PathType Leaf)) {
+              throw "Missing authored ColorSpace JSON: $json"
+            }
+            Remove-Item -LiteralPath $icc, $jsonScratch -Force -ErrorAction SilentlyContinue
+            & $fromXml $xml.FullName $icc | Out-Null
+            if ($LASTEXITCODE -ne 0 -or
+                -not (Test-Path -LiteralPath $icc -PathType Leaf)) {
+              throw "ColorSpace XML conversion failed: $($xml.FullName)"
+            }
+            & $fromJson $json $jsonScratch | Out-Null
+            if ($LASTEXITCODE -ne 0 -or
+                -not (Test-Path -LiteralPath $jsonScratch -PathType Leaf)) {
+              throw "ColorSpace JSON conversion failed: $json"
+            }
+            if ((Get-Item -LiteralPath $icc).Length -eq 0 -or
+                (Get-FileHash -Algorithm SHA256 -LiteralPath $icc).Hash -ne
+                  (Get-FileHash -Algorithm SHA256 -LiteralPath $jsonScratch).Hash) {
+              throw "ColorSpace XML/JSON ICC byte mismatch: $($xml.FullName)"
+            }
+            $verdict = (& $dumpTool -v $icc 2>&1) -join [Environment]::NewLine
+            if ($LASTEXITCODE -ne 0 -or
+                $verdict -notmatch 'Profile is valid for version') {
+              throw "Invalid staged ColorSpace ICC: $($xml.FullName)"
+            }
+          }
+          Remove-Item -LiteralPath $jsonScratch -Force -ErrorAction SilentlyContinue
+          Write-Host "Staged and validated $($colorXml.Count) ColorSpace ICCs"
           $dumpOutput = (& (Join-Path $stage 'iccDumpProfile.exe') --read --diag 1 (Join-Path $stage 'CalcTest\calcUnderStack_add.icc') 2>&1) -join "`n"
           Write-Host $dumpOutput
           if ($LASTEXITCODE -ne 0) {
@@ -1920,11 +2027,11 @@ jobs:
 
           cd wasm-stage
           OUT=$(mktemp)
-          if node regression.js 2>&1 | tee "$OUT"; then
+          if node regression.js --stage-colorspace 2>&1 | tee "$OUT"; then
             {
               echo "### WASM Parity (Testing/CreateAllProfiles.sh)"
               echo '```'
-              grep -E '^(Result:|PASS|FAIL|Per-dir|  +[0-9]+ )' "$OUT" \
+              grep -E '^(Result:|Staged|PASS|FAIL|Per-dir|  +[0-9]+ )' "$OUT" \
                 | while IFS= read -r line; do
                   sanitize_line "$line"
                   echo ""
@@ -2452,13 +2559,16 @@ jobs:
           printf 'planner_run_attempt=%s\n' "$(sanitize_line "$GITHUB_RUN_ATTEMPT")" >> "$GITHUB_OUTPUT"
 
   release:
-    name: "Publish Latest Release"
+    name: >-
+      ${{ github.ref == 'refs/heads/ci-qa-docker-testing' &&
+          'Validate Release Packages' || 'Publish Latest Release' }}
     needs: [linux, macos, windows, wasm, cpack-linux, doxygen, python-wheels, mcp-package, apple-mobile-core, downstream-plan]
     if: >-
       ${{ !cancelled() &&
           (github.ref == 'refs/heads/master' ||
            github.ref == 'refs/heads/ci-fix-windows-packaging-failure' ||
-           github.ref == 'refs/heads/ci-publish-colourbill-ctrl') &&
+           github.ref == 'refs/heads/ci-publish-colourbill-ctrl' ||
+           github.ref == 'refs/heads/ci-qa-docker-testing') &&
           needs.linux.result == 'success' &&
           needs.macos.result == 'success' &&
           needs.windows.result == 'success' &&
@@ -2794,6 +2904,68 @@ jobs:
             echo "  Created ${name}.zip ($(du -h "release-assets/${name}.zip" | cut -f1))"
           done
 
+          # Verify the authored ColorSpace corpus in every fixture-bearing archive.
+          color_xmls=()
+          for xml in Testing/ColorSpace/SDR/*.xml Testing/ColorSpace/HDR/*.xml; do
+            if [ ! -s "$xml" ] || [ ! -s "${xml%.xml}.json" ]; then
+              echo "::error::Missing authored ColorSpace pair: $xml"
+              exit 1
+            fi
+            color_xmls+=("${xml#Testing/}")
+          done
+          invalid_xmls=(Testing/ColorSpace/HDR/invalid/*.xml)
+          if [ "${#color_xmls[@]}" -ne 11 ] || [ "${#invalid_xmls[@]}" -ne 3 ]; then
+            echo "::error::Expected 11 valid and 3 invalid ColorSpace pairs"
+            exit 1
+          fi
+          for name in iccdev-linux-gcc iccdev-linux-clang \
+            iccdev-macos-clang iccdev-windows-msvc iccdev-wasm-release; do
+            archive="release-assets/$name.zip"
+            entries="$(unzip -Z1 "$archive")"
+            prefix='iccDEV-Testing'
+            if [ "$name" = 'iccdev-wasm-release' ]; then
+              prefix='Testing'
+            fi
+            for required in README.md qa-profile-manifest.tsv \
+              CreateAllProfiles.sh CreateAllProfiles.bat RunTests.sh RunTests.bat; do
+              if ! grep -Fxq "$prefix/$required" <<< "$entries"; then
+                echo "::error::$name omits $prefix/$required"
+                exit 1
+              fi
+            done
+            if [ "$name" != 'iccdev-wasm-release' ] &&
+                ! grep -Fxq "$prefix/docs/matlab-bindings.md" <<< "$entries"; then
+              echo "::error::$name omits updated MATLAB documentation"
+              exit 1
+            fi
+            for xml in "${color_xmls[@]}"; do
+              stem="${xml%.xml}"
+              for ext in xml json icc; do
+                expected="$prefix/$stem.$ext"
+                if ! grep -Fxq "$expected" <<< "$entries"; then
+                  echo "::error::$name omits $expected"
+                  exit 1
+                fi
+              done
+              icc="$prefix/$stem.icc"
+              if [ "$(unzip -p "$archive" "$icc" | wc -c)" -eq 0 ]; then
+                echo "::error::$name contains an empty $icc"
+                exit 1
+              fi
+            done
+            for xml in "${invalid_xmls[@]}"; do
+              stem="${xml#Testing/}"
+              stem="${stem%.xml}"
+              for ext in xml json; do
+                expected="$prefix/$stem.$ext"
+                if ! grep -Fxq "$expected" <<< "$entries"; then
+                  echo "::error::$name omits $expected"
+                  exit 1
+                fi
+              done
+            done
+          done
+
           for name in \
             iccdev-linux-gcc \
             iccdev-linux-clang \
@@ -2966,8 +3138,30 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
+      # The protected release environment admits this QA branch. Keep its
+      # validated native/WASM packages available without creating a release.
+      - name: Upload ColorSpace release QA archives
+        if: ${{ github.ref == 'refs/heads/ci-qa-docker-testing' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iccdev-colorspace-release-qa
+          path: |
+            release-assets/iccdev-linux-gcc.zip
+            release-assets/iccdev-linux-clang.zip
+            release-assets/iccdev-macos-clang.zip
+            release-assets/iccdev-windows-msvc.zip
+            release-assets/iccdev-wasm-release.zip
+            release-assets/SHA256SUMS
+            release-assets/SHA512SUMS
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Attest release archive provenance
         id: attest
+        if: >-
+          ${{ github.ref == 'refs/heads/master' ||
+              github.ref == 'refs/heads/ci-fix-windows-packaging-failure' ||
+              github.ref == 'refs/heads/ci-publish-colourbill-ctrl' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-checksums: release-assets/SHA256SUMS
@@ -2975,6 +3169,10 @@ jobs:
       # preflight: allow-token-exposure reason=github-release-publish
       - name: Create latest release
         id: publish
+        if: >-
+          ${{ github.ref == 'refs/heads/master' ||
+              github.ref == 'refs/heads/ci-fix-windows-packaging-failure' ||
+              github.ref == 'refs/heads/ci-publish-colourbill-ctrl' }}
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
@@ -3539,6 +3737,7 @@ jobs:
           PYPI_ICCDEV_VERIFY_OUTCOME: ${{ steps.verify_public_iccdev.outcome }}
           PYPI_MCP_VERIFY_OUTCOME: ${{ steps.verify_public_iccdev_mcp.outcome }}
           NPM_ICCDEV_VERIFY_OUTCOME: ${{ steps.verify_public_iccdev_npm.outcome }}
+          QA_PREVIEW: ${{ github.ref == 'refs/heads/ci-qa-docker-testing' }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -3579,7 +3778,11 @@ jobs:
           {
             echo "### Release Summary"
             echo ""
-            echo "- Tag: \`${release_tag}\`"
+            if [[ "${QA_PREVIEW:-false}" == "true" ]]; then
+              echo "- Mode: ColorSpace package QA; no release tag created"
+            else
+              echo "- Tag: \`${release_tag}\`"
+            fi
             echo "- Commit: \`${GITHUB_SHA:0:7}\`"
             echo "- Release publication: ${RELEASE_OUTCOME:-skipped}"
             echo "- Artifact attestation: ${ATTESTATION_OUTCOME:-skipped}"
