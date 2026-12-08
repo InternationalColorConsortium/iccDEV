@@ -445,6 +445,15 @@ The inverse search's simplex stopping tolerance does not bound colour error.
 - [`CalcTest`](CalcTest) contains two XML examples of calculator operations and a set of invalid calculator profiles.
 - [`CLUT`](CLUT) contains profiles with 3D lookup tables (8, 9, 11, 14, and 15 output channels) and multichannel colorant tables.
 - [`CMYK-3DLUTs`](CMYK-3DLUTs) demonstrates how to combine several 3D lookup tables in a CMYK profile using the calculator.
+- [`ColorSpace`](ColorSpace) contains paired v4 `spac` XML and JSON examples.
+  `SDR/` has BT.2020 with BT.1886 and Display P3 with the sRGB transfer; both
+  omit CICP under [ICC.1:2022](https://www.color.org/specifications/ICC.1-2022-05.pdf).
+  `HDR/` uses CICP and `A2B0`/`B2A0` SDR fallbacks under the
+  [approved HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf),
+  with [CRWL](https://registry.color.org/dicttype-metadata/crwl) and
+  [MDCV](https://registry.color.org/dicttype-metadata/mdcv) metadata variants.
+  `HDR/invalid/` contains intentional conformance failures. HAGC variants
+  await iccDEV tag/type support under the [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
 - [`Display`](Display) contains colorimetric and spectral display profiles. The four `sRGB_D65_*` examples retain the original 0.0405 curve breakpoint to preserve the generated profiles (#2804).
 - [`Encoding`](Encoding) contains three-channel encoding-class profiles, including name-only and fully specified variants.
 - [`Format`](Format) shows how to represent ICC tags in XML and JSON, including localized text, numeric arrays, and response curves.
