@@ -54,10 +54,10 @@ normal decoded-tile path. The decoder caches one depth group's tile rows when
 they fit the configured decode limit. Otherwise, it permits at most eight
 slices per depth tile to bound repeated decoding. `ImageDepth` and `TileDepth`
 are SGI TIFF extension tags; RGB and `ExtraSamples` are TIFF 6.0 fields.
-Split accepts TIFF orientations 1–8 and preserves the tag and stored raster order
+Split accepts TIFF orientations 1-8 and preserves the tag and stored raster order
 without rotating or flipping pixels. It accepts unsigned and signed 8-, 16-,
 32-, and 64-bit integers, and IEEE 16-, 32-, and 64-bit floats. MinIsBlack
-accepts 1–256 samples per pixel, including samples identified by
+accepts 1-256 samples per pixel, including samples identified by
 `ExtraSamples`. RGB uses the first three samples as R, G, and B; each trailing
 sample must have one ordered `ExtraSamples` declaration. The raw tag count
 must equal `SamplesPerPixel - 3`; accepted values are 0 (unspecified),
@@ -107,7 +107,7 @@ The tool publishes the directory after every band closes successfully. An
 existing directory or file at the destination causes the command to fail.
 Publication requires filesystem support for an atomic rename that refuses to
 replace an existing path. The tool uses this operation on Linux, macOS and Windows.
-Two-dimensional bands use one strip per row; volume bands use 16 × 16 tiles
+Two-dimensional bands use one strip per row; volume bands use 16 x 16 tiles
 with one slice per tile. Source X/Y resolution values are passed
 through libtiff's floating-point API and the source resolution unit is
 retained. Missing or nonpositive X/Y values become 96 pixels per unit; an
@@ -115,10 +115,11 @@ absent unit defaults to inches. The physical resolution may round slightly;
 source TIFF RATIONAL numerators and denominators are not preserved exactly.
 Large bands automatically use BigTIFF when their estimated size exceeds
 classic TIFF offsets.
-The input decode buffer and the combined split
-working buffers each default to a 256 MiB limit controlled by
-`ICCDEV_TIFF_MAX_DECODE_MIB`. The process needs enough file descriptors to
-hold its source and band writers open.
+By default, the input decode buffer and the combined split working buffers have
+no policy cap below the 32-bit buffer interface. Set
+`ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB containment budget. This is
+not a total-process memory limit or a file-size limit. The process also needs
+enough file descriptors to hold its source and band writers open.
 Telemetry-enabled builds accept `--telemetry=off|human|jsonl` and
 `--telemetry-file FILE` when splitting one IFD. Multi-IFD modes accept only
 explicit `--telemetry=off`; see the Telemetry section below.
@@ -419,18 +420,19 @@ with a compatible spectral-to-display profile chain.
   samples; explicit RGB also accepts signed integers and the wider canonical
   byte-aligned formats described below. Interleaved
   and separated output preserve every spectral sample; edge-tile padding is zero.
-  All concurrently open tiled inputs share a 256 MiB tile-band budget by
-  default. For a stable input path, the next input is rejected before its tile
-  band is allocated if it would exceed the remaining budget. If a path changes
-  between metadata and pixel opens, the post-open layout check rejects the
-  changed input, but transient allocation may occur first. The output tile band
-  has a separate budget with the same default; row and stripped-input buffers are outside these
-  tile-band limits. Set `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer from 1 through
-  4095 to opt a trusted large conversion into a larger shared-input and
-  per-output budget. These are not total-process memory guarantees or limits on
-  file size, total pixels, total decoded image bytes, or embedded ICC profile
-  size. Leave headroom for row buffers, profile parsing, libtiff, and other
-  process allocations when raising the value.
+  By default, all concurrently open tiled inputs share a tile-band budget with
+  no policy cap below the 32-bit buffer interface. For a stable input path, the
+  next input is rejected before its tile band is allocated if it would exceed
+  the remaining budget. If a path changes between metadata and pixel opens, the
+  post-open layout check rejects the changed input, but transient allocation may
+  occur first. The output tile band has a separate budget with the same default;
+  row and stripped-input buffers are outside these tile-band limits. Set
+  `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer from 1 through 4095 to apply a
+  smaller shared-input and per-output containment budget; for example, use
+  `ICCDEV_TIFF_MAX_DECODE_MIB=256` for 256 MiB. These are not total-process
+  memory guarantees or limits on file size, total pixels, total decoded image
+  bytes, or embedded ICC profile size. Leave headroom for row buffers, profile
+  parsing, libtiff, and other process allocations when selecting the value.
 - Each input's main IFD chain is inventoried without decoding pixels, up to
   4096 directories. A malformed chain, an over-limit chain, or an input missing
   the selected `--ifd` fails before output creation. Only the selected main IFD
@@ -472,7 +474,7 @@ with a compatible spectral-to-display profile chain.
   MinIsWhite and requires each input to have no `ExtraSamples` tag; no input
   inversion or conversion is performed. The output preserves the common
   `SampleFormat`, `BitsPerSample`, `Orientation`, and `ImageDepth`. For a volume,
-  output is automatically tiled (16 × 16 by default) and BigTIFF, with
+  output is automatically tiled (16 x 16 by default) and BigTIFF, with
   `TileDepth=1`.
   Each additional band must have one `--extra-sample` declaration, in band
   order after B. `unspecified` writes
@@ -545,9 +547,10 @@ with a compatible spectral-to-display profile chain.
   cap than the TIFF field.
 - Each input main IFD chain is limited to 4096 directories for inventory and
   selection. SubIFDs are not traversed.
-- Concurrent tiled inputs share a 256 MiB decoded tile-band budget by default.
-  A channel set that exceeds it fails before output creation unless a trusted
-  run explicitly raises `ICCDEV_TIFF_MAX_DECODE_MIB`.
+- Concurrent tiled inputs share a decoded tile-band budget with no policy cap
+  below the 32-bit buffer interface by default. Set
+  `ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB containment budget; a
+  channel set that exceeds the selected budget fails before output creation.
 
 There is no additional tool-specific cap on image dimensions, total pixels, or
 prefix length. Allocation failures and arithmetic overflow fail the conversion
