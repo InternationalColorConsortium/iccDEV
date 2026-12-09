@@ -6292,7 +6292,19 @@ bool CIccMpeCLUT::Read(icUInt32Number size, CIccIO *pIO)
 
   size_t nPoints = (size_t)m_nInputChannels * m_nOutputChannels;
 
-  if (m_nInputChannels > 16 || nPoints > dataSize || nPoints * sizeof (icFloat32Number) > dataSize)
+  if (!m_nInputChannels || !m_nOutputChannels || m_nInputChannels > 16 ||
+      nPoints > dataSize || nPoints * sizeof(icFloat32Number) > dataSize)
+    return false;
+
+  icUInt64Number requiredSamples = m_nOutputChannels;
+  for (icUInt16Number i = 0; i < m_nInputChannels; i++) {
+    if (gridPoints[i] < 2 ||
+        requiredSamples > (std::numeric_limits<icUInt64Number>::max)() /
+                            gridPoints[i])
+      return false;
+    requiredSamples *= gridPoints[i];
+  }
+  if (requiredSamples > dataSize / sizeof(icFloat32Number))
     return false;
 
   m_pCLUT = new (std::nothrow) CIccCLUT((icUInt8Number)m_nInputChannels, (icUInt16Number)m_nOutputChannels, 4);
@@ -6306,7 +6318,10 @@ bool CIccMpeCLUT::Read(icUInt32Number size, CIccIO *pIO)
   // because Init() leaves m_pData NULL and GetData(0) is &m_pData[0]. State the
   // rejection where it happens instead of relying on that; CIccMpeExtCLUT::Read
   // further down this file already does.
-  if (!m_pCLUT->Init(gridPoints))
+  // Serialized float32 samples must bound the grid allocation. The zero-limit
+  // Init() form is for programmatic construction and can allocate from hostile
+  // grid counts before the short payload is rejected below.
+  if (!m_pCLUT->Init(gridPoints, dataSize, sizeof(icFloat32Number)))
     return false;
 
   icFloatNumber *pData = m_pCLUT->GetData(0);

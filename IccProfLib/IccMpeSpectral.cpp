@@ -52,6 +52,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <new>
 #include "IccMpeBasic.h"
@@ -254,6 +255,22 @@ CIccMpeSpectralMatrix::~CIccMpeSpectralMatrix()
  ******************************************************************************/
 bool CIccMpeSpectralMatrix::SetSize(icUInt16Number nInputChannels, icUInt16Number nOutputChannels, const icSpectralRange &range)
 {
+  const icUInt64Number nVectors = GetType() == icSigEmissionMatrixElemType
+    ? nInputChannels : nOutputChannels;
+  const icUInt64Number requiredSamples = (nVectors + 1) * range.steps;
+  const icUInt64Number serializedHeaderSize =
+    sizeof(icElemTypeSignature) + sizeof(icUInt32Number) +
+    6 * sizeof(icUInt16Number);
+  const icUInt64Number maxSerializedSamples =
+    ((std::numeric_limits<icUInt32Number>::max)() - serializedHeaderSize) /
+    sizeof(icFloatNumber);
+
+  // The required white and matrix data must remain representable by the
+  // 32-bit element-size contract. This is a format limit, not an
+  // implementation cap; the optional offset does not reject a valid input.
+  if (requiredSamples > maxSerializedSamples)
+    return false;
+
   free(m_pMatrix);
   m_pMatrix = NULL;
 
@@ -427,7 +444,20 @@ bool CIccMpeSpectralMatrix::Read(icUInt32Number size, CIccIO *pIO)
   if (!pIO->Read16(&m_nReserved2))
     return false;
 
-  SetSize(nInputChannels, nOutputChannels, range);
+  // SetSize() allocates the complete matrix before the reads below validate
+  // its serialized samples. Reject dimensions that cannot fit the enclosing
+  // element first. An emission matrix stores one vector per input channel;
+  // the inverse form stores one vector per output channel. Both require a
+  // white vector, while the offset vector is optional.
+  const icUInt64Number nVectors = GetType() == icSigEmissionMatrixElemType
+    ? nInputChannels : nOutputChannels;
+  const icUInt64Number requiredBytes =
+    (nVectors + 1) * range.steps * sizeof(icFloatNumber);
+  if (requiredBytes > size - headerSize)
+    return false;
+
+  if (!SetSize(nInputChannels, nOutputChannels, range))
+    return false;
   if (!m_pWhite || !m_pMatrix || !m_pOffset)
     return false;
 
