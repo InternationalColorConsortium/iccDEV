@@ -123,10 +123,10 @@ public:
               unsigned int nOrientation=ORIENTATION_TOPLEFT,
               unsigned int nImageDepth=1);
   // nMaxDecodeBufferBytes bounds one internal strip or tile-band allocation.
-  // Zero selects the safe 256 MiB default, which can be raised for trusted large
-  // images with ICCDEV_TIFF_MAX_DECODE_MIB. A nonzero API argument takes
-  // precedence over the environment. Metadata-only opens allocate neither
-  // buffer and are unaffected.
+  // Zero imposes no policy cap beyond the 32-bit buffer interface. Set
+  // ICCDEV_TIFF_MAX_DECODE_MIB or pass a nonzero API argument to impose a
+  // smaller containment budget. The API argument takes precedence over the
+  // environment. Metadata-only opens allocate neither buffer and are unaffected.
   /** Open one zero-based main-chain IFD. nDirectory does not select SubIFDs.
       Metadata-only mode does not allocate a pixel decode buffer.
       bAllowRawLayout opts into byte-aligned integer/IEEE-float samples,

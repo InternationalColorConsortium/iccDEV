@@ -204,16 +204,15 @@ bool checkedUInt32Product(unsigned int a, unsigned int b, unsigned int &result)
   return checkedUInt32(static_cast<icUInt64Number>(a) * b, result);
 }
 
-const unsigned int kDefaultTiffDecodeBufferBytes = 256u * 1024u * 1024u;
+const unsigned int kDefaultTiffDecodeBufferBytes = std::numeric_limits<unsigned int>::max();
 // Without a full depth-group cache, each source tile is decoded once per Z
 // slice. Keep that fallback a small constant factor of the output size.
 const unsigned int kMaxUncachedDepthTileSlices = 8;
 const char *const kTiffDecodeBufferEnv = "ICCDEV_TIFF_MAX_DECODE_MIB";
 
-// Keep hostile-input behavior bounded by default without turning that default
-// into a format restriction. A caller that has already made its own trust and
-// memory decision can pass an exact byte limit. Command-line invocations do not
-// pass a per-run API argument, so the environment provides the same opt-in.
+// A zero API argument means no policy cap beyond the 32-bit buffer interface.
+// Callers that need a smaller containment budget can pass an exact byte limit;
+// command-line invocations can select the same policy through the environment.
 bool resolveDecodeBufferLimit(unsigned int requested, unsigned int &resolved)
 {
   if (requested) {
@@ -965,8 +964,17 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
       bFieldsSet &= TIFFSetField(m_hTif, TIFFTAG_TILEDEPTH, 1) == 1;
     }
   }
-  else
-    bFieldsSet &= TIFFSetField(m_hTif, TIFFTAG_ROWSPERSTRIP, m_nRowsPerStrip) == 1;
+  else {
+    // Let libtiff choose a strip height near its normal working size instead
+    // of creating one strip per row. A one-pixel-wide, very tall image can
+    // otherwise require a strip-offset table much larger than its pixels.
+    m_nRowsPerStrip = TIFFDefaultStripSize(m_hTif, 0);
+    if (m_nRowsPerStrip > m_nHeight)
+      m_nRowsPerStrip = m_nHeight;
+    bFieldsSet &= m_nRowsPerStrip != 0;
+    if (m_nRowsPerStrip)
+      bFieldsSet &= TIFFSetField(m_hTif, TIFFTAG_ROWSPERSTRIP, m_nRowsPerStrip) == 1;
+  }
   bFieldsSet &= TIFFSetField(m_hTif, TIFFTAG_COMPRESSION, m_nCompress) == 1;
   bFieldsSet &= TIFFSetField(m_hTif, TIFFTAG_ORIENTATION, m_nOrientation) == 1;
   // Written unconditionally, next to the values it qualifies.  libtiff omits the tag
@@ -1038,14 +1046,15 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     // therefore not the accidental guard it looks like; measured, unfixed Create()
     // returns true for that shape.
     tmsize_t stripSize = TIFFStripSize(m_hTif);
-    if (stripSize <= 0 ||
+    tmsize_t scanlineSize = TIFFScanlineSize(m_hTif);
+    if (stripSize <= 0 || scanlineSize <= 0 ||
         !checkedUInt32(static_cast<icUInt64Number>(stripSize), m_nStripSize) ||
-        !checkedUInt32Product(m_nWidth, m_nBytesPerSample, m_nBytesPerStripLine)) {
+        !checkedUInt32(static_cast<icUInt64Number>(scanlineSize), m_nBytesPerStripLine)) {
       Close();
       return false;
     }
 
-    if (m_nStripSize!=m_nBytesPerStripLine) {
+    if (m_nStripSize < m_nBytesPerStripLine) {
       Close();
       return false;
     }
@@ -1073,6 +1082,14 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
       return false;
     }
     m_nStripsPerSample = m_nHeight / m_nRowsPerStrip;
+    if (m_nHeight % m_nRowsPerStrip)
+      m_nStripsPerSample++;
+    unsigned int totalStrips = 0;
+    if (!checkedUInt32Product(m_nStripsPerSample, m_nStripSamples, totalStrips) ||
+        !totalStrips) {
+      Close();
+      return false;
+    }
   }
   else {
     // Same narrowing as the separated branch above: tmsize_t is signed and 64-bit, so a
@@ -1080,12 +1097,13 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     // very large unsigned one. m_nBytesPerLine feeds the caller's row-buffer allocation,
     // so a wrong value here is the same class of defect on the contiguous path.
     tmsize_t stripSize = TIFFStripSize(m_hTif);
-    if (stripSize <= 0 ||
-        !checkedUInt32(static_cast<icUInt64Number>(stripSize), m_nStripSize)) {
+    tmsize_t scanlineSize = TIFFScanlineSize(m_hTif);
+    if (stripSize <= 0 || scanlineSize <= 0 ||
+        !checkedUInt32(static_cast<icUInt64Number>(stripSize), m_nStripSize) ||
+        !checkedUInt32(static_cast<icUInt64Number>(scanlineSize), m_nBytesPerLine)) {
       Close();
       return false;
     }
-    m_nBytesPerLine = m_nStripSize;
     m_nStripSamples = 1;
   }
 
@@ -1343,13 +1361,41 @@ bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirec
     return false;
   }
 
-  // A hostile directory can declare one multi-gigabyte strip while carrying
-  // only a few bytes of file data. libtiff reports that declared decoded size,
-  // and malloc() may either trip a fuzzer RSS limit or succeed under overcommit
-  // before ReadLine() attempts to materialize it. Apply the same configured
-  // limit used for tile bands to strip-backed images before allocating. The
-  // default is 256 MiB; trusted callers may explicitly raise it without making
-  // the fuzzer and ordinary CLI paths unbounded.
+  // Reject missing or out-of-file encoded data before allocating the decoded
+  // strip buffer. A valid highly compressed strip may legitimately expand to
+  // several GiB, so decoded size is not a validity test; its encoded extent is.
+  TIFFSizeProc sizeProc = TIFFGetSizeProc(m_hTif);
+  const uint64_t sourceSize = sizeProc
+    ? static_cast<uint64_t>(sizeProc(TIFFClientdata(m_hTif))) : 0;
+  const uint64_t stripCount = TIFFNumberOfStrips(m_hTif);
+  const unsigned int planes = m_nStripSamples > 1 ? m_nStripSamples : 1;
+  if (!sourceSize || !stripCount) {
+    Close();
+    return false;
+  }
+  for (unsigned int plane = 0; plane < planes; plane++) {
+    const uint64_t strip = m_nStripSamples > 1
+      ? static_cast<uint64_t>(plane) * m_nStripsPerSample : 0;
+    if (strip >= stripCount || strip > std::numeric_limits<uint32_t>::max()) {
+      Close();
+      return false;
+    }
+    int offsetError = 0;
+    int countError = 0;
+    const uint64_t offset = TIFFGetStrileOffsetWithErr(
+      m_hTif, static_cast<uint32_t>(strip), &offsetError);
+    const uint64_t count = TIFFGetStrileByteCountWithErr(
+      m_hTif, static_cast<uint32_t>(strip), &countError);
+    if (offsetError || countError || !offset || !count ||
+        offset > sourceSize || count > sourceSize - offset) {
+      Close();
+      return false;
+    }
+  }
+
+  // Apply an explicit caller or environment containment budget when present.
+  // With the default UINT_MAX value this is only the existing buffer-interface
+  // representability check, not an arbitrary TIFF image-size policy.
   if (!stripBufferSize || stripBufferSize > decodeBufferLimit) {
     TIFFError(szFname,
               "Invalid TIFF strip buffer (%u bytes; configured maximum %u bytes)",
@@ -1451,40 +1497,45 @@ bool CTiffImg::WriteLine(unsigned char *pBuf)
   if (m_bTiled)
     return !m_bRead && m_nCurDepth < m_nImageDepth &&
            m_nCurLine < m_nHeight && WriteTileLine(pBuf);
-  if (m_bRead ||
+  if (m_bRead || m_nCurLine >= m_nHeight ||
       m_nSamples == 0 || m_nSamples > kMaxTiffSamples ||
       m_nStripSamples == 0 || m_nStripSamples > kMaxTiffSamples)
     return false;
 
-  if (m_nCurStrip < m_nHeight) { //Contig to Sep
-    if (m_nStripSamples>1) {
-      unsigned char *src, *dst;
-      src = pBuf;
-      dst = m_pStripBuf;
-      unsigned int w, s, offset;
-      for (w=0; w<m_nWidth; w++) {
-        unsigned char *pos = dst;
-        for (s=0; s<m_nSamples; s++) {
-          memcpy(pos, src, m_nBytesPerSample);
-          src += m_nBytesPerSample;
-          pos += m_nStripSize;
-        }
-        dst += m_nBytesPerSample;
-      }
-      offset = 0;
-      src = m_pStripBuf;
+  if (m_nStripSamples>1) { //Contig to Sep
+    const unsigned int rowOffset = m_nCurLine % m_nRowsPerStrip;
+    unsigned char *src = pBuf;
+    unsigned char *dst = m_pStripBuf + rowOffset * m_nBytesPerStripLine;
+    unsigned int w, s;
+    for (w=0; w<m_nWidth; w++) {
+      unsigned char *pos = dst;
       for (s=0; s<m_nSamples; s++) {
-        if (TIFFWriteEncodedStrip(m_hTif, m_nCurStrip+offset, src, m_nStripSize) < 0)
+        memcpy(pos, src, m_nBytesPerSample);
+        src += m_nBytesPerSample;
+        pos += m_nStripSize;
+      }
+      dst += m_nBytesPerSample;
+    }
+    if (rowOffset == m_nRowsPerStrip - 1 || m_nCurLine == m_nHeight - 1) {
+      const unsigned int rows = rowOffset + 1;
+      unsigned int encodedBytes = 0;
+      if (!checkedUInt32Product(rows, m_nBytesPerStripLine, encodedBytes))
+        return false;
+      src = m_pStripBuf;
+      const unsigned int strip = m_nCurLine / m_nRowsPerStrip;
+      for (s=0; s<m_nSamples; s++) {
+        if (TIFFWriteEncodedStrip(m_hTif, strip + s * m_nStripsPerSample,
+                                  src, encodedBytes) < 0)
           return false;
-        offset += m_nStripsPerSample;
         src += m_nStripSize;
       }
     }
-    else if (TIFFWriteEncodedStrip(m_hTif, m_nCurStrip, pBuf, m_nBytesPerLine) < 0)
-      return false;
-
-    m_nCurStrip++;
   }
+  else if (TIFFWriteScanline(m_hTif, pBuf, m_nCurLine, 0) < 0)
+    return false;
+
+  m_nCurLine++;
+  m_nCurStrip = m_nCurLine / m_nRowsPerStrip;
 
   return true;
 }
