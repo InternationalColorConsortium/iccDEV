@@ -45,6 +45,21 @@ void iccCLUTInterp3dAvx512(icFloatNumber *destPixel, const icFloatNumber *data,
                            const icUInt32Number offsets[8], const icFloatNumber weights[8],
                            int nOutput)
 {
+  if (nOutput == 8) {
+    // Load only the eight stored lanes. Keeping the original arithmetic width
+    // preserves the compiler's multiply/add contraction on AVX-512F targets.
+    const auto read8 = [](const icFloatNumber *p) {
+      return _mm512_zextps256_ps512(_mm256_loadu_ps(p));
+    };
+    __m512 value = _mm512_mul_ps(read8(data + offsets[0]), _mm512_set1_ps(weights[0]));
+    for (int i = 1; i < 8; i++) {
+      const __m512 corner = read8(data + offsets[i]);
+      value = _mm512_add_ps(value, _mm512_mul_ps(corner, _mm512_set1_ps(weights[i])));
+    }
+    _mm256_storeu_ps(destPixel, _mm512_castps512_ps256(value));
+    return;
+  }
+
   const __mmask16 outputMask = (__mmask16)((1u << nOutput) - 1u);
   const __m512 weight0 = _mm512_set1_ps(weights[0]);
   const __m512 weight1 = _mm512_set1_ps(weights[1]);

@@ -57,6 +57,10 @@
 #include <vector>
 #include <new>
 #include "IccProfLibConf.h"
+#ifdef ICC_USE_APPLE_NEON
+  #include <arm_neon.h>
+  #include <functional>
+#endif
 #ifdef ICC_USE_SSE2
   #include <emmintrin.h>
 #endif
@@ -3115,6 +3119,31 @@ void CIccCLUT::Interp3d(icFloatNumber *destPixel, const icFloatNumber *srcPixel)
   dF5 =  s* nt*  u;
   dF6 =  s*  t* nu;
   dF7 =  s*  t*  u;
+
+#ifdef ICC_USE_APPLE_NEON
+  if (m_nOutput == 8) {
+    // A caller can obtain writable table data from GetData(). Preserve the
+    // ordinary channel-by-channel behavior if the destination overlaps this cell.
+    const std::less<const icFloatNumber *> before;
+    if (!before(destPixel, p + n111 + 8) || !before(p, destPixel + 8)) {
+      ICC_PERF_CLUT_PATH(icPerfClutNeon);
+      // Keep the scalar expression's operand order and FP contraction policy.
+      // Under default AppleClang this rounds the second product, then fuses
+      // the first and remaining six. With contraction off, each product rounds.
+      const auto interpolate4 = [&](const icFloatNumber *node) {
+        return vld1q_f32(node + n000) * dF0 + vld1q_f32(node + n001) * dF1
+             + vld1q_f32(node + n010) * dF2 + vld1q_f32(node + n011) * dF3
+             + vld1q_f32(node + n100) * dF4 + vld1q_f32(node + n101) * dF5
+             + vld1q_f32(node + n110) * dF6 + vld1q_f32(node + n111) * dF7;
+      };
+      const float32x4_t low = interpolate4(p);
+      const float32x4_t high = interpolate4(p + 4);
+      vst1q_f32(destPixel, low);
+      vst1q_f32(destPixel + 4, high);
+      return;
+    }
+  }
+#endif
 
 #ifdef ICC_USE_AVX512
   static const bool hasAvx512 = []() {

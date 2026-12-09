@@ -64,11 +64,35 @@ static int icResolveCmmThreadCount(int nThreads)
   return std::min(nActual, kIccMaxCmmThreads);
 }
 
+static int icActiveCmmWorkers(int maxWorkers, icUInt32Number pixels) {
+  const icUInt32Number perWorker = pixels < kIccSmallApplyPixels
+                                     ? kIccSmallApplyPixelsPerThread : kIccBulkApplyPixelsPerThread;
+  return std::min(maxWorkers, (int)(pixels / perWorker + (pixels % perWorker != 0)));
+}
+
+using IccWorkerSpan = icStatusCMM (*)(CIccApplyCmm &, unsigned, icUInt32Number, icUInt32Number, void *);
+
+struct IccFloatBuffers {
+  icFloatNumber *m_dst;
+  const icFloatNumber *m_src;
+  int m_dstSamples;
+  int m_srcSamples;
+};
+
+static icStatusCMM icApplyFloatSpan(CIccApplyCmm &worker, unsigned, icUInt32Number first,
+                                    icUInt32Number count, void *data) {
+  const IccFloatBuffers &buffers = *static_cast<const IccFloatBuffers *>(data);
+  return worker.Apply(buffers.m_dst + (size_t)first * buffers.m_dstSamples,
+                      buffers.m_src + (size_t)first * buffers.m_srcSamples, count);
+}
+
 struct CIccApplyThreadedCmmTask
 {
   CIccApplyCmm *m_worker;
-  icFloatNumber *m_dst;
-  const icFloatNumber *m_src;
+  IccWorkerSpan m_callback;
+  void *m_userData;
+  unsigned m_index;
+  icUInt32Number m_first;
   icUInt32Number m_count;
   icStatusCMM m_status;
 };
@@ -113,9 +137,8 @@ public:
   }
 
   icStatusCMM Apply(std::vector<CIccApplyCmm*> &workers,
-                    icFloatNumber *dstPixel, const icFloatNumber *srcPixel,
                     icUInt32Number nPixels, int nActive,
-                    int nSrcSamples, int nDstSamples)
+                    IccWorkerSpan callback, void *userData)
   {
     if (!EnsureWorkerThreads(nActive - 1))
       return icCmmStatAllocErr;
@@ -128,8 +151,10 @@ public:
       icUInt32Number count = base + (t < (int)extra ? 1u : 0u);
       CIccApplyThreadedCmmTask &task = m_tasks[(size_t)t];
       task.m_worker = workers[(size_t)t];
-      task.m_dst = dstPixel + offset * nDstSamples;
-      task.m_src = srcPixel + offset * nSrcSamples;
+      task.m_callback = callback;
+      task.m_userData = userData;
+      task.m_index = (unsigned)t;
+      task.m_first = offset;
       task.m_count = count;
       task.m_status = icCmmStatOk;
       offset += count;
@@ -147,10 +172,8 @@ public:
         m_jobReady.notify_one();
     }
 
-    icStatusCMM rv = workers[(size_t)nActive - 1]->Apply(
-      dstPixel + offset * nDstSamples,
-      srcPixel + offset * nSrcSamples,
-      nPixels - offset);
+    const unsigned last = (unsigned)nActive - 1;
+    icStatusCMM rv = callback(*workers[last], last, offset, nPixels - offset, userData);
 
     {
       std::unique_lock<std::mutex> lock(m_mutex);
@@ -198,8 +221,8 @@ private:
         task = &m_tasks[job];
       }
 
-      icStatusCMM status = task->m_worker->Apply(task->m_dst, task->m_src,
-                                                 task->m_count);
+      icStatusCMM status = task->m_callback(*task->m_worker, task->m_index, task->m_first,
+                                            task->m_count, task->m_userData);
 
       {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -357,17 +380,7 @@ icStatusCMM CIccApplyThreadedCmm::Apply(icFloatNumber *DstPixel, const icFloatNu
   if (!nPixels)
     return icCmmStatOk;
 
-  int nSrcSamples = m_pCmm->GetSourceSamples();
-  int nDstSamples = m_pCmm->GetDestSamples();
-
-  icUInt32Number pixelsPerThread = nPixels < kIccSmallApplyPixels
-                                    ? kIccSmallApplyPixelsPerThread
-                                    : kIccBulkApplyPixelsPerThread;
-  icUInt32Number usefulThreads = nPixels / pixelsPerThread;
-  if (nPixels % pixelsPerThread)
-    usefulThreads++;
-  int nActive = std::min(m_nThreads, (int)usefulThreads);
-
+  const int nActive = icActiveCmmWorkers(m_nThreads, nPixels);
   if (nActive <= 1)
     return m_workers[0]->Apply(DstPixel, SrcPixel, nPixels);
 
@@ -376,9 +389,28 @@ icStatusCMM CIccApplyThreadedCmm::Apply(icFloatNumber *DstPixel, const icFloatNu
 
   ICC_PERF_THREADED_CMM(nPixels, nActive);
   ICC_PERF_THREADED_SCOPE();
-  return m_pool->Apply(m_workers, DstPixel, SrcPixel, nPixels, nActive,
-                       nSrcSamples, nDstSamples);
+  IccFloatBuffers buffers = {DstPixel, SrcPixel, m_pCmm->GetDestSamples(), m_pCmm->GetSourceSamples()};
+  return m_pool->Apply(m_workers, nPixels, nActive, icApplyFloatSpan, &buffers);
 }
+
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+icStatusCMM CIccApplyThreadedCmm::ApplySpans(icUInt32Number pixels, SpanCallback callback, void *userData) {
+  if (!pixels)
+    return icCmmStatOk;
+  if (!callback)
+    return icCmmStatBad;
+
+  const int active = icActiveCmmWorkers(m_nThreads, pixels);
+  if (active <= 1)
+    return callback(*m_workers[0], 0, 0, pixels, userData);
+  if (!EnsureWorkers(active))
+    return icCmmStatAllocErr;
+
+  ICC_PERF_THREADED_CMM(pixels, active);
+  ICC_PERF_THREADED_SCOPE();
+  return m_pool->Apply(m_workers, pixels, active, callback, userData);
+}
+#endif
 
 
 //===========================================================================
