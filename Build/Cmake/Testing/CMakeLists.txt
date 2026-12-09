@@ -10078,6 +10078,8 @@ endfunction()
 # sized the strip buffer from the interleaved row width so the allocation grew with
 # the square of SamplesPerPixel. Like iccdev.tiff-create-overflow, this compiles
 # TiffImg.cpp directly because CTiffImg is tool code rather than part of IccProfLib.
+# It also owns the reader-side CWE-789 regression: a malformed byte count on a
+# later depth tile must be rejected against the real file extent before allocation.
 function(iccdev_add_tiff_separated_strips_test)
   if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
     return()
@@ -10111,6 +10113,8 @@ function(iccdev_add_tiff_separated_strips_test)
     add_test(
       NAME iccdev.tiff-separated-strips
       COMMAND "$<TARGET_FILE:iccTiffSeparatedStripsTest>"
+        "${ICCDEV_REPO_ROOT}/Testing/Spectral/invalid/depth-tile-later-count-oob.tif"
+        "${ICCDEV_REPO_ROOT}/Testing/Spectral/volume/rgba-raw-z2.tif"
     )
   else()
     add_test(
@@ -10119,12 +10123,14 @@ function(iccdev_add_tiff_separated_strips_test)
         "${CMAKE_COMMAND}" -E env
         ${ICCDEV_TEST_ENV}
         "$<TARGET_FILE:iccTiffSeparatedStripsTest>"
+        "${ICCDEV_REPO_ROOT}/Testing/Spectral/invalid/depth-tile-later-count-oob.tif"
+        "${ICCDEV_REPO_ROOT}/Testing/Spectral/volume/rgba-raw-z2.tif"
     )
   endif()
   set_tests_properties(iccdev.tiff-separated-strips PROPERTIES
     WORKING_DIRECTORY "${ICCDEV_TEST_OUTDIR}"
     TIMEOUT 120
-    LABELS "iccdev;tools;tiff;spectral;regression"
+    LABELS "iccdev;tools;tiff;spectral;volume;security;cwe-789;regression"
   )
   if(WIN32)
     set(_tiffseparated_windows_env_mods
