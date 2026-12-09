@@ -285,10 +285,13 @@ jobs:
           ICCDEV_SPECTRAL_OUT="$(mktemp -d "${RUNNER_TEMP:-/tmp}/iccdev-spectral-coverage.XXXXXX")"
 
           spectral_start_ns="$(date +%s%N)"
-          export LLVM_PROFILE_FILE="${profile_root}/tiffdump/run-%4m.profraw"
-          bash --noprofile --norc -e -u -o pipefail Testing/Spectral/iccTiffDump.txt
-          export LLVM_PROFILE_FILE="${profile_root}/specsep/run-%4m.profraw"
-          bash --noprofile --norc -e -u -o pipefail Testing/Spectral/iccSpecSepToTiff.txt
+          (
+            cd Testing
+            export LLVM_PROFILE_FILE="${profile_root}/tiffdump/run-%4m.profraw"
+            bash --noprofile --norc -e -u -o pipefail Spectral/iccTiffDump.txt
+            export LLVM_PROFILE_FILE="${profile_root}/specsep/run-%4m.profraw"
+            bash --noprofile --norc -e -u -o pipefail Spectral/iccSpecSepToTiff.txt
+          )
           spectral_end_ns="$(date +%s%N)"
           spectral_cli_elapsed_ms="$(( (spectral_end_ns - spectral_start_ns) / 1000000 ))"
           printf 'spectral-direct-cli\t%s\n' "$spectral_cli_elapsed_ms" \

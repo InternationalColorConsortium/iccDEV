@@ -26,7 +26,7 @@ generated independently after reviewing the case ideas in
 | `gray/`, `invalid/` | MinIsBlack/MinIsWhite, float MinIsWhite rejection, palette, malformed TIFF/ICC fields, SampleFormat 4/5/6, non-TIFF controls |
 
 `iccTiffDump.txt` and `iccSpecSepToTiff.txt` contain 80 and 134 one-line CLI
-invocations. Run them in that order from the repository root. The first list
+invocations. Run them in that order from the `Testing/` directory. The first list
 extracts `rgba.icc`, `adobe.icc`, `gray-bs0004.icc`, `cow.icc`, and
 `noncompliant.icc` for the second list. It also checks byte-preserving
 extraction of the invalid ICS profile. Each run needs a new output directory
@@ -41,8 +41,9 @@ through direct CLI calls.
 ```sh
 export PATH="$PWD/build-native/Tools/IccTiffDump:$PWD/build-native/Tools/IccSpecSepToTiff:$PATH"
 export ICCDEV_SPECTRAL_OUT="$(mktemp -d /tmp/iccdev-spectral-cli.XXXXXX)"
-bash -euo pipefail Testing/Spectral/iccTiffDump.txt
-bash -euo pipefail Testing/Spectral/iccSpecSepToTiff.txt
+cd Testing
+bash -euo pipefail Spectral/iccTiffDump.txt
+bash -euo pipefail Spectral/iccSpecSepToTiff.txt
 ```
 
 These command lists use existing checked-in ICC fixtures for the 81-band
@@ -97,7 +98,7 @@ EXIF, IPTC, Photoshop, or watermark payload. Its ICC `desc` and `cprt` tags
 are required profile metadata, not image watermarks. General TIFF readers may
 not implement ICC.2 spectral transforms even though they can read the baseline
 grayscale pixels. The conformance checks follow
-[ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf) §§7.2.21-23,
+[ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf) sections 7.2.21-23,
 8.2-8.3 and the
 [ICC TIFF embedding note](https://archive.color.org/files/technotes/ICC-Technote-ProfileEmbedding.pdf).
 

@@ -68,7 +68,7 @@ iccTiffDump --list-directories --ifd 0 Spectral/ifd/mixed-three-ifds.tif
 iccTiffDump Spectral/rgb/rgba-u8-profiled.tif Spectral/rgb/rgba-u8-profiled.tif
 iccTiffDump Spectral/gray/gradient-u8.tif no-profile.icc && test ! -e no-profile.icc
 iccTiffDump Spectral/rgb/rgba-u8-profiled.tif "$ICCDEV_SPECTRAL_OUT"
-iccTiffDump .github/ci/test-data/issue-3140-tiffdump-1px-1200dpi.tif
+iccTiffDump ../.github/ci/test-data/issue-3140-tiffdump-1px-1200dpi.tif
 iccTiffDump --evidence-json --list-directories Spectral/ifd/gray-subifd.tif
 iccTiffDump --evidence-json Spectral/rgb/adobe-rgb-single-pixel.tif
 iccTiffDump --list-directories Spectral/invalid/not-tiff.bin
