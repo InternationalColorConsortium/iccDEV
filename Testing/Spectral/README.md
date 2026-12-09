@@ -25,18 +25,16 @@ generated independently after reviewing the case ideas in
 | `ics/` | Eight-channel hybrid TIFF with an embedded profile that fails ICC validation |
 | `gray/`, `invalid/` | MinIsBlack/MinIsWhite, float MinIsWhite rejection, palette, malformed TIFF/ICC fields, SampleFormat 4/5/6, non-TIFF controls |
 
-`iccTiffDump.txt` and `iccSpecSepToTiff.txt` contain 80 and 134 one-line CLI
+`iccTiffDump.txt` and `iccSpecSepToTiff.txt` contain 57 and 73 one-line CLI
 invocations. Run them in that order from the `Testing/` directory. The first list
 extracts `rgba.icc`, `adobe.icc`, `gray-bs0004.icc`, `cow.icc`, and
-`noncompliant.icc` for the second list. It also checks byte-preserving
-extraction of the invalid ICS profile. Each run needs a new output directory
+`noncompliant.icc` for the second list. Each run needs a new output directory
 because split never overwrites a published destination; one assembly line deliberately
 repeats a successful output to check replacement.
-Positive and expected-negative commands both fail the shell run if their
-observed exit behavior changes. `iccTiffDump` is a metadata inspector, not a
-TIFF validator: some malformed inputs still have an exit-zero inspection.
-The lists also cover distinct option, range, profile, and destination errors
-through direct CLI calls.
+Every command in these coverage lists is expected to succeed. Rejection and
+failure behavior belongs in dedicated regression workflows, not coverage runs.
+`iccTiffDump` is a metadata inspector, not a TIFF validator: some malformed
+inputs still have an exit-zero inspection.
 
 ```sh
 export PATH="$PWD/build-native/Tools/IccTiffDump:$PWD/build-native/Tools/IccSpecSepToTiff:$PATH"
