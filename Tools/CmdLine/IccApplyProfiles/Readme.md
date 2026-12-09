@@ -26,6 +26,54 @@ iccApplyProfiles
 `--version` prints the ICC libraries and linked runtime libtiff version without
 opening an image. The same versions appear at the top of the usage banner.
 
+## Packed CPU and GPU conversion
+
+The packed paths are opt-in CMake builds. Set `ICCDEV_LOCAL_PACKED_CPU=ON`
+for `--cpu-packed` or `ICCDEV_LOCAL_PACKED_GPU=ON` for `--gpu-packed`.
+Windows and native desktop macOS use OpenCL. The Linux/WSL build uses the
+NVIDIA CUDA driver and Clang 22 with NVPTX support for the RTX 3060
+(`sm_86`). On Apple Silicon, `ICCDEV_ENABLE_APPLE_NEON=ON` enables
+eight-output trilinear CLUT interpolation in the CPU library.
+
+From the repository root, with the tools on your PATH, convert the same
+RGB8 TIFF with four CPU workers and with the GPU. Both calls use the
+checked-in RGB-to-eight-channel DeviceLink source and request uncompressed
+8-bit output with embedding disabled.
+
+```sh
+iccFromXml Testing/CLUT/avx2-3d-8-output.xml eight.icc
+iccApplyProfiles --cpu-packed --threads 4 docs/Testing/test-data/rgb-4x4-8bit.tif cpu.tif 1 0 0 0 0 eight.icc 0
+iccApplyProfiles --gpu-packed docs/Testing/test-data/rgb-4x4-8bit.tif gpu.tif 1 0 0 0 0 eight.icc 0
+```
+
+The GPU path accepts top-left, uncompressed, contiguous RGB8 strips without
+extra samples and writes uncompressed, contiguous `8CLR` byte strips. Use a
+single forward RGB-to-`8CLR` trilinear CLUT DeviceLink with intent 0 or 1.
+The packed CPU path also accepts supported standard CMM chains and runs the
+RGB8 decoding and eight-channel packing on the workers selected by `--threads`.
+
+To reuse a GPU context across images, put 1–256 source/destination pairs
+in a JSON file. For example, save this as `pairs.json` in the repository root.
+Paths are relative to the working directory. Give each output a distinct path.
+
+```json
+[
+  ["docs/Testing/test-data/rgb-4x4-8bit.tif", "gpu-4.tif"],
+  ["docs/Testing/test-data/rgb-8x8-8bit.tif", "gpu-8.tif"]
+]
+```
+
+```sh
+iccApplyProfiles --gpu-packed --batch-list pairs.json 1 0 0 0 0 eight.icc 0
+```
+
+For this two-image batch, stderr reports `images=2 contexts=1 programs=1 table_uploads=1`.
+GPU processing bands adapt to TIFF width. `ICCDEV_GPU_BAND_ROWS` caps
+rows per launch from 1 to 4,096. To change the **on-disk strip layout**,
+use `--dst-strip-rows N` with either packed mode and uncompressed,
+contiguous output. The default is one row. Values up to 64 are supported
+subject to a 4 MiB strip-buffer limit.
+
 ## TIFF Pixel Encoding
 
 Stripped and tiled input use the same device-sample encoding. Tiled input
