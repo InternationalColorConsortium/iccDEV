@@ -41,7 +41,10 @@ FOCUS = (b'<style id="iccdev-graph-focus">a:focus-visible, #navigator use:focus-
          b'{ outline: 3px solid #005fcc; outline-offset: 2px; } '
          b'@media (forced-colors: active) { a:focus-visible, #navigator use:focus-visible '
          b'{ outline-color: Highlight; } }</style>')
-START_TAG = re.compile(rb"""<(?:[^>"']+|"[^"]*"|'[^']*')*>""")
+# Each repeated alternative consumes one unquoted byte or one complete quoted
+# value. Do not nest a repeat in the unquoted alternative; malformed input must
+# still fail in linear time.
+START_TAG = re.compile(rb"""<(?:[^>"']|"[^"]*"|'[^']*')*>""")
 ATTRIBUTE = re.compile(rb"""([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
