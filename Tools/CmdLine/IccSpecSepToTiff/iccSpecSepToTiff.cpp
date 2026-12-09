@@ -1171,8 +1171,9 @@ int main(int argc, char* argv[]) {
   // that exceeds it. A path replaced between metadata and pixel opens can
   // briefly allocate against stale layout information before the post-open
   // layout check rejects it; same-handle preflight is follow-up work.
-  // The default remains 256 MiB; trusted large conversions can
-  // deliberately raise the shared budget with ICCDEV_TIFF_MAX_DECODE_MIB.
+  // The default has no policy cap below the 32-bit buffer interface.
+  // Deployments can select a smaller shared containment budget with
+  // ICCDEV_TIFF_MAX_DECODE_MIB.
   unsigned int maxInputTileBandBytes = 0;
   if (!CTiffImg::GetDefaultDecodeBufferLimit(maxInputTileBandBytes)) {
     fprintf(stderr, "Invalid ICCDEV_TIFF_MAX_DECODE_MIB value\n");

@@ -9,7 +9,7 @@ chain, use `dst_embed_icc = 0` to write the TIFF. An explicit request to embed
 the link (`1` or JSON `"dstEmbedIcc": true`) exits before opening the output.
 With the JSON option omitted or set to `"sameAsSource"`, the conversion
 continues without embedding the link. Both ICC specifications define this
-restriction in §8.6. [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf) · [ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf)
+restriction in Section 8.6. [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf) - [ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf)
 
 For an embedded image profile, TIFF tag 34675 in the image IFD holds the
 complete profile as type 7 (`UNDEFINED`), with its size in bytes as the count.
@@ -54,19 +54,20 @@ Both tile dimensions default to zero (stripped output); one nonzero dimension
 without the other, negative/fractional dimensions, and non-multiples of 16 are
 errors. Integral JSON numbers such as `16.0` and `1.6e1` are accepted as 16,
 consistent with the JSON Schema. Compression retains the existing NONE/LZW
-boolean contract; tiled output
-does not copy the source codec or pyramid. Tile-band buffers are limited to
-256 MiB by default and oversized bands fail before the destination is opened,
-preserving an existing destination. This is a limit on one decoded strip or
-tile band, not on TIFF file size, total pixels, total decoded image bytes, IFD
-metadata, or the embedded ICC profile. For a trusted image that deliberately
-uses a larger strip or tile band, set `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer
-from 1 through 4095. The opt-in applies to input decoding and tiled output;
-allocation or platform-size failures can still reject a request. It is not a
-total-process RSS limit and does not resize the separately bounded row-batch
-working set or account for ICC/CMM worker allocations, so leave memory headroom
-when raising it. Padding outside the image is zeroed. Failed conversions
-discard partial output.
+boolean contract; tiled output does not copy the source codec or pyramid.
+Tile-band buffers have no policy cap below the 32-bit buffer interface by
+default. Set `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer from 1 through 4095 to
+apply a smaller containment budget; for example, use
+`ICCDEV_TIFF_MAX_DECODE_MIB=256` for 256 MiB. A band that exceeds the selected
+budget fails before the destination is opened, preserving an existing
+destination. This is a limit on one decoded strip or tile band, not on TIFF file
+size, total pixels, total decoded image bytes, IFD metadata, or the embedded ICC
+profile. The setting applies to input decoding and tiled output; allocation or
+platform-size failures can still reject a request. It is not a total-process RSS
+limit and does not resize the separately bounded row-batch working set or
+account for ICC/CMM worker allocations, so leave memory headroom when selecting
+it. Padding outside the image is zeroed. Failed conversions discard partial
+output.
 
 The first main-chain IFD (index 0) is transformed by default. Use `--ifd N`
 before `--cfg` or the positional arguments, or set `imageFiles.srcIfd` to a
