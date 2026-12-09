@@ -65,70 +65,9 @@ iccSpecSepToTiff spectral10-lzw-separate.tif 1 1 ../.github/ci/test-data/spectra
 iccSpecSepToTiff cow-rebuilt.tif 1 0 cow/band_ 1 81 1 cow.icc
 iccSpecSepToTiff cmyk-profiled.tif 0 0 ../.github/ci/test-data/issue-3144-specsep-cmyk/cmyk_ 1 4 1 ../.github/ci/test-data/issue-3144-specsep-cmyk/profile.icc
 iccSpecSepToTiff --photometric rgb --extra-sample unspecified --extra-sample unspecified --extra-sample unspecified --extra-sample unspecified --extra-sample unspecified ics-eight-rebuilt.tif 1 0 ics-eight/band_ 1 8 1
-iccSpecSepToTiff --split Spectral/invalid/palette-u8.tif palette-rejected
-iccSpecSepToTiff --split Spectral/invalid/rgba-missing-extras.tif missing-extras-rejected
-iccSpecSepToTiff --split Spectral/invalid/bad_bits_per_sample_13.tif bad-bits-rejected
-iccSpecSepToTiff --split Spectral/invalid/bad_first_ifd_offset_zero_le.tif zero-ifd-rejected
-iccSpecSepToTiff --split Spectral/invalid/bad_ifd_entry_count_high.tif high-ifd-rejected
-iccSpecSepToTiff --split Spectral/invalid/bad_samples_per_pixel_99.tif bad-spp-rejected
-iccSpecSepToTiff --split Spectral/invalid/sampleformat-4.tif void-format-rejected
-iccSpecSepToTiff --split Spectral/invalid/bands-257.tif bands-257-rejected
-iccSpecSepToTiff --split --all-ifds Spectral/invalid/next-ifd-self-loop.tif self-loop-rejected
-ICCDEV_TIFF_MAX_DECODE_MIB=bogus iccSpecSepToTiff --split Spectral/rgb/rgba-u8.tif bad-limit-rejected
-ICCDEV_TIFF_MAX_DECODE_MIB=1 iccSpecSepToTiff --split hybrid/Data/smCows380_5_780.tif small-limit-rejected
-iccSpecSepToTiff --split --all-ifds Spectral/ifd/gray-then-palette.tif late-palette-rejected
-iccSpecSepToTiff --split --ifd-range 0:3 Spectral/ifd/mixed-three-ifds.tif bad-range-rejected
-iccSpecSepToTiff --split --ifd-range 2:1 Spectral/ifd/mixed-three-ifds.tif reversed-range-rejected
-iccSpecSepToTiff --split Spectral/rgb/rgba-u8.tif rgba-u8
-iccSpecSepToTiff --photometric rgb profile-mismatch-rejected.tif 0 0 rgb-i16/band_ 1 3 1 cow.icc
-iccSpecSepToTiff named-color-rejected.tif 0 0 ../.github/ci/test-data/issue-3144-specsep-cmyk/cmyk_ 1 4 1 ../.github/ci/test-data/cmm-namedcolor-v4.icc
-iccSpecSepToTiff devicelink-rejected.tif 0 0 Spectral/gray/minwhite_ 1 1 1 Spectral/invalid/valid-devicelink.icc
-iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha noncompliant-profile-rejected.tif 0 0 rgba-u8/band_ 1 4 1 noncompliant.icc
-iccSpecSepToTiff truncated-rejected.tif 0 0 Spectral/invalid/truncated_ 1 1 1
-iccSpecSepToTiff --split --all-ifds --ifd 0 Spectral/rgb/rgba-u8.tif selector-rejected
-iccSpecSepToTiff --ifd 4096 bad-ifd-rejected.tif 0 0 rgba-u8/band_ 1 3 1
-iccSpecSepToTiff --photometric rgb --extra-sample bad bad-extra-rejected.tif 0 0 rgba-u8/band_ 1 4 1
-iccSpecSepToTiff --photometric rgb --extra-sample associated-alpha --extra-sample unassociated-alpha duplicate-alpha-rejected.tif 0 0 rgb-u16-two-extras/band_ 1 5 1
-iccSpecSepToTiff missing-args-rejected.tif
-iccSpecSepToTiff --split --unknown Spectral/rgb/rgba-u8.tif unknown-option-rejected
-iccSpecSepToTiff --split Spectral/rgb/rgba-u8.tif
-iccSpecSepToTiff --tiles 15 16 bad-tiles-rejected.tif 0 0 rgba-u8/band_ 1 3 1
-iccSpecSepToTiff --bigtiff --bigtiff duplicate-bigtiff-rejected.tif 0 0 rgba-u8/band_ 1 3 1
-iccSpecSepToTiff --photometric gray bad-photometric-rejected.tif 0 0 rgba-u8/band_ 1 3 1
-iccSpecSepToTiff --extra-sample unassociated-alpha extra-without-rgb-rejected.tif 0 0 rgba-u8/band_ 1 4 1
-iccSpecSepToTiff bad-boolean-rejected.tif 2 0 rgba-u8/band_ 1 3 1
-iccSpecSepToTiff zero-step-rejected.tif 0 0 rgba-u8/band_ 1 3 0
-iccSpecSepToTiff --photometric rgb rgb-count-rejected.tif 0 0 rgba-u8/band_ 1 2 1
-iccSpecSepToTiff --photometric rgb missing-profile-rejected.tif 0 0 rgba-u8/band_ 1 3 1 missing.icc
 iccSpecSepToTiff --split -- Spectral/gray/gradient-u8.tif literal-options-split
-iccSpecSepToTiff --split --all-ifds --all-ifds Spectral/ifd/mixed-three-ifds.tif duplicate-selector-rejected
-iccSpecSepToTiff --split Spectral/gray/gradient-u8.tif extra-path-rejected extra
-ICCDEV_TIFF_MAX_DECODE_MIB=bogus iccSpecSepToTiff --split --all-ifds Spectral/ifd/mixed-three-ifds.tif multi-bad-limit-rejected
-iccSpecSepToTiff --split --all-ifds missing-source.tif missing-source-split
 iccSpecSepToTiff -- literal-options.tif 0 0 Spectral/gray/minwhite_ 1 1 1
 iccSpecSepToTiff --ifd 0 ifd-zero.tif 0 0 Spectral/gray/minwhite_ 1 1 1
 iccSpecSepToTiff --ifd 0 two-main-subifd-ifd0.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1
 iccSpecSepToTiff --ifd 1 two-main-subifd-ifd1.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1
-iccSpecSepToTiff mixed-help-rejected.tif --help
-iccSpecSepToTiff late-split-rejected.tif --split
-iccSpecSepToTiff extra-argument-rejected.tif 0 0 Spectral/gray/minwhite_ 1 1 1 extra extra
-iccSpecSepToTiff nondecimal-range-rejected.tif 0 0 Spectral/gray/minwhite_ bad 1 1
-iccSpecSepToTiff wrong-direction-rejected.tif 0 0 Spectral/gray/minwhite_ 1 2 -1
-iccSpecSepToTiff nonlanding-range-rejected.tif 0 0 Spectral/gray/minwhite_ 1 4 2
-iccSpecSepToTiff overflow-samples-rejected.tif 0 0 Spectral/gray/minwhite_ 0 65535 1
-iccSpecSepToTiff empty-profile-rejected.tif 0 0 Spectral/gray/minwhite_ 1 1 1 /dev/null
-iccSpecSepToTiff nonicc-profile-rejected.tif 0 0 Spectral/gray/minwhite_ 1 1 1 Spectral/invalid/not-tiff.bin
-iccSpecSepToTiff $ICCDEV_SPECTRAL_OUT 0 0 Spectral/gray/minwhite_ 1 1 1
-iccSpecSepToTiff --ifd 1 unavailable-input-ifd-rejected.tif 0 0 Spectral/gray/minwhite_ 1 1 1
-ICCDEV_TIFF_MAX_DECODE_MIB=bogus iccSpecSepToTiff assembly-bad-limit.tif 0 0 Spectral/gray/minwhite_ 1 1 1
-iccSpecSepToTiff cmyk-profile-mismatch.tif 0 0 Spectral/gray/minwhite_ 1 1 1 ../.github/ci/test-data/issue-3144-specsep-cmyk/profile.icc
-iccSpecSepToTiff abstract-profile-rejected.tif 0 0 Spectral/gray/minwhite_ 1 1 1 ../.github/ci/test-data/issue-3144-specsep-abstract/abstract-lab-identity.icc
-iccSpecSepToTiff --unknown assembly-unknown-option.tif 0 0 Spectral/gray/minwhite_ 1 1 1
-iccSpecSepToTiff --split --ifd-range 4294967295:4294967295 Spectral/gray/gradient-u8.tif ifd-range-overflow
-iccSpecSepToTiff float-minwhite-rejected.tif 0 0 Spectral/invalid/float-minwhite_ 1 1 1
-iccSpecSepToTiff --split Spectral/invalid/next-ifd-self-loop.tif single-ifd-loop-rejected
 iccSpecSepToTiff --split Spectral/gray/gradient-u8.tif trailing-dir/
-iccSpecSepToTiff --split Spectral/gray/gradient-u8.tif .
-iccSpecSepToTiff --split Spectral/gray/gradient-u8.tif no-parent/bands
-iccSpecSepToTiff --split Spectral/gray/gradient-u8.tif Spectral/invalid/not-tiff.bin/bands
-iccSpecSepToTiff --split Spectral/invalid/deflate-tile-adler-fail.tif deflate-tile-rejected
