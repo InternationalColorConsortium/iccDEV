@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 4,
   "cmakeMinimumRequired": {
     "major": 3,
     "minor": 23,
@@ -35,6 +35,17 @@
       }
     },
     {
+      "name": "packed-gpu-base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ICCDEV_LOCAL_PACKED_GPU": "ON",
+        "ICCDEV_LOCAL_PACKED_CPU": "ON",
+        "ENABLE_TESTS": "OFF",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
       "name": "vs2022-x64",
       "inherits": "default-base",
       "displayName": "Windows MSVC (VS2022)",
@@ -53,6 +64,19 @@
       "displayName": "Windows ClangCL (VS2022)",
       "description": "Builds with the Visual Studio LLVM toolset and the same unified bin/<Config> runtime layout as vs2022-x64.",
       "toolset": "ClangCL"
+    },
+    {
+      "name": "vs2022-clangcl-x64-gpu",
+      "inherits": ["vs2022-clangcl-x64", "packed-gpu-base"],
+      "displayName": "Windows ClangCL x64 packed OpenCL",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "ICCDEV_ENABLE_AVX2": "ON"
+      }
     },
     {
       "name": "vs2022-x64-telemetry",
@@ -190,6 +214,19 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "linux-clang-gpu",
+      "inherits": ["linux-clang", "packed-gpu-base"],
+      "displayName": "Linux Clang packed CUDA (sm_86)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
@@ -466,6 +503,17 @@
       }
     },
     {
+      "name": "macos-clang-arm64-gpu",
+      "inherits": ["macos-clang", "packed-gpu-base"],
+      "displayName": "macOS Apple Silicon packed OpenCL and NEON",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_C_COMPILER": "/usr/bin/clang",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+        "ICCDEV_ENABLE_APPLE_NEON": "ON"
+      }
+    },
+    {
       "name": "macos-clang-guard-malloc",
       "inherits": "macos-clang",
       "displayName": "macOS Clang with GuardMalloc support",
@@ -720,6 +768,30 @@
     }
   ],
   "buildPresets": [
+    {
+      "name": "packed-gpu-tools",
+      "hidden": true,
+      "targets": ["iccFromXml", "iccApplyProfiles", "iccApplyToLink", "iccRoundTrip"]
+    },
+    {
+      "name": "vs2022-clangcl-x64-gpu",
+      "inherits": "packed-gpu-tools",
+      "configurePreset": "vs2022-clangcl-x64-gpu",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "configuration": "Release"
+    },
+    {
+      "name": "macos-clang-arm64-gpu",
+      "inherits": "packed-gpu-tools",
+      "configurePreset": "macos-clang-arm64-gpu",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "linux-clang-gpu",
+      "inherits": "packed-gpu-tools",
+      "configurePreset": "linux-clang-gpu",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
     {
       "name": "linux-clang-tiff-telemetry-qa",
       "configurePreset": "linux-clang-tiff-telemetry-qa",

@@ -46,6 +46,25 @@ Community system vcpkg layout, set `VCPKG_ROOT` to
 `-DCMAKE_TOOLCHAIN_FILE=C:/Program Files/Microsoft Visual Studio/2022/Community/VC/vcpkg/scripts/buildsystems/vcpkg.cmake`
 on the configure command line.
 
+## Packed GPU builds
+
+Run `cd Build/Cmake` from the repository root. Use the matching pair of commands
+for your host. Each Release preset builds `iccApplyProfiles`, `iccApplyToLink`,
+`iccRoundTrip`, and `iccFromXml` in `out/<preset>` under the repository root.
+
+| Platform | Configure | Build |
+|----------|-----------|-------|
+| Windows x64, VS 2022 ClangCL and vcpkg | `cmake --preset vs2022-clangcl-x64-gpu` | `cmake --build --preset vs2022-clangcl-x64-gpu` |
+| Apple Silicon, AppleClang and Ninja | `cmake --preset macos-clang-arm64-gpu` | `cmake --build --preset macos-clang-arm64-gpu` |
+| Linux or WSL2, Clang and Ninja | `cmake --preset linux-clang-gpu` | `cmake --build --preset linux-clang-gpu` |
+
+All three enable `iccApplyProfiles --gpu-packed` and `--cpu-packed`. Windows
+uses the GPU driver's OpenCL runtime. macOS uses system OpenCL for TIFFs and
+NEON for eight-output CPU interpolation. Linux and WSL2 use Clang 22 with
+the NVPTX backend to build `sm_86` kernels and the NVIDIA driver to run them.
+The CUDA Toolkit is optional. The `--gpu-grid` mode in `iccApplyToLink` and
+`iccRoundTrip` is available on Windows and Linux/WSL2.
+
 ## Ubuntu
 
 ```bash
