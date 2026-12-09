@@ -27,7 +27,8 @@
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-// Regression coverage for issue #2228, separated (PLANARCONFIG_SEPARATE) strips.
+// Regression coverage for issue #2228, separated (PLANARCONFIG_SEPARATE) strips,
+// and the CWE-789 later-depth-tile extent check.
 //
 // CTiffImg decoded each plane of a separated strip into the buffer one row apart
 // while the deplaning loop -- and WriteLine() -- addressed planes one m_nStripSize
@@ -41,7 +42,11 @@
 
 #include "TiffImg.h"
 
+#include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -50,6 +55,7 @@ const char *kPlanarPath = "tiff-separated-strips-planar.tif";
 const char *kWidePath = "tiff-separated-strips-wide.tif";
 
 int g_fail = 0;
+std::string g_lastTiffError;
 
 void check(bool ok, const char *what)
 {
@@ -57,6 +63,31 @@ void check(bool ok, const char *what)
     ++g_fail;
     std::fprintf(stderr, "[tiff-separated-strips] FAIL: %s\n", what);
   }
+}
+
+void captureTiffError(const char *module, const char *format, va_list arguments)
+{
+  char message[1024] = {};
+  std::vsnprintf(message, sizeof(message), format, arguments);
+  g_lastTiffError = module ? std::string(module) + ": " + message : message;
+}
+
+bool setDecodeBufferBudget(const char *value)
+{
+#if defined(_WIN32)
+  return _putenv_s("ICCDEV_TIFF_MAX_DECODE_MIB", value) == 0;
+#else
+  return setenv("ICCDEV_TIFF_MAX_DECODE_MIB", value, 1) == 0;
+#endif
+}
+
+bool clearDecodeBufferBudget()
+{
+#if defined(_WIN32)
+  return _putenv_s("ICCDEV_TIFF_MAX_DECODE_MIB", "") == 0;
+#else
+  return unsetenv("ICCDEV_TIFF_MAX_DECODE_MIB") == 0;
+#endif
 }
 
 unsigned char sampleValue(unsigned int sample, unsigned int row,
@@ -231,6 +262,58 @@ void checkWideChannelCount()
   check(true, "ReadLine() preserves samples across a wide separated row");
 }
 
+void checkLaterDepthTileExtent(const char *malformedPath,
+                               const char *controlPath)
+{
+  const char *savedValue = std::getenv("ICCDEV_TIFF_MAX_DECODE_MIB");
+  const bool hadSavedValue = savedValue != NULL;
+  const std::string savedBudget = hadSavedValue ? savedValue : "";
+  if (!setDecodeBufferBudget("1")) {
+    check(false, "set the safe decode budget for the malformed depth tile");
+    return;
+  }
+
+  TIFFErrorHandler previousHandler = TIFFSetErrorHandler(captureTiffError);
+
+  CTiffImg control;
+  bool controlOk = control.Open(controlPath, false, 0, 0, true);
+  check(controlOk, "Open() accepts the unmodified depth-tiled control");
+  if (controlOk) {
+    std::vector<unsigned char> row(control.GetBytesPerLine());
+    const unsigned int totalRows = control.GetHeight() * control.GetImageDepth();
+    unsigned int rowsRead = 0;
+    while (rowsRead < totalRows && control.ReadLine(row.data()))
+      ++rowsRead;
+    check(rowsRead == totalRows,
+          "ReadLine() decodes every row of the depth-tiled control");
+  }
+  control.Close();
+
+  g_lastTiffError.clear();
+  CTiffImg malformed;
+  const bool malformedOpened = malformed.Open(malformedPath, false, 0, 0, true);
+  check(malformedOpened,
+        "Open() reaches the later tile in the malformed depth-tiled fixture");
+  if (malformedOpened) {
+    std::vector<unsigned char> row(malformed.GetBytesPerLine());
+    const unsigned int totalRows = malformed.GetHeight() * malformed.GetImageDepth();
+    unsigned int rowsRead = 0;
+    while (rowsRead < totalRows && malformed.ReadLine(row.data()))
+      ++rowsRead;
+    check(rowsRead == malformed.GetTileHeight(),
+          "ReadLine() rejects the first tile after the valid initial band");
+    check(g_lastTiffError.find("Invalid encoded TIFF depth tile extent") !=
+            std::string::npos,
+          "ReadLine() validates the later tile extent before its byte count");
+  }
+  malformed.Close();
+
+  TIFFSetErrorHandler(previousHandler);
+  const bool restored = hadSavedValue
+    ? setDecodeBufferBudget(savedBudget.c_str()) : clearDecodeBufferBudget();
+  check(restored, "restore ICCDEV_TIFF_MAX_DECODE_MIB");
+}
+
 void cleanup()
 {
   std::remove(kPlanarPath);
@@ -239,7 +322,7 @@ void cleanup()
 
 } // namespace
 
-int main()
+int main(int argc, char **argv)
 {
   cleanup();
 
@@ -248,6 +331,10 @@ int main()
   checkPlanarRoundTrip(3u);
   checkPlanarRoundTrip(5u);
   checkWideChannelCount();
+  if (argc == 3)
+    checkLaterDepthTileExtent(argv[1], argv[2]);
+  else
+    check(false, "expected malformed and control depth-tile fixture paths");
 
   cleanup();
   if (g_fail)
