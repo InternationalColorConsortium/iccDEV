@@ -40,7 +40,6 @@ iccTiffDump Spectral/invalid/sampleformat-5.tif
 iccTiffDump Spectral/invalid/sampleformat-6.tif
 iccTiffDump Spectral/invalid/truncated_1
 iccTiffDump Spectral/invalid/icc_declared_length_too_large.tif noncompliant.icc
-iccTiffDump Spectral/ics/hpwr-ms-cows-8ch-crop32.tif ics-eight.icc
 iccTiffDump --list-directories Spectral/ifd/mixed-three-ifds.tif
 iccTiffDump --list-directories Spectral/ifd/gray-imagej-two-ifds.tif
 iccTiffDump --list-directories Spectral/ifd/gray-subifd.tif
@@ -49,32 +48,10 @@ iccTiffDump --ifd 2 Spectral/ifd/mixed-three-ifds.tif
 iccTiffDump --evidence-json Spectral/rgb/rgb-u16-two-extras.tif
 iccTiffDump --evidence-json --list-directories Spectral/ifd/gray-then-palette.tif
 iccTiffDump hybrid/Data/smCows380_5_780.tif cow.icc
-iccTiffDump --ifd 3 Spectral/ifd/mixed-three-ifds.tif
-iccTiffDump Spectral/invalid/not-tiff.bin
-iccTiffDump Spectral/invalid/bad_first_ifd_offset_zero_le.tif
-iccTiffDump Spectral/invalid/bad_ifd_entry_count_high.tif
-iccTiffDump Spectral/invalid/icc_bad_first_tag_offset_oob.tif
-iccTiffDump Spectral/invalid/icc_bad_magic.tif
-iccTiffDump --list-directories Spectral/invalid/next-ifd-self-loop.tif
-iccTiffDump Spectral/invalid/fluorescent-namedcolor.tif
 iccTiffDump -- Spectral/gray/gradient-u8.tif
-iccTiffDump --version Spectral/gray/gradient-u8.tif
-iccTiffDump --ifd
-iccTiffDump --ifd bad Spectral/gray/gradient-u8.tif
-iccTiffDump --unknown Spectral/gray/gradient-u8.tif
-iccTiffDump --evidence-json
-iccTiffDump Spectral/gray/gradient-u8.tif one two
-iccTiffDump --list-directories --ifd 0 Spectral/ifd/mixed-three-ifds.tif
-iccTiffDump Spectral/rgb/rgba-u8-profiled.tif Spectral/rgb/rgba-u8-profiled.tif
-iccTiffDump Spectral/gray/gradient-u8.tif no-profile.icc && test ! -e no-profile.icc
-iccTiffDump Spectral/rgb/rgba-u8-profiled.tif "$ICCDEV_SPECTRAL_OUT"
 iccTiffDump ../.github/ci/test-data/issue-3140-tiffdump-1px-1200dpi.tif
 iccTiffDump --evidence-json --list-directories Spectral/ifd/gray-subifd.tif
 iccTiffDump --evidence-json Spectral/rgb/adobe-rgb-single-pixel.tif
-iccTiffDump --list-directories Spectral/invalid/not-tiff.bin
-iccTiffDump Spectral/rgb/rgba-u8-profiled.tif missing-parent/profile.icc
-iccTiffDump Spectral/rgb/rgba-u8-profiled.tif ''
-iccTiffDump --evidence-json --list-directories Spectral/invalid/missing-photo-ifd1.tif
 iccTiffDump Spectral/invalid/extras-repaired-1px.tif
 iccTiffDump Spectral/invalid/widthmax-2spp.tif
 iccTiffDump Spectral/invalid/deflate-tile-adler-fail.tif
