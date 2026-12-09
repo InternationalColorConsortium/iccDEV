@@ -1709,11 +1709,18 @@ bool CTiffImg::ReadTileLine(unsigned char *pBuf)
         if (index >= TIFFNumberOfTiles(m_hTif))
           return false;
         if (m_nTileDepth > 1) {
+          TIFFSizeProc sizeProc = TIFFGetSizeProc(m_hTif);
+          const uint64_t sourceSize = sizeProc
+            ? static_cast<uint64_t>(sizeProc(TIFFClientdata(m_hTif))) : 0;
+          int offsetError = 0;
           int countError = 0;
+          const uint64_t offset = TIFFGetStrileOffsetWithErr(m_hTif, index,
+                                                              &offsetError);
           const uint64_t rawCount = TIFFGetStrileByteCountWithErr(m_hTif, index,
                                                                   &countError);
-          if (countError || !rawCount) {
-            TIFFError("CTiffImg", "Invalid encoded TIFF depth tile byte count");
+          if (offsetError || countError || !sourceSize || !offset || !rawCount ||
+              offset > sourceSize || rawCount > sourceSize - offset) {
+            TIFFError("CTiffImg", "Invalid encoded TIFF depth tile extent");
             return false;
           }
           const uint64_t rawLimit = std::min({
