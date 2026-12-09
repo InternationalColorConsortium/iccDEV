@@ -696,6 +696,16 @@ option(ICCDEV_ENABLE_AVX2
 option(ICCDEV_ENABLE_AVX512
   "Build runtime-dispatched AVX-512 CLUT interpolation on supported x86-64 toolchains"
   OFF)
+option(ICCDEV_ENABLE_APPLE_NEON
+  "Build experimental eight-output trilinear NEON interpolation for macOS arm64"
+  OFF)
+option(ICCDEV_LOCAL_PACKED_CPU "Build the local packed CPU TIFF worker experiment" OFF)
+option(ICCDEV_LOCAL_PACKED_GPU "Build local GPU experiments (Windows/macOS OpenCL or Linux CUDA)" OFF)
+if(ICCDEV_LOCAL_PACKED_GPU AND NOT WIN32 AND
+    NOT (ICCDEV_IS_MACOS AND CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin") AND
+    NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux"))
+  message(FATAL_ERROR "ICCDEV_LOCAL_PACKED_GPU requires Windows, native desktop macOS, or Linux")
+endif()
 option(ICCDEV_ENABLE_PERF_MONITORING
   "Deprecated alias for ICCDEV_ENABLE_TELEMETRY"
   OFF)
@@ -1059,6 +1069,8 @@ message(STATUS "ICCDEV_ENABLE_STRICT_WARNINGS = ${ICCDEV_ENABLE_STRICT_WARNINGS}
 message(STATUS "ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS = ${ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS}")
 message(STATUS "ICCDEV_ENABLE_AVX2         = ${ICCDEV_ENABLE_AVX2}")
 message(STATUS "ICCDEV_ENABLE_AVX512       = ${ICCDEV_ENABLE_AVX512}")
+message(STATUS "ICCDEV_ENABLE_APPLE_NEON   = ${ICCDEV_ENABLE_APPLE_NEON}")
+message(STATUS "ICCDEV_LOCAL_PACKED_CPU    = ${ICCDEV_LOCAL_PACKED_CPU}")
 message(STATUS "ICCDEV_ENABLE_TELEMETRY     = ${ICCDEV_ENABLE_TELEMETRY}")
 message(STATUS "ICCDEV_LIBCPP_HARDENING_MODE = ${ICCDEV_LIBCPP_HARDENING_MODE}")
 message(STATUS "ENABLE_SANITIZERS          = ${ENABLE_SANITIZERS}")
@@ -2057,6 +2069,29 @@ target_sources(IccVizEngine INTERFACE "${ICCDEV_ICCVIZ_DIR}/IccVizModel.cpp")
 
 IF(ENABLE_TOOLS)
   include_directories(${TOP_SOURCE_DIR}/Tools/CmdLine)
+
+  if(ICCDEV_LOCAL_PACKED_GPU AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Both grid tools use the same CUDA module. Keep the TIFF module separate.
+    find_program(ICCDEV_PTX_CLANG NAMES clang-22 clang++-22 REQUIRED)
+    set(_grid_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../Tools/CmdLine/IccApplyProfiles")
+    set(_grid_ptx "${CMAKE_CURRENT_BINARY_DIR}/GridGpuKernel.ptx")
+    set(_grid_header "${CMAKE_CURRENT_BINARY_DIR}/GridGpuCudaPtx.h")
+    set(_embed_ptx "${CMAKE_CURRENT_SOURCE_DIR}/Tools/IccApplyProfiles/EmbedPtx.cmake")
+    add_custom_command(
+      OUTPUT "${_grid_header}"
+      BYPRODUCTS "${_grid_ptx}"
+      COMMAND "${ICCDEV_PTX_CLANG}" -x cuda --cuda-device-only --cuda-gpu-arch=sm_86
+              -Xclang -target-feature -Xclang +ptx71 -O2 -ffp-contract=off
+              -S -nocudainc -nocudalib "${_grid_dir}/GridGpuKernel.cu" -o "${_grid_ptx}"
+      COMMAND "${CMAKE_COMMAND}" "-DPTX=${_grid_ptx}" "-DHEADER=${_grid_header}" -P "${_embed_ptx}"
+      DEPENDS "${_grid_dir}/GridGpuKernel.cu" "${_embed_ptx}"
+      COMMENT "Compiling and embedding the experimental sm_86 grid kernels"
+      VERBATIM)
+    add_library(IccGridGpuCuda OBJECT "${_grid_dir}/PackedGpuCuda.cpp" "${_grid_header}")
+    target_include_directories(IccGridGpuCuda PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(IccGridGpuCuda PRIVATE ICCDEV_CUDA_GRID_TOOLS=1)
+    target_link_libraries(IccGridGpuCuda INTERFACE ${CMAKE_DL_LIBS})
+  endif()
 
   # Add XML-related tools
   IF(ENABLE_ICCXML)

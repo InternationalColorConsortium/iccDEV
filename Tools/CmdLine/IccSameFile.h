@@ -116,6 +116,16 @@ inline bool icIsSameFile(const char* szA, const char* szB)
 #endif
 }
 
+inline bool icSameOutputPathName(const std::filesystem::path &pathA,
+                                 const std::filesystem::path &pathB) {
+#if defined(_WIN32)
+  return CompareStringOrdinal(pathA.c_str(), -1, pathB.c_str(), -1, TRUE) ==
+         CSTR_EQUAL;
+#else
+  return pathA == pathB;
+#endif
+}
+
 // Compare output paths before either file exists.  File identity alone cannot
 // catch two spellings of the same future destination (for example, out.json
 // and ./out.json).  weakly_canonical also resolves an existing symlink parent.
@@ -136,12 +146,7 @@ inline bool icOutputPathsAlias(const char* szA, const char* szB)
   if (errorA || errorB)
     return false; // The following open reports an unusable path.
 
-#if defined(_WIN32)
-  return CompareStringOrdinal(pathA.c_str(), -1, pathB.c_str(), -1, TRUE) ==
-         CSTR_EQUAL;
-#else
-  return pathA == pathB;
-#endif
+  return icSameOutputPathName(pathA, pathB);
 }
 
 // When szOutput names the same file as szInput, say so on stderr and return true,

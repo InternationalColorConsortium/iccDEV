@@ -50,6 +50,7 @@
 #include <cstdlib>  // EXIT_FAILURE, used by the argument-contract guards in main()
 #include <cerrno>
 #include <chrono>
+#include <climits>
 #include <cstring>  // strcmp, used by the -h/--help contract guard in main()
 #include <ctime>
 #include <memory>
@@ -69,6 +70,38 @@
 #include "IccApplyTelemetry.h"
 #endif
 #include "IccSameFile.h"
+#if defined(ICCDEV_LOCAL_PACKED_CPU) || defined(ICCDEV_LOCAL_PACKED_GPU)
+#define ICCDEV_PACKED_TIFF
+#include <filesystem>
+#include <system_error>
+#endif
+// Limit fusion to baseline x86-64 SSE2 builds. The linked CMM's separate
+// interpolation and quantization rounding is also checked at runtime.
+#if defined(ICCDEV_LOCAL_PACKED_CPU) && (defined(_WIN32) || defined(__linux__)) && \
+    defined(__x86_64__) && defined(__SSE2__) && !defined(__AVX__) && !defined(_M_ARM64EC) && \
+    !defined(__FAST_MATH__) && !defined(_M_FP_FAST) && \
+    (!defined(__FINITE_MATH_ONLY__) || !__FINITE_MATH_ONLY__) && !defined(ICCDEV_TELEMETRY)
+#define ICCDEV_FUSED_PACKED_CPU
+#include "PackedCpuClut.h"
+#endif
+#if defined(ICCDEV_FUSED_PACKED_CPU) || defined(ICCDEV_LOCAL_PACKED_GPU)
+#include "PackedGpuProfile.h"
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+#include "PackedGpu.h"
+static constexpr unsigned long kMaxGpuBandRows = 4096;
+#ifdef ICCDEV_PACKED_GPU_CUDA
+static constexpr char kPackedGpuApi[] = "CUDA";
+[[maybe_unused]] static constexpr char kPackedGpuMode[] = "cuda-packed-band";
+#else
+static constexpr char kPackedGpuApi[] = "OpenCL";
+[[maybe_unused]] static constexpr char kPackedGpuMode[] = "opencl-packed-band";
+#endif
+#endif
+#if defined(ICCDEV_FUSED_PACKED_CPU) || (defined(ICCDEV_LOCAL_PACKED_GPU) && defined(__APPLE__) && defined(__aarch64__))
+#define ICCDEV_CHECK_PACKED_ARITHMETIC
+#include "IccTagLut.h"
+#endif
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -204,12 +237,12 @@ static bool ParseUnsignedMilliseconds(const char* value, unsigned long& parsed)
 }
 #endif
 
-static bool ParseBandRows(const char* value, unsigned long& parsed)
+static bool ParseBandRows(const char* value, unsigned long& parsed, unsigned long maxRows = 64)
 {
   char* end = nullptr;
   errno = 0;
   const unsigned long candidate = strtoul(value, &end, 10);
-  if (errno || end == value || *end || !candidate || candidate > 64 ||
+  if (errno || end == value || *end || !candidate || candidate > maxRows ||
       strspn(value, "0123456789") != strlen(value))
     return false;
   parsed = candidate;
@@ -320,6 +353,98 @@ static icUInt8Number UnitClipToUInt8(icFloatNumber v)
   return static_cast<icUInt8Number>(UnitClip(v) * 255.0f + 0.5f);
 }
 
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+struct PackedCpuBand {
+  const unsigned char *m_src;
+  unsigned char *m_dst;
+#ifdef ICCDEV_FUSED_PACKED_CPU
+  const PackedCpuClut *m_clut;
+#endif
+};
+
+#ifdef ICCDEV_FUSED_PACKED_CPU
+static icStatusCMM ApplyPackedClutSpan(CIccApplyCmm &, unsigned, icUInt32Number first,
+                                       icUInt32Number count, void *userData) noexcept {
+  const auto &band = *static_cast<const PackedCpuBand *>(userData);
+  band.m_clut->Apply(band.m_src + static_cast<size_t>(first) * 3,
+                     band.m_dst + static_cast<size_t>(first) * 8, count);
+  return icCmmStatOk;
+}
+#endif
+
+static icStatusCMM ApplyPackedCpuSpan(CIccApplyCmm &worker, unsigned, icUInt32Number first,
+                                     icUInt32Number count, void *userData) noexcept {
+  const PackedCpuBand &band = *static_cast<const PackedCpuBand *>(userData);
+  const unsigned char *src = band.m_src + static_cast<size_t>(first) * 3;
+  unsigned char *dst = band.m_dst + static_cast<size_t>(first) * 8;
+  // Each pool worker reuses its own fixed-size conversion buffers for this span.
+  constexpr icUInt32Number chunkSize = 256;
+  icFloatNumber input[chunkSize * 3], output[chunkSize * 8];
+  while (count) {
+    const icUInt32Number chunk = count < chunkSize ? count : chunkSize;
+    for (icUInt32Number i = 0; i < chunk * 3; i++)
+      input[i] = static_cast<icFloatNumber>(src[i]) / 255.0f;
+    const icStatusCMM status = worker.Apply(output, input, chunk);
+    if (status != icCmmStatOk)
+      return status;
+    for (icUInt32Number i = 0; i < chunk * 8; i++)
+      dst[i] = UnitClipToUInt8(output[i]);
+    src += chunk * 3;
+    dst += chunk * 8;
+    count -= chunk;
+  }
+  return icCmmStatOk;
+}
+#endif
+
+#ifdef ICCDEV_CHECK_PACKED_ARITHMETIC
+static bool NativePackedArithmeticMatches()
+{
+  CIccCLUT clut(3, 8);
+  if (!clut.Init(2) || !clut.Begin())
+    return false;
+  float *table = clut.GetData(0);
+  for (unsigned i = 0; i < 64; i++)
+    table[i] = static_cast<float>(i) / 100.0f;
+  table[0] = 0x1.fffffep-2f;  // Nearest float below 0.5
+  table[1] = 0.5f;
+#ifdef ICCDEV_FUSED_PACKED_CPU
+  PackedCpuClut fused;
+  fused.Init(table, 2);
+#endif
+
+  // These bytes distinguish unfused interpolation, the opposite order of
+  // the first two products, and reciprocal RGB scaling. The last two check
+  // the native byte encoder on either side of a rounding boundary.
+  const struct {
+    volatile icUInt8Number rgb[3];  // Exercise runtime RGB division, as in the TIFF decoder.
+    icUInt8Number channel, expected;
+  } samples[] = {
+    {{109, 164, 26}, 6, 78}, {{175, 121, 38}, 2, 83}, {{69, 193, 193}, 2, 73},
+    {{0, 0, 0}, 0, 127}, {{0, 0, 0}, 1, 128}
+  };
+  for (const auto &sample : samples) {
+    float src[3], dst[8];
+    for (unsigned c = 0; c < 3; c++)
+      src[c] = static_cast<float>(sample.rgb[c]) / 255.0f;
+    clut.Interp3d(dst, src);
+#ifdef ICCDEV_FUSED_PACKED_CPU
+    const unsigned char rgb[] = {sample.rgb[0], sample.rgb[1], sample.rgb[2]};
+    unsigned char packed[8];
+    fused.Apply(rgb, packed, 1);
+    for (unsigned c = 0; c < 8; ++c) {
+      if (UnitClipToUInt8(dst[c]) != packed[c])
+        return false;
+    }
+#else
+    if (UnitClipToUInt8(dst[sample.channel]) != sample.expected)
+      return false;
+#endif
+  }
+  return true;
+}
+#endif
+
 static icUInt16Number UnitClipToUInt16(icFloatNumber v)
 {
   return static_cast<icUInt16Number>(UnitClip(v) * 65535.0f + 0.5f);
@@ -346,6 +471,20 @@ void Usage(FILE* stream)
   fprintf(stream, "  Legacy --evidence-json remains accepted as an alias for --evidence-file.\n\n");
 #endif
   fprintf(stream, "  --quiet suppresses normal progress output.\n");
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  fprintf(stream, "  --gpu-packed selects the experimental RGB8 to 8CLR8 %s trilinear device-link path.\n",
+          kPackedGpuApi);
+  fprintf(stream, "  GPU band height adapts to TIFF width. Set ICCDEV_GPU_BAND_ROWS (1..%lu) to cap rows per launch.\n",
+          kMaxGpuBandRows);
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+  fprintf(stream, "  --cpu-packed runs RGB8 to 8CLR8 conversion and standard CMM application on the --threads workers.\n");
+#endif
+#ifdef ICCDEV_PACKED_TIFF
+  fprintf(stream, "  --dst-strip-rows N writes 1..64 rows per strip for packed, uncompressed contiguous 8CLR8 outputs (default 1).\n");
+  fprintf(stream, "  --batch-list pairs.json replaces the two positional TIFF paths with up to 256 [input,output] pairs.\n");
+  fprintf(stream, "  Batch paths use the current directory. One process handles all pairs with the same profile arguments.\n");
+#endif
   fprintf(stream, "  Global options may be combined in any order before --cfg or the alternate-form arguments.\n");
   fprintf(stream, "  Optional: --threads [N] (use 0..%d worker threads; 0=hardware concurrency, 1=single-threaded)\n",
          CIccThreadedCmm::GetMaxThreads());
@@ -457,8 +596,203 @@ static bool OutputIsAnInput(const char *szOut, const CIccCfgImageApply &cfgApply
   return false;
 }
 
-int main(int argc, const char** argv)
+#ifdef ICCDEV_PACKED_TIFF
+struct TiffHostPhases {
+  using Clock = std::chrono::steady_clock;
+  using Ns = std::chrono::nanoseconds;
+  bool enabled = false;
+#ifdef _WIN32
+  LARGE_INTEGER qpcStart{}, qpcEnd{}, qpcFrequency{};
+#endif
+  Ns tiffOpen{}, tiffRead{}, tiffWrite{}, tiffFinalize{}, profileSetup{}, gpuPrepare{},
+     apply{}, packedCpuWorker{}, pixelConvert{}, scalarRow{}, gpuTeardown{};
+
+  struct Span {
+    explicit Span(Ns *sum) : elapsed(sum) {
+      if (elapsed)
+        started = Clock::now();
+    }
+    ~Span() {
+      if (elapsed)
+        *elapsed += std::chrono::duration_cast<Ns>(Clock::now() - started);
+    }
+    Ns *elapsed;
+    Clock::time_point started;
+  };
+
+  template <typename F>
+  auto Measure(Ns &elapsed, F operation) -> decltype(operation()) {
+    Span span(enabled ? &elapsed : nullptr);
+    return operation();
+  }
+
+  void Report(Ns mainTime, unsigned images, int exitCode) const {
+    const Ns measured = tiffOpen + tiffRead + tiffWrite + tiffFinalize + profileSetup +
+                        gpuPrepare + apply + packedCpuWorker + pixelConvert + scalarRow + gpuTeardown;
+    const json fields = {
+      {"event", "tiff_host_phases"}, {"images", images}, {"exit_code", exitCode},
+#ifdef _WIN32
+      {"qpc_start_ticks", qpcStart.QuadPart}, {"qpc_end_ticks", qpcEnd.QuadPart},
+      {"qpc_frequency_hz", qpcFrequency.QuadPart},
+#endif
+      {"main_ns", mainTime.count()}, {"tiff_open_ns", tiffOpen.count()},
+      {"tiff_read_ns", tiffRead.count()}, {"tiff_write_ns", tiffWrite.count()},
+      {"tiff_finalize_ns", tiffFinalize.count()}, {"profile_setup_ns", profileSetup.count()},
+      {"gpu_prepare_ns", gpuPrepare.count()}, {"apply_ns", apply.count()},
+      {"packed_cpu_worker_ns", packedCpuWorker.count()},
+      {"pixel_convert_ns", pixelConvert.count()}, {"scalar_row_ns", scalarRow.count()},
+      {"gpu_teardown_ns", gpuTeardown.count()}, {"other_ns", (mainTime - measured).count()}
+    };
+    fprintf(stderr, "%s\n", fields.dump().c_str());
+  }
+};
+
+// Stock builds compile the expressions directly. The experimental binary
+// reads the clock only when its process was started with phase timing enabled.
+#define ICC_TIFF_MEASURE(field, ...) phases.Measure(phases.field, [&] { return __VA_ARGS__; })
+#define ICC_TIFF_SCOPE(field) TiffHostPhases::Span phaseSpan(phases.enabled ? &phases.field : nullptr)
+#else
+#define ICC_TIFF_MEASURE(field, ...) (__VA_ARGS__)
+#define ICC_TIFF_SCOPE(field) ((void)0)
+#endif
+
+#ifdef ICCDEV_PACKED_TIFF
+struct PackedRun {
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  PackedGpu m_gpu;
+#endif
+  unsigned m_images = 0;
+  int m_packedCpuThreads = 0;
+#ifdef ICCDEV_FUSED_PACKED_CPU
+  unsigned m_fusedCpuImages = 0;
+  bool m_shareFusedWorkers = false;
+  std::unique_ptr<CIccConnectCmm> m_workerOwner;
+  CIccApplyThreadedCmm *m_fusedWorkers = nullptr;
+#endif
+};
+
+static int RunApply(int argc, const char** argv, PackedRun &run, TiffHostPhases &phases);
+
+// The batch guard compares each output with many other paths before creating
+// any files. Resolve each pathname once, including existing symlink parents.
+struct BatchPath {
+  std::string m_name;
+  std::filesystem::path m_canonical;
+  bool m_mayExist;
+
+  explicit BatchPath(const std::string &name) : m_name(name) {
+    std::error_code ec;
+    m_canonical = std::filesystem::weakly_canonical(name, ec);
+    if (ec)
+      m_canonical.clear();
+    m_mayExist = std::filesystem::exists(name, ec) || ec;
+  }
+
+  bool Aliases(const BatchPath &other) const {
+    if (!m_canonical.empty() && !other.m_canonical.empty() &&
+        icSameOutputPathName(m_canonical, other.m_canonical))
+      return true;
+    return m_mayExist && other.m_mayExist && icIsSameFile(m_name.c_str(), other.m_name.c_str());
+  }
+};
+
+static int RunBatch(const char *manifest, const std::vector<const char*> &prefix,
+                    int count, const char **settings, PackedRun &run, TiffHostPhases &phases)
 {
+  json pairs;
+  if (count < 7 || strlen(settings[0]) != 1 || !strchr("0123", settings[0][0]) ||
+      !loadJsonFrom(pairs, manifest) || !pairs.is_array() ||
+      pairs.empty() || pairs.size() > 256) {
+    fprintf(stderr, "--batch-list requires 1..256 TIFF pairs and positional transform settings\n");
+    return EXIT_FAILURE;
+  }
+  const BatchPath manifestPath(manifest);
+  std::vector<std::pair<BatchPath, BatchPath>> files;
+  for (const auto &pair : pairs) {
+    if (!pair.is_array() || pair.size() != 2 || !pair[0].is_string() || !pair[1].is_string()) {
+      fprintf(stderr, "Expected an [input,output] string pair in the batch list\n");
+      return EXIT_FAILURE;
+    }
+    std::string paths[2];
+    for (int i = 0; i < 2; ++i) {
+      const auto &path = pair[i].get_ref<const std::string&>();
+      if (path.empty() || path.find('\0') != std::string::npos) {
+        fprintf(stderr, "Invalid TIFF pathname in batch list\n");
+        return EXIT_FAILURE;
+      }
+      std::error_code ec;
+      paths[i] = std::filesystem::absolute(path, ec).string();
+      if (ec) {
+        fprintf(stderr, "Unable to resolve batch pathname\n");
+        return EXIT_FAILURE;
+      }
+    }
+    files.emplace_back(paths[0], paths[1]);
+  }
+
+  // A previous image's destination must never replace a later input.
+  for (size_t i = 0; i < files.size(); ++i) {
+    const BatchPath &out = files[i].second;
+    if (out.Aliases(manifestPath)) {
+      fprintf(stderr, "Batch output aliases the batch list\n");
+      return EXIT_FAILURE;
+    }
+    for (size_t j = 0; j < files.size(); ++j) {
+      if (out.Aliases(files[j].first) ||
+          (j < i && out.Aliases(files[j].second))) {
+        fprintf(stderr, "Batch output aliases an input or another output\n");
+        return EXIT_FAILURE;
+      }
+    }
+  }
+#ifdef ICCDEV_FUSED_PACKED_CPU
+  run.m_shareFusedWorkers = files.size() > 1;
+#endif
+  for (size_t i = 0; i < files.size(); ++i) {
+    const auto &image = files[i];
+#ifdef __APPLE__
+    // A case-insensitive or normalizing volume can make distinct spellings
+    // aliases only apparent to stat() once the first output has been created.
+    for (size_t j = 0; j < i; ++j) {
+      if (icIsSameFile(image.second.m_name.c_str(), files[j].second.m_name.c_str())) {
+        fprintf(stderr, "Batch output aliases a completed output\n");
+        return EXIT_FAILURE;
+      }
+    }
+#endif
+    std::vector<const char*> args(prefix);
+    args.push_back(image.first.m_name.c_str());
+    args.push_back(image.second.m_name.c_str());
+    args.insert(args.end(), settings, settings + count);
+    const int argc = static_cast<int>(args.size());
+    args.push_back(nullptr);
+    const int result = RunApply(argc, args.data(), run, phases);
+    if (result)
+      return result;
+  }
+  return EXIT_SUCCESS;
+}
+
+static int RunApply(int argc, const char** argv, PackedRun &run, TiffHostPhases &phases)
+#else
+int main(int argc, const char** argv)
+#endif
+{
+  unsigned long requestedStripRows = 0;
+#ifdef ICCDEV_PACKED_TIFF
+  const char **original = argv;
+  const char **batchOption = nullptr;
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  bool useGpu = false;
+#else
+  const bool useGpu = false;
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+  bool useCpuPacked = false;
+#else
+  const bool useCpuPacked = false;
+#endif
   int minargs = 2;
   bool bQuiet = false;
 #ifdef ICCDEV_TELEMETRY
@@ -510,6 +844,40 @@ int main(int argc, const char** argv)
     else if (!strcmp(argv[1], "--quiet")) {
       bQuiet = true;
     }
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+    else if (!strcmp(argv[1], "--gpu-packed")) {
+      useGpu = true;
+    }
+#endif
+    else if (!strcmp(argv[1], "--cpu-packed")) {
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+      useCpuPacked = true;
+#else
+      fprintf(stderr, "--cpu-packed requires ICCDEV_LOCAL_PACKED_CPU=ON\n");
+      return EXIT_FAILURE;
+#endif
+    }
+#ifdef ICCDEV_PACKED_TIFF
+    else if (!strcmp(argv[1], "--dst-strip-rows")) {
+      if (requestedStripRows || argc < 3 || !ParseBandRows(argv[2], requestedStripRows)) {
+        fprintf(stderr, "Expected one --dst-strip-rows with a count from 1 to 64\n");
+        return EXIT_FAILURE;
+      }
+      argv += 2;
+      argc -= 2;
+      continue;
+    }
+    else if (!strcmp(argv[1], "--batch-list")) {
+      if (batchOption || argc < 3 || !argv[2][0]) {
+        fprintf(stderr, "Expected one --batch-list followed by a JSON path\n");
+        return EXIT_FAILURE;
+      }
+      batchOption = argv + 1;
+      argv += 2;
+      argc -= 2;
+      continue;
+    }
+#endif
     else if (!strcmp(argv[1], "--ifd")) {
       if (bIfdArg || argc < 3) {
         fprintf(stderr, "Invalid --ifd index (expected 0..4095)\n");
@@ -611,6 +979,28 @@ int main(int argc, const char** argv)
   }
 #endif
 
+  const bool usePacked = useGpu || useCpuPacked;
+  if (useGpu && useCpuPacked) {
+    fprintf(stderr, "Choose one of --cpu-packed and --gpu-packed\n");
+    return EXIT_FAILURE;
+  }
+#ifdef ICCDEV_PACKED_TIFF
+  if (requestedStripRows && !usePacked) {
+    fprintf(stderr, "--dst-strip-rows requires --cpu-packed or --gpu-packed\n");
+    return EXIT_FAILURE;
+  }
+  if (batchOption) {
+#ifdef ICCDEV_TELEMETRY
+    if (!telemetryFile.empty() || !evidenceFile.empty()) {
+      fprintf(stderr, "Per-image telemetry and evidence sidecars require a single-image invocation\n");
+      return EXIT_FAILURE;
+    }
+#endif
+    std::vector<const char*> prefix(original, batchOption);
+    prefix.insert(prefix.end(), batchOption + 2, argv + 1);
+    return RunBatch(batchOption[1], prefix, argc - 1, argv + 1, run, phases);
+  }
+#endif
   if (argc < minargs) {
     // #2405: this printed the usage screen on stdout and returned success, so a
     // caller could not tell a real apply from a tool that had done nothing at
@@ -871,12 +1261,12 @@ int main(int argc, const char** argv)
   // Inventory the main IFD chain before decoding or opening a destination.
   // SubIFDs are a separate graph and are never indexed by --ifd.
   CTiffImg sourceMetadata;
-  if (!sourceMetadata.Open(cfgApply.m_srcImgFile.c_str(), true, cfgApply.m_srcIfd)) {
+  if (!ICC_TIFF_MEASURE(tiffOpen, sourceMetadata.Open(cfgApply.m_srcImgFile.c_str(), true, cfgApply.m_srcIfd))) {
     fprintf(stderr, "Cannot open main TIFF IFD %u in '%s'\n", cfgApply.m_srcIfd,
             icSanitizeConsoleText(cfgApply.m_srcImgFile).c_str());
     return EXIT_FAILURE;
   }
-  const unsigned int inputMainIfdCount = sourceMetadata.GetDirectoryCount();
+  const unsigned int inputMainIfdCount = ICC_TIFF_MEASURE(tiffOpen, sourceMetadata.GetDirectoryCount());
   if (!inputMainIfdCount || cfgApply.m_srcIfd >= inputMainIfdCount) {
     fprintf(stderr, "Cannot inventory main TIFF IFDs in '%s' (limit 4096)\n",
             icSanitizeConsoleText(cfgApply.m_srcImgFile).c_str());
@@ -887,7 +1277,7 @@ int main(int argc, const char** argv)
   if (TIFFGetField(sourceMetadata.GetTiffHandle(), TIFFTAG_SUBIFD,
                    &inputSubIfdCount, &inputSubIfdOffsets) != 1)
     inputSubIfdCount = 0;
-  sourceMetadata.Close();
+  ICC_TIFF_MEASURE(tiffOpen, sourceMetadata.Close());
 #ifdef ICCDEV_TELEMETRY
   // A missing or malformed selected IFD must not leave an empty receipt file.
   if (telemetryMode == icTelemetryJsonl && !telemetry.Open(telemetryFile))
@@ -901,7 +1291,7 @@ int main(int argc, const char** argv)
   }
 
   //Open source image file and get information from it
-  if (!SrcImg.Open(cfgApply.m_srcImgFile.c_str(), false, cfgApply.m_srcIfd)) {
+  if (!ICC_TIFF_MEASURE(tiffOpen, SrcImg.Open(cfgApply.m_srcImgFile.c_str(), false, cfgApply.m_srcIfd))) {
     printf("\nFile [%s] cannot be opened.\n", icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str());
     return -1;
   }
@@ -945,7 +1335,7 @@ int main(int argc, const char** argv)
   }
   unsigned char* pSrcProfile;
   unsigned int nSrcProfileLen;
-  bool bHasSrcProfile = SrcImg.GetIccProfile(pSrcProfile, nSrcProfileLen);
+  bool bHasSrcProfile = ICC_TIFF_MEASURE(tiffOpen, SrcImg.GetIccProfile(pSrcProfile, nSrcProfileLen));
 
   //Retrieve command line arguments
   // "sameAsSource" has to compare the source's tag against the value that means
@@ -991,13 +1381,24 @@ int main(int argc, const char** argv)
     nEmbeddedLen = nSrcProfileLen;
   }
 
+  if (usePacked && cfgConnect.m_bUseSearch) {
+    fprintf(stderr, "%s requires a standard CMM transform\n", useGpu ? "--gpu-packed" : "--cpu-packed");
+#ifdef ICCDEV_TELEMETRY
+    telemetry.Emit("run_failed", {
+      {"status", "tool_failure"}, {"exit_code", EXIT_FAILURE},
+      {"reason", useGpu ? "packed_gpu_search_unsupported" : "packed_cpu_search_unsupported"}
+    });
+#endif
+    return EXIT_FAILURE;
+  }
   std::string sConnectError;
   std::unique_ptr<CIccConnectCmm> pConnect(
-    cfgConnect.m_bUseSearch
-      ? CIccConnectCmm::CreateSearch(cfgSearch, pEmbedded, nEmbeddedLen,
-                                     cfgConnect.m_nThreads, &sConnectError)
-      : CIccConnectCmm::CreateStandard(cfgProfiles, pEmbedded, nEmbeddedLen,
-                                       cfgConnect.m_nThreads, &sConnectError));
+    ICC_TIFF_MEASURE(profileSetup,
+      cfgConnect.m_bUseSearch
+        ? CIccConnectCmm::CreateSearch(cfgSearch, pEmbedded, nEmbeddedLen,
+                                      cfgConnect.m_nThreads, &sConnectError)
+        : CIccConnectCmm::CreateStandard(cfgProfiles, pEmbedded, nEmbeddedLen,
+                                        useGpu ? 1 : cfgConnect.m_nThreads, &sConnectError)));
 
   if (!pConnect) {
     if (!sConnectError.empty())
@@ -1008,12 +1409,21 @@ int main(int argc, const char** argv)
   }
 
   CIccCmm* pTheCmm = pConnect->GetCmm();
-  const bool bUseRowApply = cfgConnect.m_nThreads != 1;
-#ifdef ICCDEV_TELEMETRY
+  const bool bUseRowApply = usePacked || cfgConnect.m_nThreads != 1;
+#if defined(ICCDEV_TELEMETRY) || defined(ICCDEV_LOCAL_PACKED_CPU)
   const CIccThreadedCmm* pThreadedCmm =
     dynamic_cast<const CIccThreadedCmm*>(pTheCmm);
   const int effectiveThreads =
-    pThreadedCmm ? pThreadedCmm->GetNumThreads() : 1;
+    useGpu ? 0 : (pThreadedCmm ? pThreadedCmm->GetNumThreads() : 1);
+#endif
+#ifdef ICCDEV_TELEMETRY
+  const char *executionMode = bUseRowApply ? "threaded-row-batch" : "single-pixel";
+  if (useCpuPacked)
+    executionMode = "cpu-packed-workers";
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  if (useGpu)
+    executionMode = kPackedGpuMode;
+#endif
 #endif
 #ifdef ICCDEV_TELEMETRY
   const unsigned int inputWidth = SrcImg.GetWidth();
@@ -1037,7 +1447,7 @@ int main(int argc, const char** argv)
       {"output", cfgApply.m_dstImgFile},
       {"requested_threads", cfgConnect.m_nThreads},
       {"effective_threads", effectiveThreads},
-      {"execution_mode", bUseRowApply ? "threaded-row-batch" : "single-pixel"}
+      {"execution_mode", executionMode}
     };
     if (!telemetry.Emit("run_started", started))
       return EXIT_FAILURE;
@@ -1051,7 +1461,7 @@ int main(int argc, const char** argv)
             icSanitizeConsoleText(cfgApply.m_dstImgFile.c_str()).c_str(),
             cfgConnect.m_nThreads,
             effectiveThreads,
-            bUseRowApply ? "threaded-row-batch" : "single-pixel");
+            executionMode);
   }
 #endif
 
@@ -1181,19 +1591,202 @@ int main(int argc, const char** argv)
     }
   }
 
+  unsigned int nRowsPerApply = 1;
+  size_t nSrcFloatRowBytes = 0, nDstFloatRowBytes = 0;
+  auto selectBandRows = [&]() -> int {
+    if (!GetFloatRowByteCount(SrcImg.GetWidth(), nSrcColorSamples, nSrcFloatRowBytes) ||
+        !GetFloatRowByteCount(SrcImg.GetWidth(), nDestSamples, nDstFloatRowBytes) ||
+        nSrcFloatRowBytes > (size_t)-1 - nDstFloatRowBytes) {
+      printf("Invalid row buffer size!\n");
+      return -1;
+    }
+
+    // Packed CPU bands hold one byte per sample. Each worker converts a
+    // fixed-size chunk to floats independently of the number of band rows.
+    const size_t nTargetBatchBytes = 4u * 1024u * 1024u;
+    size_t nCombinedRowBytes = nSrcFloatRowBytes + nDstFloatRowBytes;
+    if (useCpuPacked)
+      nCombinedRowBytes /= sizeof(icFloatNumber);
+    size_t nBatchRows = nCombinedRowBytes ? nTargetBatchBytes / nCombinedRowBytes : 1;
+    if (nBatchRows < 1)
+      nBatchRows = 1;
+    unsigned long bandRowCap = 64;
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+    if (useCpuPacked && SrcImg.GetWidth()) {
+      // Fill a 64 Ki-pixel band on narrow rasters to amortize worker wakeups.
+      // Wider images retain their original row limit and the 4 MiB bound.
+      const unsigned long targetRows = 65536UL / SrcImg.GetWidth();
+      if (targetRows > bandRowCap)
+        bandRowCap = targetRows < 4096 ? targetRows : 4096;
+    }
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+    if (useGpu) {
+      // Let the byte target above select taller bands for narrow RGB8 images.
+      bandRowCap = kMaxGpuBandRows;
+      const char* gpuBandRows = getenv("ICCDEV_GPU_BAND_ROWS");
+      if (gpuBandRows && *gpuBandRows && !ParseBandRows(gpuBandRows, bandRowCap, kMaxGpuBandRows)) {
+        fprintf(stderr, "Invalid ICCDEV_GPU_BAND_ROWS: expected 1..%lu\n", kMaxGpuBandRows);
+        return EXIT_FAILURE;
+      }
+    }
+#endif
+    if (nBatchRows > bandRowCap)
+      nBatchRows = bandRowCap;
+    if (requestedBandRows) {
+      if (nBatchRows > requestedBandRows)
+        nBatchRows = requestedBandRows;
+    }
+    else if (cfgConnect.m_bUseSearch && nBatchRows > 16) {
+      // Search is expensive per pixel. Commit TIFF rows and emit progress
+      // between short calls instead of running a whole small image in one call.
+      nBatchRows = 16;
+    }
+    if (SrcImg.GetWidth() && nBatchRows > UINT32_MAX / SrcImg.GetWidth())
+      nBatchRows = UINT32_MAX / SrcImg.GetWidth();
+    if (!nBatchRows)
+      nBatchRows = 1;
+    nRowsPerApply = (unsigned int)nBatchRows;
+    return 0;
+  };
+
+  std::unique_ptr<unsigned char[]> packedSrc, packedDst;
+  size_t packedSrcStride = 0, packedDstStride = 0;
+#if defined(ICCDEV_FUSED_PACKED_CPU) || defined(ICCDEV_LOCAL_PACKED_GPU)
+  const auto packedStripLayout = [&]() {
+    return SrcImg.GetTiffPhotometric() == PHOTOMETRIC_RGB && sn == 3 && !sen &&
+           bps == 8 && SrcImg.GetSampleFormat() == SAMPLEFORMAT_UINT &&
+           !SrcImg.IsTiled() && SrcImg.GetPlanar() == PLANARCONFIG_CONTIG &&
+           SrcImg.GetCompress() == COMPRESSION_NONE && SrcImg.GetOrientation() == ORIENTATION_TOPLEFT &&
+           !bCompress && !bSeparation && !cfgApply.m_dstTileWidth && !cfgApply.m_dstTileHeight &&
+           dbps == 8 && DestSpaceSig == icSig8colorData && !nExtraSamples && photo == PHOTO_MINISWHITE;
+  };
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+  PackedCpuBand packedCpuBand{};
+  auto packedCpuSpan = ApplyPackedCpuSpan;
+#ifdef ICCDEV_FUSED_PACKED_CPU
+  PackedCpuClut fusedClut;
+#endif
+  CIccApplyCmm *packedApply = nullptr;
+  CIccApplyThreadedCmm *packedThreaded = nullptr;
+  if (useCpuPacked) {
+    if (SrcImg.GetTiffPhotometric() != PHOTOMETRIC_RGB || SrcspaceSig != icSigRgbData ||
+        sn != 3 || sen || bps != 8 || SrcImg.GetSampleFormat() != SAMPLEFORMAT_UINT ||
+        DestSpaceSig != icSig8colorData || nExtraSamples || nDestSamples != 8 || dbps != 8) {
+      fprintf(stderr, "--cpu-packed requires RGB8 input without extra samples and 8CLR8 output\n");
+      return EXIT_FAILURE;
+    }
+    packedApply = pTheCmm->GetApply();
+    if (!packedApply) {
+      fprintf(stderr, "--cpu-packed requires an initialized standard CMM\n");
+      return EXIT_FAILURE;
+    }
+    packedThreaded = dynamic_cast<CIccApplyThreadedCmm *>(packedApply);
+#ifdef ICCDEV_FUSED_PACKED_CPU
+    static const bool nativeArithmeticMatches = NativePackedArithmeticMatches();
+    PackedGpuTable table{};
+    if (nativeArithmeticMatches && (_mm_getcsr() & _MM_ROUND_MASK) == _MM_ROUND_NEAREST &&
+        packedStripLayout() &&
+        ICC_TIFF_MEASURE(profileSetup, GetPackedGpuTable(*pTheCmm, cfgConnect, cfgProfiles, table))) {
+      fusedClut.Init(table.values, table.grid);
+      packedCpuBand.m_clut = &fusedClut;
+      packedCpuSpan = ApplyPackedClutSpan;
+      // This callback uses this image's verified CLUT and ignores the worker's
+      // CMM. Other callbacks always use their own current-image worker set.
+      if (run.m_fusedWorkers)
+        packedThreaded = run.m_fusedWorkers;
+    }
+    else if (run.m_fusedWorkers) {
+      // Release sleeping workers before a fallback creates its own pool.
+      run.m_fusedWorkers = nullptr;
+      run.m_workerOwner.reset();
+    }
+#endif
+  }
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  std::string gpuError;
+  PackedGpuTable table{};
+  if (useGpu) {
+    if (!packedStripLayout()) {
+      fprintf(stderr, "--gpu-packed requires upright, uncompressed, contiguous RGB8 strips and an 8-channel, uncompressed, contiguous uint8 strip output\n");
+      return EXIT_FAILURE;
+    }
+    if (!ICC_TIFF_MEASURE(profileSetup, GetPackedGpuTable(*pTheCmm, cfgConnect, cfgProfiles, table))) {
+      fprintf(stderr, "--gpu-packed requires a single supported RGB-to-8CLR trilinear CLUT device link\n");
+      return EXIT_FAILURE;
+    }
+#if defined(__APPLE__) && defined(__aarch64__)
+    static const bool nativeArithmeticMatches = NativePackedArithmeticMatches();
+    if (!nativeArithmeticMatches) {
+      fprintf(stderr, "--gpu-packed requires the tested arm64 trilinear rounding behavior. "
+                      "Use --threads without --gpu-packed for this CPU build.\n");
+      return EXIT_FAILURE;
+    }
+#endif
+  }
+#endif
+#ifdef ICCDEV_PACKED_TIFF
+  if (requestedStripRows) {
+    if (bCompress || bSeparation || cfgApply.m_dstTileWidth || cfgApply.m_dstTileHeight ||
+        dbps != 8 || nDestSamples != 8 || nExtraSamples) {
+      fprintf(stderr, "--dst-strip-rows requires uncompressed, contiguous 8CLR8 strip output\n");
+      return EXIT_FAILURE;
+    }
+    if (!CTiffImg::FitsPackedStripBuffer(SrcImg.GetWidth(), SrcImg.GetHeight(),
+                                        static_cast<unsigned int>(requestedStripRows))) {
+      fprintf(stderr, "--dst-strip-rows exceeds the 4 MiB output strip buffer limit\n");
+      return EXIT_FAILURE;
+    }
+  }
+  if (usePacked) {
+    if (int status = selectBandRows())
+      return status;
+    const size_t width = SrcImg.GetWidth();
+    const size_t rows = nRowsPerApply < SrcImg.GetHeight() ? nRowsPerApply : SrcImg.GetHeight();
+    size_t pixels = 0, srcBytes = 0, dstBytes = 0;
+    if (!width || !rows || SrcImg.GetHeight() > INT_MAX ||
+        !MultiplySize(width, 3, packedSrcStride) || !MultiplySize(width, 8, packedDstStride) ||
+        packedSrcStride != SrcImg.GetBytesPerLine() || packedDstStride > UINT32_MAX ||
+        !MultiplySize(width, rows, pixels) || pixels > UINT32_MAX ||
+        !MultiplySize(packedSrcStride, rows, srcBytes) || !MultiplySize(packedDstStride, rows, dstBytes)) {
+      fprintf(stderr, "Invalid packed TIFF band dimensions\n");
+      return EXIT_FAILURE;
+    }
+    packedSrc.reset(new (std::nothrow) unsigned char[srcBytes]);
+    packedDst.reset(new (std::nothrow) unsigned char[dstBytes]);
+    if (!packedSrc || !packedDst) {
+      fprintf(stderr, "Unable to allocate packed TIFF band buffers\n");
+      return EXIT_FAILURE;
+    }
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+    packedCpuBand.m_src = packedSrc.get();
+    packedCpuBand.m_dst = packedDst.get();
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+    if (useGpu && !ICC_TIFF_MEASURE(gpuPrepare, run.m_gpu.Prepare(table.values, table.grid, pixels, gpuError))) {
+      fprintf(stderr, "GPU setup failed: %s\n", icSanitizeConsoleText(gpuError).c_str());
+      return EXIT_FAILURE;
+    }
+#endif
+  }
+#endif
+
   //Open up output image using information from SrcImg and theCmm
   // GetXRes()/GetYRes() are taken from the source, so its RESOLUTIONUNIT has to come
   // with them; without it a centimetre-based source produced an inch-defaulted output
   // and the physical size shifted by 2.54x.  Same defect as iccSpecSepToTiff, because
   // both tools reach it through the same shared CTiffImg::Create() (#2220).
   CIccFileIO existingOutput;
-  const bool outputExisted = existingOutput.Open(cfgApply.m_dstImgFile.c_str(), "rb");
+  const bool outputExisted = ICC_TIFF_MEASURE(tiffOpen, existingOutput.Open(cfgApply.m_dstImgFile.c_str(), "rb"));
   if (outputExisted)
-    existingOutput.Close();
-  if (!DstImg.Create(cfgApply.m_dstImgFile.c_str(), SrcImg.GetWidth(), SrcImg.GetHeight(), dbps, photo, nDestSamples, nExtraSamples, SrcImg.GetXRes(), SrcImg.GetYRes(), bCompress, bSeparation, SrcImg.GetResolutionUnit(),
-                     cfgApply.m_dstTileWidth, cfgApply.m_dstTileHeight, cfgApply.m_dstBigTiff)) {
+    ICC_TIFF_MEASURE(tiffOpen, existingOutput.Close());
+  if (!ICC_TIFF_MEASURE(tiffOpen, DstImg.Create(cfgApply.m_dstImgFile.c_str(), SrcImg.GetWidth(), SrcImg.GetHeight(), dbps, photo, nDestSamples, nExtraSamples, SrcImg.GetXRes(), SrcImg.GetYRes(), bCompress, bSeparation, SrcImg.GetResolutionUnit(),
+                     cfgApply.m_dstTileWidth, cfgApply.m_dstTileHeight, cfgApply.m_dstBigTiff, 0,
+                     requestedStripRows ? static_cast<unsigned int>(requestedStripRows) : 1))) {
     printf("Unable to create Tiff file - '%s'\n", icSanitizeConsoleText(cfgApply.m_dstImgFile.c_str()).c_str());
-    DstImg.Close();
+    ICC_TIFF_MEASURE(tiffFinalize, DstImg.Close());
     if (!outputExisted && DstImg.WasOutputOpened() &&
         remove(cfgApply.m_dstImgFile.c_str()) != 0 && errno != ENOENT)
       fprintf(stderr, "Unable to discard failed TIFF output '%s'\n",
@@ -1215,6 +1808,11 @@ int main(int argc, const char** argv)
     }
   } outputCleanup{DstImg, cfgApply.m_dstImgFile};
 
+  if (usePacked && DstImg.GetBytesPerLine() != packedDstStride) {
+    fprintf(stderr, "Unexpected packed TIFF output scanline size\n");
+    return EXIT_FAILURE;
+  }
+
   if (bEmbed && fileProfile && !DstImg.SetIccProfile(fileProfile.get(), profileLength)) {
     fprintf(stderr, "Unable to write the destination TIFF ICC profile tag.\n");
     return EXIT_FAILURE;
@@ -1222,15 +1820,15 @@ int main(int argc, const char** argv)
   fileProfile.reset();
 
   // Allocate single line buffer for reading source image pixels
-  unsigned char *pSBuf = (unsigned char *)malloc(SrcImg.GetBytesPerLine());
-  if (!pSBuf) {
+  unsigned char *pSBuf = usePacked ? nullptr : (unsigned char *)malloc(SrcImg.GetBytesPerLine());
+  if (!usePacked && !pSBuf) {
     printf("Out of Memory!\n");
     return -1;
   }
 
   //Allocate buffer for putting color managed pixels into that will be sent to output tiff image
-  unsigned char *pDBuf = (unsigned char *)malloc(DstImg.GetBytesPerLine());
-  if (!pDBuf) {
+  unsigned char *pDBuf = usePacked ? nullptr : (unsigned char *)malloc(DstImg.GetBytesPerLine());
+  if (!usePacked && !pDBuf) {
     printf("Out of Memory!\n");
     free(pSBuf);
     return -1;
@@ -1238,46 +1836,12 @@ int main(int argc, const char** argv)
 
   icFloatNumber *pSrcRowBuf = nullptr;
   icFloatNumber *pDstRowBuf = nullptr;
-  unsigned int nRowsPerApply = 1;
-  if (bUseRowApply) {
-    size_t nSrcFloatRowBytes = 0;
-    size_t nDstFloatRowBytes = 0;
-
-    if (!GetFloatRowByteCount(SrcImg.GetWidth(), nSrcColorSamples, nSrcFloatRowBytes) ||
-        !GetFloatRowByteCount(SrcImg.GetWidth(), nDestSamples, nDstFloatRowBytes) ||
-        nSrcFloatRowBytes > (size_t)-1 - nDstFloatRowBytes) {
-      printf("Invalid row buffer size!\n");
+  if (bUseRowApply && !usePacked) {
+    if (int status = selectBandRows()) {
       free(pSBuf);
       free(pDBuf);
-      return -1;
+      return status;
     }
-
-    // Keep the combined float working set near 4 MiB and cap the batch at 64
-    // rows.  This gives narrow images enough pixels to engage the worker pool
-    // without allowing tall, high-channel images to request unbounded memory.
-    const size_t nTargetBatchBytes = 4u * 1024u * 1024u;
-    const size_t nCombinedRowBytes = nSrcFloatRowBytes + nDstFloatRowBytes;
-    size_t nBatchRows = nCombinedRowBytes ? nTargetBatchBytes / nCombinedRowBytes : 1;
-    if (nBatchRows < 1)
-      nBatchRows = 1;
-    if (nBatchRows > 64)
-      nBatchRows = 64;
-    if (requestedBandRows) {
-      // Validated before the destination was created (#3124).
-      if (nBatchRows > requestedBandRows)
-        nBatchRows = requestedBandRows;
-    }
-    else if (cfgConnect.m_bUseSearch && nBatchRows > 16) {
-      // Search is expensive per pixel. Commit TIFF rows and emit progress
-      // between short calls instead of running a whole small image in one call.
-      nBatchRows = 16;
-    }
-    if (SrcImg.GetWidth() && nBatchRows > UINT32_MAX / SrcImg.GetWidth())
-      nBatchRows = UINT32_MAX / SrcImg.GetWidth();
-    if (!nBatchRows)
-      nBatchRows = 1;
-    nRowsPerApply = (unsigned int)nBatchRows;
-
     size_t nSrcRowBytes = 0;
     size_t nDstRowBytes = 0;
     if (!MultiplySize(nSrcFloatRowBytes, nRowsPerApply, nSrcRowBytes) ||
@@ -1317,7 +1881,7 @@ int main(int argc, const char** argv)
         {"destination_samples", nDestSamples},
         {"requested_threads", cfgConnect.m_nThreads},
         {"effective_threads", effectiveThreads},
-        {"execution_mode", bUseRowApply ? "threaded-row-batch" : "single-pixel"},
+        {"execution_mode", executionMode},
         {"rows_per_apply", nRowsPerApply},
         {"pixels_per_apply", pixelsPerApply},
         {"total_batches", totalBatches},
@@ -1389,7 +1953,7 @@ int main(int argc, const char** argv)
             {"estimated_total_ms", estimatedTotalMs},
             {"requested_threads", cfgConnect.m_nThreads},
             {"effective_threads", effectiveThreads},
-            {"execution_mode", bUseRowApply ? "threaded-row-batch" : "single-pixel"},
+            {"execution_mode", executionMode},
             {"rows_per_apply", nRowsPerApply},
             {"completed_batches", completedRows / nRowsPerApply +
                                   (completedRows % nRowsPerApply ? 1 : 0)},
@@ -1409,7 +1973,7 @@ int main(int argc, const char** argv)
                   estimatedRemainingMs.get<long long>() : -1,
                 estimatedTotalMs.get<long long>(), cfgConnect.m_nThreads,
                 effectiveThreads,
-                bUseRowApply ? "threaded-row-batch" : "single-pixel");
+                executionMode);
       }
       else {
         fprintf(stderr,
@@ -1418,7 +1982,7 @@ int main(int argc, const char** argv)
                 totalPixels, percentComplete, elapsedMs, throughputPixelsPerSecond,
                 estimatedRemainingMs.is_number_integer() ? "0" : "unavailable",
                 cfgConnect.m_nThreads, effectiveThreads,
-                bUseRowApply ? "threaded-row-batch" : "single-pixel");
+                executionMode);
       }
     }
     return true;
@@ -1499,6 +2063,9 @@ int main(int argc, const char** argv)
 
   //Read and apply each line, batching adjacent rows for threaded CMMs.
   bool bApplySuccess = true;
+#ifdef ICCDEV_TELEMETRY
+  const char *applyFailureReason = nullptr;
+#endif
   for (i=0; i<(int)SrcImg.GetHeight();) {
     if (bUseRowApply) {
       unsigned int nBatchRows = nRowsPerApply;
@@ -1507,13 +2074,17 @@ int main(int argc, const char** argv)
         nBatchRows = nRemainingRows;
 
       for (unsigned int nRow = 0; nRow < nBatchRows; nRow++) {
-        if (!SrcImg.ReadLine(pSBuf)) {
+        unsigned char *line = usePacked ? packedSrc.get() + nRow * packedSrcStride : pSBuf;
+        if (!ICC_TIFF_MEASURE(tiffRead, SrcImg.ReadLine(line))) {
           printf("Error reading line %u from Tiff file - '%s'\n",
                  (unsigned int)i + nRow, icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str());
           bApplySuccess = false;
           break;
         }
 
+        if (usePacked)
+          continue;
+        ICC_TIFF_SCOPE(pixelConvert);
         icFloatNumber *pSrcFloatRow =
           pSrcRowBuf + (size_t)nRow * SrcImg.GetWidth() * nSrcColorSamples;
         for (sptr=pSBuf, j=0; j<(int)SrcImg.GetWidth(); j++, sptr+=sbpp) {
@@ -1540,8 +2111,34 @@ int main(int argc, const char** argv)
                 CIccApplyTelemetry::TimestampUtc().c_str(), i,
                 (unsigned int)i + nBatchRows - 1, nBatchPixels);
 #endif
-      icStatusCMM applyStatus =
-        pTheCmm->Apply(pDstRowBuf, pSrcRowBuf, nBatchPixels);
+      icStatusCMM applyStatus;
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+      if (useCpuPacked) {
+        applyStatus = ICC_TIFF_MEASURE(packedCpuWorker,
+          packedThreaded ? packedThreaded->ApplySpans(nBatchPixels, packedCpuSpan, &packedCpuBand)
+                         : packedCpuSpan(*packedApply, 0, 0, nBatchPixels, &packedCpuBand));
+#ifdef ICCDEV_TELEMETRY
+        if (applyStatus != icCmmStatOk)
+          applyFailureReason = "packed_cpu_apply_failed";
+#endif
+      }
+      else
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+      if (useGpu) {
+        if (ICC_TIFF_MEASURE(apply, run.m_gpu.Apply(packedSrc.get(), packedDst.get(), nBatchPixels, gpuError)))
+          applyStatus = icCmmStatOk;
+        else {
+          fprintf(stderr, "GPU apply failed: %s\n", icSanitizeConsoleText(gpuError).c_str());
+          applyStatus = icCmmStatBad;
+#ifdef ICCDEV_TELEMETRY
+          applyFailureReason = "packed_gpu_apply_failed";
+#endif
+        }
+      }
+      else
+#endif
+        applyStatus = ICC_TIFF_MEASURE(apply, pTheCmm->Apply(pDstRowBuf, pSrcRowBuf, nBatchPixels));
 #ifdef ICC_APPLY_BATCH_TIMING
       if (bDebug && !bQuiet) {
         const auto batchMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1560,19 +2157,23 @@ int main(int argc, const char** argv)
       }
 
       for (unsigned int nRow = 0; nRow < nBatchRows; nRow++) {
-        icFloatNumber *pDstFloatRow =
-          pDstRowBuf + (size_t)nRow * SrcImg.GetWidth() * nDestSamples;
-        for (dptr=pDBuf, j=0; j<(int)SrcImg.GetWidth(); j++, dptr+=dbpp) {
-          if (!encodePixel(dptr, pDstFloatRow + j * nDestSamples)) {
-            free(pSBuf);
-            free(pDBuf);
-            free(pSrcRowBuf);
-            free(pDstRowBuf);
-            return -1;
+        unsigned char *line = usePacked ? packedDst.get() + nRow * packedDstStride : pDBuf;
+        if (!usePacked) {
+          ICC_TIFF_SCOPE(pixelConvert);
+          icFloatNumber *pDstFloatRow =
+            pDstRowBuf + (size_t)nRow * SrcImg.GetWidth() * nDestSamples;
+          for (dptr=pDBuf, j=0; j<(int)SrcImg.GetWidth(); j++, dptr+=dbpp) {
+            if (!encodePixel(dptr, pDstFloatRow + j * nDestSamples)) {
+              free(pSBuf);
+              free(pDBuf);
+              free(pSrcRowBuf);
+              free(pDstRowBuf);
+              return -1;
+            }
           }
         }
 
-        if (!DstImg.WriteLine(pDBuf)) {
+        if (!ICC_TIFF_MEASURE(tiffWrite, DstImg.WriteLine(line))) {
           printf("Error writing line %u to Tiff file - '%s'\n",
                  (unsigned int)i + nRow, icSanitizeConsoleText(cfgApply.m_dstImgFile.c_str()).c_str());
           bApplySuccess = false;
@@ -1591,26 +2192,28 @@ int main(int argc, const char** argv)
           lastPer = curper;
         }
       }
+      if (!bApplySuccess)
+        break;
 #ifdef ICCDEV_TELEMETRY
       if (!emitProgress((unsigned int)i + nBatchRows)) {
         bApplySuccess = false;
         break;
       }
 #endif
-      if (!bApplySuccess)
-        break;
-
       i += nBatchRows;
       continue;
     }
     else {
-      if (!SrcImg.ReadLine(pSBuf)) {
+      if (!ICC_TIFF_MEASURE(tiffRead, SrcImg.ReadLine(pSBuf))) {
         printf("Error reading line %d from Tiff file - '%s'\n", i,
                icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str());
         bApplySuccess = false;
         break;
       }
 
+      // CPU1 interleaves decode, transform and encode per pixel. Time a
+      // whole row here so the timer itself does not dominate scalar work.
+      ICC_TIFF_SCOPE(scalarRow);
       for (sptr=pSBuf, dptr=pDBuf, j=0; j<(int)SrcImg.GetWidth(); j++, sptr+=sbpp, dptr+=dbpp) {
         if (!decodePixel(SrcPixel, sptr)) {
           free(pSBuf);
@@ -1643,7 +2246,7 @@ int main(int argc, const char** argv)
       break;
 
     //Output the converted pixels to the destination image
-    if (!DstImg.WriteLine(pDBuf)) {
+    if (!ICC_TIFF_MEASURE(tiffWrite, DstImg.WriteLine(pDBuf))) {
       printf("Error writing line %d to Tiff file - '%s'\n", i, icSanitizeConsoleText(cfgApply.m_dstImgFile.c_str()).c_str());
       bApplySuccess = false;
       break;
@@ -1677,16 +2280,17 @@ int main(int argc, const char** argv)
     printf("\n");
 
   //Clean everything up by closeing files and freeing buffers
-  SrcImg.Close();
+  ICC_TIFF_MEASURE(tiffFinalize, SrcImg.Close());
 
   free(pSBuf);
   free(pDBuf);
   free(pSrcRowBuf);
   free(pDstRowBuf);
 
-  bool outputFinalizeFailed = !DstImg.Close();
+  bool outputFinalizeFailed = !ICC_TIFF_MEASURE(tiffFinalize, DstImg.Close());
 #ifdef ICCDEV_TELEMETRY
   if (bApplySuccess && !outputFinalizeFailed) {
+    ICC_TIFF_SCOPE(tiffFinalize);
     CTiffImg verifiedOutput;
     // Finalization checks geometry only; the output strip may exceed the decode budget.
     if (!verifiedOutput.Open(cfgApply.m_dstImgFile.c_str(), true) ||
@@ -1708,7 +2312,7 @@ int main(int argc, const char** argv)
   const bool needOutputDigest =
     bApplySuccess && (telemetryMode == icTelemetryJsonl || !evidenceFile.empty());
   const bool hasOutputDigest = needOutputDigest &&
-    icSha256File(cfgApply.m_dstImgFile.c_str(), outputDigest);
+    ICC_TIFF_MEASURE(tiffFinalize, icSha256File(cfgApply.m_dstImgFile.c_str(), outputDigest));
   if (needOutputDigest && !hasOutputDigest) {
     fprintf(stderr, "Unable to hash TIFF output '%s'\n",
             icSanitizeConsoleText(cfgApply.m_dstImgFile.c_str()).c_str());
@@ -1750,7 +2354,7 @@ int main(int argc, const char** argv)
         {"output_digest", hasOutputDigest ? json(outputDigest) : json(nullptr)},
         {"requested_threads", cfgConnect.m_nThreads},
         {"effective_threads", effectiveThreads},
-        {"execution_mode", bUseRowApply ? "threaded-row-batch" : "single-pixel"},
+        {"execution_mode", executionMode},
         {"rows_per_apply", nRowsPerApply},
         {"pixels_per_apply", pixelsPerApply},
         {"total_batches", totalBatches},
@@ -1777,9 +2381,11 @@ int main(int argc, const char** argv)
         {"exit_code", bApplySuccess ? 0 : -1},
         {"reason", outputFinalizeFailed ? json("output_finalize_failed") :
           (needOutputDigest && !hasOutputDigest) ? json("output_digest_failed") :
-          evidenceWriteFailed ? json("evidence_write_failed") : json(nullptr)},
+          evidenceWriteFailed ? json("evidence_write_failed") :
+          applyFailureReason ? json(applyFailureReason) : json(nullptr)},
         {"completed_rows", i},
         {"total_rows", inputHeight},
+        {"execution_mode", executionMode},
         {"requested_threads", cfgConnect.m_nThreads},
         {"effective_threads", effectiveThreads},
         {"rows_per_apply", nRowsPerApply},
@@ -1800,10 +2406,84 @@ int main(int argc, const char** argv)
             throughputPixelsPerSecond, completedPixels,
             (unsigned long long)inputWidth * inputHeight,
             cfgConnect.m_nThreads, effectiveThreads,
-            bUseRowApply ? "threaded-row-batch" : "single-pixel");
+            executionMode);
   }
 #endif
 
   outputCleanup.keep = outputFinalized;
+#ifdef ICCDEV_PACKED_TIFF
+  if (bApplySuccess)
+    ++run.m_images;
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+  if (useCpuPacked && bApplySuccess) {
+    run.m_packedCpuThreads = effectiveThreads;
+#ifdef ICCDEV_FUSED_PACKED_CPU
+    if (packedCpuBand.m_clut)
+      ++run.m_fusedCpuImages;
+    if (run.m_shareFusedWorkers && packedCpuBand.m_clut && packedThreaded && !run.m_fusedWorkers) {
+      run.m_fusedWorkers = packedThreaded;
+      run.m_workerOwner = std::move(pConnect);
+    }
+#endif
+  }
+#endif
   return bApplySuccess ? 0 : -1;
 }
+
+#ifdef ICCDEV_PACKED_TIFF
+int main(int argc, const char **argv)
+{
+  TiffHostPhases phases;
+  const char *mode = getenv("ICCDEV_GPU_PHASES");
+  phases.enabled = mode && (!strcmp(mode, "1") || !strcmp(mode, "host"));
+  using Clock = TiffHostPhases::Clock;
+#ifdef _WIN32
+  if (phases.enabled) {
+    QueryPerformanceFrequency(&phases.qpcFrequency);
+    QueryPerformanceCounter(&phases.qpcStart);
+  }
+#endif
+  const auto start = phases.enabled ? Clock::now() : Clock::time_point{};
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  Clock::time_point teardownStart;
+  bool timeGpuTeardown = false;
+#endif
+  unsigned images = 0;
+  int result;
+  {
+    PackedRun run;
+    result = RunApply(argc, argv, run, phases);
+    images = run.m_images;
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+    if (!result && run.m_packedCpuThreads)
+#ifdef ICCDEV_FUSED_PACKED_CPU
+      fprintf(stderr, "packed-cpu images=%u threads=%d\npacked-cpu-fused images=%u\n",
+              images, run.m_packedCpuThreads, run.m_fusedCpuImages);
+#else
+      fprintf(stderr, "packed-cpu images=%u threads=%d\n", images, run.m_packedCpuThreads);
+#endif
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+    if (!result && run.m_gpu.ContextCount())
+      fprintf(stderr, "packed-gpu images=%u contexts=%u programs=%u table_uploads=%u\n",
+              images, run.m_gpu.ContextCount(), run.m_gpu.ProgramCount(), run.m_gpu.TableUploadCount());
+    timeGpuTeardown = phases.enabled && run.m_gpu.ContextCount() != 0;
+    if (timeGpuTeardown)
+      teardownStart = Clock::now();
+#endif
+  }
+  if (phases.enabled) {
+    const auto end = Clock::now();
+#ifdef _WIN32
+    QueryPerformanceCounter(&phases.qpcEnd);
+#endif
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+    if (timeGpuTeardown)
+      phases.gpuTeardown = std::chrono::duration_cast<TiffHostPhases::Ns>(end - teardownStart);
+#endif
+    phases.Report(std::chrono::duration_cast<TiffHostPhases::Ns>(end - start), images, result);
+  }
+  return result;
+}
+#endif

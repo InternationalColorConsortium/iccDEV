@@ -56,6 +56,13 @@
 #include "IccPrmg.h"
 #include "IccProfLibVer.h"
 #include "IccFileUtil.h"
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+#include "../IccApplyProfiles/PackedGpu.h"
+#include "IccTagLut.h"
+#include <algorithm>
+#include <memory>
+#include <vector>
+#endif
 
 class CIccMinMaxEval : public CIccEvalCompare
 {
@@ -126,9 +133,178 @@ void CIccMinMaxEval::Compare(icFloatNumber * /*pixel*/, icFloatNumber *deviceLab
   m_nTotal += 1;
 }
 
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+// The native CMM must resolve to just the two RGB/Lab lut8 transforms. Other
+// profile stages, PCS adjustments and other intents require different kernels.
+class RoundTripLutCheck : public IXformIterator {
+public:
+  explicit RoundTripLutCheck(bool firstIsInput) : m_input(firstIsInput) {}
+  void iterate(const CIccXform *xform) override {
+    if (!xform || xform->GetXformType() != icXformType3DLut ||
+        xform->UseLegacyPCS() || xform->NeedsSrcPcsAdjust() || xform->NeedsDstPcsAdjust() ||
+        xform->IsInput() != m_input ||
+        xform->GetSrcSpace() != (m_input ? icSigRgbData : icSigLabData) ||
+        xform->GetDstSpace() != (m_input ? icSigLabData : icSigRgbData))
+      m_valid = false;
+    m_input = !m_input;
+  }
+  bool Valid() const { return m_valid; }
+
+private:
+  bool m_input;
+  bool m_valid = true;
+};
+
+static CIccCLUT *GetRoundTripClut(CIccProfile &profile, bool forward)
+{
+  const icTagSignature base = forward ? icSigAToB0Tag : icSigBToA0Tag;
+  CIccTag *tag = profile.FindTag(base + icRelativeColorimetric);
+  if (!tag) {
+    if (forward && profile.FindTag(base + icAbsoluteColorimetric))
+      return nullptr;
+    tag = profile.FindTag(base);
+  }
+  if (!tag || tag->GetType() != icSigLut8Type)
+    return nullptr;
+  auto *lut = static_cast<CIccTagLut8 *>(tag);
+  if (lut->InputChannels() != 3 || lut->OutputChannels() != 3 ||
+      (lut->GetMatrix() && !lut->GetMatrix()->IsIdentity()) || lut->GetCurvesM())
+    return nullptr;
+  for (LPIccCurve *curves : {lut->GetCurvesA(), lut->GetCurvesB()}) {
+    for (unsigned c = 0; c < 3; c++) {
+      if (!curves || !curves[c])
+        return nullptr;
+      curves[c]->Begin();
+      if (!curves[c]->IsIdentity())
+        return nullptr;
+    }
+  }
+  CIccCLUT *clut = lut->GetCLUT();
+  if (!clut || !clut->Begin() || clut->GetInputDim() != 3 || clut->GetOutputChannels() != 3)
+    return nullptr;
+  const unsigned n = clut->GridPoints();
+  if (n < 2 || clut->GridPoint(1) != n || clut->GridPoint(2) != n ||
+      clut->NumPoints() != n*n*n)
+    return nullptr;
+  return clut;
+}
+
+static bool EvaluateGpuGrid(const char *path, icRenderingIntent intent, bool useMpe,
+                            CIccMinMaxEval &eval, CIccPRMG &prmg, std::string &error)
+{
+  std::unique_ptr<CIccProfile> profile(ReadIccProfile(path));
+  if (!profile) {
+    error = "unable to read ICC profile";
+    return false;
+  }
+  if (intent != icRelativeColorimetric || useMpe ||
+      profile->m_Header.deviceClass != icSigDisplayClass ||
+      profile->m_Header.colorSpace != icSigRgbData || profile->m_Header.pcs != icSigLabData ||
+      (profile->m_Header.version >> 24) != 2) {
+    error = "requires a v2 RGB/Lab display profile, relative intent and colorimetric tags";
+    return false;
+  }
+  CIccCmm devToLab(icSigUnknownData, icSigLabData);
+  CIccCmm labToDevToLab(icSigLabData, icSigLabData, false);
+  auto attach = [&](CIccCmm &cmm) {
+    return cmm.AddXform(*profile, intent, icInterpLinear, nullptr, icXformLutColorimetric,
+                        false) == icCmmStatOk;
+  };
+  if (!attach(devToLab) || !attach(labToDevToLab) || !attach(labToDevToLab) ||
+      devToLab.Begin() != icCmmStatOk || labToDevToLab.Begin() != icCmmStatOk ||
+      devToLab.GetNumXforms() != 1 || labToDevToLab.GetNumXforms() != 2) {
+    error = "expected native RGB-to-Lab and Lab-to-RGB-to-Lab chains without extra PCS steps";
+    return false;
+  }
+  RoundTripLutCheck single(true), pair(false);
+  devToLab.IterateXforms(&single);
+  labToDevToLab.IterateXforms(&pair);
+  if (!single.Valid() || !pair.Valid()) {
+    error = "native graph contains an unsupported transform or conversion";
+    return false;
+  }
+  CIccCLUT *forward = GetRoundTripClut(*profile, true);
+  CIccCLUT *reverse = GetRoundTripClut(*profile, false);
+  if (!forward || !reverse) {
+    error = "requires two cubic lut8Type tables with identity curves and matrix";
+    return false;
+  }
+
+  // Use the exact floating-point PRMG enumeration and public gamut predicate
+  // from IccPrmg.cpp. The 0.01f increments do not land on exact hundredths.
+  std::vector<float> pcs;
+  for (float l = 0; l <= 1; l += 0.01f) {
+    for (float a = 0; a <= 1; a += 0.01f) {
+      for (float b = 0; b <= 1; b += 0.01f) {
+        float lab[] = {l, a, b};
+        icLabFromPcs(lab);
+        if (prmg.InGamut(lab))
+          pcs.insert(pcs.end(), {l, a, b});
+      }
+    }
+  }
+  // IccEval.cpp selects 33 samples per axis for RGB. These exact binary
+  // fractions preserve its traversal order and its first-wins maximum ties.
+  constexpr size_t gridPixels = 33*33*33;
+  std::vector<float> device(gridPixels * 3);
+  size_t pos = 0;
+  for (unsigned r = 0; r <= 32; r++) {
+    for (unsigned g = 0; g <= 32; g++) {
+      for (unsigned b = 0; b <= 32; b++) {
+        device[pos++] = r / 32.0f;
+        device[pos++] = g / 32.0f;
+        device[pos++] = b / 32.0f;
+      }
+    }
+  }
+
+  const size_t capacity = std::max(gridPixels, pcs.size() / 3);
+  PackedGpu gpu;
+  auto apply = [&](CIccCLUT *table, const std::vector<float> &src, std::vector<float> &dst) {
+    dst.resize(src.size());
+    return gpu.PrepareFloat(table->GetData(0), table->GridPoints(), 3, capacity, error) &&
+           gpu.ApplyFloat(src.data(), dst.data(), src.size() / 3, error);
+  };
+  std::vector<float> original, once, twice, scratch;
+  if (!apply(forward, device, original) ||
+      !apply(reverse, original, scratch) || !apply(forward, scratch, once) ||
+      !apply(reverse, once, scratch) || !apply(forward, scratch, twice))
+    return false;
+  for (size_t i = 0; i < original.size(); i += 3) {
+    icLabFromPcs(&original[i]);
+    icLabFromPcs(&once[i]);
+    icLabFromPcs(&twice[i]);
+    eval.Compare(&device[i], &original[i], &once[i], &twice[i]);
+  }
+
+  if (!apply(reverse, pcs, scratch) || !apply(forward, scratch, once))
+    return false;
+  // Relative colorimetric has no implied perceptual reference medium gamut.
+  for (size_t i = 0; i < pcs.size(); i += 3) {
+    icLabFromPcs(&pcs[i]);
+    icLabFromPcs(&once[i]);
+    const float dE = icDeltaE(&pcs[i], &once[i]);
+    ++prmg.m_nTotal;
+    prmg.m_nDE1 += dE <= 1.0f;
+    prmg.m_nDE2 += dE <= 2.0f;
+    prmg.m_nDE3 += dE <= 3.0f;
+    prmg.m_nDE5 += dE <= 5.0f;
+    prmg.m_nDE10 += dE <= 10.0f;
+  }
+  fprintf(stderr, "GPU round trip: %u context, %u program(s), %u table uploads, "
+          "%zu device samples, %u PRMG samples\n", gpu.ContextCount(), gpu.ProgramCount(),
+          gpu.TableUploadCount(), gridPixels, (unsigned)prmg.m_nTotal);
+  return true;
+}
+#endif
+
 static void PrintUsage()
 {
   printf("Usage: iccRoundTrip profile {rendering_intent=1 {use_mpe=0}}\n");
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  printf("  --gpu-grid before the profile evaluates v2 RGB/Lab lut8 grids with %s (intent=1, use_mpe=0).\n",
+         ICCDEV_GRID_BACKEND_NAME);
+#endif
   printf("Built with IccProfLib version " ICCPROFLIBVER "\n");
   printf("  where rendering_intent is (0=perceptual, 1=relative, 2=saturation, 3=absolute)\n");
   printf("  where use_mpe is (0=colorimetric tags, 1=MPE/color tags)\n");
@@ -156,6 +332,17 @@ static bool ParseIntArg(const char *arg, int minValue, int maxValue, int &value)
 
 int main(int argc, char* argv[])
 {
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  const bool gpuGrid = argc > 1 && !strcmp(argv[1], "--gpu-grid");
+  if (gpuGrid) {
+    if (argc == 2) {
+      PrintUsage();
+      return EXIT_FAILURE;
+    }
+    argc--;
+    argv++;
+  }
+#endif
   if (argc <= 1) {
     PrintUsage();
     return 0;
@@ -205,7 +392,27 @@ int main(int argc, char* argv[])
 
   CIccMinMaxEval eval;
 
-  icStatusCMM stat = eval.EvaluateProfile(argv[1], 0, nIntent, icInterpLinear, nUseMPE);
+  CIccPRMG prmg;
+  icStatusCMM stat = icCmmStatOk;
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  if (gpuGrid) {
+    std::string error;
+    bool ok = false;
+    try {
+      ok = EvaluateGpuGrid(argv[1], nIntent, nUseMPE, eval, prmg, error);
+    }
+    catch (const std::bad_alloc &) {
+      fprintf(stderr, "GPU round trip: unable to allocate evaluation buffers\n");
+      return EXIT_FAILURE;
+    }
+    if (!ok) {
+      fprintf(stderr, "GPU round trip: %s\n", error.c_str());
+      return EXIT_FAILURE;
+    }
+  }
+  else
+#endif
+    stat = eval.EvaluateProfile(argv[1], 0, nIntent, icInterpLinear, nUseMPE);
 
   if (stat!=icCmmStatOk) {
     // Decode the status so callers can tell an outright failure (e.g. an
@@ -219,9 +426,10 @@ int main(int argc, char* argv[])
     return -1;
   }
 
-  CIccPRMG prmg;
-
-  stat = prmg.EvaluateProfile(argv[1], nIntent, icInterpLinear, nUseMPE);
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  if (!gpuGrid)
+#endif
+    stat = prmg.EvaluateProfile(argv[1], nIntent, icInterpLinear, nUseMPE);
   bool prmgOk = stat == icCmmStatOk;
   const char *prmgStatus = CIccCmm::GetStatusText(stat);
 

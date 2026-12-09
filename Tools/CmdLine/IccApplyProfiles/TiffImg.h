@@ -103,7 +103,9 @@ public:
               float fXRes, float fYRes, bool bCompress=true, bool bSep=false,
               unsigned int nResolutionUnit=RESUNIT_INCH,
               unsigned int nTileWidth=0, unsigned int nTileHeight=0,
-              bool bBigTiff=false, unsigned int nMaxDecodeBufferBytes=0);
+              bool bBigTiff=false, unsigned int nMaxDecodeBufferBytes=0, unsigned int nStripRows=1);
+  // Grouped output strips stage packed eight-channel bytes, up to 4 MiB.
+  static bool FitsPackedStripBuffer(unsigned int width, unsigned int height, unsigned int rows);
   // nMaxDecodeBufferBytes bounds one internal strip or tile-band allocation.
   // Zero selects the safe 256 MiB default, which can be raised for trusted large
   // images with ICCDEV_TIFF_MAX_DECODE_MIB. A nonzero API argument takes

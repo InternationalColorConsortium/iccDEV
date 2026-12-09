@@ -397,6 +397,7 @@ enum IccPerfClutPath {
   icPerfClutSse2,
   icPerfClutAvx2,
   icPerfClutAvx512,
+  icPerfClutNeon,
   icPerfClutPathCount
 };
 
@@ -471,7 +472,7 @@ inline void IccPerfWriteReport()
   std::fprintf(stream, "clut_elapsed_ns=%llu\n",
                g_iccPerfStats.clutElapsedNanoseconds.load(std::memory_order_relaxed));
   for (int pathIndex = 0; pathIndex < icPerfClutPathCount; pathIndex++) {
-    static const char *const pathNames[] = {"scalar", "sse2", "avx2", "avx512"};
+    static const char *const pathNames[] = {"scalar", "sse2", "avx2", "avx512", "neon"};
     std::fprintf(stream, "clut_calls_%s=%llu\n", pathNames[pathIndex],
                  g_iccPerfStats.clutCalls[pathIndex].load(std::memory_order_relaxed));
   }
@@ -506,11 +507,14 @@ inline void IccPerfWriteReport()
     g_iccPerfStats.clutCalls[icPerfClutAvx2].load(std::memory_order_relaxed);
   const unsigned long long avx512Calls =
     g_iccPerfStats.clutCalls[icPerfClutAvx512].load(std::memory_order_relaxed);
+  const unsigned long long neonCalls =
+    g_iccPerfStats.clutCalls[icPerfClutNeon].load(std::memory_order_relaxed);
   std::fprintf(stream, "clut_all_calls_scalar=%llu\n",
-               allCalls - sse2Calls - avx2Calls - avx512Calls);
+               allCalls - sse2Calls - avx2Calls - avx512Calls - neonCalls);
   std::fprintf(stream, "clut_all_calls_sse2=%llu\n", sse2Calls);
   std::fprintf(stream, "clut_all_calls_avx2=%llu\n", avx2Calls);
   std::fprintf(stream, "clut_all_calls_avx512=%llu\n", avx512Calls);
+  std::fprintf(stream, "clut_all_calls_neon=%llu\n", neonCalls);
   for (int outputChannels = 0; outputChannels <= 16; outputChannels++) {
     const unsigned long long calls =
       g_iccPerfStats.clutAllOutputChannels[outputChannels].load(std::memory_order_relaxed);

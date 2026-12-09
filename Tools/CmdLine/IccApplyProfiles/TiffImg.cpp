@@ -554,7 +554,7 @@ bool CTiffImg::Close()
   // never assign m_pProfile, so nulling it (below) frees nothing and cannot leak.
   if (m_hTif) {
     if (!m_bRead) {
-      outputFlushed = (!m_bTiled || m_nCurLine == m_nHeight) &&
+      outputFlushed = ((!m_bTiled && m_nRowsPerStrip <= 1) || m_nCurLine == m_nHeight) &&
                       TIFFFlush(m_hTif) != 0;
     }
     TIFFClose(m_hTif);
@@ -618,12 +618,20 @@ bool CTiffImg::CanCreateRegularOutput(const char *szFname)
   return canCreateRegularOutput(szFname);
 }
 
+bool CTiffImg::FitsPackedStripBuffer(unsigned int width, unsigned int height, unsigned int rows)
+{
+  if (!width || !height || !rows || rows > 64)
+    return false;
+  const unsigned int storedRows = std::min(rows, height);
+  return storedRows == 1 || width <= (4u * 1024u * 1024u) / (8u * storedRows);
+}
+
 bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHeight,
               unsigned int nBPS, unsigned int nPhoto, unsigned int nSamples, unsigned int nExtraSamples,
               float fXRes, float fYRes, bool bCompress, bool bSep,
               unsigned int nResolutionUnit, unsigned int nTileWidth,
               unsigned int nTileHeight, bool bBigTiff,
-              unsigned int nMaxDecodeBufferBytes)
+              unsigned int nMaxDecodeBufferBytes, unsigned int nStripRows)
 {
   Close();
   m_bRead = false;
@@ -676,7 +684,11 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
   m_nBitsPerSample = (icUInt16Number)nBPS;
   m_nSamples = (icUInt16Number)nSamples;
   m_nExtraSamples = (icUInt16Number)nExtraSamples;
-  m_nRowsPerStrip = 1;
+  if (nStripRows != 1 &&
+      (m_bTiled || bSep || bCompress || nBPS != 8 || nSamples != 8 || nExtraSamples ||
+       !FitsPackedStripBuffer(nWidth, nHeight, nStripRows)))
+    return false;
+  m_nRowsPerStrip = std::min(nStripRows, nHeight);
   m_fXRes = fXRes;
   m_fYRes = fYRes;
   m_nPlanar = bSep ? PLANARCONFIG_SEPARATE : PLANARCONFIG_CONTIG;
@@ -962,6 +974,18 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     }
     m_nBytesPerLine = m_nStripSize;
     m_nStripSamples = 1;
+    if (m_nRowsPerStrip > 1) {
+      if (!calcBytesPerLine(m_nWidth, m_nBitsPerSample, m_nSamples, m_nBytesPerLine) ||
+          (icUInt64Number)m_nRowsPerStrip * m_nBytesPerLine != m_nStripSize) {
+        Close();
+        return false;
+      }
+      m_pStripBuf = static_cast<unsigned char*>(malloc(m_nStripSize));
+      if (!m_pStripBuf) {
+        Close();
+        return false;
+      }
+    }
   }
 
   return true;
@@ -1274,6 +1298,20 @@ bool CTiffImg::WriteLine(unsigned char *pBuf)
       m_nStripSamples == 0 || m_nStripSamples > kMaxTiffSamples)
     return false;
 
+  if (m_nRowsPerStrip > 1) {
+    if (m_nCurLine >= m_nHeight)
+      return false;
+    const unsigned int row = m_nCurLine % m_nRowsPerStrip;
+    memcpy(m_pStripBuf + static_cast<size_t>(row) * m_nBytesPerLine, pBuf, m_nBytesPerLine);
+    if (row + 1 == m_nRowsPerStrip || m_nCurLine + 1 == m_nHeight) {
+      const tmsize_t bytes = static_cast<tmsize_t>(row + 1) * m_nBytesPerLine;
+      if (TIFFWriteEncodedStrip(m_hTif, m_nCurStrip, m_pStripBuf, bytes) != bytes)
+        return false;
+      m_nCurStrip++;
+    }
+    m_nCurLine++;
+    return true;
+  }
   if (m_nCurStrip < m_nHeight) { //Contig to Sep
     if (m_nStripSamples>1) {
       unsigned char *src, *dst;

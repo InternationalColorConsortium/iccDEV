@@ -52,6 +52,8 @@
 #include <cstdlib>
 #include <cstring>  // strcmp, used by the -h/--help contract guard in main()
 #include <limits>
+#include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 #include <list>
@@ -68,6 +70,11 @@
 #include "IccMpeBasic.h"
 #include "IccCmdLineUtil.h"
 #include "IccSameFile.h"
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+#include "../IccApplyProfiles/PackedGpu.h"
+#include "../IccApplyProfiles/PackedGpuProfile.h"
+#include "IccCmmThread.h"
+#endif
 #ifdef ICCDEV_TELEMETRY
 #include "IccApplyTelemetry.h"
 #endif
@@ -212,7 +219,7 @@ public:
 
   virtual bool begin(icColorSpaceSignature srcSpace, icColorSpaceSignature dstSpace) = 0;
 
-  virtual void setNextNode(icFloatNumber* pPixel)=0;
+  virtual void setNextNodes(const icFloatNumber *pixels, size_t count)=0;
 
   virtual bool finish() = 0;
 };
@@ -331,18 +338,12 @@ public:
     }
   }
 
-  virtual void setNextNode(icFloatNumber* pPixel)
+  virtual void setNextNodes(const icFloatNumber *pixels, size_t count)
   {
-    const size_t fmtSize = 50;  // must be larger than allowed precision
-    char fmt[fmtSize];
-    snprintf(fmt, fmtSize, "%%.%df", m_precision);
-
-    for (int i = 0; i < 3; i++) {
-      if (i)
-        fprintf(m_f, " ");
-      fprintf(m_f, fmt, pPixel[i]);
+    for (size_t i = 0; i < count; i++, pixels += 3) {
+      fprintf(m_f, "%.*f %.*f %.*f\n", m_precision, pixels[0], m_precision, pixels[1],
+              m_precision, pixels[2]);
     }
-    fprintf(m_f, "\n");
   }
 
   virtual bool finish()
@@ -737,12 +738,13 @@ public:
     }
   }
 
-  virtual void setNextNode(icFloatNumber* pPixel)
+  virtual void setNextNodes(const icFloatNumber *pixels, size_t count)
   {
-    if (m_nCountdown) {
-      memcpy(m_pLutPtr, pPixel, m_nOutSamples * sizeof(icFloatNumber));
-      m_pLutPtr += m_nOutSamples;
-      m_nCountdown--;
+    if (count <= m_nCountdown) {
+      const size_t samples = count * m_nOutSamples;
+      memcpy(m_pLutPtr, pixels, samples * sizeof(*pixels));
+      m_pLutPtr += samples;
+      m_nCountdown -= static_cast<icUInt32Number>(count);
     }
   }
 
@@ -750,7 +752,7 @@ public:
   {
     bool rv = false;
     if (m_pProfile) {
-      rv = SaveIccProfile(m_filename.c_str(), m_pProfile);
+      rv = !m_nCountdown && SaveIccProfile(m_filename.c_str(), m_pProfile);
       delete m_pProfile;
     }
 
@@ -792,6 +794,9 @@ void Usage(FILE* stream)
   fprintf(stream, "iccApplyToLink built with IccProfLib version " ICCPROFLIBVER "\n\n");
   fprintf(stream, "Usage: iccApplyToLink dst_link_file link_type lut_size option title range_min range_max first_transform interp {{-ENV:sig value} profile_file_path rendering_intent {-PCC connection_conditions_path}}\n\n");
   fprintf(stream, "  Global options may appear in any order. Legacy single-dash forms remain accepted.\n");
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  fprintf(stream, "  Local experiment: --gpu-grid (%s) or --cpu-grid-threads N generates a V5 RGB-to-8CLR device link from a single forward trilinear CLUT.\n", ICCDEV_GRID_BACKEND_NAME);
+#endif
 #ifdef ICCDEV_TELEMETRY
   fprintf(stream, "  Optional telemetry: --telemetry=off|human|jsonl --telemetry-file FILE --evidence-file FILE\n");
   fprintf(stream, "  --telemetry=jsonl requires --telemetry-file. --telemetry=human writes to stderr.\n\n");
@@ -935,6 +940,10 @@ static void releasePccList(IccProfilePtrList& pccList)
 int main(int argc, icChar* argv[])
 {
   int minargs = 10; // minimum number of arguments
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  bool gpuGrid = false;
+  int gridThreads = 0;
+#endif
 #ifdef ICCDEV_TELEMETRY
   icApplyTelemetryMode telemetryMode = icApplyTelemetryOff;
   std::string telemetryFile;
@@ -954,6 +963,22 @@ int main(int argc, icChar* argv[])
   commandArgs.push_back(argv[0]);
   for (int arg = 1; arg < argc; arg++) {
     icChar* value = argv[arg];
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+    if (!strcmp(value, "--gpu-grid") || !strcmp(value, "--cpu-grid-threads")) {
+      if (gpuGrid || gridThreads) {
+        fprintf(stderr, "Select only one grid backend\n");
+        return EXIT_FAILURE;
+      }
+      if (!strcmp(value, "--gpu-grid"))
+        gpuGrid = true;
+      else if (++arg >= argc ||
+               !ParseIntArg(argv[arg], 1, CIccThreadedCmm::GetMaxThreads(), gridThreads)) {
+        fprintf(stderr, "--cpu-grid-threads requires a positive supported worker count\n");
+        return EXIT_FAILURE;
+      }
+      continue;
+    }
+#endif
 #ifdef ICCDEV_TELEMETRY
     if (!strnicmp(value, "--telemetry=", 12) ||
         !strnicmp(value, "-telemetry=", 11)) {
@@ -1412,6 +1437,58 @@ int main(int argc, icChar* argv[])
     return -1;
   }
   const size_t lutCount = (size_t)nLutNodes;
+  // Native Apple arm64 benefits from the ordinary CMM's bulk entry point.
+  // Other hosts retain single-node evaluation unless a grid backend is requested.
+#if defined(__APPLE__) && defined(__aarch64__)
+  constexpr bool useNativeBlocks = true;
+#else
+  constexpr bool useNativeBlocks = false;
+#endif
+  const size_t channels = static_cast<size_t>(nSrcSamples) + nDestSamples;
+  size_t blockSize = useNativeBlocks ?
+      std::min(lutCount, std::max<size_t>(1, 65536 / (sizeof(icFloatNumber) * channels))) : 1;
+  CIccCmm *gridCmm = &theCmm;
+
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+  PackedGpu gpu;
+  std::unique_ptr<CIccThreadedCmm> threadedGrid;
+  std::string gpuError;
+  if (gpuGrid || gridThreads) {
+    int plainIntent;
+    PackedGpuTable table{};
+    if (nLinkType != 0 || nOption != 1 || !bFirstTransform ||
+        nInterp != icInterpLinear || nNumProfiles != 1 ||
+        !ParseIntArg(argv[minargs + 1], 0, 1, plainIntent) ||
+        !GetPackedGpuTable(theCmm, table)) {
+      fprintf(stderr, "Grid experiment requires V5 output and a single forward RGB-to-8CLR trilinear CLUT device link, intent 0 or 1\n");
+      return EXIT_FAILURE;
+    }
+    blockSize = std::min<size_t>(65536, lutCount);
+    if (gpuGrid) {
+      if (!gpu.PrepareGrid(table.values, table.grid, blockSize, gpuError)) {
+        fprintf(stderr, "GPU grid setup failed: %s\n", gpuError.c_str());
+        return EXIT_FAILURE;
+      }
+      gridCmm = nullptr;
+    }
+    else {
+      threadedGrid.reset(CIccThreadedCmm::Attach(&theCmm, gridThreads, false));
+      if (!threadedGrid) {
+        fprintf(stderr, "Unable to initialize threaded grid CMM\n");
+        return EXIT_FAILURE;
+      }
+      gridCmm = threadedGrid.get();
+    }
+  }
+#endif
+  std::unique_ptr<icFloatNumber[]> blockSrc;
+  if (gridCmm)
+    blockSrc.reset(new (std::nothrow) icFloatNumber[blockSize * nSrcSamples]);
+  std::unique_ptr<icFloatNumber[]> blockDst(new (std::nothrow) icFloatNumber[blockSize * nDestSamples]);
+  if (!blockDst || (gridCmm && !blockSrc)) {
+    fprintf(stderr, "Unable to allocate grid buffers\n");
+    return EXIT_FAILURE;
+  }
 
 #ifdef ICCDEV_TELEMETRY
   CIccApplyToolTelemetry telemetry;
@@ -1469,58 +1546,43 @@ int main(int argc, icChar* argv[])
     return -1;
   }
 
+  // Precompute the same coordinates used by every axis of the grid.
+  std::vector<icFloatNumber> coordinates;
+  coordinates.reserve(nLutSize);
+  for (int step = 0; step < nLutSize; step++)
+    coordinates.push_back(sizeRange * static_cast<icFloatNumber>(step) / (nLutSize - 1) + loRange);
+
   // Avoid vector(size, value) here: libstdc++ 15's fill_n countdown trips
   // -fsanitize=integer on its internal unsigned zero-crossing.
   std::vector<int> idx;
-  std::vector<icFloatNumber> srcPixel;
-  std::vector<icFloatNumber> dstPixel;
   idx.reserve(nSrcSamples);
-  srcPixel.reserve(nSrcSamples);
-  dstPixel.reserve(nDestSamples);
-  for (int si = 0; si < nSrcSamples; si++) {
+  for (int si = 0; si < nSrcSamples; si++)
     idx.push_back(0);
-    srcPixel.push_back(0.0f);
-  }
-  for (int si = 0; si < nDestSamples; si++) {
-    dstPixel.push_back(0.0f);
-  }
-
-  // 2 <= nLutSize <= 255, so maxLUT cannot be zero
-  icUInt32Number maxLut = nLutSize - 1;
-  int lastPer = -1;
-#ifdef ICCDEV_TELEMETRY
-  long long lastHumanProgressMs = -1000;
-#endif
-  
   // A .cube varies red first. An ICC CLUT varies its last input channel first.
   const int firstChannel = nLinkType == 1 ? 0 : nSrcSamples - 1;
   const int channelStep = nLinkType == 1 ? 1 : -1;
   const int endChannel = nLinkType == 1 ? nSrcSamples : -1;
-  for (size_t c = 0; c < lutCount; c++) {
+  int lastPer = -1;
+#ifdef ICCDEV_TELEMETRY
+  long long lastHumanProgressMs = -1000;
+#endif
 
-    for (auto si = 0; si < nSrcSamples; si++) {
-      srcPixel[si] = sizeRange * (icFloatNumber)idx[si] / maxLut + loRange;
-    }
-
-    //Use CMM to convert SrcPixel to DestPixel
-    theCmm.Apply(&dstPixel[0], &srcPixel[0]);
-
-    pWriter->setNextNode(&dstPixel[0]);
-
+  auto nextInput = [&](icFloatNumber *src) {
+    for (int j = 0; j < nSrcSamples; j++)
+      src[j] = coordinates[idx[j]];
     for (int j = firstChannel; j != endChannel; j += channelStep) {
       if (++idx[j] < nLutSize)
         break;
       idx[j] = 0;
     }
- 
-    // Display progress during long LUT generation runs.
+  };
+
+  auto reportNode = [&](size_t c) {
 #ifdef ICCDEV_TELEMETRY
-    if (telemetryMode == icApplyTelemetryHuman && lutCount > 0) {
+    if (telemetryMode == icApplyTelemetryHuman) {
       const long long elapsedMs = telemetry.ElapsedMs();
-      if (c == 0 || c + 1 == lutCount ||
-          elapsedMs - lastHumanProgressMs >= 1000) {
-        fprintf(stderr,
-                "[%s] iccApplyToLink: progress nodes=%zu/%zu percent=%d elapsed_ms=%lld\n",
+      if (c == 0 || c + 1 == lutCount || elapsedMs - lastHumanProgressMs >= 1000) {
+        fprintf(stderr, "[%s] iccApplyToLink: progress nodes=%zu/%zu percent=%d elapsed_ms=%lld\n",
                 CIccApplyToolTelemetry::TimestampUtc().c_str(), c + 1, lutCount,
                 GetProgressPercent(c + 1, lutCount), elapsedMs);
         lastHumanProgressMs = elapsedMs;
@@ -1528,7 +1590,7 @@ int main(int argc, icChar* argv[])
     }
     else
 #endif
-    if (lutCount > 0) {
+    {
       const int curPer = GetProgressPercent(c + 1, lutCount);
       if (curPer != lastPer) {
         printf("\r%d%%", curPer);
@@ -1536,6 +1598,47 @@ int main(int argc, icChar* argv[])
         lastPer = curPer;
       }
     }
+  };
+
+  if (!useNativeBlocks && blockSize == 1) {
+    for (size_t c = 0; c < lutCount; c++) {
+      nextInput(blockSrc.get());
+      stat = theCmm.Apply(blockDst.get(), blockSrc.get());
+      if (stat != icCmmStatOk)
+        break;
+      pWriter->setNextNodes(blockDst.get(), 1);
+      reportNode(c);
+    }
+  }
+  else {
+    for (size_t first = 0; first < lutCount; ) {
+      const size_t count = std::min(blockSize, lutCount - first);
+#ifdef ICCDEV_LOCAL_PACKED_GPU
+      if (gpuGrid) {
+        if (!gpu.ApplyGrid(blockDst.get(), static_cast<unsigned>(nLutSize), first, count,
+                           loRange, sizeRange, gpuError)) {
+          fprintf(stderr, "GPU grid generation failed: %s\n", gpuError.c_str());
+          return EXIT_FAILURE;
+        }
+      }
+      else
+#endif
+      {
+        for (size_t node = 0; node < count; node++)
+          nextInput(blockSrc.get() + node * nSrcSamples);
+        stat = gridCmm->Apply(blockDst.get(), blockSrc.get(), static_cast<icUInt32Number>(count));
+        if (stat != icCmmStatOk)
+          break;
+      }
+      pWriter->setNextNodes(blockDst.get(), count);
+      for (size_t c = first; c < first + count; c++)
+        reportNode(c);
+      first += count;
+    }
+  }
+  if (stat != icCmmStatOk) {
+    fprintf(stderr, "Unable to apply grid transform: %s\n", CIccCmm::GetStatusText(stat));
+    return EXIT_FAILURE;
   }
 
   if (pWriter->finish()) {
