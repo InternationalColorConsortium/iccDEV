@@ -1627,6 +1627,40 @@ bool CTiffImg::SetupTiles(unsigned int nMaxTileBandBytes)
     return false; // Subsampled YCbCr is not an interleaved sample row.
   if (!m_nTileBandSize)
     return false;
+  if (m_bRead) {
+    TIFFSizeProc sizeProc = TIFFGetSizeProc(m_hTif);
+    const uint64_t sourceSize = sizeProc
+      ? static_cast<uint64_t>(sizeProc(TIFFClientdata(m_hTif))) : 0;
+    const uint64_t tileCount = TIFFNumberOfTiles(m_hTif);
+    const unsigned int planes = m_nPlanar == PLANARCONFIG_SEPARATE ? m_nSamples : 1;
+    if (!sourceSize || !tileCount || !planes)
+      return false;
+
+    // The first decoded band is required before ReadLine() can return even one
+    // row. Prove that each of its encoded tiles is present in the source before
+    // allocating the potentially much larger decoded band. This rejects sparse
+    // hostile directories without imposing a decoded-size policy on valid TIFFs.
+    for (unsigned int s = 0; s < planes; s++) {
+      for (unsigned int t = 0; t < m_nTilesAcross; t++) {
+        const unsigned int x = t * m_nTileWidth;
+        if (!TIFFCheckTile(m_hTif, x, 0, 0, static_cast<uint16_t>(s)))
+          return false;
+        const ttile_t index = TIFFComputeTile(m_hTif, x, 0, 0,
+                                              static_cast<uint16_t>(s));
+        if (index >= tileCount)
+          return false;
+        int offsetError = 0;
+        int countError = 0;
+        const uint64_t offset = TIFFGetStrileOffsetWithErr(m_hTif, index,
+                                                            &offsetError);
+        const uint64_t count = TIFFGetStrileByteCountWithErr(m_hTif, index,
+                                                              &countError);
+        if (offsetError || countError || !offset || !count ||
+            offset > sourceSize || count > sourceSize - offset)
+          return false;
+      }
+    }
+  }
   size_t bufferSize = m_nTileBandSize;
   m_bDepthTileCache = false;
   if (m_bRead && m_nImageDepth > 1 && m_nTileDepth > 1) {
