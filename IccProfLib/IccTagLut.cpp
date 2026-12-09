@@ -2178,6 +2178,11 @@ bool CIccCLUT::Init(const icUInt8Number *pGridPoints, icUInt32Number nMaxSize, i
       static_cast<icUInt64Number>(m_nOutput);
   if (nSize64 == 0 || nSize64 > 0xFFFFFFFFu)
     return false;
+  // The dimension loop above does not execute for a one-input CLUT. Enforce
+  // the serialized byte bound again on the completed sample count so every
+  // dimensionality is checked before allocation.
+  if (nMaxSize && nSize64 * nBytesPerPoint > nMaxSize)
+    return false;
   icUInt32Number nSize = static_cast<icUInt32Number>(nSize64);
 
   m_pData = new (std::nothrow) icFloatNumber[nSize];
@@ -5475,7 +5480,8 @@ bool CIccTagLut8::Read(icUInt32Number size, CIccIO *pIO)
 
   if ((size_t)pIO->Tell() > nEnd)
     return false;
-  if (!m_CLUT->Init(nGrid, (icUInt32Number)(nEnd - pIO->Tell()), 1))
+  const size_t clutBytes = nEnd - (size_t)pIO->Tell();
+  if (!clutBytes || !m_CLUT->Init(nGrid, (icUInt32Number)clutBytes, 1))
     return false;
 
   if ((size_t)pIO->Tell() > nEnd)
@@ -5963,7 +5969,8 @@ bool CIccTagLut16::Read(icUInt32Number size, CIccIO *pIO)
 
   if ((size_t)pIO->Tell() > nEnd)
     return false;
-  if (!m_CLUT->Init(nGrid, (icUInt32Number)(nEnd - pIO->Tell()), 2))
+  const size_t clutBytes = nEnd - (size_t)pIO->Tell();
+  if (!clutBytes || !m_CLUT->Init(nGrid, (icUInt32Number)clutBytes, 2))
     return false;
 
   if ((size_t)pIO->Tell() > nEnd)
