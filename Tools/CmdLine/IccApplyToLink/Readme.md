@@ -46,6 +46,23 @@ For example, this command rounds the table rows to integers and writes
 iccApplyToLink rgb.cube 1 2 0 RGB 0.125 0.875 1 0 Testing/sRGB_v4_ICC_preference.icc 1 Testing/sRGB_v4_ICC_preference.icc 1
 ```
 
+## Sampling a DeviceLink on the GPU or CPU
+
+On Windows and Linux/WSL, builds with `ICCDEV_LOCAL_PACKED_GPU=ON` provide
+`--gpu-grid` and `--cpu-grid-threads N`. Both accept a single forward
+RGB-to-`8CLR` trilinear CLUT DeviceLink, intent 0 or 1, and version 5
+DeviceLink output. From the repository root, sample the same 17 × 17 × 17
+grid with the GPU or four CPU workers.
+
+```sh
+iccFromXml Testing/CLUT/avx2-3d-8-output.xml eight.icc
+iccApplyToLink --gpu-grid gpu-link.icc 0 17 1 "Eight inks" 0 1 1 0 eight.icc 1
+iccApplyToLink --cpu-grid-threads 4 cpu-link.icc 0 17 1 "Eight inks" 0 1 1 0 eight.icc 1
+```
+
+Compare the 4,913 nodes in the output profiles' `A2B0` tables. ICC headers
+can differ in creation time and profile ID.
+
 ## Telemetry and Evidence
 
 Global options can appear before or after the positional command form:
