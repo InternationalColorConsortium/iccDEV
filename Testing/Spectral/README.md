@@ -1,6 +1,6 @@
 # Spectral TIFF CLI corpus
 
-These 57 small TIFF images exercise `iccTiffDump` and `iccSpecSepToTiff`
+These 58 small TIFF images exercise `iccTiffDump` and `iccSpecSepToTiff`
 directly. The files in `rgb/`, `numeric/`, `orientation/`, and `volume/`
 are synthetic numeric images created during iccDEV SpectralSep QA.
 `gray/gradient-u8.tif` and `invalid/palette-u8.tif` were generated with
@@ -138,6 +138,25 @@ PageNumber and FillOrder tags; `tiffcp -t -w 16 -l 16 -c zip` writes the
 valid tiled control. Changing byte 32 from `f9` to `00` yields the checked-in
 file (SHA-256
 `91f18cf901b25166c7ca9f1c95b8eaedff5606f3bf51eb7485f00f9b2d585f9e`).
+
+`invalid/depth-tile-later-count-oob.tif` is a depth-tiled CWE-789 negative
+input derived from the valid `volume/rgba-raw-z2.tif` control. Its first tile
+band is unchanged and decodes normally. Tile index 2, the first tile in the
+next Y band, declares a byte count of `0xfffffff0` even though its offset is
+only 8512 in the 33120-byte file. A reader must validate that later extent
+against the real file size before allocating its raw-tile buffer. The focused
+`iccdev.tiff-separated-strips` CTest applies a 1 MiB containment budget so the
+pre-fix path fails safely with the wrong budget diagnostic instead of attempting
+the multi-gigabyte allocation; the fixed path reports the invalid extent.
+
+Regenerate the fixture with only Python's standard library:
+
+```sh
+python3 .github/scripts/generate-specsep-later-tile-fixture.py
+```
+
+The expected SHA-256 is
+`32ed2f3b29f03f27e4fac5b251308eb3523c11a6cd4f58e0ad1737c4e0424bf9`.
 
 `ifd/gray-two-main-subifd_1` is a 564-byte numbered grayscale band with two
 main IFDs and one intentional reduced-resolution SubIFD under IFD 0. The
