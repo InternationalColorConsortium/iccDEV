@@ -1056,6 +1056,12 @@ bool CIccMpeSpectralCLUT::Read(icUInt32Number size, CIccIO *pIO)
   if (headerSize > size)
     return false;
 
+  const icUInt32Number dataSize = size - headerSize;
+  // A zero size selects CIccCLUT::Init()'s unbounded programmatic form. A
+  // serialized element must contain samples after its fixed header.
+  if (!dataSize)
+    return false;
+
   if (!pIO) {
     return false;
   }
@@ -1135,7 +1141,7 @@ bool CIccMpeSpectralCLUT::Read(icUInt32Number size, CIccIO *pIO)
   // Say it directly, so the rejection does not depend on GetData()'s current
   // shape, and so the reason a malformed CLUT is refused appears at the point of
   // refusal. CIccMpeExtCLUT::Read in IccMpeBasic.cpp already reads this way.
-  if (!m_pCLUT->Init(gridPoints, size - headerSize, nBytesPerSample))
+  if (!m_pCLUT->Init(gridPoints, dataSize, nBytesPerSample))
     return false;
 
   icFloatNumber *pData = m_pCLUT->GetData(0);
