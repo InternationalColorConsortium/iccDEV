@@ -390,7 +390,8 @@ jobs:
             printf 'spectral_cli_profile_count=%s\n' "$spectral_profile_count"
             printf 'spectral_cli_report_elapsed_ms=%s\n' "$spectral_report_elapsed_ms"
           } >> "$GITHUB_ENV"
-          echo "::notice title=Direct TIFF CLI coverage::${spectral_profile_count} nonempty raw profiles; tool-owned and shared TIFF helper reports saved separately"
+          echo "::notice title=Direct TIFF CLI coverage::${spectral_profile_count}" \
+            "nonempty raw profiles; tool-owned and shared TIFF helper reports saved separately"
 
       - name: "Run CI inside stub coverage suite"
         run: |
