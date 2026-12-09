@@ -51,10 +51,11 @@ can still read the directory.
 
 \section tiff_pipeline_bounds Decode and inventory bounds
 
-The main-chain inventory is bounded at 4096 directories. The default decoded
-strip or tile-band buffer limit is 256 MiB. `ICCDEV_TIFF_MAX_DECODE_MIB`
-allows an explicit higher per-buffer limit for trusted inputs; it does not
-bound total process memory, file size, pixel count, IFD metadata, or embedded
+The main-chain inventory is bounded at 4096 directories. Decoded strip and
+tile-band buffers have no policy cap below the 32-bit buffer interface by
+default. Set `ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB per-buffer
+containment budget. This setting does not bound total process memory, file
+size, pixel count, IFD metadata, or embedded
 profile size. SpecSep assembly also accounts for concurrently open input tile bands
 against an aggregate budget. For ApplyProfiles and assembly, tiled and BigTIFF output are explicit choices;
 otherwise output is classic stripped TIFF.

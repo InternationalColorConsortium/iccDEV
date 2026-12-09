@@ -167,12 +167,13 @@ directory, and ApplyProfiles also accepts `imageFiles.srcIfd` in its JSON
 configuration. Other main IFDs and SubIFDs are not copied. A warning and
 structured provenance make that omission visible when present.
 ApplyProfiles and legacy SpecSep assembly tiles support 8/16-bit unsigned and
-32-bit float samples; decoded strip and tile-band buffers default to a 256 MiB
-limit. Trusted runs can raise the
-per-buffer budget with `ICCDEV_TIFF_MAX_DECODE_MIB`; this does not limit TIFF
-file size, total pixels, IFD metadata, or embedded ICC profile size, and it is
+32-bit float samples. Decoded strip and tile-band buffers have no policy cap
+below the 32-bit buffer interface by default. Set
+`ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB per-buffer containment
+budget. This setting does not limit TIFF file size, total pixels, IFD metadata,
+or embedded ICC profile size, and it is
 not a total-process RSS guarantee. Leave headroom for row buffers, profile/CMM
-state, worker threads, libtiff, and other allocations when raising it.
+state, worker threads, libtiff, and other allocations when setting it.
 SpecSep assembly also applies that value as the combined decoded tile-band
 budget for its concurrently open inputs. With stable input paths, it rejects
 a band that would exceed the remaining budget before allocation; a path swap

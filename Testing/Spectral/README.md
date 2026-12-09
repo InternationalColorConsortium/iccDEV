@@ -36,6 +36,9 @@ failure behavior belongs in dedicated regression workflows, not coverage runs.
 `iccTiffDump` is a metadata inspector, not a TIFF validator: some malformed
 inputs still have an exit-zero inspection.
 
+The scratch setup below requires a POSIX shell with `mktemp` and symbolic-link
+support. On Windows, run it from WSL or another POSIX-compatible environment.
+
 ```sh
 iccdev_root="$PWD"
 export PATH="$iccdev_root/build-native/Tools/IccTiffDump:$iccdev_root/build-native/Tools/IccSpecSepToTiff:$PATH"
