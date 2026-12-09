@@ -283,14 +283,20 @@ jobs:
           mkdir -p "$profile_root/tiffdump" "$profile_root/specsep"
           export ICCDEV_SPECTRAL_OUT
           ICCDEV_SPECTRAL_OUT="$(mktemp -d "${RUNNER_TEMP:-/tmp}/iccdev-spectral-coverage.XXXXXX")"
+          mkdir "$ICCDEV_SPECTRAL_OUT/Testing"
+          ln -s "${WORKSPACE_DIR}/Testing/Spectral" "$ICCDEV_SPECTRAL_OUT/Testing/Spectral"
+          ln -s "${WORKSPACE_DIR}/Testing/hybrid" "$ICCDEV_SPECTRAL_OUT/Testing/hybrid"
+          ln -s "${WORKSPACE_DIR}/.github" "$ICCDEV_SPECTRAL_OUT/.github"
 
           spectral_start_ns="$(date +%s%N)"
           (
-            cd Testing
+            cd "$ICCDEV_SPECTRAL_OUT/Testing"
             export LLVM_PROFILE_FILE="${profile_root}/tiffdump/run-%4m.profraw"
-            bash --noprofile --norc -e -u -o pipefail Spectral/iccTiffDump.txt
+            bash --noprofile --norc -e -u -o pipefail \
+              "${WORKSPACE_DIR}/Testing/Spectral/iccTiffDump.txt"
             export LLVM_PROFILE_FILE="${profile_root}/specsep/run-%4m.profraw"
-            bash --noprofile --norc -e -u -o pipefail Spectral/iccSpecSepToTiff.txt
+            bash --noprofile --norc -e -u -o pipefail \
+              "${WORKSPACE_DIR}/Testing/Spectral/iccSpecSepToTiff.txt"
           )
           spectral_end_ns="$(date +%s%N)"
           spectral_cli_elapsed_ms="$(( (spectral_end_ns - spectral_start_ns) / 1000000 ))"

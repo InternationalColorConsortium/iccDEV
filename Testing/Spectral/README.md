@@ -37,11 +37,16 @@ failure behavior belongs in dedicated regression workflows, not coverage runs.
 inputs still have an exit-zero inspection.
 
 ```sh
-export PATH="$PWD/build-native/Tools/IccTiffDump:$PWD/build-native/Tools/IccSpecSepToTiff:$PATH"
+iccdev_root="$PWD"
+export PATH="$iccdev_root/build-native/Tools/IccTiffDump:$iccdev_root/build-native/Tools/IccSpecSepToTiff:$PATH"
 export ICCDEV_SPECTRAL_OUT="$(mktemp -d /tmp/iccdev-spectral-cli.XXXXXX)"
-cd Testing
-bash -euo pipefail Spectral/iccTiffDump.txt
-bash -euo pipefail Spectral/iccSpecSepToTiff.txt
+mkdir "$ICCDEV_SPECTRAL_OUT/Testing"
+ln -s "$iccdev_root/Testing/Spectral" "$ICCDEV_SPECTRAL_OUT/Testing/Spectral"
+ln -s "$iccdev_root/Testing/hybrid" "$ICCDEV_SPECTRAL_OUT/Testing/hybrid"
+ln -s "$iccdev_root/.github" "$ICCDEV_SPECTRAL_OUT/.github"
+cd "$ICCDEV_SPECTRAL_OUT/Testing"
+bash -euo pipefail "$iccdev_root/Testing/Spectral/iccTiffDump.txt"
+bash -euo pipefail "$iccdev_root/Testing/Spectral/iccSpecSepToTiff.txt"
 ```
 
 These command lists use existing checked-in ICC fixtures for the 81-band
