@@ -543,6 +543,122 @@ bool readStoredExtraSamples(TIFF *tif, icUInt16Number &nStored,
   return finish(false);
 }
 
+// TIFF Technical Note 2 requires each JPEG strip's SOF dimensions to match
+// ImageWidth and that strip's logical row count. libtiff deliberately warns
+// and pads when the JPEG frame is smaller, which lets a tiny malformed stream
+// expand into an attacker-selected amount of row processing. Inspect only the
+// marker headers through the TIFF handle's existing callbacks; segment payloads
+// are skipped by seek, so this adds constant memory and no decoded-size policy.
+bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
+                              uint32_t expectedWidth,
+                              uint32_t expectedHeight)
+{
+  if (!tif || !expectedWidth || !expectedHeight)
+    return false;
+
+  int offsetError = 0;
+  int countError = 0;
+  const uint64_t offset = TIFFGetStrileOffsetWithErr(tif, strip, &offsetError);
+  const uint64_t count = TIFFGetStrileByteCountWithErr(tif, strip, &countError);
+  if (offsetError || countError || !offset || count < 4 ||
+      offset > INT64_MAX || count > INT64_MAX - offset)
+    return false;
+
+  const TIFFReadWriteProc readProc = TIFFGetReadProc(tif);
+  const TIFFSeekProc seekProc = TIFFGetSeekProc(tif);
+  if (!readProc || !seekProc)
+    return false;
+  const thandle_t client = TIFFClientdata(tif);
+  const toff_t savedOffset = seekProc(client, 0, SEEK_CUR);
+  if (savedOffset == static_cast<toff_t>(-1))
+    return false;
+
+  const auto finish = [&](bool matches) {
+    return seekProc(client, savedOffset, SEEK_SET) == savedOffset && matches;
+  };
+  const auto seekAbsolute = [seekProc, client](uint64_t position) {
+    return position <= INT64_MAX &&
+           seekProc(client, static_cast<toff_t>(position), SEEK_SET) ==
+             static_cast<toff_t>(position);
+  };
+
+  uint64_t cursor = 0;
+  const auto readExact = [&](unsigned char *buffer, size_t length) {
+    if (cursor > count || length > count - cursor ||
+        length > static_cast<size_t>(std::numeric_limits<tmsize_t>::max()))
+      return false;
+    size_t remaining = length;
+    while (remaining) {
+      const tmsize_t got = readProc(client, buffer,
+                                    static_cast<tmsize_t>(remaining));
+      if (got <= 0 || static_cast<size_t>(got) > remaining)
+        return false;
+      buffer += got;
+      remaining -= static_cast<size_t>(got);
+      cursor += static_cast<uint64_t>(got);
+    }
+    return true;
+  };
+  const auto skip = [&](uint64_t length) {
+    if (cursor > count || length > count - cursor)
+      return false;
+    cursor += length;
+    return seekAbsolute(offset + cursor);
+  };
+
+  if (!seekAbsolute(offset))
+    return finish(false);
+  unsigned char soi[2];
+  if (!readExact(soi, sizeof(soi)) || soi[0] != 0xff || soi[1] != 0xd8)
+    return finish(false);
+
+  while (cursor < count) {
+    unsigned char marker[2];
+    if (!readExact(marker, 1) || marker[0] != 0xff)
+      return finish(false);
+    do {
+      if (!readExact(marker + 1, 1))
+        return finish(false);
+    } while (marker[1] == 0xff);
+
+    const unsigned char code = marker[1];
+    if (code == 0x00 || code == 0xda || code == 0xd9)
+      return finish(false);
+    if (code == 0x01 || code == 0xd8 || (code >= 0xd0 && code <= 0xd7))
+      continue;
+
+    unsigned char rawLength[2];
+    if (!readExact(rawLength, sizeof(rawLength)))
+      return finish(false);
+    const uint32_t segmentLength =
+      (static_cast<uint32_t>(rawLength[0]) << 8) | rawLength[1];
+    if (segmentLength < 2)
+      return finish(false);
+
+    const bool isSof =
+      (code >= 0xc0 && code <= 0xc3) ||
+      (code >= 0xc5 && code <= 0xc7) ||
+      (code >= 0xc9 && code <= 0xcb) ||
+      (code >= 0xcd && code <= 0xcf);
+    if (isSof) {
+      if (segmentLength < 8)
+        return finish(false);
+      unsigned char frame[6];
+      if (!readExact(frame, sizeof(frame)))
+        return finish(false);
+      const uint32_t height =
+        (static_cast<uint32_t>(frame[1]) << 8) | frame[2];
+      const uint32_t width =
+        (static_cast<uint32_t>(frame[3]) << 8) | frame[4];
+      return finish(width == expectedWidth && height == expectedHeight);
+    }
+    if (!skip(segmentLength - 2u))
+      return finish(false);
+  }
+
+  return finish(false);
+}
+
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1447,7 +1563,14 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
       unsigned char *pos = m_pStripBuf;
       unsigned int nStripOffset = 0;
       for (s=0; s<m_nStripSamples; s++) {
-        const tmsize_t count = TIFFReadEncodedStrip(m_hTif, nStrip+nStripOffset, pos, m_nStripSize);
+        const unsigned int strip = nStrip + nStripOffset;
+        if (m_nCompress == COMPRESSION_JPEG &&
+            !jpegStripDimensionsMatch(m_hTif, strip, m_nWidth, rows)) {
+          TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
+          return false;
+        }
+        const tmsize_t count = TIFFReadEncodedStrip(m_hTif, strip, pos,
+                                                    m_nStripSize);
         if (count < 0 || static_cast<uint64_t>(count) < required) {
           return false;
         }
@@ -1460,6 +1583,11 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
       }
     }
     else {
+      if (m_nCompress == COMPRESSION_JPEG &&
+          !jpegStripDimensionsMatch(m_hTif, nStrip, m_nWidth, rows)) {
+        TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
+        return false;
+      }
       const tmsize_t count = TIFFReadEncodedStrip(m_hTif, nStrip, m_pStripBuf, m_nStripSize);
       if (count < 0 || static_cast<uint64_t>(count) < required)
         return false;
