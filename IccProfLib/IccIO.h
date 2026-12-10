@@ -168,6 +168,7 @@ public:
   virtual ~CIccEmbedIO();
 
   bool Attach(CIccIO *pIO, size_t nSize=0, bool bOwnIO=false);
+  void Detach();
   virtual void Close();
 
   virtual size_t Read8(void *pBuf, size_t nNum = 1);
