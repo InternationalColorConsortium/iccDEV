@@ -765,6 +765,13 @@ bool CIccEmbedIO::Attach(CIccIO *pIO, size_t nSize/* =0 */, bool bOwnIO/* =false
 }
 
 
+void CIccEmbedIO::Detach()
+{
+  m_pIO = NULL;
+  m_bOwnIO = false;
+}
+
+
 void CIccEmbedIO::Close()
 {
   if (m_pIO && m_bOwnIO) {
