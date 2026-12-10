@@ -48,6 +48,7 @@
 #pragma warning( disable: 4786) //disable warning in <list.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
@@ -437,7 +438,6 @@ public:
   virtual bool Exec(SIccCalcOp *op, SIccOpState &os)
   {
     size_t stackSize = os.pStack->size();
-    int j;
     int n=op->data.select.v1+1;
     int t=op->data.select.v2+1;
     if (n>(int)stackSize)
@@ -452,9 +452,18 @@ public:
       icFloatNumber *to = &(*os.pStack)[stackSize];
       icFloatNumber *from = to-n;
 
-      for (j=0; j<t; j++) {
-        memcpy(to, from, n*sizeof(icFloatNumber));
-        to+=n;
+      // Seed one copy, then duplicate the initialized block geometrically.
+      // Large repeat counts such as copy(1,64257) are valid, but issuing one
+      // memcpy per repeat lets sampled calculator curves multiply that call
+      // overhead billions of times.  Every source range below is initialized
+      // and disjoint from its destination, and ntSize retains the calculator
+      // stack's existing bound.
+      size_t copied = (size_t)n;
+      memcpy(to, from, copied*sizeof(icFloatNumber));
+      while (copied < ntSize) {
+        size_t chunk = std::min(copied, ntSize-copied);
+        memcpy(to+copied, to, chunk*sizeof(icFloatNumber));
+        copied += chunk;
       }
     }
     return true;
