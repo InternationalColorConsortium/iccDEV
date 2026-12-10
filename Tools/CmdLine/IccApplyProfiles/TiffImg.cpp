@@ -543,6 +543,18 @@ bool readStoredExtraSamples(TIFF *tif, icUInt16Number &nStored,
   return finish(false);
 }
 
+bool isValidEncodedTiffExtent(TIFF *tif, uint64_t offset, uint64_t count,
+                              uint64_t sourceSize)
+{
+  // Encoded image data cannot overlap the fixed TIFF header.  Checking only
+  // offset + count against the file size admits offsets inside that header;
+  // a tiny malformed directory can then request a multi-GiB decoded buffer
+  // before libtiff discovers that the encoded bytes are not image data.
+  const uint64_t headerSize = tif && TIFFIsBigTIFF(tif) ? 16u : 8u;
+  return tif && offset >= headerSize && count &&
+         offset <= sourceSize && count <= sourceSize - offset;
+}
+
 // TIFF Technical Note 2 requires each JPEG strip's SOF dimensions to match
 // ImageWidth and that strip's logical row count. libtiff deliberately warns
 // and pads when the JPEG frame is smaller, which lets a tiny malformed stream
@@ -1502,8 +1514,8 @@ bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirec
       m_hTif, static_cast<uint32_t>(strip), &offsetError);
     const uint64_t count = TIFFGetStrileByteCountWithErr(
       m_hTif, static_cast<uint32_t>(strip), &countError);
-    if (offsetError || countError || !offset || !count ||
-        offset > sourceSize || count > sourceSize - offset) {
+    if (offsetError || countError ||
+        !isValidEncodedTiffExtent(m_hTif, offset, count, sourceSize)) {
       Close();
       return false;
     }
@@ -1783,8 +1795,8 @@ bool CTiffImg::SetupTiles(unsigned int nMaxTileBandBytes)
                                                             &offsetError);
         const uint64_t count = TIFFGetStrileByteCountWithErr(m_hTif, index,
                                                               &countError);
-        if (offsetError || countError || !offset || !count ||
-            offset > sourceSize || count > sourceSize - offset)
+        if (offsetError || countError ||
+            !isValidEncodedTiffExtent(m_hTif, offset, count, sourceSize))
           return false;
       }
     }
@@ -1846,8 +1858,8 @@ bool CTiffImg::ReadTileLine(unsigned char *pBuf)
                                                               &offsetError);
           const uint64_t rawCount = TIFFGetStrileByteCountWithErr(m_hTif, index,
                                                                   &countError);
-          if (offsetError || countError || !sourceSize || !offset || !rawCount ||
-              offset > sourceSize || rawCount > sourceSize - offset) {
+          if (offsetError || countError ||
+              !isValidEncodedTiffExtent(m_hTif, offset, rawCount, sourceSize)) {
             TIFFError("CTiffImg", "Invalid encoded TIFF depth tile extent");
             return false;
           }
