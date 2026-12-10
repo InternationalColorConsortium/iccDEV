@@ -688,9 +688,8 @@ CIccIO* CIccProfile::ConnectSubProfile(CIccIO *pIO, bool bOwnIO) const
         if (pEmbedIO->Attach(pIO, i->TagInfo.size - 2 * sizeof(icUInt32Number), bOwnIO))
           return pEmbedIO;
 
-        // Attach failed; release the IO wrapper so it is not leaked. Attach()
-        // has already taken bOwnIO, so detach first: the caller goes on to use
-        // pIO, and deleting the wrapper would otherwise close it.
+        // Attach() failed, so ownership of pIO remains with this function's
+        // caller. Release only the transient wrapper.
         pEmbedIO->Detach();
         delete pEmbedIO;
       }
@@ -739,10 +738,10 @@ bool CIccProfile::Attach(CIccIO *pIO, bool bUseSubProfile/*=false*/)
       m_parentColorSpace = parentColorSpace;
       if (!ReadBasic(pSubIO)) {
         Cleanup();
-        // The wrapper owns pIO, but a failed Attach() leaves pIO to the caller,
-        // which deletes it (OpenIccProfile). Detach, then free the wrapper,
-        // which leaked before (#3176).
-        static_cast<CIccEmbedIO*>(pSubIO)->Detach();
+        // CIccProfile::Attach() has failed, so its caller still owns pIO.
+        // ConnectSubProfile() created an owning wrapper; detach that original
+        // IO before deleting the wrapper itself.
+        static_cast<CIccEmbedIO *>(pSubIO)->Detach();
         delete pSubIO;
         return false;
       }
