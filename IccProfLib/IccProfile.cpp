@@ -673,9 +673,18 @@ CIccIO* CIccProfile::ConnectSubProfile(CIccIO *pIO, bool bOwnIO) const
     return NULL;
 
   TagEntryList::const_iterator i;
+  const size_t ioLength = pIO->GetLength();
 
   for (i = m_Tags.begin(); i != m_Tags.end(); i++) {
     if (i->TagInfo.sig == icSigEmbeddedV5ProfileTag && i->TagInfo.size>2*sizeof(icUInt32Number)) {
+      // ReadBasic() records directory entries before their extents are checked
+      // by LoadTag().  ConnectSubProfile() runs before LoadTag(), so validate the
+      // embedded tag against the actual IO extent before using its declared size
+      // as the length of a CIccEmbedIO view.
+      if (i->TagInfo.size > ioLength ||
+          i->TagInfo.offset > ioLength - i->TagInfo.size)
+        continue;
+
       if (pIO->Seek(i->TagInfo.offset, icSeekSet) != i->TagInfo.offset)
         return NULL;
       icTagTypeSignature sig=(icTagTypeSignature)0, extra;
