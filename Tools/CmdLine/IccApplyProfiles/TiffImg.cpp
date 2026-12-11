@@ -1674,9 +1674,12 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
     if (m_nStripSamples>1) {
       unsigned int s;
       unsigned char *pos = m_pStripBuf;
-      unsigned int nStripOffset = 0;
+      uint64_t nStripOffset = 0;
       for (s=0; s<m_nStripSamples; s++) {
-        const unsigned int strip = nStrip + nStripOffset;
+        const uint64_t stripIndex = static_cast<uint64_t>(nStrip) + nStripOffset;
+        if (stripIndex > std::numeric_limits<uint32_t>::max())
+          return false;
+        const uint32_t strip = static_cast<uint32_t>(stripIndex);
         if (!isValidEncodedTiffStrile(m_hTif, strip)) {
           TIFFError("CTiffImg", "Invalid encoded TIFF strip extent");
           return false;
