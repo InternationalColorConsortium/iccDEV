@@ -3860,7 +3860,10 @@ bool CIccMpeCurveSet::Read(icUInt32Number size, CIccIO *pIO)
   if (m_curve) {
     int i;
 
-    if (headerSize + m_nInputChannels*2*sizeof(icUInt32Number) > size)
+    const size_t curveDataStart =
+      headerSize + static_cast<size_t>(m_nInputChannels) *
+                   2 * sizeof(icUInt32Number);
+    if (curveDataStart > size)
       return false;
 
     for (i=0; i<m_nInputChannels; i++) {
@@ -3868,6 +3871,15 @@ bool CIccMpeCurveSet::Read(icUInt32Number size, CIccIO *pIO)
         return false;
       }
       if (!pIO->Read32(&m_position[i].size)) {
+        return false;
+      }
+      // Curve positions are relative to this curve-set element. Validate the
+      // serialized extent before a curve reader uses its size as an allocation
+      // bound; this rejects missing, header-overlapping, and truncated curves
+      // without imposing an independent profile-size limit.
+      if (m_position[i].offset < curveDataStart || !m_position[i].size ||
+          m_position[i].size > size ||
+          m_position[i].offset > size - m_position[i].size) {
         return false;
       }
     }
