@@ -2282,7 +2282,12 @@ bool CIccCLUT::WriteData(CIccIO *pIO, icUInt8Number nPrecision)
  */
 bool CIccCLUT::Read(icUInt32Number size, CIccIO *pIO)
 {
-  if (size < 20)
+  // A serialized CLUT consists of this 20-byte header followed by at least
+  // one encoded sample.  Init() uses a zero maximum to mean "unbounded" for
+  // programmatically constructed CLUTs, so passing size - 20 when size is
+  // exactly 20 would turn an empty serialized payload into an unbounded
+  // allocation driven by the grid dimensions.
+  if (size <= 20)
     return false;
 
   if (pIO->Read8(m_GridPoints, 16)!=16 ||
