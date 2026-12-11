@@ -485,6 +485,23 @@ bool readStoredExtraSamplesCount(const char *szFname, icUInt16Number &nStored,
   return false;
 }
 
+bool isValidEncodedTiffStrile(TIFF *tif, uint32_t strile)
+{
+  if (!tif || strile >= TIFFNumberOfStrips(tif))
+    return false;
+
+  const TIFFSizeProc sizeProc = TIFFGetSizeProc(tif);
+  const uint64_t sourceSize = sizeProc
+    ? static_cast<uint64_t>(sizeProc(TIFFClientdata(tif))) : 0;
+  int offsetError = 0;
+  int countError = 0;
+  const uint64_t offset = TIFFGetStrileOffsetWithErr(tif, strile, &offsetError);
+  const uint64_t count = TIFFGetStrileByteCountWithErr(tif, strile, &countError);
+  const uint64_t headerSize = TIFFIsBigTIFF(tif) ? 16u : 8u;
+  return !offsetError && !countError && offset >= headerSize && count &&
+         offset <= sourceSize && count <= sourceSize - offset;
+}
+
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1217,14 +1234,16 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
   unsigned int nRowOffset = m_nCurLine % m_nRowsPerStrip;
 
   if (nStrip != m_nCurStrip) {
-    m_nCurStrip = nStrip;
-
     if (m_nStripSamples>1) {
       unsigned int s;
       unsigned char *pos = m_pStripBuf;
-      unsigned int nStripOffset = 0;
+      uint64_t nStripOffset = 0;
       for (s=0; s<m_nStripSamples; s++) {
-        if (TIFFReadEncodedStrip(m_hTif, m_nCurStrip+nStripOffset, pos, m_nStripSize) < 0) {
+        const uint64_t strip = static_cast<uint64_t>(nStrip) + nStripOffset;
+        if (strip > UINT32_MAX ||
+            !isValidEncodedTiffStrile(m_hTif, static_cast<uint32_t>(strip)) ||
+            TIFFReadEncodedStrip(m_hTif, static_cast<uint32_t>(strip), pos,
+                                 m_nStripSize) < 0) {
           return false;
         }
         nStripOffset += m_nStripsPerSample;
@@ -1235,9 +1254,11 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
         pos += m_nStripSize;
       }
     }
-    else if (TIFFReadEncodedStrip(m_hTif, m_nCurStrip, m_pStripBuf, m_nStripSize) < 0) {
+    else if (!isValidEncodedTiffStrile(m_hTif, nStrip) ||
+             TIFFReadEncodedStrip(m_hTif, nStrip, m_pStripBuf, m_nStripSize) < 0) {
       return false;
     }
+    m_nCurStrip = nStrip;
   }
 
   if (m_nStripSamples>1) { //Sep to contig
