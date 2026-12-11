@@ -3721,8 +3721,9 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
   icUInt32Number tagCount = (icUInt32Number)m_Tags.size();
   icUInt32Number tagDirEnd = 128 + 4 + tagCount * 12;
 
-  // Sort entries by offset: the directory order is not guaranteed ascending, so
-  // consecutive-entry comparisons need an offset-ordered view.
+  // Sort entries by offset and size: the directory order is not guaranteed
+  // ascending, and grouping identical extents makes shared-data detection below
+  // constant-time instead of repeatedly scanning every preceding tag.
   struct LayoutEntry { icUInt32Number offset; icUInt32Number size; icTagSignature sig; };
   std::vector<LayoutEntry> ents;
   ents.reserve(tagCount);
@@ -3731,7 +3732,10 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
     ents.push_back(e);
   }
   std::sort(ents.begin(), ents.end(),
-            [](const LayoutEntry &a, const LayoutEntry &b) { return a.offset < b.offset; });
+            [](const LayoutEntry &a, const LayoutEntry &b) {
+              return a.offset < b.offset ||
+                     (a.offset == b.offset && a.size < b.size);
+            });
 
   // prevEnd tracks the furthest byte occupied so far (the "frontier"), not just
   // the previous tag's end, so a tag fully contained within an earlier one does
@@ -3787,13 +3791,8 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
       // different one, so it is compliant. A partial overlap (same start but a
       // different size, or a straddling offset) is not shared data and remains
       // non-compliant.
-      bool bSharedData = false;
-      for (size_t j = 0; j < k; ++j) {
-        if (ents[j].offset == off && ents[j].size == sz) {
-          bSharedData = true;
-          break;
-        }
-      }
+      bool bSharedData = k && ents[k - 1].offset == off &&
+                              ents[k - 1].size == sz;
       if (!bSharedData) {
         // Tag data overlaps the preceding element (or the tag directory).
         sReport += icMsgValidateNonCompliant;
