@@ -555,6 +555,22 @@ bool isValidEncodedTiffExtent(TIFF *tif, uint64_t offset, uint64_t count,
          offset <= sourceSize && count <= sourceSize - offset;
 }
 
+bool isValidEncodedTiffStrile(TIFF *tif, uint32_t strile)
+{
+  if (!tif || strile >= TIFFNumberOfStrips(tif))
+    return false;
+
+  const TIFFSizeProc sizeProc = TIFFGetSizeProc(tif);
+  const uint64_t sourceSize = sizeProc
+    ? static_cast<uint64_t>(sizeProc(TIFFClientdata(tif))) : 0;
+  int offsetError = 0;
+  int countError = 0;
+  const uint64_t offset = TIFFGetStrileOffsetWithErr(tif, strile, &offsetError);
+  const uint64_t count = TIFFGetStrileByteCountWithErr(tif, strile, &countError);
+  return !offsetError && !countError &&
+         isValidEncodedTiffExtent(tif, offset, count, sourceSize);
+}
+
 // TIFF Technical Note 2 requires each JPEG strip's SOF dimensions to match
 // ImageWidth and that strip's logical row count. libtiff deliberately warns
 // and pads when the JPEG frame is smaller, which lets a tiny malformed stream
@@ -1576,6 +1592,10 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
       unsigned int nStripOffset = 0;
       for (s=0; s<m_nStripSamples; s++) {
         const unsigned int strip = nStrip + nStripOffset;
+        if (!isValidEncodedTiffStrile(m_hTif, strip)) {
+          TIFFError("CTiffImg", "Invalid encoded TIFF strip extent");
+          return false;
+        }
         if (m_nCompress == COMPRESSION_JPEG &&
             !jpegStripDimensionsMatch(m_hTif, strip, m_nWidth, rows)) {
           TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
@@ -1595,6 +1615,10 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
       }
     }
     else {
+      if (!isValidEncodedTiffStrile(m_hTif, nStrip)) {
+        TIFFError("CTiffImg", "Invalid encoded TIFF strip extent");
+        return false;
+      }
       if (m_nCompress == COMPRESSION_JPEG &&
           !jpegStripDimensionsMatch(m_hTif, nStrip, m_nWidth, rows)) {
         TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
