@@ -601,6 +601,8 @@ bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
   if (savedOffset == static_cast<toff_t>(-1))
     return false;
 
+  // This metadata probe must be transparent to the decoder. Every exit after
+  // the saved position is captured restores the shared TIFF handle first.
   const auto finish = [&](bool matches) {
     return seekProc(client, savedOffset, SEEK_SET) == savedOffset && matches;
   };
@@ -611,6 +613,8 @@ bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
   };
 
   uint64_t cursor = 0;
+  // Track reads against the encoded strip length rather than the containing
+  // file, so a malformed JPEG segment cannot consume the next TIFF strile.
   const auto readExact = [&](unsigned char *buffer, size_t length) {
     if (cursor > count || length > count - cursor ||
         length > static_cast<size_t>(std::numeric_limits<tmsize_t>::max()))
@@ -634,12 +638,16 @@ bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
     return seekAbsolute(offset + cursor);
   };
 
+  // A TIFF JPEG strip is an independent JPEG interchange stream and must
+  // begin with SOI before any marker segments are inspected.
   if (!seekAbsolute(offset))
     return finish(false);
   unsigned char soi[2];
   if (!readExact(soi, sizeof(soi)) || soi[0] != 0xff || soi[1] != 0xd8)
     return finish(false);
 
+  // Walk marker headers only. Variable-size payloads are skipped by seek;
+  // no compressed image data is copied or decoded by this validation pass.
   while (cursor < count) {
     unsigned char marker[2];
     if (!readExact(marker, 1) || marker[0] != 0xff)
@@ -650,6 +658,8 @@ bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
     } while (marker[1] == 0xff);
 
     const unsigned char code = marker[1];
+    // Byte stuffing and scan/end markers are invalid before SOF. Standalone
+    // markers carry no length field and can be consumed immediately.
     if (code == 0x00 || code == 0xda || code == 0xd9)
       return finish(false);
     if (code == 0x01 || code == 0xd8 || (code >= 0xd0 && code <= 0xd7))
@@ -669,6 +679,8 @@ bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
       (code >= 0xc9 && code <= 0xcb) ||
       (code >= 0xcd && code <= 0xcf);
     if (isSof) {
+      // SOF stores height then width in big-endian 16-bit fields. Matching
+      // both prevents libtiff from padding a smaller JPEG to TIFF geometry.
       if (segmentLength < 8)
         return finish(false);
       unsigned char frame[6];
