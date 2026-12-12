@@ -3166,9 +3166,15 @@ bool CIccTagJsonDict::ParseJson(const IccJson &j, std::string &parseStr)
     }
     wname.ToWString(pDesc->GetName());
 
-    // Optional value
+    // Optional value. Present but not a string is refused: "value": 123 was
+    // treated as absent and the entry written with no value (#3131).
     std::string val;
-    if (jGetString(entry, "value", val)) {
+    if (entry.contains("value") && !jGetString(entry, "value", val)) {
+      parseStr += "Dict entry 'value' must be a string\n";
+      delete pDesc;
+      return false;
+    }
+    if (entry.contains("value")) {
       CIccUTF16String wval;
       if (!wval.FromUtf8(val.empty() ? "" : val.data(), val.size())) {
         delete pDesc;
@@ -3179,18 +3185,32 @@ bool CIccTagJsonDict::ParseJson(const IccJson &j, std::string &parseStr)
       pDesc->SetValue(wvalStr);
     }
 
-    // Optional localized name
+    // Optional localized name and value. A list that fails to parse is
+    // refused: one bad item dropped the whole list, valid siblings with it,
+    // and the import still succeeded (#3132). An empty list is still read
+    // as absent.
     if (jsonExistsField(entry, "localizedNames")) {
-      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(entry["localizedNames"]);
+      const IccJson &loc = entry["localizedNames"];
+      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(loc);
       if (pTag)
         pDesc->SetNameLocalized(pTag);
+      else if (!loc.is_array() || !loc.empty()) {
+        parseStr += "Invalid 'localizedNames' in Dict entry\n";
+        delete pDesc;
+        return false;
+      }
     }
 
-    // Optional localized value
     if (jsonExistsField(entry, "localizedValues")) {
-      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(entry["localizedValues"]);
+      const IccJson &loc = entry["localizedValues"];
+      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(loc);
       if (pTag)
         pDesc->SetValueLocalized(pTag);
+      else if (!loc.is_array() || !loc.empty()) {
+        parseStr += "Invalid 'localizedValues' in Dict entry\n";
+        delete pDesc;
+        return false;
+      }
     }
 
     CIccDictEntryPtr ptr;
