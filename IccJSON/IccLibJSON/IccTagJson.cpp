@@ -490,12 +490,14 @@ bool CIccTagJsonXYZ::ToJson(IccJson &j)
   const icUInt32Number nMaxXYZValues = 65536;
   if (m_nSize > nMaxXYZValues)
     return false;
+  // icFtoD64/icDtoF64, not the float helpers: a float keeps 24 significant
+  // bits, so a s15Fixed16Number above 256 in magnitude lost its low bits (#3179).
   if (m_XYZ) {
     for (icUInt32Number i = 0; i < m_nSize; i++) {
       arr.push_back(IccJson::array({
-        (double)icFtoD(m_XYZ[i].X),
-        (double)icFtoD(m_XYZ[i].Y),
-        (double)icFtoD(m_XYZ[i].Z)
+        icFtoD64(m_XYZ[i].X),
+        icFtoD64(m_XYZ[i].Y),
+        icFtoD64(m_XYZ[i].Z)
       }));
     }
   }
@@ -514,9 +516,10 @@ bool CIccTagJsonXYZ::ParseJson(const IccJson &j, std::string & /*parseStr*/)
     if (arr[i].is_array() && arr[i].size() >= 3) {
       double xyz[3] = {0, 0, 0};
       jsonToArray(arr[i], xyz, 3);
-      m_XYZ[i].X = icDtoF(xyz[0]);
-      m_XYZ[i].Y = icDtoF(xyz[1]);
-      m_XYZ[i].Z = icDtoF(xyz[2]);
+      // Kept at double precision to the encoder (#3179).
+      m_XYZ[i].X = icDtoF64(xyz[0]);
+      m_XYZ[i].Y = icDtoF64(xyz[1]);
+      m_XYZ[i].Z = icDtoF64(xyz[2]);
     }
   }
   return true;
@@ -531,7 +534,8 @@ bool CIccTagJsonChromaticity::ToJson(IccJson &j)
   j["colorantType"] = (int)m_nColorantType;
   IccJson channels = IccJson::array();
   for (icUInt16Number i = 0; i < m_nChannels; i++)
-    channels.push_back(IccJson::array({ icUFtoD(m_xy[i].x), icUFtoD(m_xy[i].y) }));
+    // icUFtoD64: a float drops a u16Fixed16Number's low bits above 256 (#3179).
+    channels.push_back(IccJson::array({ icUFtoD64(m_xy[i].x), icUFtoD64(m_xy[i].y) }));
   j["channels"] = channels;
   return true;
 }
@@ -570,8 +574,8 @@ bool CIccTagJsonChromaticity::ParseJson(const IccJson &j, std::string &parseStr)
       parseStr += "chromaticityType channel must be a pair of numbers\n";
       return false;
     }
-    m_xy[i].x = icDtoUF(xy[0]);
-    m_xy[i].y = icDtoUF(xy[1]);
+    m_xy[i].x = icDtoUF64(xy[0]);
+    m_xy[i].y = icDtoUF64(xy[1]);
   }
   return true;
 }
@@ -644,7 +648,9 @@ bool CIccTagJsonMeasurement::ToJson(IccJson &j)
 {
   CIccInfo info;
   j["standardObserver"]  = (int)m_Data.stdObserver;
-  j["backing"]           = IccJson::array({ icFtoD(m_Data.backing.X), icFtoD(m_Data.backing.Y), icFtoD(m_Data.backing.Z) });
+  // icFtoD64/icDtoF64, not the float helpers: a float keeps 24 significant
+  // bits, so a s15Fixed16Number above 256 in magnitude lost its low bits (#3179).
+  j["backing"]           = IccJson::array({ icFtoD64(m_Data.backing.X), icFtoD64(m_Data.backing.Y), icFtoD64(m_Data.backing.Z) });
   j["geometry"]          = (int)m_Data.geometry;
   j["flare"]             = info.GetMeasurementFlareName(m_Data.flare);
   j["illuminant"]        = (int)m_Data.illuminant;
@@ -664,9 +670,10 @@ bool CIccTagJsonMeasurement::ParseJson(const IccJson &j, std::string &parseStr)
   jGetString(j, "flare",    flare);
   jGetValue(j, "illuminant",illuminant);
   m_Data.stdObserver = (icStandardObserver)stdObserver;
-  m_Data.backing.X   = icDtoF(backing[0]);
-  m_Data.backing.Y   = icDtoF(backing[1]);
-  m_Data.backing.Z   = icDtoF(backing[2]);
+  // Kept at double precision to the encoder (#3179).
+  m_Data.backing.X   = icDtoF64(backing[0]);
+  m_Data.backing.Y   = icDtoF64(backing[1]);
+  m_Data.backing.Z   = icDtoF64(backing[2]);
   m_Data.geometry    = (icMeasurementGeometry)geometry;
   if (flare == "Flare 100")
     m_Data.flare = icFlare100;
@@ -690,8 +697,10 @@ bool CIccTagJsonMeasurement::ParseJson(const IccJson &j, std::string &parseStr)
 
 bool CIccTagJsonViewingConditions::ToJson(IccJson &j)
 {
-  j["illuminant"]  = IccJson::array({ icFtoD(m_XYZIllum.X), icFtoD(m_XYZIllum.Y), icFtoD(m_XYZIllum.Z) });
-  j["surround"]    = IccJson::array({ icFtoD(m_XYZSurround.X), icFtoD(m_XYZSurround.Y), icFtoD(m_XYZSurround.Z) });
+  // icFtoD64/icDtoF64, not the float helpers: a float keeps 24 significant
+  // bits, so a s15Fixed16Number above 256 in magnitude lost its low bits (#3179).
+  j["illuminant"]  = IccJson::array({ icFtoD64(m_XYZIllum.X), icFtoD64(m_XYZIllum.Y), icFtoD64(m_XYZIllum.Z) });
+  j["surround"]    = IccJson::array({ icFtoD64(m_XYZSurround.X), icFtoD64(m_XYZSurround.Y), icFtoD64(m_XYZSurround.Z) });
   j["illuminantType"] = (int)m_illumType;
   return true;
 }
@@ -704,12 +713,13 @@ bool CIccTagJsonViewingConditions::ParseJson(const IccJson &j, std::string & /*p
   jGetArray(j, "illuminant", illum, 3);
   jGetArray(j, "surround", surround, 3);
   jGetValue(j, "illuminantType", illuminantType);
-  m_XYZIllum.X   = icDtoF(illum[0]);
-  m_XYZIllum.Y   = icDtoF(illum[1]);
-  m_XYZIllum.Z   = icDtoF(illum[2]);
-  m_XYZSurround.X = icDtoF(surround[0]);
-  m_XYZSurround.Y = icDtoF(surround[1]);
-  m_XYZSurround.Z = icDtoF(surround[2]);
+  // Kept at double precision to the encoder (#3179).
+  m_XYZIllum.X   = icDtoF64(illum[0]);
+  m_XYZIllum.Y   = icDtoF64(illum[1]);
+  m_XYZIllum.Z   = icDtoF64(illum[2]);
+  m_XYZSurround.X = icDtoF64(surround[0]);
+  m_XYZSurround.Y = icDtoF64(surround[1]);
+  m_XYZSurround.Z = icDtoF64(surround[2]);
   m_illumType     = (icIlluminant)illuminantType;
   return true;
 }
@@ -1574,9 +1584,10 @@ bool CIccTagJsonFixedNum<T, Tsig>::ToJson(IccJson &j)
   // the top bit set -- that is everything from 32768 up -- as negative: 32768.0 is
   // held as 2147483648 and emitted as -32768.0. The half of the range below that is
   // unaffected, which is why the S15-only coverage this template had never saw it.
+  // Both at double precision: a float keeps 24 significant bits (#3179).
   if (Tsig == icSigS15Fixed16ArrayType) {
     for (icUInt32Number i = 0; i < this->m_nSize; i++)
-      arr.push_back(icFtoD(this->m_Num[i]));
+      arr.push_back(icFtoD64(this->m_Num[i]));
   }
   else {
     for (icUInt32Number i = 0; i < this->m_nSize; i++)
@@ -1598,11 +1609,11 @@ bool CIccTagJsonFixedNum<T, Tsig>::ParseJson(const IccJson &j, std::string & /*p
       double value = 0.0;
       if (!jsonToValue(arr[i], value))
         return false;
-      // #2085: signed and unsigned arrays need separate conversions. The
-      // unsigned path uses double precision to preserve every 16.16 raw word,
-      // including the fractional range above 65535 (#2095).
+      // #2085: signed and unsigned arrays need separate conversions. Both
+      // use double precision to preserve every 16.16 raw word, including the
+      // fractional range above 65535 (#2095) and above 256 signed (#3179).
       if (Tsig == icSigS15Fixed16ArrayType)
-        this->m_Num[i] = icDtoF(value);
+        this->m_Num[i] = icDtoF64(value);
       else
         this->m_Num[i] = icDtoUF64(value);
     }
@@ -2046,14 +2057,15 @@ bool CIccTagJsonResponseCurveSet16::ToJson(IccJson &j)
     for (icUInt16Number i = 0; i < pCurve->GetNumChannels(); i++) {
       IccJson jChan;
       icXYZNumber *pXYZ = pCurve->GetXYZ(i);
-      jChan["MaxColorantXYZ"] = IccJson::array({ icFtoD(pXYZ->X), icFtoD(pXYZ->Y), icFtoD(pXYZ->Z) });
+      // Double precision, as for XYZType (#3179).
+      jChan["MaxColorantXYZ"] = IccJson::array({ icFtoD64(pXYZ->X), icFtoD64(pXYZ->Y), icFtoD64(pXYZ->Z) });
 
       IccJson measurements = IccJson::array();
       CIccResponse16List *pList = pCurve->GetResponseList(i);
       for (auto m = pList->begin(); m != pList->end(); ++m) {
         IccJson jm;
         jm["DeviceCode"] = (int)m->deviceCode;
-        jm["MeasValue"]  = icFtoD(m->measurementValue);
+        jm["MeasValue"]  = icFtoD64(m->measurementValue);
         if (m->reserved)
           jm["Reserved"] = (int)m->reserved;
         measurements.push_back(jm);
@@ -2120,14 +2132,15 @@ bool CIccTagJsonResponseCurveSet16::ParseJson(const IccJson &j, std::string &par
       pXYZ->X = pXYZ->Y = pXYZ->Z = 0;
       if (jsonExistsField(jChan, "MaxColorantXYZ") && jChan["MaxColorantXYZ"].is_array()
           && jChan["MaxColorantXYZ"].size() >= 3) {
-        icFloatNumber maxXYZ[3] = {};
+        // Double, not icFloatNumber: a float keeps 24 significant bits (#3179).
+        double maxXYZ[3] = {};
         if (!jGetArray(jChan, "MaxColorantXYZ", maxXYZ, 3)) {
           parseStr += "Invalid MaxColorantXYZ in ResponseCurve entry\n";
           return false;
         }
-        pXYZ->X = icDtoF(maxXYZ[0]);
-        pXYZ->Y = icDtoF(maxXYZ[1]);
-        pXYZ->Z = icDtoF(maxXYZ[2]);
+        pXYZ->X = icDtoF64(maxXYZ[0]);
+        pXYZ->Y = icDtoF64(maxXYZ[1]);
+        pXYZ->Z = icDtoF64(maxXYZ[2]);
       }
 
       CIccResponse16List *pList = curves.GetResponseList(i);
@@ -2157,7 +2170,7 @@ bool CIccTagJsonResponseCurveSet16::ParseJson(const IccJson &j, std::string &par
           jGetValue(jm, "MeasValue",  mv);
 
           resp.deviceCode       = (icUInt16Number)dc;
-          resp.measurementValue = icDtoF((icFloatNumber)mv);
+          resp.measurementValue = icDtoF64(mv);
           resp.reserved         = (icUInt16Number)res;
           pList->push_back(resp);
         }

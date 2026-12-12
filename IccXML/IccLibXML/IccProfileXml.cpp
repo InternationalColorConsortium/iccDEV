@@ -142,10 +142,13 @@ bool CIccProfileXml::ToXmlWithBlanks(std::string &xml, std::string blanks)
 
   snprintf(line, bufSize, "    <RenderingIntent>%s</RenderingIntent>\n", info.GetRenderingIntentName((icRenderingIntent)m_Header.renderingIntent, m_Header.version>=icVersionNumberV5));
   xml += blanks + line;
-  snprintf(line, bufSize, "    <PCSIlluminant>\n%s      <XYZNumber X=\"" icXmlFloatFmt "\" Y=\"" icXmlFloatFmt "\" Z=\"" icXmlFloatFmt "\"/>\n%s    </PCSIlluminant>\n", blanks.c_str(),
-                                                             (float)icFtoD(m_Header.illuminant.X),
-                                                             (float)icFtoD(m_Header.illuminant.Y),
-                                                             (float)icFtoD(m_Header.illuminant.Z),
+  // Spelled from the raw word so a value a float cannot hold reads back
+  // unchanged (#3179).
+  char x[32], y[32], z[32];
+  snprintf(line, bufSize, "    <PCSIlluminant>\n%s      <XYZNumber X=\"%s\" Y=\"%s\" Z=\"%s\"/>\n%s    </PCSIlluminant>\n", blanks.c_str(),
+                                                             icXmlS15Fixed16Str(x, sizeof(x), m_Header.illuminant.X),
+                                                             icXmlS15Fixed16Str(y, sizeof(y), m_Header.illuminant.Y),
+                                                             icXmlS15Fixed16Str(z, sizeof(z), m_Header.illuminant.Z),
                                                              blanks.c_str());
 
   xml += blanks + line;
@@ -734,16 +737,17 @@ bool CIccProfileXml::ParseBasic(xmlNode *pNode, std::string &parseStr)
 			xmlAttr *z = icXmlFindAttr(xyzNode, "Z");
 
 			if (x && y && z) {
-			   icFloatNumber xyz[3];
-			   if (!icXmlParseFloat(icXmlAttrValue(x), xyz[0]) ||
-			       !icXmlParseFloat(icXmlAttrValue(y), xyz[1]) ||
-			       !icXmlParseFloat(icXmlAttrValue(z), xyz[2])) {
+			   // Doubles, not floats: a float keeps 24 significant bits (#3179).
+			   icFloat64Number xyz[3];
+			   if (!icXmlParseFloat64(icXmlAttrValue(x), xyz[0]) ||
+			       !icXmlParseFloat64(icXmlAttrValue(y), xyz[1]) ||
+			       !icXmlParseFloat64(icXmlAttrValue(z), xyz[2])) {
 			     parseStr += "Invalid PCSIlluminant XYZNumber\n";
 			     return false;
 			   }
-			   m_Header.illuminant.X = icDtoF(xyz[0]);
-			   m_Header.illuminant.Y = icDtoF(xyz[1]);
-			   m_Header.illuminant.Z = icDtoF(xyz[2]);
+			   m_Header.illuminant.X = icDtoF64(xyz[0]);
+			   m_Header.illuminant.Y = icDtoF64(xyz[1]);
+			   m_Header.illuminant.Z = icDtoF64(xyz[2]);
 			}
 		}
 		else if (!icXmlStrCmp(pNode->name, "ProfileCreator")) {
