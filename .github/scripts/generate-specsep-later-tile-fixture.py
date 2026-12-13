@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import struct
 
@@ -30,7 +31,11 @@ def sha256(data: bytes | bytearray) -> str:
 
 
 def generate(source: Path, output: Path) -> str:
-    if source.resolve() == output.resolve():
+    # Two paths can name one file without resolving to the same string (a hard
+    # link), and writing the output would then rewrite the source in place.
+    if source.resolve() == output.resolve() or (
+        output.exists() and os.path.samefile(source, output)
+    ):
         raise ValueError("source and output paths must differ")
 
     original = source.read_bytes()
