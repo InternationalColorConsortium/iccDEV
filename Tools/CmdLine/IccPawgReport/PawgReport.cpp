@@ -1317,10 +1317,18 @@ static const icTagSignature kCommonOptional[] = {
 // profile from a matrix-based or monochrome one by class alone.
 // kCommonOptional is not narrowed here: it still lets every class, DeviceLink,
 // Abstract and NamedColor included, carry the 0 to 2 pairs.
+//
+// preview0Tag to preview2Tag: ICC.1:2022 9.2.40 to 9.2.42 define each as the
+// combination of a BToAx tag and AToB1Tag, so they are allowed in the four
+// classes that carry a BToA tag, and not in DeviceLink, Abstract or NamedColor
+// (#3180).  The class clauses in 8 do not list them for any class.
 static const icTagSignature kOutputColorSpaceOptional[] = {
   PAWG_COMMON_OPTIONAL_TAGS,
   icSigDToB3Tag,
-  icSigBToD3Tag
+  icSigBToD3Tag,
+  icSigPreview0Tag,
+  icSigPreview1Tag,
+  icSigPreview2Tag
 };
 
 // kOutputColorSpaceOptional plus BToA0Tag, for Input and Display.  Only C5 reads
@@ -1338,6 +1346,9 @@ static const icTagSignature kInputDisplayOptional[] = {
   PAWG_COMMON_OPTIONAL_TAGS,
   icSigDToB3Tag,
   icSigBToD3Tag,
+  icSigPreview0Tag,
+  icSigPreview1Tag,
+  icSigPreview2Tag,
   icSigBToA0Tag
 };
 

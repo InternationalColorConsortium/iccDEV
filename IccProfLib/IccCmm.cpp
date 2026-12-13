@@ -916,7 +916,17 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
     case icXformLutPreview:
       {
         bInput = false;
-        CIccTag *pTag = pProfile->FindTag(icSigPreview0Tag + nTagIntent);
+        // ICC.1:2022 defines preview0Tag to preview2Tag only.  For absolute
+        // colorimetric use preview1Tag, the colorimetric preview (9.2.41),
+        // and let Begin() adjust for the media white, as the AToB/BToA
+        // selection does; 8.2 permits the media-relative colorimetric tag
+        // when ICC-absolute colorimetry is specified (#3181).
+        icTagSignature sigPreview = (icTagSignature)(icSigPreview0Tag + nTagIntent);
+        if (nTagIntent == icAbsoluteColorimetric) {
+          sigPreview = icSigPreview1Tag;
+          nTagIntent = icRelativeColorimetric;
+        }
+        CIccTag *pTag = pProfile->FindTag(sigPreview);
         if (!pTag) {
           pTag = pProfile->FindTag(icSigPreview0Tag);
         }
@@ -1270,6 +1280,11 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
     // reported destination stays icSigGamutData rather than the device space.
     if (nLutType == icXformLutGamut)
       rv->SetGamutXform();
+
+    // The icXformLutPreview case forces bInput false the same way; a preview
+    // tag writes the PCS, not the device space (#3181).
+    if (nLutType == icXformLutPreview)
+      rv->SetPreviewXform();
   }
   else if (bOwnsProfile) {
     // No xform was produced. pProfile never reached SetParams(), so free it here
@@ -1664,6 +1679,8 @@ icStatusCMM CIccXform::Begin()
     illumXYZ[2] = icFtoD(illXYZ.Z);
   }
 
+  m_bPreviewDstAdjust = false;
+
 	// set up for any needed PCS adjustment
   // Compare the values used below to calculate the scale. Re-encoding them
   // as s15Fixed16 can collapse a non-identity scale (#2885).
@@ -1701,6 +1718,20 @@ icStatusCMM CIccXform::Begin()
       m_PCSOffset[0] = 0.0;
       m_PCSOffset[1] = 0.0;
       m_PCSOffset[2] = 0.0;
+
+      // A preview's output is media-relative (its AToB1Tag half), so at
+      // absolute intent it goes back to absolute on the way out (#3181).
+      if (m_bPreviewXform && m_nIntent == icAbsoluteColorimetric) {
+        if (illumXYZ[0] == 0.0f || illumXYZ[1] == 0.0f || illumXYZ[2] == 0.0f)
+          return icCmmStatInvalidProfile;
+        m_PCSPreviewDstScale[0] = mediaXYZ[0] / illumXYZ[0];
+        m_PCSPreviewDstScale[1] = mediaXYZ[1] / illumXYZ[1];
+        m_PCSPreviewDstScale[2] = mediaXYZ[2] / illumXYZ[2];
+        if (m_PCSPreviewDstScale[0] == 0.0f || m_PCSPreviewDstScale[1] == 0.0f ||
+            m_PCSPreviewDstScale[2] == 0.0f)
+          return icCmmStatInvalidProfile;
+        m_bPreviewDstAdjust = true;
+      }
     }
   }
   else if (m_nIntent == icPerceptual && (IsVersion2() || !HasPerceptualHandling())) {
@@ -1861,7 +1892,35 @@ bool CIccXform::NeedsSrcPcsAdjust() const
  */
 bool CIccXform::NeedsDstPcsAdjust() const
 {
-  return m_bAdjustPCS && m_bInput && !m_bDstSpectralPCS;
+  return ((m_bAdjustPCS && m_bInput) || m_bPreviewDstAdjust) && !m_bDstSpectralPCS;
+}
+
+/**
+ **************************************************************************
+ * Name: CIccXform::GetDstPcsAdjust
+ *
+ * Purpose:
+ *  The adjustment for values leaving this xform: y = x * scale + offset.  A
+ *  preview's m_PCSScale/m_PCSOffset were computed for the PCS entering it,
+ *  because m_bInput is false.  What leaves it is the AToB1Tag half of the
+ *  preview (ICC.1:2022 9.2.40 to 9.2.42), media-relative colorimetric, so it
+ *  takes Begin()'s separate relative-to-absolute scale instead.  The v2
+ *  perceptual black point and an IIccAdjustPCSXform hint apply to the
+ *  BToAx half only (#3181).
+ **************************************************************************
+ */
+void CIccXform::GetDstPcsAdjust(icFloatNumber *pScale, icFloatNumber *pOffset) const
+{
+  for (int i = 0; i < 3; i++) {
+    if (m_bPreviewXform) {
+      pScale[i] = m_PCSPreviewDstScale[i];
+      pOffset[i] = 0.0;
+    }
+    else {
+      pScale[i] = m_PCSScale[i];
+      pOffset[i] = m_PCSOffset[i];
+    }
+  }
 }
 
 /**
@@ -1959,6 +2018,11 @@ icColorSpaceSignature CIccXform::GetDstSpace() const
   if (m_bGamutXform)
     return icSigGamutData;
 
+  // A preview xform maps the PCS to the PCS (pre0-pre2); m_bInput is false
+  // only to traverse the B-to-A shaped tag (#3181).
+  if (m_bPreviewXform)
+    return m_pProfile->m_Header.pcs;
+
   icColorSpaceSignature rv;
   icProfileClassSignature deviceClass = m_pProfile->m_Header.deviceClass;
 
@@ -2006,6 +2070,8 @@ icUInt16Number CIccXform::GetNumDstSamples() const
   // count, and CIccApplyCmm sizes its pixel buffers from it.
   if (m_bGamutXform)
     return (icUInt16Number)icGetSpaceSamples(icSigGamutData);
+  if (m_bPreviewXform)
+    return (icUInt16Number)icGetSpaceSamples(m_pProfile->m_Header.pcs);
 
   icUInt16Number rv;
 
@@ -2322,7 +2388,8 @@ icStatusCMM CIccPcsXform::Connect(CIccXform *pFromXform, CIccXform *pToXform)
     pushRouteMcs(pFromChannels, pToChannels, pDefaults);
   }
   else {
-    if (!pFromXform->IsInput() || (pToXform->IsInput() && !pToXform->IsAbstract())) {
+    if ((!pFromXform->IsInput() && !pFromXform->IsPreviewXform()) ||
+        (pToXform->IsInput() && !pToXform->IsAbstract())) {
       return icCmmStatBadSpaceLink;
     }
 
@@ -2372,8 +2439,10 @@ icStatusCMM CIccPcsXform::Connect(CIccXform *pFromXform, CIccXform *pToXform)
             else
               pushLabToXyz(pFromXform->m_pConnectionConditions);
             if (pFromXform->NeedsDstPcsAdjust()) {
-              pushScale3(pFromXform->m_PCSScale[0], pFromXform->m_PCSScale[1], pFromXform->m_PCSScale[2]);
-              pushOffset3(pFromXform->m_PCSOffset[0], pFromXform->m_PCSOffset[1], pFromXform->m_PCSOffset[2]);
+              icFloatNumber dstScale[3], dstOffset[3];
+              pFromXform->GetDstPcsAdjust(dstScale, dstOffset);
+              pushScale3(dstScale[0], dstScale[1], dstScale[2]);
+              pushOffset3(dstOffset[0], dstOffset[1], dstOffset[2]);
             }
             if ((stat=pushXYZConvert(pFromXform, pToXform))!=icCmmStatOk) {
               return stat;
@@ -2398,8 +2467,10 @@ icStatusCMM CIccPcsXform::Connect(CIccXform *pFromXform, CIccXform *pToXform)
             else
               pushLabToXyz(pFromXform->m_pConnectionConditions);
             if (pFromXform->NeedsDstPcsAdjust()) {
-              pushScale3(pFromXform->m_PCSScale[0], pFromXform->m_PCSScale[1], pFromXform->m_PCSScale[2]);
-              pushOffset3(pFromXform->m_PCSOffset[0], pFromXform->m_PCSOffset[1], pFromXform->m_PCSOffset[2]);
+              icFloatNumber dstScale[3], dstOffset[3];
+              pFromXform->GetDstPcsAdjust(dstScale, dstOffset);
+              pushScale3(dstScale[0], dstScale[1], dstScale[2]);
+              pushOffset3(dstOffset[0], dstOffset[1], dstOffset[2]);
             }
             if ((stat=pushXYZConvert(pFromXform, pToXform))!=icCmmStatOk) {
               return stat;
@@ -2431,8 +2502,10 @@ icStatusCMM CIccPcsXform::Connect(CIccXform *pFromXform, CIccXform *pToXform)
           case icSigLabPcsData:
             pushXyzInToXyz();
             if (pFromXform->NeedsDstPcsAdjust()) {
-              pushScale3(pFromXform->m_PCSScale[0], pFromXform->m_PCSScale[1], pFromXform->m_PCSScale[2]);
-              pushOffset3(pFromXform->m_PCSOffset[0], pFromXform->m_PCSOffset[1], pFromXform->m_PCSOffset[2]);
+              icFloatNumber dstScale[3], dstOffset[3];
+              pFromXform->GetDstPcsAdjust(dstScale, dstOffset);
+              pushScale3(dstScale[0], dstScale[1], dstScale[2]);
+              pushOffset3(dstOffset[0], dstOffset[1], dstOffset[2]);
             }
             if ((stat=pushXYZConvert(pFromXform, pToXform))!=icCmmStatOk) {
               return stat;
@@ -2454,8 +2527,10 @@ icStatusCMM CIccPcsXform::Connect(CIccXform *pFromXform, CIccXform *pToXform)
           case icSigXYZPcsData:
             pushXyzInToXyz();
             if (pFromXform->NeedsDstPcsAdjust()) {
-              pushScale3(pFromXform->m_PCSScale[0], pFromXform->m_PCSScale[1], pFromXform->m_PCSScale[2]);
-              pushOffset3(pFromXform->m_PCSOffset[0], pFromXform->m_PCSOffset[1], pFromXform->m_PCSOffset[2]);
+              icFloatNumber dstScale[3], dstOffset[3];
+              pFromXform->GetDstPcsAdjust(dstScale, dstOffset);
+              pushScale3(dstScale[0], dstScale[1], dstScale[2]);
+              pushOffset3(dstOffset[0], dstOffset[1], dstOffset[2]);
             }
             if ((stat=pushXYZConvert(pFromXform, pToXform))!=icCmmStatOk) {
               return stat;
@@ -2979,8 +3054,10 @@ icStatusCMM CIccPcsXform::ConnectLast(CIccXform* pFromXform, icColorSpaceSignatu
       pushXyzInToXyz();
     }
 
-    pushScale3(pFromXform->m_PCSScale[0], pFromXform->m_PCSScale[1], pFromXform->m_PCSScale[2]);
-    pushOffset3(pFromXform->m_PCSOffset[0], pFromXform->m_PCSOffset[1], pFromXform->m_PCSOffset[2]);
+    icFloatNumber dstScale[3], dstOffset[3];
+    pFromXform->GetDstPcsAdjust(dstScale, dstOffset);
+    pushScale3(dstScale[0], dstScale[1], dstScale[2]);
+    pushOffset3(dstOffset[0], dstOffset[1], dstOffset[2]);
 
     pushXyzToXyzIn();
 
@@ -2996,10 +3073,12 @@ icStatusCMM CIccPcsXform::ConnectLast(CIccXform* pFromXform, icColorSpaceSignatu
       pushLab2ToXyz(pFromXform->m_pConnectionConditions);
     else
       pushLabToXyz(pFromXform->m_pConnectionConditions);
-    if (pFromXform->IsInput())
+    if (pFromXform->IsInput() || pFromXform->IsPreviewXform())
       pushXyzToXyzIn();
   }
-  else if (pFromXform->UseLegacyPCS() && pFromXform->IsInput() && srcSpace == icSigLabData && dstSpace == icSigLabData) {
+  else if (pFromXform->UseLegacyPCS() &&
+           (pFromXform->IsInput() || pFromXform->IsPreviewXform()) &&
+           srcSpace == icSigLabData && dstSpace == icSigLabData) {
     pushLab2ToLab();
   }
 
@@ -8677,7 +8756,17 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
     case icXformLutPreview:
       {
         bInput = false;
-        CIccTag *pTag = pProfile->FindTag(icSigPreview0Tag + nTagIntent);
+        // ICC.1:2022 defines preview0Tag to preview2Tag only.  For absolute
+        // colorimetric use preview1Tag, the colorimetric preview (9.2.41),
+        // and let Begin() adjust for the media white, as the AToB/BToA
+        // selection does; 8.2 permits the media-relative colorimetric tag
+        // when ICC-absolute colorimetry is specified (#3181).
+        icTagSignature sigPreview = (icTagSignature)(icSigPreview0Tag + nTagIntent);
+        if (nTagIntent == icAbsoluteColorimetric) {
+          sigPreview = icSigPreview1Tag;
+          nTagIntent = icRelativeColorimetric;
+        }
+        CIccTag *pTag = pProfile->FindTag(sigPreview);
         if (!pTag) {
           pTag = pProfile->FindTag(icSigPreview0Tag);
         }
@@ -8739,6 +8828,8 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
     // forces bInput false the same way, so it needs the same marking.
     if (nLutType == icXformLutGamut)
       rv->SetGamutXform();
+    if (nLutType == icXformLutPreview)
+      rv->SetPreviewXform();
   }
   else if (bOwnsProfile) {
     // No xform was produced; pProfile never reached SetParams(), so free it here
@@ -9794,6 +9885,11 @@ icStatusCMM CIccCmm::AddXform(CIccProfile *pProfile,
     bInput = true;
   }
 
+  // A preview xform ends on the PCS, so the next profile is applied in the
+  // output direction, as after an input profile (#3181).
+  if (Xform.ptr->IsPreviewXform())
+    bInput = true;
+
   m_nLastSpace = nDstSpace;
   m_nLastParentSpace = nParentSpace;
   m_nLastIntent = nIntent;
@@ -10144,7 +10240,9 @@ icStatusCMM CIccCmm::CheckPCSConnections(bool bUsePCSConversions/*=false*/)
     lastSpace = last->ptr->GetDstSpace();
     // IsSpacePCS() for the reason given at the leading edge above; here it is
     // ConnectLast()'s spectral branch that needs the CIccPcsXform to exist.
-    if (last->ptr->IsInput() && IsSpacePCS(lastSpace) &&
+    // A preview xform also ends on the PCS, so it owes the same trailing edge:
+    // a lut16Type preview tag writes legacy Lab (#3181).
+    if ((last->ptr->IsInput() || last->ptr->IsPreviewXform()) && IsSpacePCS(lastSpace) &&
         (last->ptr->NeedAdjustPCS() || GetDestSpace() != lastSpace || last->ptr->UseLegacyPCS())) {
       CIccPcsXform* pPcs = new (std::nothrow) CIccPcsXform();
 
@@ -12528,6 +12626,9 @@ icStatusCMM CIccNamedColorCmm::AddXform(CIccProfile *pProfile,
 
   if (bLinked)
     bInput = false;
+  // A preview xform ends on the PCS, as in CIccCmm::AddXform() (#3181).
+  if (Xform.ptr->IsPreviewXform())
+    bInput = true;
   m_bLastInput = bInput;
   
   m_Xforms->push_back(Xform);
