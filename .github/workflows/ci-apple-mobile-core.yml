@@ -22,10 +22,9 @@ concurrency:
 jobs:
   build:
     name: Build Apple mobile static cores
-    # Release artifacts are cross-compiled for explicit Apple SDK/architecture
-    # pairs, so use the less-constrained Intel pool for that caller. Standalone
-    # builds use the current macOS pool.
-    runs-on: ${{ inputs.release-artifact && 'macos-15-intel' || 'macos-latest' }}
+    # Apple mobile presets target arm64 SDKs; use an Apple Silicon host for
+    # release artifacts and standalone builds.
+    runs-on: macos-latest
     timeout-minutes: 60
 
     defaults:
@@ -46,6 +45,10 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "::error::Apple mobile core builds require an Apple Silicon host"
+            exit 1
+          fi
           if ! brew list --versions nlohmann-json >/dev/null; then
             brew install nlohmann-json
           fi

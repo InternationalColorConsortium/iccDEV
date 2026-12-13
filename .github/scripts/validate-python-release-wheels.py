@@ -42,9 +42,7 @@ import zipfile
 LANE_PLATFORMS = {
     "linux-x86_64": ("manylinux_x86_64", "musllinux_x86_64"),
     "linux-aarch64": ("manylinux_aarch64", "musllinux_aarch64"),
-    "macos-x86_64": ("macosx_x86_64",),
     "macos-arm64": ("macosx_arm64",),
-    "macos-universal2": ("macosx_universal2",),
     "windows-amd64": ("win_amd64",),
     "windows-arm64": ("win_arm64",),
 }
@@ -226,7 +224,7 @@ def main():
     inventory = parser.add_mutually_exclusive_group(required=True)
     inventory.add_argument("--identifiers", type=Path)
     inventory.add_argument("--release", action="store_true",
-                           help="Require all 36 iccdev binding wheels; validate MCP separately")
+                           help="Require all 28 iccdev binding wheels; validate MCP separately")
     parser.add_argument("--lane", choices=sorted(LANE_PLATFORMS),
                         help="Require the complete repository inventory for this CI lane")
     args = parser.parse_args()

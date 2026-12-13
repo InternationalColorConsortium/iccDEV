@@ -8,19 +8,18 @@ Do not publish Python artifacts from a pull request branch.
 
 Both `ci-json-python.yml` and the manual `ci-latest-release.yml` call
 `.github/workflows/_build-python-wheels.yml` to build CPython 3.11-3.14 wheels
-directly from their checked-out commit. Seven matrix lanes produce 36 wheels
-covering Linux x86_64/aarch64 (manylinux and musllinux), macOS
-x86_64/arm64/universal2, and Windows AMD64/ARM64. The shared build driver uses
-Python 3.13 and pins cibuildwheel 3.4.0, including when building older Python
+directly from their checked-out commit. Five matrix lanes produce 28 wheels
+covering Linux x86_64/aarch64 (manylinux and musllinux), macOS arm64, and
+Windows AMD64/ARM64. The shared build driver uses Python 3.13 and pins
+cibuildwheel 3.4.0, including when building older Python
 wheels. Primary Python CI sets `upload-wheels: false`; the release caller sets
 `upload-wheels: true`.
 No PyPI account, publishing token, or PyPI upload is required for this route.
 
 Wheel jobs compile the portable bundled library without a prebuilt CMake
 tree and run installed-package unit tests, including core profile and CMM
-operations. Native parity tests remain in `ci-json-python`. The universal2
-arm64 slice is tested on its build host; its x86_64 slice is not executed
-there, while the separate x86_64 lane tests native Intel wheels.
+operations. Native parity tests remain in `ci-json-python`. The macOS arm64
+wheels are built and tested on an Apple Silicon host.
 
 NumPy is optional at runtime, but every wheel lane installs it for the
 installed-wheel tests: NumPy publishes binary wheels for all CPython 3.11+
@@ -30,16 +29,16 @@ unrelated source build inside wheel validation.
 
 For the release caller, each lane uploads an explicit `iccdev-python-<lane>`
 artifact with its wheels and cibuildwheel identifier inventory. The release
-job downloads all seven artifacts by name and validates version,
+job downloads all five artifacts by name and validates version,
 ABI/platform coverage, native extension, type stubs, and complete canonical
 BSD-3-Clause license contents before copying raw `.whl` assets into the release.
 Both producer and release consumer pass `--lane <lane-id>` to the validator,
-which independently requires that lane's full five- or ten-target inventory.
+which independently requires that lane's full four- or eight-target inventory.
 Missing, duplicate, or foreign identifiers cannot narrow the expected targets.
 Inconsistent wheel metadata/tags, unsafe or duplicate archive members, and
 missing, duplicate, or unexpected wheels stop publication. Wheels also require
 complete RECORD file coverage, SHA-256, SHA-384, or SHA-512 file hashes,
-and matching sizes. The release consumer validates the combined 36-wheel set
+and matching sizes. The release consumer validates the combined 28-wheel set
 again before checksum generation and attestation. ZIP CRC validation does not
 replace RECORD integrity checks.
 Wheels participate in `SHA256SUMS`, `SHA512SUMS`, and artifact provenance alongside
@@ -114,7 +113,7 @@ the checkout.
 The PR must also pass the `ci-json-python` workflow. Its native binding and
 parity jobs cover Linux and Windows builds for Python 3.12, 3.13, and 3.14 and
 macOS builds for Python 3.11, 3.12, 3.13, and 3.14. It retains isolated sdist installation
-and `twine check`, and calls the same seven-lane installed-wheel matrix as the
+and `twine check`, and calls the same five-lane installed-wheel matrix as the
 release workflow. The shared wheel
 matrix replaces the former per-platform cibuildwheel import smoke builds:
 primary CI passes `run-wheel-smoke: false` to its native build jobs. Other
@@ -134,8 +133,8 @@ python -m pytest --rootdir . --import-mode=importlib .github/tests/test_python_r
 python .github/scripts/validate-python-release-wheels.py <wheel-dir> --identifiers <wheel-dir>/build-identifiers.txt --lane <lane-id>
 ```
 
-The lane IDs are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-arm64`,
-`macos-universal2`, `windows-amd64`, and `windows-arm64`. Omitting `--lane`
+The lane IDs are `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
+`windows-amd64`, and `windows-arm64`. Omitting `--lane`
 permits ad-hoc subset checks; release producers and consumers must specify it.
 These tests cover workflow and artifact contracts and do not need native
 CTest registration. CMake/CTest and CPack retain their native build, test,
@@ -154,7 +153,7 @@ gh release download <release-tag> --repo InternationalColorConsortium/iccDEV --p
 python .github/scripts/validate-python-release-wheels.py release-assets --release
 ```
 
-The `--release` mode requires all 36 targets across seven lanes, including both
+The `--release` mode requires all 28 targets across five lanes, including both
 Linux libc families. It rejects incomplete downloads. Use the lane mode above
 for CI artifacts and subset checks. This validator ignores the separate
 `iccdev_mcp-*` distribution in combined release downloads; validate the MCP
@@ -217,9 +216,9 @@ Dispatch `ci-latest-release.yml` from `master` and select `iccdev`,
 The release job has a separate branch allowlist and environment policy; PyPI
 and npm publication steps are additionally gated to `master`. The release job
 requires all native and Python producers, validates the full
-36-wheel `iccdev` inventory and the exact MCP wheel/sdist pair, generates
+28-wheel `iccdev` inventory and the exact MCP wheel/sdist pair, generates
 SHA-256 and SHA-512 manifests, and publishes GitHub attestations before staging
-the 36 `iccdev` wheels and two MCP distributions in separate directories. Each
+the 28 `iccdev` wheels and two MCP distributions in separate directories. Each
 PyPI action uses the release job's `id-token: write` permission and protected
 `release` environment; it receives no username, password, API token,
 repository secret, or mutable cache.
@@ -238,7 +237,7 @@ proceed when their producer jobs succeed.
 
 A partially uploaded public release can be the newest baseline. The planner
 verifies every file that remains public and requires one trusted source commit.
-The staged candidate still requires the complete 36-wheel or two-distribution
+The staged candidate still requires the complete 28-wheel or two-distribution
 inventory before publication. A partially uploaded version remains occupied;
 recovery uses a new package version and a CMake core version newer than the
 partial baseline's attested source.

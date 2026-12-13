@@ -76,7 +76,8 @@ archs = ["x86_64", "aarch64"]
 before-build = "pip install \"cython>=3.0,<3.4\""
 
 [tool.cibuildwheel.macos]
-archs = ["x86_64", "arm64", "universal2"]
+# Release wheels target Apple Silicon only.
+archs = ["arm64"]
 before-build = "pip install \"cython>=3.0,<3.4\""
 
 [tool.cibuildwheel.windows]

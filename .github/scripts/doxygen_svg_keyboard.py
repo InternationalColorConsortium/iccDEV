@@ -41,8 +41,24 @@ FOCUS = (b'<style id="iccdev-graph-focus">a:focus-visible, #navigator use:focus-
          b'{ outline: 3px solid #005fcc; outline-offset: 2px; } '
          b'@media (forced-colors: active) { a:focus-visible, #navigator use:focus-visible '
          b'{ outline-color: Highlight; } }</style>')
-START_TAG = re.compile(rb"""<(?:[^>"']+|"[^"]*"|'[^']*')*>""")
 ATTRIBUTE = re.compile(rb"""([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+
+def start_tag_end(data, offset):
+    """Find a parsed SVG start tag's end without regex backtracking."""
+    if data[offset:offset + 1] != b"<":
+        raise ValueError("missing SVG start tag")
+    quote = None
+    for position in range(offset + 1, len(data)):
+        byte = data[position]
+        if byte == quote:
+            quote = None
+        elif quote is None:
+            if byte == ord(">"):
+                return position + 1
+            if byte in (ord('"'), ord("'")):
+                quote = byte
+    raise ValueError("unterminated SVG start tag")
 
 
 def update_tag(tag, changes):
@@ -124,8 +140,9 @@ def enhance_svg(data, filename, totals):
     def attributes(element, wanted):
         changes = {key: val for key, val in wanted.items() if element.get(key) != val}
         if changes:
-            match = START_TAG.match(data, offsets[element])
-            edits.append((match.start(), match.end(), update_tag(match[0], changes)))
+            start = offsets[element]
+            end = start_tag_end(data, start)
+            edits.append((start, end, update_tag(data[start:end], changes)))
 
     navigator = root.find(".//g[@id='navigator']")
     if navigator is not None:
@@ -186,7 +203,7 @@ def enhance_svg(data, filename, totals):
     totals["links"] += links
 
     if (links or navigator is not None) and FOCUS not in data:
-        point = START_TAG.match(data, offsets[root]).end()
+        point = start_tag_end(data, offsets[root])
         edits.append((point, point, b"\n" + FOCUS))
     if not edits:
         return data

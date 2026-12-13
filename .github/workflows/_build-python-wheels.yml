@@ -55,9 +55,7 @@ jobs:
           - {id: linux-x86_64, os: ubuntu-latest, platform: linux, arch: x86_64, timeout_minutes: 90}
           # GitHub has no ubuntu-latest arm64 label; preserve native wheel tests.
           - {id: linux-aarch64, os: ubuntu-24.04-arm, platform: linux, arch: aarch64, timeout_minutes: 90}
-          - {id: macos-x86_64, os: macos-15-intel, platform: macos, arch: x86_64, timeout_minutes: 90}
           - {id: macos-arm64, os: macos-latest, platform: macos, arch: arm64, timeout_minutes: 105}
-          - {id: macos-universal2, os: macos-latest, platform: macos, arch: universal2, timeout_minutes: 105}
           - {id: windows-amd64, os: windows-2022, platform: windows, arch: AMD64, timeout_minutes: 90}
           - {id: windows-arm64, os: windows-11-arm, platform: windows, arch: ARM64, timeout_minutes: 90}
     defaults:
@@ -72,8 +70,6 @@ jobs:
       CIBW_TEST_COMMAND: >-
         python -m pytest --rootdir "{project}" --import-mode=importlib
         "{project}/python/tests" -v --tb=short -m "not parity"
-      # The arm64 host tests this slice; the Intel lane tests native x86_64 wheels.
-      CIBW_TEST_SKIP: "*-macosx_universal2:x86_64"
     steps:
       - name: Checkout wheel source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -96,6 +92,10 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           unset ICCDEV_BUILD_DIR ICCDEV_ALLOW_DEBUG_PYTHON_LIB || true
+          if [[ "$WHEEL_PLATFORM" == macos && "$(uname -m)" != arm64 ]]; then
+            echo "::error::macOS release wheels require an Apple Silicon host"
+            exit 1
+          fi
           bash .github/scripts/check-workflow-cache-policy.sh .github/workflows/_build-python-wheels.yml
           python -m pip install "cibuildwheel==3.4.0" "twine>=5,<8" "pytest>=9.0.3,<10" "PyYAML>=6,<7"
           python -m pytest --rootdir . --import-mode=importlib .github/tests/test_python_release_wheels.py .github/tests/test_python_test_collection.py .github/tests/test_wasm_workflow.py -q

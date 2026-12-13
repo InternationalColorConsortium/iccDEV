@@ -43,7 +43,7 @@ python -m pip install "iccdev[numpy] @ git+https://github.com/InternationalColor
 Rolling [Latest Build releases](https://github.com/InternationalColorConsortium/iccDEV/releases/latest)
 also provide exact-tag wheel URLs for reproducible installation. `cp313` means
 CPython 3.13; `win_amd64` is Windows x64, `win_arm64` is Windows ARM64, and
-macOS wheels identify `x86_64`, `arm64`, or `universal2`. Linux provides
+macOS wheels target Apple Silicon (`arm64`). Linux provides
 `manylinux` for glibc and `musllinux` for musl on x86_64/aarch64. Wheels
 contain the core library and type stubs; CLI-backed helpers still need the
 native tool bundle.

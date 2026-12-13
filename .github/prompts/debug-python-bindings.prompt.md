@@ -27,7 +27,7 @@ See `docs/python-packaging-release.md` for the artifact and source-build paths.
 
 For wheel CI failures, inspect the shared `_build-python-wheels.yml` used by
 both `ci-json-python` and `ci-latest-release`. Python 3.13 drives cibuildwheel
-3.4.0 for the full seven-lane CPython 3.11-3.14 matrix. Every target
+3.4.0 for the full five-lane CPython 3.11-3.14 matrix. Every target
 requires binary NumPy wheels. Both
 callers run the installed-wheel `not parity` suite. Primary CI keeps its
 native parity and sdist checks, rejects empty test collection, and disables

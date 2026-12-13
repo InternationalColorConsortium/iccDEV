@@ -2549,23 +2549,11 @@ jobs:
           name: iccdev-python-linux-aarch64
           path: artifacts/iccdev-python-linux-aarch64
 
-      - name: Download macOS x86_64 Python wheels
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: iccdev-python-macos-x86_64
-          path: artifacts/iccdev-python-macos-x86_64
-
       - name: Download macOS arm64 Python wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: iccdev-python-macos-arm64
           path: artifacts/iccdev-python-macos-arm64
-
-      - name: Download macOS universal2 Python wheels
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: iccdev-python-macos-universal2
-          path: artifacts/iccdev-python-macos-universal2
 
       - name: Download Windows AMD64 Python wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -2611,9 +2599,7 @@ jobs:
             reficcmax-runtime-packages-linux
             iccdev-python-linux-x86_64
             iccdev-python-linux-aarch64
-            iccdev-python-macos-x86_64
             iccdev-python-macos-arm64
-            iccdev-python-macos-universal2
             iccdev-python-windows-amd64
             iccdev-python-windows-arm64
             iccdev-mcp-python
@@ -2764,7 +2750,7 @@ jobs:
 
           mkdir -p release-assets
 
-          for id in linux-x86_64 linux-aarch64 macos-x86_64 macos-arm64 macos-universal2 windows-amd64 windows-arm64; do
+          for id in linux-x86_64 linux-aarch64 macos-arm64 windows-amd64 windows-arm64; do
             wheel_dir="artifacts/iccdev-python-$id"
             python3 .github/scripts/validate-python-release-wheels.py "$wheel_dir" --identifiers "$wheel_dir/build-identifiers.txt" --lane "$id"
             cp "$wheel_dir"/*.whl release-assets/
@@ -3038,7 +3024,7 @@ jobs:
             echo ""
             echo "Install \`iccdev\` from PyPI on CPython 3.11-3.14, or choose an exact-tag wheel asset matching your Python version, OS, and architecture."
             echo "PyPI currently provides wheels only; install from the repository when no compatible wheel is available."
-            echo "Linux wheels cover manylinux and musllinux x86_64/aarch64; macOS covers x86_64/arm64/universal2; Windows covers AMD64/ARM64."
+            echo "Linux wheels cover manylinux and musllinux x86_64/aarch64; macOS covers arm64; Windows covers AMD64/ARM64."
             echo "Core profile/CMM APIs are self-contained. CLI-backed helpers need the matching native tool bundle."
             echo "MCP: install \`iccdev-mcp[rest]\` from PyPI, or use the universal exact-tag GitHub release wheel URL."
             echo "The MCP wheel includes no CLI binaries or compiled transform bindings; install those separately when needed."
@@ -3087,8 +3073,8 @@ jobs:
             mkdir -p pypi-iccdev
             cp release-assets/iccdev-*.whl pypi-iccdev/
             distribution_count="$(find pypi-iccdev -maxdepth 1 -type f | wc -l)"
-            if [[ "$distribution_count" -ne 36 ]]; then
-              echo "::error::Expected 36 iccdev wheels, found $(sanitize_line "$distribution_count")"
+            if [[ "$distribution_count" -ne 28 ]]; then
+              echo "::error::Expected 28 iccdev wheels, found $(sanitize_line "$distribution_count")"
               exit 1
             fi
           fi
@@ -3610,7 +3596,7 @@ jobs:
           } | {
             if [[ -f .github/scripts/sanitize-sed.sh ]]; then
               summary="$(cat)"
-              # Include the complete 36-wheel inventory and other release assets.
+              # Include the complete 28-wheel inventory and other release assets.
               SANITIZE_PRINT_MAXLEN=65536
               sanitize_print "$summary"
               printf '\n'

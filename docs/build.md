@@ -147,6 +147,9 @@ excerpts that merely contain the word `error:` as compiler errors.
 
 ## macOS
 
+The macOS Clang and Xcode presets target Apple Silicon (`arm64`). Use an
+Apple Silicon host for these builds; Intel macOS hosts are unsupported.
+
 ```bash
 brew install nlohmann-json libxml2 zlib wxwidgets libtiff libpng jpeg-turbo
 git clone https://github.com/InternationalColorConsortium/iccDEV.git iccdev
@@ -1193,7 +1196,7 @@ launching another `vcvarsall.bat`, which avoids failures from very long
 developer `PATH` values. Native-backed parity tests use the built iccDEV tools
 for ProfileLib, XML, and JSON parity. `ci-json-python` and `ci-latest-release`
 share `_build-python-wheels.yml`, using Python 3.13 to drive cibuildwheel 3.4.0
-for seven platform lanes and 36 CPython 3.11-3.14 wheels. Both callers run the
+for five platform lanes and 28 CPython 3.11-3.14 wheels. Both callers run the
 installed-wheel `not parity` unit suite without native build artifacts.
 Every wheel target
 requires binary NumPy wheels for those tests. Primary CI retains native parity and isolated
