@@ -107,8 +107,10 @@ The tool publishes the directory after every band closes successfully. An
 existing directory or file at the destination causes the command to fail.
 Publication requires filesystem support for an atomic rename that refuses to
 replace an existing path. The tool uses this operation on Linux, macOS and Windows.
-Two-dimensional bands use one strip per row; volume bands use 16 x 16 tiles
-with one slice per tile. Source X/Y resolution values are passed
+Two-dimensional bands are written in strips of about 8 KiB of rows (at least
+one row), so a tall, narrow band does not need a strip table much larger than
+its pixels; volume bands use 16 x 16 tiles with one slice per tile. Source
+X/Y resolution values are passed
 through libtiff's floating-point API and the source resolution unit is
 retained. Missing or nonpositive X/Y values become 96 pixels per unit; an
 absent unit defaults to inches. The physical resolution may round slightly;
@@ -117,9 +119,13 @@ Large bands automatically use BigTIFF when their estimated size exceeds
 classic TIFF offsets.
 By default, the input decode buffer and the combined split working buffers have
 no policy cap below the 32-bit buffer interface. Set
-`ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB containment budget. This is
-not a total-process memory limit or a file-size limit. The process also needs
-enough file descriptors to hold its source and band writers open.
+`ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB containment budget. Split
+counts what it retains: the decoded input row, the shared output row, each band
+writer's buffer, and the 64-bit offset and byte-count tables for every strip or
+tile of every band and slice. It fails before creating output when that total
+exceeds the budget. This is not a total-process memory limit or a file-size
+limit. The process also needs enough file descriptors to hold its source and
+band writers open.
 Telemetry-enabled builds accept `--telemetry=off|human|jsonl` and
 `--telemetry-file FILE` when splitting one IFD. Multi-IFD modes accept only
 explicit `--telemetry=off`; see the Telemetry section below.
@@ -266,29 +272,28 @@ floating-point and RATIONAL rounding.
 `Testing/Spectral/` contains small, repository-owned TIFF fixtures for RGB
 extra samples, signed and floating-point values, orientation, BigTIFF,
 separate planes, tiled volumes, multi-IFD publication, and malformed-input
-rejection. Its two text files contain direct one-line CLI checks. Run the
-dump list first: it extracts the ICC profiles used by assembly lines in the
-second list. The output directory must be new for each run.
+rejection. Its two text files contain direct one-line CLI checks that each
+exit 0. Their paths are relative to a scratch `Testing/` directory that holds
+symbolic links to `Testing/Spectral`, `Testing/hybrid` and `.github`, so they
+cannot be run from the repository root. Follow the scratch recipe in
+`Testing/Spectral/README.md`: it runs the dump list first, because that list
+extracts the ICC profiles used by assembly lines in the second list, and each
+run needs a new scratch directory.
+
+For individual checks from the repository root, these examples select a
+two-page range and separate the stored samples of a three-slice tiled RGBA
+volume; each destination must not exist:
 
 ```sh
-export ICCDEV_SPECTRAL_OUT="$(mktemp -d /tmp/iccdev-spectral-cli.XXXXXX)"
-bash -euo pipefail Testing/Spectral/iccTiffDump.txt
-bash -euo pipefail Testing/Spectral/iccSpecSepToTiff.txt
-```
-
-For individual checks, these examples select a two-page range and separate
-the stored samples of a three-slice tiled RGBA volume:
-
-```sh
+export ICCDEV_SPECTRAL_OUT="$(mktemp -d /tmp/iccdev-spectral-one.XXXXXX)"
 iccSpecSepToTiff --split --ifd-range 1:2 Testing/Spectral/ifd/mixed-three-ifds.tif "$ICCDEV_SPECTRAL_OUT/mixed-last-two"
 iccSpecSepToTiff --split Testing/Spectral/volume/rgba-lzw-predictor2-z2.tif "$ICCDEV_SPECTRAL_OUT/rgba-volume"
 iccTiffDump "$ICCDEV_SPECTRAL_OUT/rgba-volume/band_4"
 ```
 
-Run those individual examples with a fresh `ICCDEV_SPECTRAL_OUT` instead of
-reusing the destinations created by the full list. The corpus also references
-the existing 81-band cow and ten spectral planes without copying them. The
-local `/mnt/f/spectral` ImageJ files are not required for its CLI checks.
+The corpus also references the existing 81-band cow and ten spectral planes
+without copying them. The local `/mnt/f/spectral` ImageJ files are not
+required for its CLI checks.
 
 ## Assemble numbered TIFFs
 
@@ -352,11 +357,14 @@ and match the output colour-channel count:
   the profile, if supplied, must have an RGB data space describing the three
   colour samples; trailing `ExtraSamples` are not ICC colour channels. The
   profile's spectral PCS describes a connection space, not TIFF samples.
-- DeviceLink and Abstract profiles cannot be embedded in images and are
-  rejected. NamedColor profiles list named colours rather than describing
-  raster pixel values and are also rejected. MultiplexLink and
-  MultiplexVisualization profiles have no A-side data colour space, so they
-  cannot match TIFF samples either.
+- DeviceLink and Abstract profiles cannot be embedded in images (ICC.1:2022
+  8.6 and 8.8; ICC.2:2023 8.6 and 8.9) and are rejected. MultiplexLink and
+  MultiplexVisualization profiles shall not be embedded either (ICC.2:2023
+  8.12 and 8.13) and carry a zero data colour space signature (ICC.2:2023
+  7.2.8), so they cannot match TIFF samples. Neither specification bars
+  NamedColor profiles from images, but they list named colours rather than
+  describing raster pixel values, so this tool rejects them as a policy
+  choice.
 
 The command fails before creating output when these checks fail. This prevents
 TIFF files from carrying mislabeled `ICC Profile` tag data or profiles that
@@ -420,13 +428,16 @@ with a compatible spectral-to-display profile chain.
   samples; explicit RGB also accepts signed integers and the wider canonical
   byte-aligned formats described below. Interleaved
   and separated output preserve every spectral sample; edge-tile padding is zero.
-  By default, all concurrently open tiled inputs share a tile-band budget with
-  no policy cap below the 32-bit buffer interface. For a stable input path, the
-  next input is rejected before its tile band is allocated if it would exceed
-  the remaining budget. If a path changes between metadata and pixel opens, the
-  post-open layout check rejects the changed input, but transient allocation may
-  occur first. The output tile band has a separate budget with the same default;
-  row and stripped-input buffers are outside these tile-band limits. Set
+  By default, all concurrently open tiled inputs share a tile-buffer budget with
+  no policy cap below the 32-bit buffer interface. Each input is charged the
+  bytes its reader retains: one decoded tile band, or, for a volume with
+  `TileDepth` greater than 1, the cached tile rows of its depth group. For a
+  stable input path, the next input is rejected before its tile buffer is
+  allocated if it would exceed the remaining budget. If a path changes between
+  metadata and pixel opens, the post-open layout check rejects the changed
+  input, but transient allocation may occur first. The output tile band has a
+  separate budget with the same default; row and stripped-input buffers are
+  outside these tile-buffer limits. Set
   `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer from 1 through 4095 to apply a
   smaller shared-input and per-output containment budget; for example, use
   `ICCDEV_TIFF_MAX_DECODE_MIB=256` for 256 MiB. These are not total-process
@@ -547,7 +558,7 @@ with a compatible spectral-to-display profile chain.
   cap than the TIFF field.
 - Each input main IFD chain is limited to 4096 directories for inventory and
   selection. SubIFDs are not traversed.
-- Concurrent tiled inputs share a decoded tile-band budget with no policy cap
+- Concurrent tiled inputs share a decoded tile-buffer budget with no policy cap
   below the 32-bit buffer interface by default. Set
   `ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB containment budget; a
   channel set that exceeds the selected budget fails before output creation.

@@ -43,12 +43,13 @@ For an unrecognized photometric code, the plain report prints `Unknown (N)`
 with the numeric value returned by libtiff; inventory JSON exposes the same value in
 `photometric` and the name `Unknown` in `photometricName`.
 
-For portable direct CLI examples, run `Testing/Spectral/iccTiffDump.txt`
-from the repository root with `ICCDEV_SPECTRAL_OUT` set to a new scratch
-directory. It covers classic TIFF and BigTIFF, RGB extra samples, numeric
-sample formats, tiled volumes, main IFD selection, ICC extraction, and
-malformed-input diagnostics. Run it before
-`Testing/Spectral/iccSpecSepToTiff.txt`, which reuses the extracted profiles.
+For portable direct CLI examples, run `Testing/Spectral/iccTiffDump.txt` from a
+scratch `Testing/` directory, using the recipe in `Testing/Spectral/README.md`.
+Every line exits 0. It covers classic TIFF and BigTIFF, RGB extra samples,
+numeric sample formats, tiled volumes, main IFD selection, directory
+inventory, ICC extraction, and exit-zero inspection of malformed inputs. Run it
+before `Testing/Spectral/iccSpecSepToTiff.txt`, which reuses the extracted
+profiles.
 
 Reports describe **libtiff's interpretation**, not a raw IFD dump or a TIFF
 validity verdict. libtiff can supply defaults, ignore invalid or duplicate
@@ -69,6 +70,13 @@ working count and values in memory. The plain report names each stored value
 as unspecified (0), associated alpha (1), or unassociated alpha (2), and
 prints an unknown numeric value without guessing its meaning. If the tag is
 present but its stored values cannot be read, the report says so.
+Presence of tag 338 is also decided from the IFD, so the obsolete Matteing tag
+(32995), which libtiff folds into ExtraSamples, is not reported as a stored
+tag 338. When tag 338 is absent but libtiff derives non-color samples, for
+example a fourth sample on an RGB image, the plain report prints
+`ExtraSamples: not stored; libtiff treats N of M samples as non-color`. When
+the raw IFD scan cannot decide, it prints
+`tag 338 could not be read from the IFD` and the same count.
 
 Select a zero-based main-chain IFD, or inventory all main-chain directories:
 
@@ -100,8 +108,10 @@ The existing `iccdev-qa-evidence/v1` extraction receipt has additive
 `imageDepth`, and `orientation` fields.
 For selected-IFD inspection it also has `extraSamplesTagPresent`,
 `effectiveExtraSamplesCount`, `storedExtraSamplesCount`, and
-`storedExtraSamplesValues`; the latter two are
-`null` when unavailable, and a present zero-count tag has an empty values array.
+`storedExtraSamplesValues`. `extraSamplesTagPresent` is `true`, `false`, or
+`null` when the raw IFD scan could not decide; `null` is not the same as
+`false`. `storedExtraSamplesCount` and `storedExtraSamplesValues` are `null`
+when unavailable, and a present zero-count tag has an empty values array.
 Inventory uses `iccdev-tiff-inventory/v1` with a `directories` array;
 its entries also report orientation, image depth, and tile depth.
 Metadata reporting does not establish SVS pixel-decoding compatibility or an

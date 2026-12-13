@@ -10,7 +10,7 @@ MinIsWhite photometric data, and `invalid/truncated_1` has an incomplete
 pixel strip. Malformed controls in `invalid/` were made by
 changing specific fields in the local synthetic TIFFs. Their bytes were
 generated independently after reviewing the case ideas in
-[xsscx/fuzz](https://github.com/xsscx/fuzz). 
+[xsscx/fuzz](https://github.com/xsscx/fuzz).
 
 | Directory | Distinct paths |
 | --- | --- |
@@ -25,14 +25,17 @@ generated independently after reviewing the case ideas in
 | `ics/` | Eight-channel hybrid TIFF with an embedded profile that fails ICC validation |
 | `gray/`, `invalid/` | MinIsBlack/MinIsWhite, float MinIsWhite rejection, palette, malformed TIFF/ICC fields, SampleFormat 4/5/6, non-TIFF controls |
 
-`iccTiffDump.txt` and `iccSpecSepToTiff.txt` contain 57 and 73 one-line CLI
+`iccTiffDump.txt` and `iccSpecSepToTiff.txt` contain 63 and 80 one-line CLI
 invocations. Run them in that order from the `Testing/` directory. The first list
-extracts `rgba.icc`, `adobe.icc`, `gray-bs0004.icc`, `cow.icc`, and
-`noncompliant.icc` for the second list. Each run needs a new output directory
+extracts `rgba.icc`, `adobe.icc`, `gray-bs0004.icc`, and `cow.icc` for assembly
+lines in the second list; it also extracts `rgba-evidence.icc` and
+`noncompliant.icc`, which only it uses. Each run needs a new output directory
 because split never overwrites a published destination; one assembly line deliberately
 repeats a successful output to check replacement.
-Every command in these coverage lists is expected to succeed. Rejection and
-failure behavior belongs in dedicated regression workflows, not coverage runs.
+Every command in these coverage lists is expected to exit 0, and each list runs
+under `bash -e`, so one failing line stops it. Rejection and failure behavior
+belongs in dedicated regression workflows, not coverage runs; see the manual
+rejection controls below.
 `iccTiffDump` is a metadata inspector, not a TIFF validator: some malformed
 inputs still have an exit-zero inspection.
 
@@ -61,6 +64,31 @@ catalogs were reviewed as fixture candidates without copying their images.
 The lists require no CTest collection.
 Coverage percentages must be measured with instrumented binaries and
 tool-specific profile pools; see `docs/code-coverage.md`.
+
+## Manual rejection controls
+
+These fixtures exist to be rejected, so they stay out of the exit-0 coverage
+lists and no automated test runs them. Run each command from the scratch
+`Testing/` directory above; every destination must be new. The exit codes were
+observed with libtiff 4.7.0, and the reasons paraphrase the diagnostics.
+
+| Fixture | Command | Result |
+| --- | --- | --- |
+| `invalid/not-tiff.bin` | `iccTiffDump Spectral/invalid/not-tiff.bin` | Exit 1: bad TIFF magic number |
+| `invalid/bad_first_ifd_offset_zero_le.tif` | `iccTiffDump Spectral/invalid/bad_first_ifd_offset_zero_le.tif` | Exit 1: cannot open input image |
+| `invalid/bad_ifd_entry_count_high.tif` | `iccTiffDump Spectral/invalid/bad_ifd_entry_count_high.tif` | Exit 1: directory count sanity check fails |
+| `invalid/icc_bad_magic.tif` | `iccTiffDump Spectral/invalid/icc_bad_magic.tif` | Exit 1: embedded profile cannot be opened; split exits 0 because it never reads the profile |
+| `invalid/icc_bad_first_tag_offset_oob.tif` | `iccTiffDump Spectral/invalid/icc_bad_first_tag_offset_oob.tif` | Exit 1: embedded profile cannot be read; split exits 0 |
+| `invalid/fluorescent-namedcolor.tif` | `iccTiffDump Spectral/invalid/fluorescent-namedcolor.tif` | Exit 1: the embedded profile violates the ICC specification as a grayscale image profile; split exits 0 |
+| `invalid/next-ifd-self-loop.tif` | `iccTiffDump --list-directories Spectral/invalid/next-ifd-self-loop.tif` | Exit 1: the directory chain cannot be inventoried; the plain `iccTiffDump` on it exits 0 |
+| `invalid/missing-photo-ifd1.tif` | `iccSpecSepToTiff --split --ifd 1 Spectral/invalid/missing-photo-ifd1.tif miss-photo` | Exit 1: required image metadata is unreadable in IFD 1 |
+| `invalid/palette-u8.tif` | `iccSpecSepToTiff --split Spectral/invalid/palette-u8.tif palette-split` | Exit 1: only MinIsBlack or RGB samples are accepted |
+| `invalid/float-minwhite_1` | `iccSpecSepToTiff float-minwhite.tif 0 0 Spectral/invalid/float-minwhite_ 1 1 1` | Exit 1: floating-point MinIsWhite cannot be inverted |
+| `invalid/valid-devicelink.icc` | `iccSpecSepToTiff devicelink.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1 Spectral/invalid/valid-devicelink.icc` | Exit 1: a DeviceLink profile cannot be embedded; no output file |
+| `invalid/deflate-tile-adler-fail.tif` | `iccSpecSepToTiff --split Spectral/invalid/deflate-tile-adler-fail.tif adler-split` | Exit 1: Deflate decode error at scanline 0; no directory is published |
+| `invalid/depth-tile-later-count-oob.tif` | `iccSpecSepToTiff --split Spectral/invalid/depth-tile-later-count-oob.tif depth-split` | Exit 1: invalid encoded depth tile extent; also checked by `iccdev.tiff-separated-strips` |
+
+## Fixture provenance
 
 The Adobe RGB single-pixel TIFF comes from the validated
 [xsscx/xnuimagetools](https://github.com/xsscx/xnuimagetools) generated-images
@@ -110,18 +138,29 @@ grayscale pixels. The conformance checks follow
 
 The positive TIFF was made with command-line `iccFromXml` and
 `iccSpecSepToTiff`, using `tifffile` 2026.6.1 and NumPy for the unmarked
-four-pixel source band. From the repository root, with those tools on `PATH`:
+four-pixel source band. From the repository root, with those tools on `PATH`,
+this recipe writes into a new scratch directory and checks the regenerated
+profile and the embedded copy byte for byte, and the decoded pixels against the
+checked-in TIFF:
 
 ```sh
-mkdir -p out/bs-repro
-iccFromXml Testing/Spectral/bispectral/gray-bs0004.xml out/bs-repro/gray-bs0004.icc
-python3 -c 'import numpy as np,tifffile; a=np.array([[0,64],[128,255]],dtype=np.uint8); tifffile.imwrite("out/bs-repro/band_1",a,photometric="minisblack",metadata=None,description=None,software=False,datetime=False,rowsperstrip=1,resolution=(1,1),resolutionunit="none")'
-iccSpecSepToTiff out/bs-repro/gray-bs0004.tif 0 0 out/bs-repro/band_ 1 1 1 out/bs-repro/gray-bs0004.icc
-sha256sum out/bs-repro/gray-bs0004.tif
+bs="$(mktemp -d /tmp/iccdev-bs-repro.XXXXXX)"
+iccFromXml Testing/Spectral/bispectral/gray-bs0004.xml "$bs/gray-bs0004.icc"
+cmp "$bs/gray-bs0004.icc" Testing/Spectral/bispectral/gray-bs0004.icc
+python3 -c 'import numpy as np,tifffile,sys; a=np.array([[0,64],[128,255]],dtype=np.uint8); tifffile.imwrite(sys.argv[1]+"/band_1",a,photometric="minisblack",metadata=None,description=None,software=False,datetime=False,rowsperstrip=1,resolution=(1,1),resolutionunit="none")' "$bs"
+iccSpecSepToTiff "$bs/gray-bs0004.tif" 0 0 "$bs/band_" 1 1 1 "$bs/gray-bs0004.icc"
+iccTiffDump "$bs/gray-bs0004.tif" "$bs/extracted.icc"
+cmp "$bs/extracted.icc" Testing/Spectral/bispectral/gray-bs0004.icc
+python3 -c 'import numpy as np,tifffile,sys; a=tifffile.imread(sys.argv[1]); b=tifffile.imread(sys.argv[2]); sys.exit(0 if np.array_equal(a,b) else 1)' "$bs/gray-bs0004.tif" Testing/Spectral/bispectral/gray-bs0004.tif
 ```
 
-The expected SHA-256 is
-`ab57848e181ee5077196cbcc6422c34d8837a4d8207207e74adfac9e134f7122`.
+The checked-in TIFF's SHA-256 is
+`ab57848e181ee5077196cbcc6422c34d8837a4d8207207e74adfac9e134f7122`. It was
+written by the earlier assembly writer, which stored one row per strip
+(`Rows/Strip: 1`, 734 bytes). The current writer groups rows into strips of
+about 8 KiB, so it stores both rows in one strip and the regenerated file has a
+different digest. The recipe therefore compares the profile bytes and the
+decoded pixels, which do not depend on the strip layout.
 
 `invalid/deflate-tile-adler-fail.tif` is a separate 184-byte negative input.
 Its single 4-by-4 grayscale Deflate tile starts from a valid `tiffcp` output;
@@ -180,5 +219,13 @@ embedded TIFF payload.
 `packages/HybridPrinterWithReflectance/Data/MS_smCows.tif`, made with
 `tiffcrop -U px -E t -X 32 -Y 32`. Its eight decoded sample planes and
 embedded ICC bytes are preserved; the embedded v4/v5 profile fails ICC
-validation, so the Dump command expects exit 1. See the retained
-[ICS license](ics/LICENSE.md).
+validation, so `iccTiffDump` exits 1 on it. Only its split command, which
+exits 0, is in the coverage list. The image stores RGB photometric data with
+five trailing ExtraSamples values of 0 (unspecified); TIFF 6.0 defines no
+spectral-channel mapping for them. The embedded v4 profile has an RGB data
+space and carries a v5.10 ICC.2 profile in its `ICC5` tag whose data space is
+`8CLR`, but the
+[ICC embedding technical note](https://archive.color.org/files/technotes/Embedding_an_ICC.2_profile_in_an_ICC.1_profile.pdf)
+requires an embedded ICC.2 profile to have the same profile class and device
+space as the profile that carries it.
+See the retained [ICS license](ics/LICENSE.md).
