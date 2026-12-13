@@ -427,6 +427,14 @@ bool CIccMpeSpectralMatrix::Read(icUInt32Number size, CIccIO *pIO)
   if (!pIO->Read16(&m_nReserved2))
     return false;
 
+  // SetSize() allocates the matrix before the reads below find the data short,
+  // up to 17 GB for an emission matrix of 65535 inputs and steps. Refuse an
+  // element too small for its white and matrix vectors first (#3176). The
+  // vector count is numVectors() of the dimensions read above.
+  icUInt64Number nVectors = (GetType() == icSigEmissionMatrixElemType) ? nInputChannels : nOutputChannels;
+  if ((nVectors + 1) * range.steps * sizeof(icFloatNumber) > size - headerSize)
+    return false;
+
   SetSize(nInputChannels, nOutputChannels, range);
   if (!m_pWhite || !m_pMatrix || !m_pOffset)
     return false;
@@ -1023,7 +1031,9 @@ bool CIccMpeSpectralCLUT::Read(icUInt32Number size, CIccIO *pIO)
     sizeof(icUInt16Number) +
     16 * sizeof(icUInt8Number);
 
-  if (headerSize > size)
+  // Init() below takes a zero nMaxSize as no bound, so an element with no data
+  // after its header must be refused here (#3177).
+  if (headerSize >= size)
     return false;
 
   if (!pIO) {

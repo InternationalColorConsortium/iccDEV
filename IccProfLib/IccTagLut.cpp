@@ -2178,6 +2178,10 @@ bool CIccCLUT::Init(const icUInt8Number *pGridPoints, icUInt32Number nMaxSize, i
       static_cast<icUInt64Number>(m_nOutput);
   if (nSize64 == 0 || nSize64 > 0xFFFFFFFFu)
     return false;
+  // The loop above checks nMaxSize only when there is more than one input, so a
+  // one-input CLUT was never bounded by it (#3176).
+  if (nMaxSize && nSize64 * nBytesPerPoint > nMaxSize)
+    return false;
   icUInt32Number nSize = static_cast<icUInt32Number>(nSize64);
 
   m_pData = new (std::nothrow) icFloatNumber[nSize];
@@ -2277,7 +2281,9 @@ bool CIccCLUT::WriteData(CIccIO *pIO, icUInt8Number nPrecision)
  */
 bool CIccCLUT::Read(icUInt32Number size, CIccIO *pIO)
 {
-  if (size < 20)
+  // Init() takes a zero nMaxSize as no bound, so a CLUT with no data after its
+  // 20-byte header must be refused here (#3177).
+  if (size <= 20)
     return false;
 
   if (pIO->Read8(m_GridPoints, 16)!=16 ||
@@ -5475,7 +5481,9 @@ bool CIccTagLut8::Read(icUInt32Number size, CIccIO *pIO)
 
   if ((size_t)pIO->Tell() > nEnd)
     return false;
-  if (!m_CLUT->Init(nGrid, (icUInt32Number)(nEnd - pIO->Tell()), 1))
+  // A zero nMaxSize is no bound to Init(), so refuse a CLUT with no data (#3177).
+  if ((size_t)pIO->Tell() == nEnd ||
+      !m_CLUT->Init(nGrid, (icUInt32Number)(nEnd - pIO->Tell()), 1))
     return false;
 
   if ((size_t)pIO->Tell() > nEnd)
@@ -5963,7 +5971,9 @@ bool CIccTagLut16::Read(icUInt32Number size, CIccIO *pIO)
 
   if ((size_t)pIO->Tell() > nEnd)
     return false;
-  if (!m_CLUT->Init(nGrid, (icUInt32Number)(nEnd - pIO->Tell()), 2))
+  // A zero nMaxSize is no bound to Init(), so refuse a CLUT with no data (#3177).
+  if ((size_t)pIO->Tell() == nEnd ||
+      !m_CLUT->Init(nGrid, (icUInt32Number)(nEnd - pIO->Tell()), 2))
     return false;
 
   if ((size_t)pIO->Tell() > nEnd)
