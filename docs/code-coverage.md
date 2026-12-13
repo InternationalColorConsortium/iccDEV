@@ -89,104 +89,71 @@ jitter.
 ## Direct TIFF CLI Coverage
 
 `Testing/Spectral/iccTiffDump.txt` and `Testing/Spectral/iccSpecSepToTiff.txt`
-are lists of direct one-line invocations. Run the Dump list first because it
-extracts profiles used by SpecSep. The `ci-code-coverage` workflow runs these
-lists in separate bounded `%4m` raw-profile pools and publishes tool-owned
-text, HTML, and LCOV reports under `coverage-report/spectral-cli/`. It also
-reports the shared `TiffImg.cpp` helper separately for each executable. No
-CTest profile enters these two direct-CLI denominators. The existing broad and
-full-CTest reports retain their own profile pools and percentages.
+are lists of direct one-line invocations, currently 63 and 80 lines. Run the
+Dump list first because it extracts profiles used by SpecSep. The
+`ci-code-coverage` workflow runs each list under
+`bash --noprofile --norc -e -u -o pipefail` in one scratch `Testing/`
+directory, in separate bounded `%4m` raw-profile pools, and publishes
+tool-owned text, HTML, and LCOV reports under `coverage-report/spectral-cli/`.
+It also reports the shared `TiffImg.cpp` helper separately for each
+executable. No CTest profile enters these two direct-CLI denominators. The
+existing broad and full-CTest reports retain their own profile pools and
+percentages. `Testing/Spectral/README.md` has the local scratch recipe.
 
-The squashed `39bf36b` branch head passed
-[CI coverage run 47961268076](https://github.com/InternationalColorConsortium/iccDEV/actions/runs/47961268076)
-with 50 Dump and 90 SpecSep one-liners. On 2026-12-07, local commits
-`a46cd3b`, `3fd0d8a`, `6cf87a5`, and `46987d7` passed all 78 Dump and 128 SpecSep
-one-liners on Ubuntu 26.04 WSL2. Both measurements used Clang 22.1.2, Debug,
-`ENABLE_COVERAGE=ON`,
-`ENABLE_TOOLS=ON`, and `ICC_USE_ZLIB=ON`; the local build used
-`ENABLE_TESTS=OFF` and Ninja with four build jobs. Each direct-CLI pool had
-two matched signatures (the executable and `libIccProfLib2d.so`) and four
-raw files per signature. Selected profile and HTML mismatch counts were zero.
-The cross-object probe mismatches were rejected before reporting.
-The new conformant bi-spectral, decode-failure, multi-IFD, and DeviceLink
-fixtures also passed the direct lists on the same build: 80 Dump and 134
-SpecSep one-liners.
-`ci-code-coverage` is manual-only; its existing list steps and source-scoped
-reports will consume these fixtures on the next dispatch of a pushed head.
+Every line must exit 0, because a failing line stops its list and the
+instrumented run that feeds the report. The lists therefore cannot exercise
+rejections. Rejection-only fixtures stay in `Testing/Spectral/invalid/` and
+are run by hand; the README there tabulates each command and its observed
+exit code. A CTest that drives only tool-owned code also moves none of the
+three reports, because the full-CTest report counts only the IccProfLib,
+IccXML, IccJSON, and IccConnect libraries.
 
-| Tool-owned source | Lines, CI baseline to local | Functions, local | Branches, CI baseline to local |
-| --- | ---: | ---: | ---: |
-| `iccTiffDump.cpp` | 496/627 to 622/679 (91.61%; +126) | 18/18 (100%) | 229/368 to 303/384 (78.91%; +74) |
-| `iccSpecSepToTiff.cpp` | 758/1036 to 878/1041 (84.34%; +120) | 25/25 (100%) | 436/652 to 501/654 (76.61%; +65) |
-| `IccSpecSepSplit.cpp` | 204/240 to 214/240 (89.17%; +10) | 7/7 (100%) | 127/158 to 131/158 (82.91%; +4) |
-| `IccSpecSepStaging.cpp` | 108/157 to 123/157 (78.34%; +15) | 8/8 (100%) | 54/90 to 63/90 (70.00%; +9) |
-| SpecSep-owned total | 1070/1433 to 1215/1438 (84.49%; +145) | 40/40 (100%) | 617/900 to 695/902 (77.05%; +78) |
+Measured with the workflow's method on one local build (Clang 22.1.2, Debug,
+`ENABLE_COVERAGE=ON`, `ENABLE_TOOLS=ON`, Ninja), with four `%4m` raw files per
+signature and each tool's profiles selected by binary id, the current list
+additions changed the direct-CLI reports as follows. The source, build, and
+fixtures are identical before and after; only list lines differ. Each cell is
+covered before to after, over the report total.
 
-The NamedColor compatibility check adds five covered SpecSep lines and two
-covered branches. [ICC.1:2022 §8.9](https://archive.color.org/specification/ICC.1-2022-05.pdf#page=44)
-describes named-colour lists separately from process colour conversions;
-rejecting them as raster sample profiles is an interoperability choice.
-The Dump inventory fix adds 52 lines, 16 branches, and one
-function to its denominator. It gathers all main-IFD metadata before writing
-stdout, so a missing required field in a later IFD names the failing IFD
-and field without emitting partial JSON. It caps retained SubIFD offsets
-at 1,048,576 and returns an error if metadata allocation fails.
+| Report | Regions | Functions | Lines | Branches |
+| --- | ---: | ---: | ---: | ---: |
+| `iccTiffDump.cpp` | 481 to 488 / 604 | 17 / 18 | 549 / 692 | 266 to 274 / 390 |
+| `iccSpecSepToTiff.cpp` | 755 to 759 / 1045 | 22 / 25 | 676 to 680 / 1045 | 427 to 430 / 656 |
+| `IccSpecSepSplit.cpp` | 184 / 235 | 5 / 7 | 149 / 246 | 113 / 164 |
+| `IccSpecSepStaging.cpp` | 104 / 154 | 8 / 8 | 89 / 157 | 45 / 90 |
+| `TiffImg.cpp`, Dump profile | 275 to 281 / 1501 | 18 / 42 | 341 to 345 / 1419 | 107 to 111 / 1048 |
+| `TiffImg.cpp`, SpecSep profile | 1108 to 1137 / 1501 | 33 / 42 | 963 to 975 / 1419 | 581 to 601 / 1048 |
+
+The added Dump lines inspect a 257-band image, print evidence JSON for a
+volume with `TileDepth` 1, and list the main-IFD inventory of that volume, of
+an image with unknown TIFF tags, and of a profiled RGBA image. The added
+SpecSep lines split the 81-band cow with `--all-ifds`, assemble tiled 64-bit
+RGB and 32-bit RGBA outputs, an LZW 32-bit RGBA output, separated planes that
+embed the bi-spectral profile, and a 32 x 16 tiled BigTIFF, and rebuild a
+depth-tiled volume under `ICCDEV_TIFF_MAX_DECODE_MIB=1`. Candidates that added
+no covered region, line, function, or branch to either report were not kept: a
+Matteing-only TIFF reaches the same absent-tag branch as
+`invalid/rgba-missing-extras.tif`, a tall multi-strip band and further
+orientation images only repeat paths that carry the value through, and
+splitting images with a corrupt embedded profile adds nothing because split
+never reads the profile.
 
 `TiffImg.cpp` is compiled into both executables but is not owned by either
-CLI. Its separate Dump profile rose from 347 to 355/1148 lines (30.92%) and
-109 to 116/816 branches (14.22%); it executed 19/34 functions. The SpecSep
-profile rose from 870 to 889/1148 lines (77.44%) and 521 to 535/816
-branches (65.56%); it executed 31/34 functions. The corrupt Deflate tile
-adds three decoder lines and two branches beyond the 78/128-command local
-baseline. The bi-spectral positive control adds no tool-owned lines, but
-proves that a valid ICC.2 `bs0004` profile can be embedded, extracted
-byte-for-byte, and reassembled with matching grayscale pixels. A numbered
-two-main-IFD grayscale band with one standard SubIFD and a valid DeviceLink
-rejection add 14 SpecSep-owned lines and six branches. Both refreshed
-profile pools matched two executable/library signatures with zero selected
-profile or HTML mismatches. Dump inspects metadata without decoding pixels,
-so its unexecuted shared writer and decoder paths do not indicate a missing
-Dump image.
-
-The compact additions cover JPEG YCbCr subsampling, unknown TIFF tags, a
-Mac-generated Adobe RGB profile, BigTIFF multi-IFDs, an IFD loop, the
-257-band split limit, an invalid bi-spectral NamedColor profile, and an
-eight-channel hybrid TIFF from the official ICS repository. The follow-up
-adds float MinIsWhite rejection, libtiff's repaired ExtraSamples report,
-maximum-width metadata, a missing required field in a later IFD, and
-destination-path failures. The hybrid profile fails ICC validation, while
-its decoded eight-band split and
-reassembly preserve pixel values. [TIFF 6.0 ExtraSamples](https://printtechnologies.org/standards/files/tiff-v6.pdf#page=31)
-marks its five trailing samples as unspecified; it does not define a general
-spectral-channel mapping. The embedded ICC.2 profile's MCH8 device space
-differs from its RGB parent, contrary to the
-[ICC embedding technical note](https://archive.color.org/files/technotes/Embedding_an_ICC.2_profile_in_an_ICC.1_profile.pdf#page=2).
-The direct commands exercise expected
-errors, no-publish behavior, option and range parsing, profile validation,
-and successful conversion. The new `bispectral/gray-bs0004.tif` uses a classic
-grayscale carrier with the full ICC.2 profile in TIFF tag 34675; its
-`iccDumpProfile -v` verdict is valid for version 5.00. It is an ICC.2 profile
-fixture, not an ICS subclass example: the reviewed SpectralReflectance and
-HybridMultiSpectralEncoding ICS documents require an `rs` PCS and no
-bi-spectral range. The separate 184-byte `invalid/deflate-tile-adler-fail.tif`
-has a readable IFD but an intentionally corrupt compressed tile, so split
-fails during row-zero pixel decoding after staging and publishes no bands.
-Neither file contains image watermark or unrelated metadata embeds. A
-separate numbered multi-IFD/SubIFD band covers assembly warnings and IFD
-selection; its reduced-resolution SubIFD is intentional image data. A valid
-DeviceLink profile is rejected before embedding, as required by the profile
-class. A SampleFormat value outside 1–6 is rejected by the linked libtiff
-before Dump's unknown-value formatter runs; adding more malformed files with the
-same behavior would not increase this baseline.
+CLI. Dump inspects metadata without decoding pixels, so its unexecuted shared
+writer and decoder paths do not indicate a missing Dump image. A SampleFormat
+value outside 1-6 is rejected by the linked libtiff before Dump's
+unknown-value formatter runs, so more malformed files with that behavior would
+not raise these reports.
 
 Images alone cannot execute private staging-directory open, rename, file
 descriptor exhaustion, disk-write fault, or identity-race branches. Some
 `GetSampleFormatDescription` `break` statements follow unconditional
 `return` statements and are unreachable. Native Windows and macOS branches
 must be measured on those platforms rather than counted as Ubuntu misses.
-The current 100% tool-owned function coverage does not imply full line or
-branch coverage, complete TIFF support, or pixel equality: use independent
-decoded-sample comparisons for the latter.
+Function coverage (17 of 18 in `iccTiffDump.cpp`, 35 of 40 across the SpecSep
+sources in the table above) does not imply full line or branch coverage,
+complete TIFF support, or pixel equality: use independent decoded-sample
+comparisons for the latter.
 
 ## Fixture-Driven Coverage Changes
 
@@ -195,6 +162,24 @@ paths with native tools. Compare before and after reports from the same build,
 test selection, matched objects, and denominator. Record the SHA, raw-profile
 and signature counts, mismatch count, and targeted file deltas; do not compare
 a focused report with the workflow's full-CTest or broad-tool percentages.
+
+A CTest registration counts as a coverage addition only when the matching
+report moves. Registering `iccdev.tiff-tiles` (the tiled TIFF and IccConnect
+tile-geometry check) is an example: replicating the full-CTest core-library
+report locally before and after the registration changed it as follows, all in
+`IccConnect/IccLibConnect/IccCmmConfig.cpp`, where the `dstTileWidth`,
+`dstTileHeight`, and `dstBigTiff` keys are parsed.
+
+| Full-CTest core libraries | Regions | Functions | Lines | Branches |
+| --- | ---: | ---: | ---: | ---: |
+| Without `iccdev.tiff-tiles` (302 tests) | 30268 / 49994 | 2896 / 6241 | 37152 / 67276 | 18403 / 34885 |
+| With `iccdev.tiff-tiles` | 30312 / 49994 | 2898 / 6241 | 37191 / 67276 | 18439 / 34885 |
+
+The replica's run without the registration gives 60.54 percent regions, 46.40
+functions, 55.22 lines, and 52.75 branches, within 0.04 percentage points of the
+workflow's published master figures (60.55, 46.44, 55.25, and 52.78). The same
+registration is not measurable in either direct-CLI report, so it is not part of
+those denominators.
 
 ## Local Configuration Timing
 
