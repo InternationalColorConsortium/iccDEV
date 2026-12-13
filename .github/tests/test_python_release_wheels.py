@@ -120,7 +120,7 @@ def make_wheel(directory, platform="manylinux_2_17_x86_64.manylinux2014_x86_64",
 @pytest.mark.parametrize("platform,identifier", [
     ("manylinux_2_17_x86_64.manylinux2014_x86_64", "cp313-manylinux_x86_64"),
     ("musllinux_1_2_aarch64", "cp313-musllinux_aarch64"),
-    ("macosx_10_13_universal2", "cp313-macosx_universal2"),
+    ("macosx_11_0_arm64", "cp313-macosx_arm64"),
     ("win_amd64", "cp313-win_amd64"),
     ("win_arm64", "cp313-win_arm64"),
 ])
@@ -151,6 +151,13 @@ def test_rejects_missing_and_duplicate_wheels(tmp_path):
 def test_rejects_empty_identifier_inventory(tmp_path):
     with pytest.raises(ValueError, match="Missing or unsupported"):
         VALIDATE(tmp_path, [], VERSION)
+
+
+@pytest.mark.parametrize("arch", ["x86_64", "universal2"])
+def test_rejects_retired_macos_wheel_targets(tmp_path, arch):
+    make_wheel(tmp_path, f"macosx_11_0_{arch}")
+    with pytest.raises(ValueError, match="Missing or unsupported"):
+        VALIDATE(tmp_path, [f"cp313-macosx_{arch}"], VERSION)
 
 
 @pytest.mark.parametrize("lane", VALIDATOR["LANE_PLATFORMS"])
@@ -267,7 +274,7 @@ def test_release_inventory_requires_every_lane(tmp_path):
     command = [sys.executable, str(SCRIPT), str(tmp_path), "--release"]
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
-    assert "Validated 36 release wheels" in result.stdout
+    assert "Validated 28 release wheels" in result.stdout
     # The separately validated MCP distribution coexists in published assets.
     (tmp_path / f"iccdev_mcp-{VERSION}-py3-none-any.whl").write_bytes(b"separate MCP intake")
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
@@ -322,7 +329,7 @@ def test_release_workflow_connects_all_wheel_artifacts():
     build = shared_wheel_job()
     release = jobs["release"]
     lanes = build["strategy"]["matrix"]["include"]
-    assert len(lanes) == 7
+    assert len(lanes) == 5
     assert build["permissions"] == {"contents": "read"}
     assert "python-wheels" in release["needs"]
     expected = {"iccdev-python-" + lane["id"] for lane in lanes}
@@ -360,6 +367,7 @@ def test_release_workflow_connects_all_wheel_artifacts():
     assert '"pytest>=9.0.3,<10"' in wheel_step["run"]
     assert wheel_step["env"]["WHEEL_LANE"] == "${{ matrix.id }}"
     assert '--lane "$WHEEL_LANE"' in wheel_step["run"]
+    assert '"$WHEEL_PLATFORM" == macos && "$(uname -m)" != arm64' in wheel_step["run"]
 
 
 def test_primary_uses_identical_wheel_builder_without_uploads():
@@ -404,9 +412,7 @@ def test_shared_macos_wheel_lanes_use_supported_native_hosts():
         if lane["platform"] == "macos"
     }
     assert lanes == {
-        "macos-x86_64": ("macos-15-intel", "x86_64", 90),
         "macos-arm64": ("macos-latest", "arm64", 105),
-        "macos-universal2": ("macos-latest", "universal2", 105),
     }
     assert shared_wheel_job()["timeout-minutes"] == "${{ matrix.timeout_minutes }}"
 
@@ -417,9 +423,10 @@ def test_macos_execution_timeouts_cover_runner_latency():
     assert release["macos"]["timeout-minutes"] == 75
 
     apple = load_workflow("ci-apple-mobile-core.yml")["jobs"]["build"]
-    assert apple["runs-on"] == (
-        "${{ inputs.release-artifact && 'macos-15-intel' || 'macos-latest' }}"
-    )
+    assert apple["runs-on"] == "macos-latest"
+    install = next(step for step in apple["steps"]
+                   if step["name"] == "Install Apple extended-core dependency headers")
+    assert '"$(uname -m)" != "arm64"' in install["run"]
     assert apple["timeout-minutes"] == 60
 
     pr_unix = load_workflow("ci-pr-unix.yml")["jobs"]["build"]
@@ -476,12 +483,12 @@ def test_shared_matrix_builds_every_declared_wheel_identifier():
         assert not selected & identifiers, lane["id"]
         selected.update(identifiers)
     assert selected == declared
-    assert len(selected) == 36
+    assert len(selected) == 28
 
 
 @pytest.mark.parametrize("lane_id", [
     "windows-arm64", "windows-amd64", "linux-x86_64", "linux-aarch64",
-    "macos-x86_64", "macos-arm64", "macos-universal2",
+    "macos-arm64",
 ])
 def test_numpy_dependency_matches_available_wheel_targets(lane_id):
     from packaging.requirements import Requirement

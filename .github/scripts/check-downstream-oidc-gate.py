@@ -256,10 +256,11 @@ def evaluate_pypi(project: str, target_version: str, current_core: tuple[int, in
     # A failed or partially deleted upload may be the newest public baseline.
     # Verify every remaining file; complete inventories are required for the
     # staged publication candidate, not for recovering from that baseline.
+    # Previous iccdev releases have 36 wheels; keep accepting their baseline.
     if len(files) > (36 if project == "iccdev" else 2):
         raise GateError("invalid-registry-inventory")
     # Sigstore refreshes a shared TUF trust-root cache, so verification must be
-    # sequential even when a release has all 36 compiled wheels.
+    # sequential even when a historical release has all 36 compiled wheels.
     shas = [verify_file(project, baseline_version, entry, get_json) for entry in files]
     if len(set(shas)) != 1:
         raise GateError("conflicting-provenance")
