@@ -69,7 +69,7 @@ separate component reports plus a combined report.
 Install the additional local tooling on Ubuntu:
 
 ```bash
-sudo apt install -y clang-tidy-22 cppcheck
+sudo apt install -y clang-tools-22 clang-tidy-22 cppcheck
 ```
 
 Run the same full-source lint configuration from the repository root:
