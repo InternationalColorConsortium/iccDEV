@@ -6306,7 +6306,10 @@ bool CIccMpeCLUT::Read(icUInt32Number size, CIccIO *pIO)
   // because Init() leaves m_pData NULL and GetData(0) is &m_pData[0]. State the
   // rejection where it happens instead of relying on that; CIccMpeExtCLUT::Read
   // further down this file already does.
-  if (!m_pCLUT->Init(gridPoints))
+  // Bound the grid by the float32 data the element holds: without a bound,
+  // Init() allocated whatever the grid points asked for, up to 16 GB, before
+  // the read below found the data missing (#3176).
+  if (!m_pCLUT->Init(gridPoints, dataSize, sizeof(icFloat32Number)))
     return false;
 
   icFloatNumber *pData = m_pCLUT->GetData(0);

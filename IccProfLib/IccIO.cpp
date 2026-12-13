@@ -765,6 +765,15 @@ bool CIccEmbedIO::Attach(CIccIO *pIO, size_t nSize/* =0 */, bool bOwnIO/* =false
 }
 
 
+// Let go of the attached IO without closing it, even if Attach() was told to
+// own it, as CIccFileIO::Detach() lets go of its FILE.
+void CIccEmbedIO::Detach()
+{
+  m_pIO = NULL;
+  m_bOwnIO = false;
+}
+
+
 void CIccEmbedIO::Close()
 {
   if (m_pIO && m_bOwnIO) {
