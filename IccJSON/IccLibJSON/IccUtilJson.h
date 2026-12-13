@@ -56,6 +56,9 @@ size_t icJsonGetHexData(void *pBuf, const char *szText, size_t nBufSize);
 icUInt32Number icJsonGetHexDataSize(const char *szText);
 // True when szText is hex digits in pairs, with whitespace only between pairs.
 bool           icJsonValidHexData(const char *szText);
+// As above, for a decoded JSON string.  A JSON string can carry U+0000, where
+// the char * helpers stop, so a string holding one is not hex (#3120).
+bool           icJsonValidHexData(const std::string &str);
 std::string    icJsonDumpHexData(const void *pBuf, size_t nBufSize);
 
 // ---------------------------------------------------------------------------

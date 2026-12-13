@@ -139,7 +139,7 @@ static bool icJsonGetLocalizedText(const IccJson &j, std::string &text)
 {
   std::string hex;
   if (jGetString(j, "textHex", hex)) {
-    if (!icJsonValidHexData(hex.c_str()))
+    if (!icJsonValidHexData(hex))
       return false;
     icUInt32Number hexSize = icJsonGetHexDataSize(hex.c_str());
     text.clear();
@@ -258,7 +258,7 @@ bool CIccTagJsonUnknown::ParseJson(const IccJson &j, std::string &parseStr)
 
   std::string hex;
   if (jGetString(j, "unknownData", hex)) {
-    if (!icJsonValidHexData(hex.c_str())) {
+    if (!icJsonValidHexData(hex)) {
       parseStr += "Malformed hex in unknownData\n";
       return false;
     }
@@ -274,6 +274,12 @@ bool CIccTagJsonUnknown::ParseJson(const IccJson &j, std::string &parseStr)
       if (!m_pData) { m_nSize = 0; return false; }
       icJsonGetHexData(m_pData, hex.c_str(), m_nSize);
     }
+  }
+  else {
+    // unknownData is everything after the type signature. Without it the
+    // tag was written as a bare signature, which no reader accepts (#3122).
+    parseStr += "Private tag type has no unknownData\n";
+    return false;
   }
   return true;
 }
@@ -333,7 +339,7 @@ bool CIccTagJsonZipUtf8Text::ParseJson(const IccJson &j, std::string &parseStr)
 {
   std::string hex;
   if (jGetString(j, "compressedData", hex)) {
-    if (!icJsonValidHexData(hex.c_str())) {
+    if (!icJsonValidHexData(hex)) {
       parseStr += "Malformed hex in compressedData\n";
       return false;
     }
@@ -359,7 +365,7 @@ bool CIccTagJsonZipXml::ParseJson(const IccJson &j, std::string &parseStr)
 {
   std::string hex;
   if (jGetString(j, "compressedData", hex)) {
-    if (!icJsonValidHexData(hex.c_str())) {
+    if (!icJsonValidHexData(hex)) {
       parseStr += "Malformed hex in compressedData\n";
       return false;
     }
@@ -377,18 +383,10 @@ bool CIccTagJsonZipXml::ParseJson(const IccJson &j, std::string &parseStr)
 
 bool CIccTagJsonUtf16Text::ToJson(IccJson &j)
 {
-  // Convert UTF-16 to UTF-8 for JSON
+  // The text as UTF-8, as the XML writer has it.  Every unit outside ASCII
+  // used to be written as '?' (#3119).
   std::string utf8;
-  if (m_szText) {
-    const icUInt16Number *p = m_szText;
-    // Simple 2-byte to string conversion (ASCII range only for skeleton)
-    while (*p) {
-      if (*p < 128) utf8 += (char)(*p);
-      else utf8 += '?';
-      p++;
-    }
-  }
-  j["text"] = utf8;
+  j["text"] = std::string(GetText(utf8));
   return true;
 }
 
@@ -404,18 +402,80 @@ bool CIccTagJsonUtf16Text::ParseJson(const IccJson &j, std::string & /*parseStr*
 // CIccTagJsonTextDescription
 // ===========================================================================
 
+// The ASCII, Unicode and ScriptCode parts of the tag (ICC.1:2001-04 6.5.17).
+// Only the ASCII part used to be written, so the other two were lost (#3118).
 bool CIccTagJsonTextDescription::ToJson(IccJson &j)
 {
   j["description"] = m_szText ? icJsonAsciiTextString(m_szText, strlen(m_szText)) : "";
+
+  if (m_nUnicodeLanguageCode) {
+    char buf[32];
+    j["unicodeLanguageCode"] = icGetSigStr(buf, sizeof(buf), m_nUnicodeLanguageCode);
+  }
+  if (m_uzUnicodeText && m_uzUnicodeText[0]) {
+    std::string utf8;
+    icUtf16ToUtf8(utf8, m_uzUnicodeText);
+    j["unicode"] = utf8;
+  }
+  if (m_nScriptCode || m_nScriptSize) {
+    IccJson script;
+    script["scriptCode"] = m_nScriptCode;
+    icUInt8Number nSize = m_nScriptSize;
+    if (nSize > sizeof(m_szScriptText))
+      nSize = sizeof(m_szScriptText);
+    script["data"] = icJsonDumpHexData(m_szScriptText, nSize);
+    j["macScript"] = script;
+  }
   return true;
 }
 
-bool CIccTagJsonTextDescription::ParseJson(const IccJson &j, std::string & /*parseStr*/)
+bool CIccTagJsonTextDescription::ParseJson(const IccJson &j, std::string &parseStr)
 {
   std::string desc;
   if (jGetString(j, "description", desc)) {
     std::string ascii = icJsonAsciiTextString(desc.c_str(), desc.size());
     SetText(ascii.c_str());
+  }
+
+  std::string lang;
+  if (jGetString(j, "unicodeLanguageCode", lang))
+    m_nUnicodeLanguageCode = icGetSigVal(lang.c_str());
+
+  std::string text;
+  if (jGetString(j, "unicode", text)) {
+    CIccUTF16String wstr;
+    if (text.find('\0') != std::string::npos ||
+        !wstr.FromUtf8(text.data(), text.size())) {
+      parseStr += "Invalid Unicode text in textDescriptionType\n";
+      return false;
+    }
+    icUInt32Number nSize = (icUInt32Number)wstr.Size();
+    icUInt16Number *pBuf = GetUnicodeBuffer(nSize);
+    if (!pBuf) {
+      parseStr += "Memory error allocating textDescriptionType Unicode data\n";
+      return false;
+    }
+    for (icUInt32Number i = 0; i < nSize; i++)
+      pBuf[i] = wstr[i];
+    pBuf[nSize] = 0;
+    // As the XML reader: the count includes the terminator.
+    if (nSize)
+      m_nUnicodeSize = nSize + 1;
+  }
+
+  if (j.contains("macScript")) {
+    const IccJson &script = j["macScript"];
+    std::string hex;
+    if (!script.is_object() ||
+        !jGetValue(script, "scriptCode", m_nScriptCode) ||
+        !jGetString(script, "data", hex) ||
+        !icJsonValidHexData(hex) ||
+        icJsonGetHexDataSize(hex.c_str()) > sizeof(m_szScriptText)) {
+      parseStr += "Invalid macScript in textDescriptionType: expected a scriptCode and up to 67 bytes of hex data\n";
+      return false;
+    }
+    memset(m_szScriptText, 0, sizeof(m_szScriptText));
+    m_nScriptSize = (icUInt8Number)icJsonGetHexData(m_szScriptText, hex.c_str(), sizeof(m_szScriptText));
   }
   return true;
 }
@@ -1799,7 +1859,7 @@ bool CIccTagJsonTagData::ParseJson(const IccJson &j, std::string &parseStr)
     m_nDataFlag = (icDataBlockType)dataFlag;
   std::string hex;
   if (jGetString(j, "data", hex)) {
-    if (!icJsonValidHexData(hex.c_str())) {
+    if (!icJsonValidHexData(hex)) {
       parseStr += "Malformed hex in dataType data\n";
       return false;
     }
@@ -2003,8 +2063,7 @@ bool CIccTagJsonProfileSequenceId::ParseJson(const IccJson &j, std::string &pars
     if (jsonExistsField(entry, "profileId") && !entry["profileId"].is_null()) {
       std::string idHex;
       if (!jGetString(entry, "profileId", idHex) ||
-          idHex.find('\0') != std::string::npos ||
-          !icJsonValidHexData(idHex.c_str()) ||
+          !icJsonValidHexData(idHex) ||
           icJsonGetHexDataSize(idHex.c_str()) != sizeof(desc.m_profileID)) {
         parseStr += "Invalid profileId in profileSequenceId\n";
         return false;
@@ -3851,7 +3910,7 @@ bool CIccTagJsonEmbeddedHeightImage::ParseJson(const IccJson &j, std::string &pa
     parseStr += "Cannot find ImageData in HeightImage\n";
     return false;
   }
-  if (!icJsonValidHexData(hex.c_str())) {
+  if (!icJsonValidHexData(hex)) {
     parseStr += "Malformed hex in ImageData\n";
     return false;
   }
@@ -3902,7 +3961,7 @@ bool CIccTagJsonEmbeddedNormalImage::ParseJson(const IccJson &j, std::string &pa
     parseStr += "Cannot find ImageData in NormalImage\n";
     return false;
   }
-  if (!icJsonValidHexData(hex.c_str())) {
+  if (!icJsonValidHexData(hex)) {
     parseStr += "Malformed hex in ImageData\n";
     return false;
   }

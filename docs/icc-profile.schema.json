@@ -231,9 +231,19 @@
 
     "TextDescriptionTypeContent": {
       "type": "object",
-      "description": "textDescriptionType (legacy ICC v2)",
+      "description": "textDescriptionType (legacy ICC v2): the ASCII description, with the Unicode and ScriptCode parts when the tag has them",
       "properties": {
-        "description": { "type": "string" }
+        "description":         { "type": "string" },
+        "unicodeLanguageCode": { "$ref": "#/$defs/Signature" },
+        "unicode":             { "type": "string" },
+        "macScript": {
+          "type": "object",
+          "required": ["scriptCode", "data"],
+          "properties": {
+            "scriptCode": { "type": "integer", "minimum": 0, "maximum": 65535 },
+            "data":       { "$ref": "#/$defs/HexString", "description": "Up to 67 bytes" }
+          }
+        }
       },
       "required": ["description"]
     },
@@ -1091,10 +1101,11 @@
 
     "PrivateTypeContent": {
       "type": "object",
-      "description": "PrivateType — unknown tag type stored as raw hex",
+      "description": "PrivateType — unknown tag type stored as raw hex: everything after the type signature, reserved bytes included",
+      "required": ["unknownData"],
       "properties": {
-        "sig":  { "$ref": "#/$defs/Signature" },
-        "data": { "$ref": "#/$defs/HexString" }
+        "sig":         { "$ref": "#/$defs/Signature" },
+        "unknownData": { "$ref": "#/$defs/HexString" }
       }
     }
 

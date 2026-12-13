@@ -123,6 +123,11 @@ bool icJsonValidHexData(const char *szText)
   return true;
 }
 
+bool icJsonValidHexData(const std::string &str)
+{
+  return str.find('\0') == std::string::npos && icJsonValidHexData(str.c_str());
+}
+
 icUInt32Number icJsonGetHexDataSize(const char *szText)
 {
   icUInt32Number rv = 0;

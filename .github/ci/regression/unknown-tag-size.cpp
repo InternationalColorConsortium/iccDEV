@@ -126,7 +126,8 @@ void testDefaultConstructor()
 }
 
 // The reported path: iccFromJson on a private tag whose JSON has no
-// "unknownData" key. ParseJson() accepts it and must leave an empty tag.
+// "unknownData" key. ParseJson() refuses it (#3122) and must leave an empty
+// tag.
 void testJsonWithoutUnknownData()
 {
   Poisoned<CIccTagJsonUnknown> mem;
@@ -135,7 +136,7 @@ void testJsonWithoutUnknownData()
   IccJson j = IccJson::object();
   j["text"] = "not unknownData";
   std::string parseStr;
-  check(pTag->ParseJson(j, parseStr), "ParseJson accepts a tag without unknownData");
+  check(!pTag->ParseJson(j, parseStr), "ParseJson refuses a tag without unknownData");
   check(pTag->GetSize() == 0, "JSON without unknownData leaves size 0");
   check(pTag->GetData() == NULL, "JSON without unknownData leaves no data");
 
