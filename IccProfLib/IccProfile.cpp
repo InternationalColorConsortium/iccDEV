@@ -1667,6 +1667,15 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
       ((CIccMBB*)pTag)->SetColorSpaces(m_Header.pcs, icSigGamutData);
     break;
 
+  // The preview tags map the PCS to the PCS, as the XML and JSON readers
+  // already record (#3181).
+  case icSigPreview0Tag:
+  case icSigPreview1Tag:
+  case icSigPreview2Tag:
+    if (pTag->IsMBBType())
+      ((CIccMBB*)pTag)->SetColorSpaces(m_Header.pcs, m_Header.pcs);
+    break;
+
   case icSigNamedColorTag:
   case icSigNamedColor2Tag:
     if (pTag->GetTagArrayType()==icSigNamedColorArray) {

@@ -453,6 +453,13 @@ public:
   /// Refreshes the port cache afterward for the same reason SetPcsAdjustXform()
   /// does: this flag is one of GetDstSpace()'s inputs.
   void SetGamutXform() { m_bGamutXform = true; refreshPcsPortCache(); }
+  /// Marks this xform as a preview (pre0-pre2) transform.  A preview tag is
+  /// PCS to PCS, but Create() traverses it with bInput false, so without this
+  /// flag GetDstSpace()/GetNumDstSamples() would report the device space and
+  /// the CMM would not decode the PCS it writes (#3181).
+  void SetPreviewXform() { m_bPreviewXform = true; refreshPcsPortCache(); }
+  /// True for a preview transform: its output is PCS although IsInput() is false.
+  bool IsPreviewXform() const { return m_bPreviewXform; }
   /// Records which tag family Create() resolved this xform through: true for
   /// the DToBx/BToDx MPE tags, false for the AToBx/BToAx colorimetric ones.
   /// Only Create() should call this.
@@ -554,10 +561,18 @@ public:
   virtual bool NeedsSrcPcsAdjust() const;
 
   /// True when this xform's PCS adjustment applies to values leaving it.
-  /// Only an input (device->PCS) xform adjusts on the way out. Excludes a
+  /// Only an input (device->PCS) xform adjusts on the way out, and a preview
+  /// xform at absolute intent (#3181). Excludes a
   /// spectral PCS port and reads the m_bDstSpectralPCS cache for the
   /// reasons given on NeedsSrcPcsAdjust() above.
   virtual bool NeedsDstPcsAdjust() const;
+
+  /// The scale and offset for values leaving this xform, when
+  /// NeedsDstPcsAdjust() is true.  For an input xform that is m_PCSScale and
+  /// m_PCSOffset.  A preview xform's output comes from AToB1Tag and is media-
+  /// relative colorimetric whatever the intent, so the only adjustment it
+  /// takes on the way out is relative to absolute at absolute intent (#3181).
+  void GetDstPcsAdjust(icFloatNumber *pScale, icFloatNumber *pOffset) const;
 
   bool LuminanceMatching() { return m_bLuminanceMatching; }
   bool UseHToS() const { return m_bUseHToS; }
@@ -608,6 +623,9 @@ protected:
   /// Set by SetGamutXform().  Decouples the reported destination of a gamut
   /// xform from m_bInput, which selects LUT traversal direction only.
   bool m_bGamutXform = false;
+  /// Set by SetPreviewXform().  Decouples the reported destination of a
+  /// preview xform from m_bInput, which selects LUT traversal direction only.
+  bool m_bPreviewXform = false;
   bool m_bInput;
   icRenderingIntent m_nIntent;
   icRenderingIntent m_nTagIntent;
@@ -625,6 +643,10 @@ protected:
 	bool m_bAdjustPCS;
 	icFloatNumber m_PCSScale[3]; // scale and offset for PCS adjustment in XYZ
 	icFloatNumber m_PCSOffset[3];
+  /// A preview's outgoing PCS adjustment, set by Begin() only at absolute
+  /// colorimetric intent: media white / illuminant, no offset (#3181).
+  bool m_bPreviewDstAdjust = false;
+  icFloatNumber m_PCSPreviewDstScale[3] = {1.0, 1.0, 1.0};
 
   // NeedsSrcPcsAdjust()/NeedsDstPcsAdjust() read these instead of
   // re-deriving the answer from a virtual GetSrcSpace()/GetDstSpace() call

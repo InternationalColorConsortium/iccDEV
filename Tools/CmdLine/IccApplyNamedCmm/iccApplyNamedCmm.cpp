@@ -753,13 +753,10 @@ int main(int argc, const char* argv[])
   //the PCS signature, but the last xform's GetDstSpace() already names it
   //icSigDevXYZData/icSigDevLabData. Without this FromInternalEncoding()
   //applied icXyzFromPcs to device XYZ, doubling it (65535/32768).
-  //
-  //A preview xform is also built with bInput false, so its GetDstSpace()
-  //names the device space although it writes the PCS; keep the PCS encoding
-  //there. The data file still records the 'XYZ '/'Lab ' signature.
+  //A preview xform reports the PCS it writes (#3181), so it takes the PCS
+  //encoding here without a special case.
   icColorSpaceSignature DestEncodeSig = DestspaceSig;
-  if (IsSpacePCS(DestspaceSig) && !cfgProfiles.m_profiles.empty() &&
-      cfgProfiles.m_profiles.back()->m_transform != icXformLutPreview) {
+  if (IsSpacePCS(DestspaceSig)) {
     icColorSpaceSignature lastXformDest = pNamedCmm->GetLastXformDest();
     if (lastXformDest == icSigDevXYZData || lastXformDest == icSigDevLabData)
       DestEncodeSig = lastXformDest;
