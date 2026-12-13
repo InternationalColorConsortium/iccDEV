@@ -219,5 +219,18 @@ bool icXmlParseHex32(const char *s, icUInt32Number &out);
 // "\n  5000\n" parses; atof() read "50abc" as 50 and "not-a-number" as 0.
 bool icXmlParseFloat(const char *s, icFloatNumber &out);
 
+// The same test at double precision, for values a float cannot hold exactly.
+// A s15Fixed16Number above 256 in magnitude needs more than 24 bits (#3179).
+bool icXmlParseFloat64(const char *s, icFloat64Number &out);
+
+// Writes num / 65536 into buf with the fewest significant digits, from 9 up,
+// that read back to the same raw word. Nine digits is the float format these
+// values were always written with; a value a float holds exactly prints as
+// before, and only one that needs the lower bits gains digits (#3179).
+const char *icXmlS15Fixed16Str(char *buf, size_t bufSize, icS15Fixed16Number num);
+
+// The same for a u16Fixed16Number, which a float holds exactly only below 256.
+const char *icXmlU16Fixed16Str(char *buf, size_t bufSize, icU16Fixed16Number num);
+
 
 #endif //_ICCUTILXML_H

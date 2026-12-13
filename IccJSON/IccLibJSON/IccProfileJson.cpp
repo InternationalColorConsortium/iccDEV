@@ -144,8 +144,9 @@ bool CIccProfileJson::ToJson(IccJson &root)
   header["DeviceModel"]        = m_Header.model        ? icGetSigStr(buf, bufSize, m_Header.model)        : "";
   header["DeviceAttributes"]     = icJsonGetDeviceAttr(m_Header.attributes);
   header["RenderingIntent"]      = info.GetRenderingIntentName((icRenderingIntent)m_Header.renderingIntent, m_Header.version >= icVersionNumberV5);
+  // icFtoD64: a float keeps 24 significant bits (#3179).
   header["PCSIlluminant"] = IccJson::array({
-    icFtoD(m_Header.illuminant.X), icFtoD(m_Header.illuminant.Y), icFtoD(m_Header.illuminant.Z)
+    icFtoD64(m_Header.illuminant.X), icFtoD64(m_Header.illuminant.Y), icFtoD64(m_Header.illuminant.Z)
   });
   header["ProfileCreator"]     = m_Header.creator      ? icGetSigStr(buf, bufSize, m_Header.creator)      : "";
 
@@ -403,9 +404,10 @@ bool CIccProfileJson::ParseBasic(const IccJson &header, std::string &parseStr)
 
   double ill[3];
   if (jGetArray(header, "PCSIlluminant", ill, 3)) {
-    m_Header.illuminant.X = icDtoF(ill[0]);
-    m_Header.illuminant.Y = icDtoF(ill[1]);
-    m_Header.illuminant.Z = icDtoF(ill[2]);
+    // Kept at double precision to the encoder (#3179).
+    m_Header.illuminant.X = icDtoF64(ill[0]);
+    m_Header.illuminant.Y = icDtoF64(ill[1]);
+    m_Header.illuminant.Z = icDtoF64(ill[2]);
   }
 
   // Whole hex digit pairs, at most 16 bytes; malformed or over-long text used

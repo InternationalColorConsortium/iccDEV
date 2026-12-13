@@ -88,6 +88,11 @@ ICCPROFLIB_API void icVectorApplyMatrix3x3(icFloatNumber *result,
 
 ICCPROFLIB_API icS15Fixed16Number icDtoF(icFloatNumber num);
 ICCPROFLIB_API icFloatNumber icFtoD(icS15Fixed16Number num);
+// Preserve every s15Fixed16Number bit. icFloatNumber holds 24 significant
+// bits, so above 256 in magnitude icFtoD drops low fraction bits, and icDtoF
+// clamps at 32767.0 rather than at the type's maximum of 32767.99998 (#3179).
+ICCPROFLIB_API icS15Fixed16Number icDtoF64(icFloat64Number num);
+ICCPROFLIB_API icFloat64Number icFtoD64(icS15Fixed16Number num);
 
 ICCPROFLIB_API icU16Fixed16Number icDtoUF(icFloatNumber num);
 ICCPROFLIB_API icFloatNumber icUFtoD(icU16Fixed16Number num);

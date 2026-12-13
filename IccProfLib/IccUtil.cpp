@@ -565,6 +565,27 @@ icFloatNumber icFtoD(icS15Fixed16Number num)
   return rv;
 }
 
+icS15Fixed16Number icDtoF64(icFloat64Number num)
+{
+  const icS15Fixed16Number minRaw = std::numeric_limits<icS15Fixed16Number>::min();
+  const icS15Fixed16Number maxRaw = std::numeric_limits<icS15Fixed16Number>::max();
+  const icFloat64Number maxValue = (icFloat64Number)maxRaw / 65536.0;
+
+  if (std::isnan(num))
+    return 0;
+  if (num <= -32768.0)
+    return minRaw;
+  if (num >= maxValue)
+    return maxRaw;
+
+  return (icS15Fixed16Number)icRoundOffset(num * 65536.0);
+}
+
+icFloat64Number icFtoD64(icS15Fixed16Number num)
+{
+  return (icFloat64Number)num / 65536.0;
+}
+
 icU16Fixed16Number icDtoUF(icFloatNumber num)
 {
   return icDtoUF64((icFloat64Number)num);

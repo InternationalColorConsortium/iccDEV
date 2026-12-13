@@ -1941,6 +1941,49 @@ bool icXmlParseHex32(const char *s, icUInt32Number &out)
   return true;
 }
 
+bool icXmlParseFloat64(const char *s, icFloat64Number &out)
+{
+  if (!s) return false;
+  char *end = nullptr;
+  double d = std::strtod(s, &end);
+  if (end == s) return false;
+  while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
+    end++;
+  if (*end != '\0' || !std::isfinite(d)) return false;
+  out = d;
+  return true;
+}
+
+const char *icXmlS15Fixed16Str(char *buf, size_t bufSize, icS15Fixed16Number num)
+{
+  const icFloat64Number v = icFtoD64(num);
+  const icFloat64Number maxValue = icFtoD64(std::numeric_limits<icS15Fixed16Number>::max());
+  // 17 significant digits always reads back exactly, so the loop ends there.
+  // The range test keeps the maximum from printing as "32768", which reads
+  // back only because icDtoF64 clamps it.
+  for (int digits = 9; digits <= 17; digits++) {
+    snprintf(buf, bufSize, "%.*g", digits, v);
+    const double back = std::strtod(buf, nullptr);
+    if (back <= maxValue && icDtoF64(back) == num)
+      break;
+  }
+  return buf;
+}
+
+const char *icXmlU16Fixed16Str(char *buf, size_t bufSize, icU16Fixed16Number num)
+{
+  const icFloat64Number v = icUFtoD64(num);
+  const icFloat64Number maxValue = icUFtoD64(std::numeric_limits<icU16Fixed16Number>::max());
+  // As icXmlS15Fixed16Str: shortest from 9 digits, never above the maximum.
+  for (int digits = 9; digits <= 17; digits++) {
+    snprintf(buf, bufSize, "%.*g", digits, v);
+    const double back = std::strtod(buf, nullptr);
+    if (back <= maxValue && icDtoUF64(back) == num)
+      break;
+  }
+  return buf;
+}
+
 bool icXmlParseFloat(const char *s, icFloatNumber &out)
 {
   if (!s) return false;

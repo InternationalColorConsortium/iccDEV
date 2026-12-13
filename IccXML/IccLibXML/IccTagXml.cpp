@@ -77,6 +77,23 @@ static bool icXmlFloatValue(const char *szValue, icFloatNumber &value,
   return false;
 }
 
+// Parses szValue into a s15Fixed16Number at double precision. Going through
+// icFloatNumber kept only 24 significant bits, so a value above 256 in
+// magnitude lost its low fraction bits, and the float encoder clamped at
+// 32767.0 below the type's maximum (#3179).
+static bool icXmlS15Fixed16Value(const char *szValue, icS15Fixed16Number &value,
+                                 std::string &parseStr, const char *szWhat)
+{
+  icFloat64Number v = 0;
+  if (icXmlParseFloat64(szValue, v)) {
+    value = icDtoF64(v);
+    return true;
+  }
+
+  parseStr += std::string("Invalid number for ") + szWhat + "\n";
+  return false;
+}
+
 // Reads the "steps" attribute of a <Wavelengths> element into the
 // icUInt16Number field of an icSpectralRange.
 //
@@ -1330,12 +1347,14 @@ bool CIccTagXmlXYZ::ToXml(std::string &xml, std::string blanks/* = ""*/)
 {
   const size_t bufSize = 256;
   char buf[bufSize];
+  char x[32], y[32], z[32];
   int i;
 
   for (i=0; i<(int)m_nSize; i++) {
-    snprintf(buf, bufSize, "<XYZNumber X=\"" icXmlFloatFmt "\" Y=\"" icXmlFloatFmt "\" Z=\"" icXmlFloatFmt "\"/>\n", (float)icFtoD(m_XYZ[i].X),
-      (float)icFtoD(m_XYZ[i].Y),
-      (float)icFtoD(m_XYZ[i].Z));
+    snprintf(buf, bufSize, "<XYZNumber X=\"%s\" Y=\"%s\" Z=\"%s\"/>\n",
+      icXmlS15Fixed16Str(x, sizeof(x), m_XYZ[i].X),
+      icXmlS15Fixed16Str(y, sizeof(y), m_XYZ[i].Y),
+      icXmlS15Fixed16Str(z, sizeof(z), m_XYZ[i].Z));
     xml += blanks + buf;
   }
   return true;
@@ -1370,14 +1389,14 @@ bool CIccTagXmlXYZ::ParseXml(xmlNode *pNode, std::string &parseStr)
           xmlAttr *z = icXmlFindAttr(pNode, "Z");
 
           if (x && y && z) {
-            icFloatNumber xyz[3];
-            if (!icXmlFloatValue(icXmlAttrValue(x), xyz[0], parseStr, "XYZNumber X") ||
-                !icXmlFloatValue(icXmlAttrValue(y), xyz[1], parseStr, "XYZNumber Y") ||
-                !icXmlFloatValue(icXmlAttrValue(z), xyz[2], parseStr, "XYZNumber Z"))
+            icS15Fixed16Number xyz[3];
+            if (!icXmlS15Fixed16Value(icXmlAttrValue(x), xyz[0], parseStr, "XYZNumber X") ||
+                !icXmlS15Fixed16Value(icXmlAttrValue(y), xyz[1], parseStr, "XYZNumber Y") ||
+                !icXmlS15Fixed16Value(icXmlAttrValue(z), xyz[2], parseStr, "XYZNumber Z"))
               return false;
-            m_XYZ[i].X = icDtoF(xyz[0]);
-            m_XYZ[i].Y = icDtoF(xyz[1]);
-            m_XYZ[i].Z = icDtoF(xyz[2]);
+            m_XYZ[i].X = xyz[0];
+            m_XYZ[i].Y = xyz[1];
+            m_XYZ[i].Z = xyz[2];
             i++;
           }
           else
@@ -1401,8 +1420,11 @@ bool CIccTagXmlChromaticity::ToXml(std::string &xml, std::string blanks/* = ""*/
   xml += blanks + buf;
 
   for (i=0; i<(int)m_nChannels; i++) {
-    snprintf(buf, bufSize, "  <Channel x=\"" icXmlFloatFmt "\" y=\"" icXmlFloatFmt "\"/>\n", (float)icUFtoD(m_xy[i].x),
-      (float)icUFtoD(m_xy[i].y));
+    // Spelled from the raw word: a float drops low bits above 256 (#3179).
+    char x[32], y[32];
+    snprintf(buf, bufSize, "  <Channel x=\"%s\" y=\"%s\"/>\n",
+      icXmlU16Fixed16Str(x, sizeof(x), m_xy[i].x),
+      icXmlU16Fixed16Str(y, sizeof(y), m_xy[i].y));
     xml += blanks + buf;
   }
 
@@ -1414,9 +1436,10 @@ bool CIccTagXmlChromaticity::ToXml(std::string &xml, std::string blanks/* = ""*/
 // chromaticityType documents iccToXml has already written carry
 // x="0.640000000000f".  Accept that one trailing 'f' so they still load;
 // anything else must be a number.
-static bool icXmlChromaticityValue(const char *szValue, icFloatNumber &value)
+// Parsed as a double so that every u16Fixed16Number step survives (#3179).
+static bool icXmlChromaticityValue(const char *szValue, icFloat64Number &value)
 {
-  if (icXmlParseFloat(szValue, value))
+  if (icXmlParseFloat64(szValue, value))
     return true;
 
   std::string str(szValue ? szValue : "");
@@ -1424,7 +1447,7 @@ static bool icXmlChromaticityValue(const char *szValue, icFloatNumber &value)
     return false;
 
   str.erase(str.size() - 1);
-  return icXmlParseFloat(str.c_str(), value);
+  return icXmlParseFloat64(str.c_str(), value);
 }
 
 bool CIccTagXmlChromaticity::ParseXml(xmlNode *pNode, std::string &parseStr)
@@ -1462,14 +1485,14 @@ bool CIccTagXmlChromaticity::ParseXml(xmlNode *pNode, std::string &parseStr)
           xmlAttr *y = icXmlFindAttr(pNode, "y");
 
           if (x && y) {
-            icFloatNumber xy[2];
+            icFloat64Number xy[2];
             if (!icXmlChromaticityValue(icXmlAttrValue(x), xy[0]) ||
                 !icXmlChromaticityValue(icXmlAttrValue(y), xy[1])) {
               parseStr += "Invalid number for chromaticityType Channel x or y\n";
               return false;
             }
-            m_xy[i].x = icDtoUF(xy[0]);
-            m_xy[i].y = icDtoUF(xy[1]);
+            m_xy[i].x = icDtoUF64(xy[0]);
+            m_xy[i].y = icDtoUF64(xy[1]);
             i++;
           }
           else
@@ -1839,7 +1862,7 @@ bool CIccTagXmlFixedNum<T, Tsig>::ToXml(std::string &xml, std::string blanks/* =
       else {
         xml += " ";
       }
-      snprintf(buf, bufSize, icXmlFloatFmt, (float)icFtoD(this->m_Num[i]));
+      icXmlS15Fixed16Str(buf, bufSize, this->m_Num[i]);
       xml += buf;
     }
 
@@ -1883,10 +1906,10 @@ bool CIccTagXmlFixedNum<T, Tsig>::ParseXml(xmlNode *pNode, std::string & /*parse
 
   pNode = pNode->children;
 
-  // The signed path keeps its existing float parser. The unsigned path must
-  // use doubles: a float cannot resolve every 1/65536 step near 65536.
+  // Both paths parse doubles: a float holds 24 significant bits, so it cannot
+  // resolve every 1/65536 step above 256 in magnitude (#3179).
   if constexpr (Tsig == icSigS15Fixed16ArrayType) {
-    CIccFloatArray a;
+    CIccFloat64FArray a;
     if (!a.ParseArray(pNode) || !a.GetSize())
       return false;
 
@@ -1894,9 +1917,9 @@ bool CIccTagXmlFixedNum<T, Tsig>::ParseXml(xmlNode *pNode, std::string & /*parse
     if (!this->SetSize(a.GetSize()))
       return false;
 
-    icFloatNumber *buf = a.GetBuf();
+    icFloat64Number *buf = a.GetBuf();
     for (icUInt32Number i=0; i<a.GetSize(); i++)
-      this->m_Num[i] = icDtoF(buf[i]);
+      this->m_Num[i] = icDtoF64(buf[i]);
   }
   else {
     CIccFloat64FArray a;
@@ -2262,8 +2285,11 @@ bool CIccTagXmlMeasurement::ToXml(std::string &xml, std::string blanks/* = ""*/)
   snprintf(buf, bufSize, "<StandardObserver>%s</StandardObserver>\n",icGetStandardObserverName(m_Data.stdObserver));
   xml += blanks + buf;
 
-  snprintf(buf, bufSize, "<MeasurementBacking X=\"" icXmlFloatFmt "\" Y=\"" icXmlFloatFmt "\" Z=\"" icXmlFloatFmt "\"/>\n", icFtoD(m_Data.backing.X),
-    icFtoD(m_Data.backing.Y), icFtoD(m_Data.backing.Z));
+  char x[32], y[32], z[32];
+  snprintf(buf, bufSize, "<MeasurementBacking X=\"%s\" Y=\"%s\" Z=\"%s\"/>\n",
+    icXmlS15Fixed16Str(x, sizeof(x), m_Data.backing.X),
+    icXmlS15Fixed16Str(y, sizeof(y), m_Data.backing.Y),
+    icXmlS15Fixed16Str(z, sizeof(z), m_Data.backing.Z));
   xml += blanks + buf;
 
   snprintf(buf, bufSize, "<Geometry>%s</Geometry>\n",info.GetMeasurementGeometryName(m_Data.geometry));
@@ -2329,26 +2355,20 @@ bool CIccTagXmlMeasurement::ParseXml(xmlNode *pNode, std::string &parseStr)
 
     attr = icXmlFindAttr(pNode, "X");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "MeasurementBacking X"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_Data.backing.X, parseStr, "MeasurementBacking X"))
         return false;
-      m_Data.backing.X = icDtoF(v);
     }
 
     attr = icXmlFindAttr(pNode, "Y");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "MeasurementBacking Y"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_Data.backing.Y, parseStr, "MeasurementBacking Y"))
         return false;
-      m_Data.backing.Y = icDtoF(v);
     }
 
     attr = icXmlFindAttr(pNode, "Z");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "MeasurementBacking Z"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_Data.backing.Z, parseStr, "MeasurementBacking Z"))
         return false;
-      m_Data.backing.Z = icDtoF(v);
     }
   }
 
@@ -2711,12 +2731,17 @@ bool CIccTagXmlViewingConditions::ToXml(std::string &xml, std::string blanks/* =
   const size_t bufSize = 256;
   char buf[bufSize];
 
-  snprintf(buf, bufSize, "<IlluminantXYZ X=\"" icXmlFloatFmt "\" Y=\"" icXmlFloatFmt "\" Z=\"" icXmlFloatFmt "\"/>\n",
-    icFtoD(m_XYZIllum.X), icFtoD(m_XYZIllum.Y), icFtoD(m_XYZIllum.Z));
+  char x[32], y[32], z[32];
+  snprintf(buf, bufSize, "<IlluminantXYZ X=\"%s\" Y=\"%s\" Z=\"%s\"/>\n",
+    icXmlS15Fixed16Str(x, sizeof(x), m_XYZIllum.X),
+    icXmlS15Fixed16Str(y, sizeof(y), m_XYZIllum.Y),
+    icXmlS15Fixed16Str(z, sizeof(z), m_XYZIllum.Z));
   xml += blanks + buf;
 
-  snprintf(buf, bufSize, "<SurroundXYZ X=\"" icXmlFloatFmt "\" Y=\"" icXmlFloatFmt "\" Z=\"" icXmlFloatFmt "\"/>\n",
-    icFtoD(m_XYZSurround.X), icFtoD(m_XYZSurround.Y), icFtoD(m_XYZSurround.Z));
+  snprintf(buf, bufSize, "<SurroundXYZ X=\"%s\" Y=\"%s\" Z=\"%s\"/>\n",
+    icXmlS15Fixed16Str(x, sizeof(x), m_XYZSurround.X),
+    icXmlS15Fixed16Str(y, sizeof(y), m_XYZSurround.Y),
+    icXmlS15Fixed16Str(z, sizeof(z), m_XYZSurround.Z));
   xml += blanks + buf;
 
   CIccInfo info;
@@ -2740,26 +2765,20 @@ bool CIccTagXmlViewingConditions::ParseXml(xmlNode *pNode, std::string &parseStr
 
     attr = icXmlFindAttr(pChild, "X");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "IlluminantXYZ X"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_XYZIllum.X, parseStr, "IlluminantXYZ X"))
         return false;
-      m_XYZIllum.X = icDtoF(v);
     }
 
     attr = icXmlFindAttr(pChild, "Y");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "IlluminantXYZ Y"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_XYZIllum.Y, parseStr, "IlluminantXYZ Y"))
         return false;
-      m_XYZIllum.Y = icDtoF(v);
     }
 
     attr = icXmlFindAttr(pChild, "Z");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "IlluminantXYZ Z"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_XYZIllum.Z, parseStr, "IlluminantXYZ Z"))
         return false;
-      m_XYZIllum.Z = icDtoF(v);
     }
   }
 
@@ -2767,26 +2786,20 @@ bool CIccTagXmlViewingConditions::ParseXml(xmlNode *pNode, std::string &parseStr
   if (pChild) {
     attr = icXmlFindAttr(pChild, "X");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "SurroundXYZ X"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_XYZSurround.X, parseStr, "SurroundXYZ X"))
         return false;
-      m_XYZSurround.X = icDtoF(v);
     }
 
     attr = icXmlFindAttr(pChild, "Y");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "SurroundXYZ Y"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_XYZSurround.Y, parseStr, "SurroundXYZ Y"))
         return false;
-      m_XYZSurround.Y = icDtoF(v);
     }
 
     attr = icXmlFindAttr(pChild, "Z");
     if (attr) {
-      icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "SurroundXYZ Z"))
+      if (!icXmlS15Fixed16Value(icXmlAttrValue(attr), m_XYZSurround.Z, parseStr, "SurroundXYZ Z"))
         return false;
-      m_XYZSurround.Z = icDtoF(v);
     }
   }
 
@@ -3368,12 +3381,17 @@ bool CIccTagXmlResponseCurveSet16::ToXml(std::string &xml, std::string blanks/* 
     for (i=0; i<pCurves->GetNumChannels(); i++) {
       CIccResponse16List *pResponseList = pCurves->GetResponseList(i);
       icXYZNumber *pXYZ = pCurves->GetXYZ(i);
-      snprintf(line, lineSize, "    <ChannelResponses X=\"" icXmlFloatFmt "\" Y=\"" icXmlFloatFmt "\" Z=\"" icXmlFloatFmt "\" >\n", icFtoD(pXYZ->X), icFtoD(pXYZ->Y), icFtoD(pXYZ->Z));
+      char x[32], y[32], z[32];
+      snprintf(line, lineSize, "    <ChannelResponses X=\"%s\" Y=\"%s\" Z=\"%s\" >\n",
+        icXmlS15Fixed16Str(x, sizeof(x), pXYZ->X),
+        icXmlS15Fixed16Str(y, sizeof(y), pXYZ->Y),
+        icXmlS15Fixed16Str(z, sizeof(z), pXYZ->Z));
       xml += blanks + line;
 
       CIccResponse16List::iterator j;    
       for (j=pResponseList->begin(); j!=pResponseList->end(); j++) {
-        snprintf(line, lineSize, "      <Measurement DeviceCode=\"%d\" MeasValue=\"" icXmlFloatFmt "\"", j->deviceCode, icFtoD(j->measurementValue));
+        snprintf(line, lineSize, "      <Measurement DeviceCode=\"%d\" MeasValue=\"%s\"", j->deviceCode,
+          icXmlS15Fixed16Str(x, sizeof(x), j->measurementValue));
         xml += blanks + line;
 
         if (j->reserved) {
@@ -3486,14 +3504,14 @@ bool CIccTagXmlResponseCurveSet16::ParseXml(xmlNode *pNode, std::string &parseSt
           if (!szX || !szY || !szZ || !*szX || !*szY || !*szZ)
             return false;
 
-          icFloatNumber xyz[3];
-          if (!icXmlFloatValue(szX, xyz[0], parseStr, "ChannelResponses X") ||
-              !icXmlFloatValue(szY, xyz[1], parseStr, "ChannelResponses Y") ||
-              !icXmlFloatValue(szZ, xyz[2], parseStr, "ChannelResponses Z"))
+          icS15Fixed16Number xyz[3];
+          if (!icXmlS15Fixed16Value(szX, xyz[0], parseStr, "ChannelResponses X") ||
+              !icXmlS15Fixed16Value(szY, xyz[1], parseStr, "ChannelResponses Y") ||
+              !icXmlS15Fixed16Value(szZ, xyz[2], parseStr, "ChannelResponses Z"))
             return false;
-          pXYZ->X = icDtoF(xyz[0]);
-          pXYZ->Y = icDtoF(xyz[1]);
-          pXYZ->Z = icDtoF(xyz[2]);
+          pXYZ->X = xyz[0];
+          pXYZ->Y = xyz[1];
+          pXYZ->Z = xyz[2];
 
           for (pMeasurement = pChild->children; pMeasurement; pMeasurement = pMeasurement->next) {
             if (pMeasurement->type == XML_ELEMENT_NODE && !icXmlStrCmp(pMeasurement->name, "Measurement")) {
@@ -3525,10 +3543,8 @@ bool CIccTagXmlResponseCurveSet16::ParseXml(xmlNode *pNode, std::string &parseSt
                 parseStr += "Invalid Measurement DeviceCode in responseCurveSet16Type\n";
                 return false;
               }
-              icFloatNumber measValue = 0;
-              if (!icXmlFloatValue(szValue, measValue, parseStr, "Measurement MeasValue"))
+              if (!icXmlS15Fixed16Value(szValue, response.measurementValue, parseStr, "Measurement MeasValue"))
                 return false;
-              response.measurementValue = icDtoF(measValue);
 
               if (szReserved && *szReserved) {
                 if (!icXmlParseU16(szReserved, response.reserved)) {
