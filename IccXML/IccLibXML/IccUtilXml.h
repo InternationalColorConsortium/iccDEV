@@ -227,6 +227,7 @@ bool icXmlParseFloat64(const char *s, icFloat64Number &out);
 // that read back to the same raw word. Nine digits is the float format these
 // values were always written with; a value a float holds exactly prints as
 // before, and only one that needs the lower bits gains digits (#3179).
+// A null buf or a zero bufSize writes nothing and returns "".
 const char *icXmlS15Fixed16Str(char *buf, size_t bufSize, icS15Fixed16Number num);
 
 // The same for a u16Fixed16Number, which a float holds exactly only below 256.

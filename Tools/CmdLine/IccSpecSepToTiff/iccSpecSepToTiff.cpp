@@ -295,8 +295,13 @@ static void formatAcceptedSummary(std::string &out, const char *format, ...)
 
   std::vector<char> buffer((size_t)needed + 1);
   va_start(args, format);
-  vsnprintf(buffer.data(), buffer.size(), format, args);
+  int written = vsnprintf(buffer.data(), buffer.size(), format, args);
   va_end(args);
+
+  if (written != needed) {
+    out.clear();
+    return;
+  }
 
   out.assign(buffer.data());
 }
