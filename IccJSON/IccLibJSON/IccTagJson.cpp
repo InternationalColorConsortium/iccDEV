@@ -1184,6 +1184,14 @@ bool CIccTagJsonNamedColor2::ParseJson(const IccJson &j, std::string &parseStr)
   icUInt32Number nColors = (jsonExistsField(j, "colors") && j["colors"].is_array())
                            ? icJsonSafeU32(j["colors"].size(), &colorsOverflow) : 0;
   if (colorsOverflow) return false;
+  // CIccTagNamedColor2::Read refuses more than 65536 colours, as do the XML
+  // reader and both text writers.  Accepting them here wrote a profile that
+  // none of those can read back (#3191).
+  const icUInt32Number kMaxNamedColorEntries = 65536;
+  if (nColors > kMaxNamedColorEntries) {
+    parseStr += "namedColor2 holds more than 65536 colors\n";
+    return false;
+  }
 
   if (!SetSize(nColors, nDevCoords)) return false;
 
