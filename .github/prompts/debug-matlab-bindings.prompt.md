@@ -34,7 +34,8 @@ correct profile or transform results.
    ```powershell
    $Repo = (git rev-parse --show-toplevel).Trim()
    $Build = Join-Path $Repo 'msvc'
-   cmake --build $Build --config Release `
+   # Discover $CmakeExe and $CtestExe as documented in docs/matlab-bindings.md.
+   & $CmakeExe --build $Build --config Release `
      --target IccProfLib2-static IccJSON2-static iccToJson iccFromJson `
        iccHeifDump iccProfilePlot iccPawgReport `
        iccPawgQ1QualityContractTest -- /m
@@ -47,7 +48,7 @@ correct profile or transform results.
      '-DICCDEV_CONFIG=Release'
      '-P', (Join-Path $Repo 'Build\Cmake\StageWindowsRuntime.cmake')
    )
-   cmake @StageArgs
+   & $CmakeExe @StageArgs
    if ($LASTEXITCODE -ne 0) {
      throw "Windows runtime staging failed with exit code $LASTEXITCODE."
    }
@@ -112,7 +113,7 @@ correct profile or transform results.
      '--config', 'Release'
      '--target', 'iccLuminanceNormalizationTest'
    )
-   cmake @NativeBuildArgs
+   & $CmakeExe @NativeBuildArgs
    $NativeTestArgs = @(
      '--test-dir', $Build
      '-C', 'Release'
@@ -120,7 +121,7 @@ correct profile or transform results.
      '--output-on-failure'
      '--no-tests=error'
    )
-   ctest @NativeTestArgs
+   & $CtestExe @NativeTestArgs
    ```
 
    The MATLAB layer reads the XML fixtures and models single-precision
@@ -139,7 +140,7 @@ correct profile or transform results.
      '--config', 'Release'
      '--target', 'iccCurveGammaU8Fixed8Test'
    )
-   cmake @NativeBuildArgs
+   & $CmakeExe @NativeBuildArgs
    $NativeTestArgs = @(
      '--test-dir', $Build
      '-C', 'Release'
@@ -147,7 +148,7 @@ correct profile or transform results.
      '--output-on-failure'
      '--no-tests=error'
    )
-   ctest @NativeTestArgs
+   & $CtestExe @NativeTestArgs
    ```
 
    Confirm the issue #815 fixture decodes raw u8Fixed8 value 565 as gamma
@@ -169,8 +170,8 @@ correct profile or transform results.
    ```
 
    ```powershell
-   cmake --build $Build --config Release --target iccColorimetryMethodsTest
-   ctest --test-dir $Build -C Release `
+   & $CmakeExe --build $Build --config Release --target iccColorimetryMethodsTest
+   & $CtestExe --test-dir $Build -C Release `
      -R '^iccdev\.colorimetry-methods$' `
      --output-on-failure --no-tests=error
    ```

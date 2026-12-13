@@ -223,7 +223,7 @@ $NativeBuildArgs = @(
   '--config', 'Release'
   '--target', 'iccLuminanceNormalizationTest'
 )
-cmake @NativeBuildArgs
+& $CmakeExe @NativeBuildArgs
 
 $NativeTestArgs = @(
   '--test-dir', $Build
@@ -232,7 +232,7 @@ $NativeTestArgs = @(
   '--output-on-failure'
   '--no-tests=error'
 )
-ctest @NativeTestArgs
+& $CtestExe @NativeTestArgs
 ```
 
 The MATLAB layer validates XML fixture scaling and emulates `icFloatNumber`
@@ -260,7 +260,8 @@ run(fullfile(repo_root, 'matlab', 'examples', ...
 ```powershell
 $Repo = (git rev-parse --show-toplevel).Trim()
 $Build = Join-Path $Repo 'msvc'
-cmake --build $Build --config Release --target iccColorimetryMethodsTest -- /m
+# $CmakeExe and $CtestExe are resolved as documented in docs/matlab-bindings.md.
+& $CmakeExe --build $Build --config Release --target iccColorimetryMethodsTest -- /m
 $ColorimetryTestArgs = @(
   '--test-dir', $Build
   '-C', 'Release'
@@ -268,7 +269,7 @@ $ColorimetryTestArgs = @(
   '--output-on-failure'
   '--no-tests=error'
 )
-ctest @ColorimetryTestArgs
+& $CtestExe @ColorimetryTestArgs
 ```
 
 Shell `export` is valid only in explicitly labelled Unix shell examples. In

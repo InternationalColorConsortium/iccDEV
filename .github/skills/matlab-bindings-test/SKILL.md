@@ -24,8 +24,8 @@ profiles, examples, and native handle lifecycle behavior.
    ```powershell
    $Repo = (git rev-parse --show-toplevel).Trim()
    $Build = Join-Path $Repo 'msvc'
-   # Discover $MatlabExe and the vcpkg toolchain as documented in
-   # docs/matlab-bindings.md; do not embed local absolute paths.
+   # Discover $MatlabExe, $CmakeExe, $CtestExe and the vcpkg toolchain as
+   # documented in docs/matlab-bindings.md; do not embed local absolute paths.
    & $MatlabExe -batch "cfg=mex.getCompilerConfigurations('C++','Selected'); assert(~isempty(cfg)); assert(contains(cfg.Name,'Microsoft Visual C++ 2022')); disp(cfg.Name)"
    ```
 
@@ -40,7 +40,7 @@ profiles, examples, and native handle lifecycle behavior.
      'iccPawgQ1QualityContractTest'
      '--', '/m'
    )
-   cmake @BuildArgs
+   & $CmakeExe @BuildArgs
    if ($LASTEXITCODE -ne 0) {
      throw "Required MATLAB targets failed with exit code $LASTEXITCODE."
    }
@@ -50,7 +50,7 @@ profiles, examples, and native handle lifecycle behavior.
      '-DICCDEV_CONFIG=Release'
      '-P', (Join-Path $Repo 'Build\Cmake\StageWindowsRuntime.cmake')
    )
-   cmake @StageArgs
+   & $CmakeExe @StageArgs
    if ($LASTEXITCODE -ne 0) {
      throw "Windows runtime staging failed with exit code $LASTEXITCODE."
    }
@@ -106,7 +106,7 @@ profiles, examples, and native handle lifecycle behavior.
      '--config', 'Release'
      '--target', 'iccLuminanceNormalizationTest'
    )
-   cmake @NativeBuildArgs
+   & $CmakeExe @NativeBuildArgs
    $NativeTestArgs = @(
      '--test-dir', $Build
      '-C', 'Release'
@@ -114,7 +114,7 @@ profiles, examples, and native handle lifecycle behavior.
      '--output-on-failure'
      '--no-tests=error'
    )
-   ctest @NativeTestArgs
+   & $CtestExe @NativeTestArgs
    ```
 
    The MATLAB test confirms fixture arithmetic independently. The CTest must
@@ -145,8 +145,8 @@ profiles, examples, and native handle lifecycle behavior.
     ```powershell
     $Repo = (git rev-parse --show-toplevel).Trim()
     $Build = Join-Path $Repo 'msvc'
-    cmake --build $Build --config Release --target iccColorimetryMethodsTest -- /m
-    ctest --test-dir $Build -C Release `
+    & $CmakeExe --build $Build --config Release --target iccColorimetryMethodsTest -- /m
+    & $CtestExe --test-dir $Build -C Release `
       -R '^iccdev\.colorimetry-methods$' `
       --output-on-failure --no-tests=error
     ```

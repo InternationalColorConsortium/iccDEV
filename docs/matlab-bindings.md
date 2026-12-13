@@ -57,6 +57,12 @@ if (-not (Test-Path -LiteralPath $CmakeExe -PathType Leaf)) {
   throw 'CMake was not found on PATH or in Visual Studio. Install the CMake component.'
 }
 
+# CTest ships beside CMake. Use that copy so both tools come from one install.
+$CtestExe = Join-Path (Split-Path -Parent $CmakeExe) 'ctest.exe'
+if (-not (Test-Path -LiteralPath $CtestExe -PathType Leaf)) {
+  throw "ctest.exe was not found beside $CmakeExe. Install the CMake component."
+}
+
 if ($env:VCPKG_ROOT) {
   $VcpkgRoot = $env:VCPKG_ROOT
 } else {
@@ -635,7 +641,7 @@ Run the native Q1 contract from PowerShell:
 ```powershell
 & $CmakeExe --build $Build --config Release `
   --target iccPawgQ1QualityContractTest -- /m
-ctest --test-dir $Build -C Release `
+& $CtestExe --test-dir $Build -C Release `
   -R '^iccdev\.pawg-q1-quality-contract$' `
   --output-on-failure --no-tests=error
 ```
@@ -648,7 +654,7 @@ does not modify the generated profiles used by MATLAB Desktop:
 
 ```powershell
 & $CmakeExe --build $Build --config Release --target build-test-binaries -- /m
-ctest --test-dir $Build -C Release --output-on-failure --no-tests=error
+& $CtestExe --test-dir $Build -C Release --output-on-failure --no-tests=error
 if ($LASTEXITCODE -ne 0) {
   throw "Windows CTest failed with exit code $LASTEXITCODE."
 }
@@ -711,7 +717,7 @@ $NativeTestArgs = @(
   '--output-on-failure'
   '--no-tests=error'
 )
-ctest @NativeTestArgs
+& $CtestExe @NativeTestArgs
 ```
 
 Interpret the layers separately:
