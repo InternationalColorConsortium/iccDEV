@@ -610,7 +610,10 @@ bool CIccTagXmlTextDescription::ToXml(std::string &xml, std::string blanks/* = "
     }
 
     if (m_nScriptSize) {
-        buf = "<MacScript ScriptCode=\"" + std::to_string(m_nScriptCode) + "\">";
+        // ParseXml reads ScriptCode as hex, as this writer wrote it before #53
+        // switched it to decimal; decimal shifted the code on each round trip (#3194).
+        snprintf(data, dataSize, "%04x", m_nScriptCode);
+        buf = std::string("<MacScript ScriptCode=\"") + data + "\">";
         xml += blanks + buf;
 
         std::stringstream ss;
@@ -804,6 +807,9 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
               parseStr += "Memory error allocating textDescriptionType Unicode data\n";
               return false;
             }
+            // ToXml writes the code with icGetSigStr, and no attribute for zero (#3194).
+            m_nUnicodeLanguageCode = icGetSigVal(pRegion);
+
             if (nSize) {
 
               // assign each entry in wstr to m_uzUnicodeText
