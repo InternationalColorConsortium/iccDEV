@@ -181,9 +181,14 @@ when telemetry is compiled in, the telemetry/file options. It then rebuilds
 | `argv[5]`, `[6]`, `[7]` | start, end, incr | Signed decimal range; nonzero step must land exactly on end |
 | `argv[8]` | profile | Optional conformant, embeddable ICC profile matching the colour channels: three RGB channels in explicit RGB mode, or total `SamplesPerPixel` otherwise |
 
-Abstract and DeviceLink profiles cannot be embedded in an image and are
-rejected before output creation. NamedColor profiles describe lists of named
-colours rather than raster pixel values and are also rejected.
+Abstract and DeviceLink profiles cannot be embedded in an image (ICC.1:2022
+8.6 and 8.8; ICC.2:2023 8.6 and 8.9) and are rejected before output creation.
+MultiplexLink and MultiplexVisualization profiles shall not be embedded either
+(ICC.2:2023 8.12 and 8.13) and carry a zero data colour space signature
+(ICC.2:2023 7.2.8), so they match no sample count. Neither specification bars
+NamedColor profiles from images; they describe lists of named
+colours rather than raster pixel values, so this tool rejects them as a policy
+choice.
 
 `--ifd N` selects the same zero-based main-chain IFD, 0 through 4095, from
 every input; the default is 0. Other main IFDs and selected-directory SubIFDs

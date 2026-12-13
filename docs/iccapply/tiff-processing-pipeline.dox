@@ -56,8 +56,11 @@ tile-band buffers have no policy cap below the 32-bit buffer interface by
 default. Set `ICCDEV_TIFF_MAX_DECODE_MIB=256` to apply a 256 MiB per-buffer
 containment budget. This setting does not bound total process memory, file
 size, pixel count, IFD metadata, or embedded
-profile size. SpecSep assembly also accounts for concurrently open input tile bands
-against an aggregate budget. For ApplyProfiles and assembly, tiled and BigTIFF output are explicit choices;
+profile size. SpecSep assembly also accounts for the bytes its concurrently open
+inputs retain (one tile band, or the cached tile rows of a depth group for a
+volume) against an aggregate budget, and split applies the same value to the
+row, writer and strip or tile table bytes it retains. For ApplyProfiles and
+assembly, tiled and BigTIFF output are explicit choices;
 otherwise output is classic stripped TIFF.
 
 \section tiff_pipeline_receipts Version and QA evidence

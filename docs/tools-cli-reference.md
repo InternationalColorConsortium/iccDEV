@@ -174,11 +174,15 @@ budget. This setting does not limit TIFF file size, total pixels, IFD metadata,
 or embedded ICC profile size, and it is
 not a total-process RSS guarantee. Leave headroom for row buffers, profile/CMM
 state, worker threads, libtiff, and other allocations when setting it.
-SpecSep assembly also applies that value as the combined decoded tile-band
-budget for its concurrently open inputs. With stable input paths, it rejects
-a band that would exceed the remaining budget before allocation; a path swap
-between metadata and pixel opens can cause transient allocation before its
-post-open check rejects the input. These options
+SpecSep assembly also applies that value as the combined tile-buffer budget
+for its concurrently open inputs, charging each the bytes its reader retains
+(one tile band, or the cached tile rows of a depth group for a volume). With
+stable input paths, it rejects an input that would exceed the remaining budget
+before allocation; a path swap between metadata and pixel opens can cause
+transient allocation before its post-open check rejects the input. SpecSep
+split applies the same value to the bytes it retains across the input row,
+the output row, every band writer, and the strip or tile offset tables, and
+fails before creating output when they exceed it. These options
 do not imply SVS-specific decoding, ROI, SubIFD processing, or pyramid rewriting.
 
 During assembly, `iccSpecSepToTiff` treats the input argument as a filename prefix and appends
