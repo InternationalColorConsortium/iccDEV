@@ -147,6 +147,9 @@ excerpts that merely contain the word `error:` as compiler errors.
 
 ## macOS
 
+The macOS Clang and Xcode presets target Apple Silicon (`arm64`). Use an
+Apple Silicon host for these builds; Intel macOS hosts are unsupported.
+
 ```bash
 brew install nlohmann-json libxml2 zlib wxwidgets libtiff libpng jpeg-turbo
 git clone https://github.com/InternationalColorConsortium/iccDEV.git iccdev

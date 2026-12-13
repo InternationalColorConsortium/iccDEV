@@ -125,6 +125,11 @@
       "inherits": "default-base",
       "hidden": true,
       "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "environment": {
         "PATH": "C:/msys64/ucrt64/bin;C:/msys64/usr/bin;$penv{PATH}"
       },
@@ -178,6 +183,11 @@
       "name": "linux-gcc",
       "inherits": "default-base",
       "displayName": "Linux GCC",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++"
@@ -187,6 +197,11 @@
       "name": "linux-clang",
       "inherits": "default-base",
       "displayName": "Linux Clang",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
@@ -431,6 +446,11 @@
       "inherits": "default-base",
       "displayName": "Linux Raspberry Pi (GCC, Release, no GUI)",
       "generator": "Unix Makefiles",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "gcc",
@@ -462,7 +482,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++"
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_OSX_ARCHITECTURES": "arm64"
       }
     },
     {
@@ -481,16 +502,8 @@
     },
     {
       "name": "macos-clang-telemetry",
-      "inherits": ["default-base", "telemetry-base"],
-      "displayName": "macOS Clang telemetry",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-      }
+      "inherits": ["macos-clang", "telemetry-base"],
+      "displayName": "macOS Clang telemetry"
     },
     {
       "name": "macos-clang-sanitizers",
@@ -512,7 +525,15 @@
       "inherits": "default-base",
       "displayName": "macOS (Xcode)",
       "generator": "Xcode",
-      "binaryDir": "${sourceDir}/../../out/${presetName}"
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64"
+      }
     },
     {
       "name": "macos-xcode-telemetry",
