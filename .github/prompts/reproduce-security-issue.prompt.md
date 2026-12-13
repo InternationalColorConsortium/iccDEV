@@ -14,10 +14,8 @@ the affected operation before synthesizing an artifact. Check whether `Init()`,
 propagates a failed setup result. A direct library call that skips a required
 setup method does not prove profile-to-tool reachability.
 
-If the path is blocked, record the guard and call-chain evidence, add a CodeQL
-query test with a guarded case and an unguarded control, and report a false
-positive instead of creating a PoC. Alerts #999, #1000, and #1647 are the
-reference case for a `Begin()`-established Apply invariant.
+If the path is blocked, record the guard and call-chain evidence and report a
+false positive instead of creating a PoC.
 
 ## Step 1: Identify the Advisory
 

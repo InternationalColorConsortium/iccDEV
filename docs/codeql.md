@@ -109,18 +109,6 @@ CLI-contract tests remain the primary detectors for behavior that static
 analysis does not model. Coverage confirms that those detectors exercised code;
 it does not establish that they asserted the required behavior.
 
-For `unbounded-profile-loop`, trace the full profile-to-tool path before
-synthesizing a PoC. A guard in `Begin()` may establish an Apply-path invariant;
-alerts #999, #1000, and #1647 are the reference case. If every tool path
-propagates the setup failure, add a focused query regression with both a
-suppressed guarded case and a reported unguarded control. Do not use a direct
-library call that violates the public Begin-before-Apply contract as evidence
-of profile reachability.
-Similarly, do not classify internal scheduler state or an allocation-sized
-derived count as profile-controlled solely because its member name contains
-`count`. Alerts #2360 and #881 are the narrow reference exclusions; retain the
-type-and-field scope when maintaining them.
-
 `fixed-buffer-loop-bound` covers the #2608 stack-buffer-overflow shape: a
 fixed-size aggregate position table indexed by a loop whose member-count bound
 has a wider range than the array. The standard `cpp/static-buffer-overflow` query is

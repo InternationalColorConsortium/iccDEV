@@ -16,7 +16,6 @@ queries for the MCP REST/API package.
 | `unsafe-header-cast` | CWE-681 | Header field cast to narrower type |
 | `snprintf-size-mismatch` | CWE-120 | Buffer smaller than formatted output |
 | `unchecked-allocation` | CWE-252, CWE-476 | Allocation result used without null check |
-| `unbounded-profile-loop` | CWE-400, CWE-834 | Loop bound from profile field without cap |
 | `unbounded-clut-index` | CWE-125 | CLUT `GetData()` buffer indexed without a length bound (#1548) |
 | `world-writable-output` | CWE-732 | File created with world-writable mode |
 | `unsafe-tag-downcast` | CWE-843 | `FindTag()` result cast without type check |
@@ -98,16 +97,6 @@ codeql pack install .github/codeql-queries/test \
 codeql test run .github/codeql-queries/test \
   --additional-packs=.github/codeql-queries
 ```
-
-`unbounded-profile-loop` treats `Begin()` as an invariant-establishing setup
-method, alongside `Init()`, `Read()`, and the other setup methods recognized by
-the query. Alerts #999, #1000, and #1647 were false positives after
-`CIccCLUT::Begin()` bounded `m_nNodes` and its CMM callers propagated failure.
-The rule also excludes the exact internal/derived fields behind alerts #2360
-and #881; neither is an untrusted profile loop bound. Do not generalize those
-exclusions to other job or count fields.
-Keep the negative query-test case: genuinely unguarded profile-count loops must
-still be reported.
 
 `iccdev-security-suite.qls` owns non-JSON-specific C/C++ queries, including
 the cross-format `localized-text-unsafe-serialization` rule. JSON-specific
