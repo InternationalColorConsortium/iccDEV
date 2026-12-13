@@ -255,6 +255,8 @@ SpecRef/SixChanCameraRef.icc	compatibility	warning	0	none	generated	-	baselined:
 SpecRef/SixChanInputRef.icc	compatibility	warning	0	none	generated	-	baselined: spectralViewingConditions XYZ carries normalized luminance (#1811)
 SpecRef/argbRef.icc	compatibility	warning	0	none	generated	-	baselined: spectralViewingConditions XYZ carries normalized luminance (#1811); a type 0 curve raises a negative base to a fractional power (#2547)
 SpecRef/srgbRef.icc	compatibility	warning	0	none	generated	-	baselined: spectralViewingConditions XYZ carries normalized luminance (#1811)
+Spectral/bispectral/gray-bs0004.icc	positive	valid	0	none	tracked	4a3d2a46cd00ee5973cbf9ee9e5ee080ad02d82b2e97544eb880f121f62c9103	conformant example profile; validates clean
+Spectral/invalid/valid-devicelink.icc	positive	valid	0	none	tracked	cdc7d3822c04703275ca203959dbd9ca9b04908527071abce4eb84f0831482c4	conformant example profile; validates clean
 V2/v2CmykLut16.icc	positive	valid	0	none	generated	-	conformant example profile; validates clean
 V2/v2GrayTRC.icc	positive	valid	0	none	generated	-	conformant example profile; validates clean
 V2/v2GrayTRCLab.icc	positive	valid	0	none	generated	-	conformant example profile; validates clean
