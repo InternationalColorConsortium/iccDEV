@@ -205,6 +205,8 @@ bool checkedUInt32Product(unsigned int a, unsigned int b, unsigned int &result)
 }
 
 const unsigned int kDefaultTiffDecodeBufferBytes = std::numeric_limits<unsigned int>::max();
+// libtiff's STRIP_SIZE_DEFAULT: the strip size DefaultRowsPerStrip() aims for.
+const uint64_t kDefaultStripBytes = 8192;
 // Without a full depth-group cache, each source tile is decoded once per Z
 // slice. Keep that fallback a small constant factor of the output size.
 const unsigned int kMaxUncachedDepthTileSlices = 8;
@@ -402,14 +404,23 @@ bool calcBytesPerLine(unsigned int width, unsigned int bitsPerSample,
 //
 // Read the selected directory in classic TIFF or BigTIFF without relying on
 // libtiff's repaired ExtraSamples count.
+//
+// The return value is true only when tag 338 was found and its count read.
+// presence separates the two false cases: Absent after a complete scan of the
+// entries, Unknown when the directory could not be read.  libtiff's own
+// field-present bit cannot make that distinction, because it also reports the
+// obsolete Matteing tag (32995), which libtiff folds into ExtraSamples.
 bool readStoredExtraSamples(TIFF *tif, icUInt16Number &nStored,
                             std::vector<icUInt16Number> &storedValues,
-                            bool &valuesKnown, bool &positionRestored,
+                            bool &valuesKnown,
+                            CTiffImg::ExtraSamplesTagPresence &presence,
+                            bool &positionRestored,
                             uint64_t directoryOffset)
 {
   nStored = 0;
   storedValues.clear();
   valuesKnown = false;
+  presence = CTiffImg::ExtraSamplesTagUnknown;
   positionRestored = false;
   if (!tif)
     return false;
@@ -428,6 +439,7 @@ bool readStoredExtraSamples(TIFF *tif, icUInt16Number &nStored,
       nStored = 0;
       storedValues.clear();
       valuesKnown = false;
+      presence = CTiffImg::ExtraSamplesTagUnknown;
       return false;
     }
     positionRestored = true;
@@ -504,6 +516,7 @@ bool readStoredExtraSamples(TIFF *tif, icUInt16Number &nStored,
     if (!readExact(entry, entrySize))
       return finish(false);
     if (get.u16(entry) == TIFFTAG_EXTRASAMPLES) {
+      presence = CTiffImg::ExtraSamplesTagPresent;
       const uint64_t nCount = big ? get.u64(entry + 4) : get.u32(entry + 4);
       // The count is what is being reported, so it has to fit the field it is
       // compared against; a value this large is a malformed directory either way.
@@ -540,6 +553,7 @@ bool readStoredExtraSamples(TIFF *tif, icUInt16Number &nStored,
     }
   }
 
+  presence = CTiffImg::ExtraSamplesTagAbsent;
   return finish(false);
 }
 
@@ -772,8 +786,11 @@ bool CTiffImg::Close()
   // never assign m_pProfile, so nulling it (below) frees nothing and cannot leak.
   if (m_hTif) {
     if (!m_bRead) {
-      outputFlushed = (!m_bTiled || m_nCurLine == m_nHeight) &&
-                      TIFFFlush(m_hTif) != 0;
+      // Every row must have been accepted. libtiff flushes only what it was
+      // handed, so a separated writer's partial strip (held in m_pStripBuf) and
+      // a contiguous writer's missing rows would otherwise close as a short
+      // image that reports success.
+      outputFlushed = m_nCurLine == m_nHeight && TIFFFlush(m_hTif) != 0;
     }
     TIFFClose(m_hTif);
     m_hTif = NULL;
@@ -801,7 +818,7 @@ bool CTiffImg::Close()
   m_bAllowRawLayout = false;
   m_nTileWidth = m_nTileHeight = m_nTileSize = m_nTileRowSize = 0;
   m_nTileDepth = 1;
-  m_nTilesAcross = m_nTileBandSize = m_nTileBufferLimit = 0;
+  m_nTilesAcross = m_nTileBandSize = m_nTileBufferLimit = m_nTileBufferBytes = 0;
   m_bDepthTileCache = false;
   m_nWidth = 0;
   m_nHeight = 0;
@@ -812,6 +829,7 @@ bool CTiffImg::Close()
   m_nSamples = 0;
   m_nExtraSamples = 0;
   m_bExtraSamplesStored = false;
+  m_extraSamplesTag = ExtraSamplesTagUnknown;
   m_nEffectiveExtraSamples = 0;
   m_nStoredExtraSamplesCount = 0;
   m_bStoredExtraSamplesKnown = false;
@@ -841,6 +859,21 @@ bool CTiffImg::Close()
 bool CTiffImg::CanCreateRegularOutput(const char *szFname)
 {
   return canCreateRegularOutput(szFname);
+}
+
+unsigned int CTiffImg::DefaultRowsPerStrip(unsigned int nWidth, unsigned int nBitsPerSample,
+                                           unsigned int nSamplesPerRow, unsigned int nHeight)
+{
+  // nWidth * nBitsPerSample * nSamplesPerRow stays below 2^64 for every 32-bit
+  // width, 16-bit depth and 16-bit sample count.
+  const uint64_t rowBits = static_cast<uint64_t>(nWidth) * nBitsPerSample * nSamplesPerRow;
+  const uint64_t rowBytes = rowBits / 8 + (rowBits % 8 != 0);
+  uint64_t rows = rowBytes ? kDefaultStripBytes / rowBytes : 1;
+  if (!rows)
+    rows = 1;
+  if (rows > nHeight)
+    rows = nHeight;
+  return static_cast<unsigned int>(rows);
 }
 
 bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHeight,
@@ -1099,6 +1132,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
   // when m_nExtraSamples is nonzero, and nothing repairs a directory we author, so
   // the effective count is the requested one.
   m_bExtraSamplesStored = (m_nExtraSamples != 0);
+  m_extraSamplesTag = m_nExtraSamples ? ExtraSamplesTagPresent : ExtraSamplesTagAbsent;
   m_nEffectiveExtraSamples = m_nExtraSamples;
   // The stored-count pair belongs here for the same reason, and leaving it out would
   // have re-opened exactly the trap this block exists to close: a Create()d object
@@ -1121,12 +1155,14 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     }
   }
   else {
-    // Let libtiff choose a strip height near its normal working size instead
-    // of creating one strip per row. A one-pixel-wide, very tall image can
-    // otherwise require a strip-offset table much larger than its pixels.
-    m_nRowsPerStrip = TIFFDefaultStripSize(m_hTif, 0);
-    if (m_nRowsPerStrip > m_nHeight)
-      m_nRowsPerStrip = m_nHeight;
+    // Group rows into strips of about 8 KiB instead of one strip per row, so a
+    // narrow, very tall image does not need a strip-offset table much larger
+    // than its pixels. DefaultRowsPerStrip() applies libtiff's usual rule
+    // directly, which lets iccSpecSepToTiff --split size those tables before
+    // the file exists.
+    m_nRowsPerStrip = DefaultRowsPerStrip(m_nWidth, m_nBitsPerSample,
+                                          m_nPlanar == PLANARCONFIG_SEPARATE ? 1u : m_nSamples,
+                                          m_nHeight);
     bFieldsSet &= m_nRowsPerStrip != 0;
     if (m_nRowsPerStrip)
       bFieldsSet &= TIFFSetField(m_hTif, TIFFTAG_ROWSPERSTRIP, m_nRowsPerStrip) == 1;
@@ -1349,6 +1385,7 @@ bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirec
     readStoredExtraSamples(m_hTif, m_nStoredExtraSamplesCount,
                            m_storedExtraSamplesValues,
                            m_bStoredExtraSamplesValuesKnown,
+                           m_extraSamplesTag,
                            rawPositionRestored,
                            TIFFCurrentDirOffset(m_hTif));
   if (!rawPositionRestored) {
@@ -1700,14 +1737,18 @@ bool CTiffImg::WriteLine(unsigned char *pBuf)
       src = m_pStripBuf;
       const unsigned int strip = m_nCurLine / m_nRowsPerStrip;
       for (s=0; s<m_nSamples; s++) {
+        // libtiff returns the number of bytes accepted, or -1 on error.
         if (TIFFWriteEncodedStrip(m_hTif, strip + s * m_nStripsPerSample,
-                                  src, encodedBytes) < 0)
+                                  src, encodedBytes) !=
+            static_cast<tmsize_t>(encodedBytes))
           return false;
         src += m_nStripSize;
       }
     }
   }
-  else if (TIFFWriteScanline(m_hTif, pBuf, m_nCurLine, 0) < 0)
+  // Unlike the encoded-strip call, TIFFWriteScanline() returns the codec's
+  // status: 1 on success, but 0 (not just -1) when an encoder or flush fails.
+  else if (TIFFWriteScanline(m_hTif, pBuf, m_nCurLine, 0) != 1)
     return false;
 
   m_nCurLine++;
@@ -1837,15 +1878,16 @@ bool CTiffImg::SetupTiles(unsigned int nMaxTileBandBytes)
       }
     }
   }
-  size_t bufferSize = m_nTileBandSize;
+  unsigned int bufferBytes = m_nTileBandSize;
   m_bDepthTileCache = false;
   if (m_bRead && m_nImageDepth > 1 && m_nTileDepth > 1) {
     const uint64_t tileRows = m_nHeight / m_nTileHeight +
                               (m_nHeight % m_nTileHeight != 0);
     if (tileRows <= m_nTileBufferLimit / m_nTileBandSize) {
       // Sequential ReadLine() visits every Y band on the first slice of a
-      // depth group. Retain all of them until the next group begins.
-      bufferSize = static_cast<size_t>(tileRows * m_nTileBandSize);
+      // depth group. Retain all of them until the next group begins. The
+      // product cannot exceed m_nTileBufferLimit, so it fits 32 bits.
+      bufferBytes = static_cast<unsigned int>(tileRows * m_nTileBandSize);
       m_bDepthTileCache = true;
     }
     else if (std::min(m_nTileDepth, m_nImageDepth) > kMaxUncachedDepthTileSlices) {
@@ -1853,8 +1895,13 @@ bool CTiffImg::SetupTiles(unsigned int nMaxTileBandBytes)
       return false;
     }
   }
-  m_pStripBuf = static_cast<unsigned char*>(calloc(1, bufferSize));
-  return m_pStripBuf != NULL;
+  m_pStripBuf = static_cast<unsigned char*>(calloc(1, bufferBytes));
+  if (!m_pStripBuf)
+    return false;
+  // Record what is really retained: GetTileBandSize() is only the stride, and
+  // a depth-tile cache holds one band per tile row.
+  m_nTileBufferBytes = bufferBytes;
+  return true;
 }
 
 bool CTiffImg::ReadTileLine(unsigned char *pBuf)

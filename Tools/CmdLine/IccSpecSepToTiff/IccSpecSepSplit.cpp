@@ -231,14 +231,19 @@ int splitTiffBands(const char *input, const char *outputDirectory,
   const uint64_t bandRowBytes = static_cast<uint64_t>(width) * sampleBytes;
   const uint64_t sourceRowBytes = bandRowBytes * bands;
   // One shared output row, a decoded input row, and per-band writer buffers.
-  // Volumes use 16x16x1 output tiles; budget the full tile row and both 64-bit
-  // offset/byte-count arrays. Flat images keep their one-strip-per-row budget.
+  // Volumes use 16x16x1 output tiles; budget the full tile row. Flat bands are
+  // written in the strips Create() lays out, about 8 KiB of rows each. Both
+  // layouts also need 64-bit offset and byte-count arrays per strip or tile.
   const uint64_t tilesAcross = (static_cast<uint64_t>(width) + 15) / 16;
   const uint64_t tilesDown = (static_cast<uint64_t>(height) + 15) / 16;
   const uint64_t writerBase = imageDepth > 1
     ? std::max<uint64_t>(8192, tilesAcross * 16 * 16 * sampleBytes)
     : std::max<uint64_t>(8192, bandRowBytes);
-  const uint64_t tableEntriesPerSlice = imageDepth > 1 ? tilesAcross * tilesDown : height;
+  const unsigned int rowsPerStrip = imageDepth > 1
+    ? 0u : CTiffImg::DefaultRowsPerStrip(width, depth, 1, height);
+  const uint64_t stripCount = rowsPerStrip
+    ? (static_cast<uint64_t>(height) + rowsPerStrip - 1) / rowsPerStrip : 0;
+  const uint64_t tableEntriesPerSlice = imageDepth > 1 ? tilesAcross * tilesDown : stripCount;
   if (sourceRowBytes != source.GetBytesPerLine()) {
     fprintf(stderr, "Main IFD %u decoded row size does not match its sample layout "
             "(expected %llu bytes, decoder reports %u bytes)\n",
@@ -280,11 +285,13 @@ int splitTiffBands(const char *input, const char *outputDirectory,
   }
 #endif
 
-  // Offset and byte-count tables require up to 8 bytes per row in classic TIFF.
-  // Reserve space for the header, IFD and resolution rationals. Division avoids
+  // Classic TIFF stores a 32-bit offset and byte count for every strip. Reserve
+  // space for the header, IFD and resolution rationals as well. Division avoids
   // overflowing the address calculation for wide, tall TIFF/BigTIFF inputs.
+  const uint64_t classicOverhead = 4096u + 2 * sizeof(uint32_t) * stripCount;
   const bool bigTiff = imageDepth > 1 ||
-                       totalRows > (UINT32_MAX - 4096u) / (bandRowBytes + 8u);
+                       classicOverhead >= UINT32_MAX ||
+                       totalRows > (UINT32_MAX - classicOverhead) / bandRowBytes;
 
   // Open() has already normalized absent or non-positive resolutions to 96
   // and defaulted an absent unit to inches. Use those same values here.

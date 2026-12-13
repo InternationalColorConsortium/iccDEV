@@ -1171,8 +1171,9 @@ int main(int argc, char* argv[]) {
   };
 #endif
 
-  // Each tiled input keeps one decoded tile band until the conversion ends.
-  // Give Open() the remaining budget for a stable input path and reject a band
+  // Each tiled input keeps its decoded tile buffer until the conversion ends:
+  // one band, or one band per tile row for a depth-tiled volume. Give Open()
+  // the remaining budget for a stable input path and reject a buffer
   // that exceeds it. A path replaced between metadata and pixel opens can
   // briefly allocate against stale layout information before the post-open
   // layout check rejects it; same-handle preflight is follow-up work.
@@ -1275,9 +1276,12 @@ int main(int argc, char* argv[]) {
 #endif
       return EXIT_FAILURE;
     }
-    const unsigned int tileBandSize = infile[i].GetTileBandSize();
+    // Charge what the reader actually retains. A tiled volume with TileDepth > 1
+    // keeps one decoded band per tile row for its depth group, which is more
+    // than the single-band stride GetTileBandSize() reports.
+    const unsigned int tileBufferBytes = infile[i].GetTileBufferBytes();
     if (infile[i].IsTiled() != inputIsTiled ||
-        tileBandSize > remainingInputTileBandBytes) {
+        tileBufferBytes > remainingInputTileBandBytes) {
       fprintf(stderr, "Input %s changed TIFF storage layout during open\n",
               icSanitizeConsoleText(filename).c_str());
 #ifdef ICCDEV_TELEMETRY
@@ -1285,7 +1289,7 @@ int main(int argc, char* argv[]) {
 #endif
       return EXIT_FAILURE;
     }
-    remainingInputTileBandBytes -= tileBandSize;
+    remainingInputTileBandBytes -= tileBufferBytes;
 #ifdef ICCDEV_TELEMETRY
     if (telemetryActive) {
       telemetryCountersValid =
