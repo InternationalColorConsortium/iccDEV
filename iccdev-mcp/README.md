@@ -383,6 +383,7 @@ mode.
 | `ICCDEV_TESTING_DIR` | Path to iccDEV Testing/ profiles directory |
 | `ICCDEV_PROFILE_DIRS` | Additional profile search directories (colon-separated) |
 | `ICCDEV_MCP_ALLOW_RAW_CLI_ARGS` | Set to `1` only for trusted clients to enable unrestricted native apply arguments |
+| `ICCDEV_TIFF_MAX_DECODE_MIB` | Per-buffer TIFF decode budget in MiB (1 through 4095) for the TIFF CLI tools. Unset, each CLI child receives `256`; an exported value is passed through unchanged |
 
 
 ## Development

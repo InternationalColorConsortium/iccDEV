@@ -22,6 +22,12 @@ export LD_LIBRARY_PATH=/path/to/iccDEV/Build/IccProfLib:/path/to/iccDEV/Build/Ic
 # Optional: additional profile search directories
 export ICCDEV_PROFILE_DIRS=/path/to/profiles:/another/path
 export ICCDEV_TESTING_DIR=/path/to/iccDEV/Testing
+
+# Optional: per-buffer TIFF decode budget in MiB (1 through 4095). Run directly,
+# the TIFF tools have no cap below the 32-bit buffer interface. The wrapper gives
+# every CLI child 256 when this is unset and passes an exported value through
+# unchanged; an invalid value makes the TIFF tools fail closed.
+export ICCDEV_TIFF_MAX_DECODE_MIB=256
 ```
 
 ---

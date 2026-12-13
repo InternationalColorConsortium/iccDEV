@@ -29,6 +29,11 @@ _MAX_OUTPUT = 10 * 1024 * 1024
 
 # Default timeout (seconds)
 _DEFAULT_TIMEOUT = 60
+# The TIFF tools have no decode-buffer cap of their own when run directly. A
+# service child gets the previous 256 MiB per-buffer budget unless the operator
+# exported ICCDEV_TIFF_MAX_DECODE_MIB, which is passed through unchanged.
+_TIFF_DECODE_MIB_ENV = "ICCDEV_TIFF_MAX_DECODE_MIB"
+_DEFAULT_TIFF_DECODE_MIB = "256"
 _CONFIGS = ("Release", "Debug", "RelWithDebInfo", "MinSizeRel")
 _LIB_DIRS = ("IccProfLib", "IccXML", "IccJSON", "IccConnect")
 _RAW_CLI_OPT_IN = "ICCDEV_MCP_ALLOW_RAW_CLI_ARGS"
@@ -169,6 +174,7 @@ def _run_tool(
 
     cmd = [tool_path] + args
     env = os.environ.copy()
+    env.setdefault(_TIFF_DECODE_MIB_ENV, _DEFAULT_TIFF_DECODE_MIB)
     # Ensure shared libraries are findable
     tools_dir = _find_tools_dir()
     if tools_dir:
