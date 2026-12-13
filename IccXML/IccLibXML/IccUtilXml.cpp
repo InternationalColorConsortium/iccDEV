@@ -94,6 +94,17 @@ const char *icFixXml(std::string &buf, const char *szStr)
     case '>':
       buf += "&gt;";
       break;
+    // An XML parser turns a raw tab, LF or CR in an attribute value into a
+    // space, and a raw CR in text into LF; a character reference keeps each.
+    case '\t':
+      buf += "&#9;";
+      break;
+    case '\n':
+      buf += "&#10;";
+      break;
+    case '\r':
+      buf += "&#13;";
+      break;
     default:
       buf += *szStr;
     }
@@ -101,6 +112,35 @@ const char *icFixXml(std::string &buf, const char *szStr)
   }
 
   return buf.c_str();
+}
+
+// XML 1.0 section 2.2 admits tab, LF, CR, U+0020-U+D7FF, U+E000-U+FFFD and
+// U+10000-U+10FFFF, and nothing else.  No escape helps: "&#1;" is as
+// ill-formed as the byte itself.  Surrogates, overlong forms and values past
+// U+10FFFF are malformed UTF-8 and fail icIsLegalUTF8Sequence.
+bool icXmlIsLegalText(const char *szText, size_t nLen)
+{
+  const UTF8 *ptr = (const UTF8*)szText;
+  const UTF8 *end = ptr + nLen;
+
+  while (ptr < end) {
+    UTF8 c = *ptr;
+    if (c < 0x80) {
+      if (c < 0x20 && c != '\t' && c != '\n' && c != '\r')
+        return false;
+      ptr++;
+      continue;
+    }
+    if (!icIsLegalUTF8Sequence(ptr, end))
+      return false;
+    int n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+    // U+FFFE and U+FFFF, the only legal UTF-8 XML still excludes
+    if (n == 3 && c == 0xEF && ptr[1] == 0xBF && (ptr[2] == 0xBE || ptr[2] == 0xBF))
+      return false;
+    ptr += n;
+  }
+
+  return true;
 }
 
 // Escape a string for use as the *text of an XML comment*, which is a different
@@ -161,6 +201,18 @@ const char *icFixXml(char *szDest, const char *szStr)
     case '>':
       strcpy(m_ptr, "&gt;");
       m_ptr += 4;
+      break;
+    case '\t':
+      strcpy(m_ptr, "&#9;");
+      m_ptr += 4;
+      break;
+    case '\n':
+      strcpy(m_ptr, "&#10;");
+      m_ptr += 5;
+      break;
+    case '\r':
+      strcpy(m_ptr, "&#13;");
+      m_ptr += 5;
       break;
     default:
       *m_ptr++ = *szStr;
