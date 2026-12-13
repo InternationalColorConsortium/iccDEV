@@ -29,10 +29,10 @@
     },
     {
       "checker": "clang-analyzer-core.NullPointerArithm",
-      "issue": "#3167",
-      "line": 720,
+      "issue": "#3188",
+      "line": 723,
       "path": "IccProfLib/IccTagBasic.h",
-      "rationale": "allocation failure zeroes m_nSize, and SetSize commits m_NamedColor with m_nSize only after allocation succeeds",
+      "rationale": "GetEntry requires index < GetSize(), and every in-tree caller passes an index below it; a failed allocation leaves GetSize() 0, so no valid call offsets a NULL m_NamedColor. The analyzer's path assumes a NULL entry from the never-taken pEntry test in CIccTagXmlNamedColor2::ToXml",
       "source_sha256": "d1ce9b11ced8f056c8b96dbe07264f5213dc37a518e2c8b41de8cee55cc6ee0d",
       "tool": "clang-tidy"
     },

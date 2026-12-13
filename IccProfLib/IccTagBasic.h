@@ -716,6 +716,9 @@ public:
   void ResetPCSCache();
 
   bool GetColorName(std::string &sColorName, icInt32Number index) const;
+  // operator[] and GetEntry() require index < GetSize() and do not check it.
+  // A failed allocation leaves m_NamedColor NULL and GetSize() 0, so no index
+  // is valid then; a call regardless offsets a null pointer (#3188).
   SIccNamedColorEntry &operator[](icUInt32Number index) const {return *(SIccNamedColorEntry*)((icUInt8Number*)m_NamedColor + index * m_nColorEntrySize);}
   SIccNamedColorEntry *GetEntry(icUInt32Number index) const {return (SIccNamedColorEntry*)((icUInt8Number*)m_NamedColor + index * m_nColorEntrySize);}
 
