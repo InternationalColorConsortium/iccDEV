@@ -621,6 +621,21 @@ bool CIccTagDict::Read(icUInt32Number size, CIccIO *pIO)
         (pos[i].posNameLocalized.offset & 0x3) ||
         (pos[i].posValueLocalized.offset & 0x3))
       m_bBadAlignment = true;
+
+    // ICC.1:2022 Table 38 keeps every string and mluc element in the storage
+    // area after the record table. An offset inside the header or the table
+    // read record bytes as text: name offset 16, size 2 loaded U+0000 as the
+    // name and validated clean (#3130). The tableBytes check above bounds
+    // this sum by size. A present item with size 0 stores nothing, so its
+    // offset is not tested.
+    const icUInt64Number storageStart = static_cast<icUInt64Number>(headerSize) + tableBytes;
+    if ((pos[i].posName.size && pos[i].posName.offset < storageStart) ||
+        (pos[i].posValue.size && pos[i].posValue.offset < storageStart) ||
+        (pos[i].posNameLocalized.offset && pos[i].posNameLocalized.offset < storageStart) ||
+        (pos[i].posValueLocalized.offset && pos[i].posValueLocalized.offset < storageStart)) {
+      free(pos);
+      return false;
+    }
   }
 
   icUInt32Number bufsize = 128, num;
@@ -643,8 +658,11 @@ bool CIccTagDict::Read(icUInt32Number size, CIccIO *pIO)
         ptr.ptr->GetName() = str;
       }
       else {
+        // UTF-16BE needs an even byte count. An odd size was halved, which
+        // dropped the last character: 31 bytes read "ManufacturerNam" and
+        // validated clean (#3129). The value string below refuses odd sizes.
         if (pos[i].posName.size > size || pos[i].posName.offset > size - pos[i].posName.size ||
-            !pos[i].posName.size) {
+            !pos[i].posName.size || (pos[i].posName.size&1)) {
           free(pos);
           free(buf);
           delete ptr.ptr;
@@ -1003,6 +1021,20 @@ icValidateStatus CIccTagDict::Validate(std::string sigPath, std::string &sReport
     sReport += sSigPathName;
     sReport += " - Some Data elements are not aligned correctly\n";
     rv =icMaxStatus(rv, icValidateWarning);
+  }
+
+  // The display elements are mluc tags, so they carry the same language and
+  // region code checks as a top-level one. Nothing validated them: qz/ZZ in
+  // a localized name passed clean (#3135). Same path form as psid entries.
+  CIccNameValueDict::const_iterator nvp;
+  for (nvp = m_Dict->begin(); nvp != m_Dict->end(); nvp++) {
+    CIccDictEntry *nv = nvp->ptr;
+    if (!nv)
+      continue;
+    if (nv->GetNameLocalized())
+      rv = icMaxStatus(rv, nv->GetNameLocalized()->Validate(sigPath + icGetSigPath(GetType()), sReport, pProfile));
+    if (nv->GetValueLocalized())
+      rv = icMaxStatus(rv, nv->GetValueLocalized()->Validate(sigPath + icGetSigPath(GetType()), sReport, pProfile));
   }
 
   return rv;
@@ -1480,8 +1512,9 @@ bool CIccTagDict::Set(const icUnicodeChar *szName, const icUnicodeChar *szValue)
   std::wstring sValue;
 
   if (szValue) {
+    // Advance the pointer: this appended the first code unit forever (#3136).
     while(*szValue)
-      sValue += *szValue;
+      sValue += *szValue++;
 
     return Set(sName, sValue, false);
   }

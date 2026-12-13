@@ -5736,6 +5736,16 @@ bool CIccTagXmlDict::ParseXml(xmlNode *pNode, std::string &parseStr)
 
     for (pChild = pNode->children; pChild; pChild = pChild->next) {
       if (pChild->type == XML_ELEMENT_NODE && !icXmlStrCmp(pChild->name, "LocalizedName")) {
+        // The language and region are the only key a localized string has,
+        // so one without LanguageCountry is refused rather than skipped:
+        // skipping it left an empty display element and the import
+        // still succeeded (#3133).
+        if (!icXmlFindLanguageCountryAttr(pChild)) {
+          parseStr += "LocalizedName requires a LanguageCountry attribute\n";
+          delete pDesc;
+          ptr.ptr = NULL;
+          return false;
+        }
         CIccTagMultiLocalizedUnicode *pTag = pDesc->GetNameLocalized();
         if (!pTag) {
           pTag = new (std::nothrow) CIccTagMultiLocalizedUnicode();
@@ -5747,12 +5757,15 @@ bool CIccTagXmlDict::ParseXml(xmlNode *pNode, std::string &parseStr)
           pDesc->SetNameLocalized(pTag);
         }
 
-        if ((pAttr = icXmlFindLanguageCountryAttr(pChild)) && pChild->children) {
+        if ((pAttr = icXmlFindLanguageCountryAttr(pChild))) {
           std::string text;
           icUInt32Number lc = icGetSigVal(icXmlAttrValue(pAttr));
 
+          // A self-closing element is an empty string in its language, the
+          // same as an empty CDATA section. Skipping it left the display
+          // element with no string at all (#3133).
           bool bMalformed = false;
-          if (icXmlParseLocalizedText(pChild, text, &bMalformed)) {
+          if (!pChild->children || icXmlParseLocalizedText(pChild, text, &bMalformed)) {
             if (!icXmlSetLocalizedUtf8(*pTag, text, (icLanguageCode)(lc>>16), (icCountryCode)(lc & 0xffff))) {
               delete pDesc;
               ptr.ptr = NULL;
@@ -5771,6 +5784,13 @@ bool CIccTagXmlDict::ParseXml(xmlNode *pNode, std::string &parseStr)
         }
       }
       else if (pChild->type == XML_ELEMENT_NODE && !icXmlStrCmp(pChild->name, "LocalizedValue")) {
+        // Refused without LanguageCountry, as LocalizedName above (#3133).
+        if (!icXmlFindLanguageCountryAttr(pChild)) {
+          parseStr += "LocalizedValue requires a LanguageCountry attribute\n";
+          delete pDesc;
+          ptr.ptr = NULL;
+          return false;
+        }
         CIccTagMultiLocalizedUnicode *pTag = pDesc->GetValueLocalized();
         if (!pTag) {
           pTag = new (std::nothrow) CIccTagMultiLocalizedUnicode();
@@ -5782,12 +5802,15 @@ bool CIccTagXmlDict::ParseXml(xmlNode *pNode, std::string &parseStr)
           pDesc->SetValueLocalized(pTag);
         }
 
-        if ((pAttr = icXmlFindLanguageCountryAttr(pChild)) && pChild->children) {
+        if ((pAttr = icXmlFindLanguageCountryAttr(pChild))) {
           std::string text;
           icUInt32Number lc = icGetSigVal(icXmlAttrValue(pAttr));
 
+          // A self-closing element is an empty string in its language, the
+          // same as an empty CDATA section. Skipping it left the display
+          // element with no string at all (#3133).
           bool bMalformed = false;
-          if (icXmlParseLocalizedText(pChild, text, &bMalformed)) {
+          if (!pChild->children || icXmlParseLocalizedText(pChild, text, &bMalformed)) {
             if (!icXmlSetLocalizedUtf8(*pTag, text, (icLanguageCode)(lc>>16), (icCountryCode)(lc & 0xffff))) {
               delete pDesc;
               ptr.ptr = NULL;

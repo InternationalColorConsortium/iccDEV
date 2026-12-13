@@ -1956,6 +1956,12 @@ bool icXmlParseFloat64(const char *s, icFloat64Number &out)
 
 const char *icXmlS15Fixed16Str(char *buf, size_t bufSize, icS15Fixed16Number num)
 {
+  // strtod below needs a terminated string in buf. The guard also removes the
+  // null-buf path that -fsanitize=nonnull-attribute adds, which GCC's
+  // fortified snprintf reported as a null destination.
+  if (!buf || !bufSize)
+    return "";
+
   const icFloat64Number v = icFtoD64(num);
   const icFloat64Number maxValue = icFtoD64(std::numeric_limits<icS15Fixed16Number>::max());
   // 17 significant digits always reads back exactly, so the loop ends there.
@@ -1972,6 +1978,10 @@ const char *icXmlS15Fixed16Str(char *buf, size_t bufSize, icS15Fixed16Number num
 
 const char *icXmlU16Fixed16Str(char *buf, size_t bufSize, icU16Fixed16Number num)
 {
+  // Same guard as icXmlS15Fixed16Str.
+  if (!buf || !bufSize)
+    return "";
+
   const icFloat64Number v = icUFtoD64(num);
   const icFloat64Number maxValue = icUFtoD64(std::numeric_limits<icU16Fixed16Number>::max());
   // As icXmlS15Fixed16Str: shortest from 9 digits, never above the maximum.
