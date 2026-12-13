@@ -198,9 +198,10 @@ static bool isTextLegalCDATA( const char *szText )
   if ( strstr(szText, "]]>") )
     return false;
 
-  // and last check for illegal UTF8 values
+  // and last check for illegal UTF8 values, and for U+FFFE and U+FFFF,
+  // which XML 1.0 excludes (#3112)
   size_t length = strlen(szText);
-  if ( isLegalUTF8String( (const UTF8 *)szText, (int)length ) == 0 )
+  if ( !icXmlIsLegalText(szText, length) )
     return false;
 
   return true;
@@ -248,14 +249,35 @@ static void icXmlDumpLocalizedText(std::string &xml, const std::string &blanks,
     xml += blanks;
   }
   else {
+    // CDATA is not parsed for references: escaping here put "&lt;" into the
+    // text on every round trip (#3111).
     xml += "<![CDATA[";
-    xml += icFixXml(fix, text.c_str());
+    xml += text;
     xml += "]]>";
   }
 
   xml += "</";
   xml += elementName;
   xml += ">\n";
+}
+
+// Escape a profile string for an attribute value.  Returns false when the
+// string holds a character XML 1.0 cannot carry, such as a control character
+// or an interior U+0000.  The ToXml caller then returns false, so the profile
+// writer skips the tag and leaves a comment in its place, instead of writing a
+// document no parser accepts (#3112) or a value cut short at the NUL (#3134).
+static bool icXmlFixAttr(std::string &fix, const std::string &str)
+{
+  if (!icXmlIsLegalText(str.data(), str.size()))
+    return false;
+  icFixXml(fix, str.c_str());
+  return true;
+}
+
+static void icXmlTrimTrailingNul(std::string &str)
+{
+  while (!str.empty() && str.back() == '\0')
+    str.pop_back();
 }
 
 static xmlAttr *icXmlFindLanguageCountryAttr(xmlNode *pNode)
@@ -574,10 +596,17 @@ bool CIccTagXmlTextDescription::ToXml(std::string &xml, std::string blanks/* = "
         }
         xml += blanks + buf;
 
+        // As icXmlDumpLocalizedText: CDATA holds the text unescaped (#3111),
+        // and text CDATA cannot carry goes out as hex of its UTF-8 (#3112).
         icUtf16ToUtf8(datastr, m_uzUnicodeText);
-        icFixXml(fix, datastr.c_str());
-        buf = "<![CDATA[" + fix + "]]></Unicode>\n";
-        xml += buf;
+        if (isTextLegalCDATA(datastr.c_str())) {
+          xml += "<![CDATA[" + datastr + "]]></Unicode>\n";
+        }
+        else {
+          xml += "\n" + blanks + "  <HexTextData>";
+          icXmlDumpHexData(xml, blanks + "   ", (void*)datastr.data(), (icUInt32Number)datastr.size());
+          xml += blanks + "  </HexTextData>\n" + blanks + "</Unicode>\n";
+        }
     }
 
     if (m_nScriptSize) {
@@ -753,9 +782,16 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
           const icChar *pRegion = icXmlAttrValue(pNode, "LanguageCode");
 
           // *pRegion may not have value.
-          if (pRegion && /* *pRegion && */pNode->children && pNode->children->content) {
+          std::string text;
+          bool bMalformed = false;
+          bool bHaveText = pRegion && icXmlParseLocalizedText(pNode, text, &bMalformed);
+          if (bMalformed) {
+            parseStr += "Malformed hex in Unicode text.\n";
+            return false;
+          }
+          if (bHaveText) {
             CIccUTF16String wstr;
-            if (!wstr.FromUtf8((const char*)pNode->children->content)) {
+            if (!wstr.FromUtf8(text.data(), text.size())) {
               parseStr += "Invalid UTF-8 in Unicode text.\n";
               return false;
             }
@@ -1036,10 +1072,16 @@ bool CIccTagXmlNamedColor2::ToXml(std::string &xml, std::string blanks/* = ""*/)
   snprintf(line, bufSize, "<NamedColors VendorFlag=\"%08x\" CountOfDeviceCoords=\"%d\" DeviceEncoding=\"int16\"", (unsigned int) m_nVendorFlags, (unsigned int) m_nDeviceCoords);
   xml += blanks + line;
 
-  snprintf(line, bufSize, " Prefix=\"%s\"", icFixXml(fix, icAnsiToUtf8(str, m_szPrefix, sizeof(m_szPrefix))));
+  icAnsiToUtf8(str, m_szPrefix, sizeof(m_szPrefix));
+  if (!icXmlFixAttr(fix, str))
+    return false;
+  snprintf(line, bufSize, " Prefix=\"%s\"", fix.c_str());
   xml += line;
 
-  snprintf(line, bufSize, " Suffix=\"%s\">\n", icFixXml(fix, icAnsiToUtf8(str, m_szSufix, sizeof(m_szSufix))));
+  icAnsiToUtf8(str, m_szSufix, sizeof(m_szSufix));
+  if (!icXmlFixAttr(fix, str))
+    return false;
+  snprintf(line, bufSize, " Suffix=\"%s\">\n", fix.c_str());
   xml += line;
 
   for (i=0; i<(int)m_nSize; i++) {
@@ -1048,6 +1090,9 @@ bool CIccTagXmlNamedColor2::ToXml(std::string &xml, std::string blanks/* = ""*/)
 
     if (pEntry) {
       const char *szNodeName = NULL;
+      icAnsiToUtf8(str, pEntry->rootName, sizeof(pEntry->rootName));
+      if (!icXmlFixAttr(fix, str))
+        return false;
       if (m_csPCS==icSigLabData) {
         icFloatNumber lab[3];
 
@@ -1055,7 +1100,7 @@ bool CIccTagXmlNamedColor2::ToXml(std::string &xml, std::string blanks/* = ""*/)
         icLabFromPcs(lab);
         szNodeName = "LabNamedColor";
         snprintf(line, bufSize, "  <%s Name=\"%s\" L=\"" icXmlFloatFmt "\" a=\"" icXmlFloatFmt "\" b=\"" icXmlFloatFmt "\"", szNodeName,
-          icFixXml(fix, icAnsiToUtf8(str, pEntry->rootName, sizeof(pEntry->rootName))), lab[0], lab[1], lab[2]);
+          fix.c_str(), lab[0], lab[1], lab[2]);
         xml += blanks + line;
       }
       else {
@@ -1065,7 +1110,7 @@ bool CIccTagXmlNamedColor2::ToXml(std::string &xml, std::string blanks/* = ""*/)
         icXyzFromPcs(xyz);
         szNodeName = "XYZNamedColor";
         snprintf(line, bufSize, "  <%s Name=\"%s\" X=\"" icXmlFloatFmt "\" Y=\"" icXmlFloatFmt "\" Z=\"" icXmlFloatFmt "\"", szNodeName,
-          icFixXml(fix, icAnsiToUtf8(str, pEntry->rootName, sizeof(pEntry->rootName))), xyz[0], xyz[1], xyz[2]);
+          fix.c_str(), xyz[0], xyz[1], xyz[2]);
         xml += blanks + line;
       }
 
@@ -2635,8 +2680,11 @@ bool CIccTagXmlColorantTable::ToXml(std::string &xml, std::string blanks/* = ""*
     lab[1] = icU16toF(m_pData[i].data[1]);
     lab[2] = icU16toF(m_pData[i].data[2]);
     icLabFromPcs(lab);
+    icAnsiToUtf8(str, (const char*)m_pData[i].name, sizeof(m_pData[i].name));
+    if (!icXmlFixAttr(fix, str))
+      return false;
     snprintf(buf, bufSize, "  <Colorant Name=\"%s\" Channel1=\"" icXmlFloatFmt "\" Channel2=\"" icXmlFloatFmt "\" Channel3=\"" icXmlFloatFmt "\"/>\n",
-      icFixXml(fix, icAnsiToUtf8(str, (const char*)m_pData[i].name, sizeof(m_pData[i].name))), lab[0], lab[1], lab[2]);
+      fix.c_str(), lab[0], lab[1], lab[2]);
     xml += blanks + buf;
   }
   //xml += "\n";
@@ -5655,14 +5703,25 @@ bool CIccTagXmlDict::ToXml(std::string &xml, std::string blanks/* = ""*/)
 
     xml += blanks + " <DictEntry Name=\"";
     auto nameStr = nv->GetName();       // wstring
-    xml += icFixXml(fix, icWCharToUtf8(bufstr, nameStr.c_str(), nameStr.size()));
+    icWCharToUtf8(bufstr, nameStr.c_str(), nameStr.size());
+    // ICC.1:2022 10.9: these strings "shall not be NULL terminated", but some
+    // writers add a terminator and the reader keeps it.  Drop trailing NULs, as
+    // the writer always has; only an interior one is refused (#3134).
+    icXmlTrimTrailingNul(bufstr);
+    if (!icXmlFixAttr(fix, bufstr))
+      return false;
+    xml += fix;
 
     xml += "\"";
 
     if (nv->IsValueSet()) {
       xml += " Value=\"";
       auto valueStr = nv->GetValue();   // wstring
-      xml += icFixXml(fix, icWCharToUtf8(bufstr, valueStr.c_str(), valueStr.size()));
+      icWCharToUtf8(bufstr, valueStr.c_str(), valueStr.size());
+      icXmlTrimTrailingNul(bufstr);
+      if (!icXmlFixAttr(fix, bufstr))
+        return false;
+      xml += fix;
       xml += "\"";
     }
 

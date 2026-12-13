@@ -3978,6 +3978,19 @@ void CIccTagNamedColor2::Lab4ToLab2(icFloatNumber *Dst, const icFloatNumber *Src
 }
 
 
+// Whether a name field of at most nMax bytes holds only graphic 7-bit ASCII:
+// SPACE through '~' up to its NUL.
+static bool icIsGraphicAsciiName(const icChar *szName, size_t nMax)
+{
+  for (size_t i = 0; i < nMax && szName[i]; i++) {
+    icUInt8Number c = (icUInt8Number)szName[i];
+    if (c < 0x20 || c > 0x7E)
+      return false;
+  }
+  return true;
+}
+
+
 /**
 ******************************************************************************
 * Name: CIccTagNamedColor2::Validate
@@ -4024,6 +4037,27 @@ icValidateStatus CIccTagNamedColor2::Validate(std::string sigPath, std::string &
     }
   }
 
+  // ICC.1:2022 10.17 encodes the prefix, suffix and each root name as 7-bit
+  // ASCII, and 3.1.2 defines an ASCII text string as graphic characters of
+  // ISO/IEC 646.  A control byte such as ESC, or a byte with bit 7 set, is
+  // neither (#3112).
+  if (!icIsGraphicAsciiName(m_szPrefix, sizeof(m_szPrefix)) ||
+      !icIsGraphicAsciiName(m_szSufix, sizeof(m_szSufix))) {
+    sReport += icMsgValidateWarning;
+    sReport += sSigPathName;
+    sReport += " - Prefix or suffix holds a byte that is not a graphic 7-bit ASCII character.\n";
+    rv = icMaxStatus(rv, icValidateWarning);
+  }
+  for (icUInt32Number i = 0; m_NamedColor && i < m_nSize; i++) {
+    const SIccNamedColorEntry *pEntry = GetEntry(i);
+    if (!icIsGraphicAsciiName(pEntry->rootName, sizeof(pEntry->rootName))) {
+      sReport += icMsgValidateWarning;
+      sReport += sSigPathName;
+      sReport += " - Colour name " + std::to_string(i) + " holds a byte that is not a graphic 7-bit ASCII character.\n";
+      rv = icMaxStatus(rv, icValidateWarning);
+      break;
+    }
+  }
 
   return rv;
 }

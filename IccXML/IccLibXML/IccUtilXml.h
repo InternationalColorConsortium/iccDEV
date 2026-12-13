@@ -53,6 +53,10 @@
 
 const char *icFixXml(char *szDest, const char *szStr);
 const char *icFixXml(std::string &buf, const char *szStr);
+// Whether szText[0..nLen) is well-formed UTF-8 that holds only characters XML
+// 1.0 can carry.  A writer that gets false cannot put the string in a document
+// unchanged by any escape (#3112, #3134).
+bool icXmlIsLegalText(const char *szText, size_t nLen);
 const char *icFixXmlComment(std::string &buf, const char *szStr);
 // szSrc is a NUL-terminated string, converted whole; NULL gives "".
 const char *icAnsiToUtf8(std::string &buf, const char *szSrc);
