@@ -30,3 +30,5 @@ Dockerfile* text eol=lf
 .clusterfuzzlite/target-group text eol=lf
 .github/ci/cfl/*.options text eol=lf
 .github/ci/cfl/*.dict text eol=lf
+Testing/Spectral/iccTiffDump.txt text eol=lf
+Testing/Spectral/iccSpecSepToTiff.txt text eol=lf

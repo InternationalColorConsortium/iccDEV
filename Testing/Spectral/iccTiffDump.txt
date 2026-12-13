@@ -5,7 +5,8 @@ iccTiffDump Spectral/gray/minwhite_1
 iccTiffDump Spectral/rgb/rgba-u8.tif
 iccTiffDump Spectral/rgb/rgba-u8-profiled.tif rgba.icc
 iccTiffDump Spectral/rgb/adobe-rgb-single-pixel.tif adobe.icc
-iccTiffDump Spectral/bispectral/gray-bs0004.tif gray-bs0004.icc && cmp -s Spectral/bispectral/gray-bs0004.icc gray-bs0004.icc
+iccTiffDump Spectral/bispectral/gray-bs0004.tif gray-bs0004.icc
+cmp Spectral/bispectral/gray-bs0004.icc gray-bs0004.icc
 iccTiffDump --evidence-json Spectral/rgb/rgba-u8-profiled.tif rgba-evidence.icc
 iccTiffDump Spectral/rgb/rgb-u16-two-extras.tif
 iccTiffDump Spectral/numeric/rgb-i16.tif
@@ -55,3 +56,8 @@ iccTiffDump --evidence-json Spectral/rgb/adobe-rgb-single-pixel.tif
 iccTiffDump Spectral/invalid/extras-repaired-1px.tif
 iccTiffDump Spectral/invalid/widthmax-2spp.tif
 iccTiffDump Spectral/invalid/deflate-tile-adler-fail.tif
+iccTiffDump Spectral/invalid/bands-257.tif
+iccTiffDump --evidence-json Spectral/volume/rgba-raw-z1.tif
+iccTiffDump --evidence-json --list-directories Spectral/volume/rgba-raw-z1.tif
+iccTiffDump --evidence-json --list-directories Spectral/metadata/unknown-tags.tif
+iccTiffDump --list-directories Spectral/rgb/rgba-u8-profiled.tif
