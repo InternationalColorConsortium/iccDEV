@@ -419,7 +419,7 @@ bool CIccProfileJson::ParseBasic(const IccJson &header, std::string &parseStr)
     size_t last = str.find_last_not_of(" \t\r\n");
     std::string trimmed = first == std::string::npos ? std::string() : str.substr(first, last - first + 1);
     if (!trimmed.empty() && trimmed != "0" && trimmed != "1") {
-      if (!icJsonValidHexData(str.c_str()) ||
+      if (!icJsonValidHexData(str) ||
           icJsonGetHexDataSize(str.c_str()) > sizeof(m_Header.profileID.ID8)) {
         parseStr += "Invalid ProfileID: expected up to 16 bytes of hex digit pairs\n";
         return false;

@@ -150,7 +150,7 @@ bool CIccMpeJsonUnknown::ParseJson(const IccJson &j, std::string &parseStr)
   m_nOutputChannels = (icUInt16Number)nOut;
   if (j.contains("unknownData") && j["unknownData"].is_string()) {
     std::string hex = j["unknownData"].get<std::string>();
-    if (!icJsonValidHexData(hex.c_str())) {
+    if (!icJsonValidHexData(hex)) {
       parseStr += "Malformed hex in unknownData\n";
       return false;
     }
@@ -1435,7 +1435,7 @@ bool CIccMpeJsonBAcs::ParseJson(const IccJson &j, std::string &parseStr)
   jGetString(j, "data", hex);
   if (!sig.empty())
     m_signature = (icAcsSignature)icGetSigVal(sig.c_str());
-  if (!icJsonValidHexData(hex.c_str())) {
+  if (!icJsonValidHexData(hex)) {
     parseStr += "Malformed hex in ACS element data\n";
     return false;
   }
@@ -1481,7 +1481,7 @@ bool CIccMpeJsonEAcs::ParseJson(const IccJson &j, std::string &parseStr)
   jGetString(j, "data", hex);
   if (!sig.empty())
     m_signature = (icAcsSignature)icGetSigVal(sig.c_str());
-  if (!icJsonValidHexData(hex.c_str())) {
+  if (!icJsonValidHexData(hex)) {
     parseStr += "Malformed hex in ACS element data\n";
     return false;
   }
