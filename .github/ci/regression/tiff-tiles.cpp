@@ -294,8 +294,16 @@ int main(int argc, char **argv)
   CTiffImg image;
   check(!image.Create("invalid-tile.tif", width, height, 8, PHOTO_RGB, 3, 0,
                      96, 96, false, false, RESUNIT_INCH, 17, 16), "invalid tile geometry rejected");
+  // A 3 GiB tile band fits the default 32-bit buffer interface, so it needs an
+  // explicit budget to be refused; a 6 GiB band is refused with no budget at all.
   check(!image.Create("oversized-tile.tif", 262144, 1, 8, PHOTO_RGB, 3, 0,
-                     96, 96, false, false, RESUNIT_INCH, 16, 4096), "tile band memory cap");
+                     96, 96, false, false, RESUNIT_INCH, 16, 4096, false,
+                     256u * 1024u * 1024u), "tile band memory cap");
+  check(!image.WasOutputOpened() && !std::filesystem::exists("oversized-tile.tif"),
+        "over-budget tile band rejected before output creation");
+  check(!image.Create("oversized-tile.tif", 262144, 1, 8, PHOTO_RGB, 3, 0,
+                     96, 96, false, false, RESUNIT_INCH, 16, 8192),
+        "tile band beyond the 32-bit buffer interface rejected");
   check(!image.WasOutputOpened() && !std::filesystem::exists("oversized-tile.tif"),
         "oversized tile band rejected before output creation");
   check(!image.Create("oversized-tile.tif", 16, UINT32_MAX, 8, PHOTO_MINISBLACK, 81, 80,

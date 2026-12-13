@@ -10147,6 +10147,80 @@ function(iccdev_add_tiff_separated_strips_test)
   endif()
 endfunction()
 
+# #2381, #2844: tiled TIFF input and output in CTiffImg (edge-tile padding, BigTIFF,
+# separated planes, directory selection, memory caps) and the IccConnect tile
+# geometry keys dstTileWidth, dstTileHeight and dstBigTiff. #3139 dropped the
+# registration and left the source behind, which left those config keys, and the
+# integral-number, overflow and non-finite checks in front of them, without a test.
+# Compiles TiffImg.cpp directly like iccdev.tiff-create-overflow and writes its
+# scratch files into the test output directory.
+function(iccdev_add_tiff_tiles_test)
+  if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
+    return()
+  endif()
+  if(NOT DEFINED TARGET_LIB_ICCCONNECT OR NOT TARGET "${TARGET_LIB_ICCCONNECT}")
+    return()
+  endif()
+  if(NOT TARGET TIFF::TIFF AND NOT TIFF_LIBRARY)
+    find_package(TIFF QUIET)
+  endif()
+  if(TARGET TIFF::TIFF)
+    set(_tiff_lib TIFF::TIFF)
+  elseif(TIFF_LIBRARY)
+    set(_tiff_lib ${TIFF_LIBRARY})
+  else()
+    message(STATUS "iccdev.tiff-tiles: libtiff not found, test skipped")
+    return()
+  endif()
+
+  iccdev_add_regression_executable(iccTiffTilesTest
+    "${ICCDEV_REPO_ROOT}/.github/ci/regression/tiff-tiles.cpp"
+    "${ICCDEV_REPO_ROOT}/Tools/CmdLine/IccApplyProfiles/TiffImg.cpp"
+  )
+  target_compile_features(iccTiffTilesTest PRIVATE cxx_std_17)
+  target_include_directories(iccTiffTilesTest PRIVATE
+    "${ICCDEV_REPO_ROOT}/IccProfLib"
+    "${ICCDEV_REPO_ROOT}/Tools/CmdLine/IccApplyProfiles"
+  )
+  target_link_libraries(iccTiffTilesTest PRIVATE
+    ${TARGET_LIB_ICCCONNECT} ${TARGET_LIB_ICCPROFLIB} ${_tiff_lib})
+  add_dependencies(check iccTiffTilesTest)
+
+  if(WIN32)
+    add_test(
+      NAME iccdev.tiff-tiles
+      COMMAND "$<TARGET_FILE:iccTiffTilesTest>"
+    )
+  else()
+    add_test(
+      NAME iccdev.tiff-tiles
+      COMMAND
+        "${CMAKE_COMMAND}" -E env
+        ${ICCDEV_TEST_ENV}
+        "$<TARGET_FILE:iccTiffTilesTest>"
+    )
+  endif()
+  set_tests_properties(iccdev.tiff-tiles PROPERTIES
+    WORKING_DIRECTORY "${ICCDEV_TEST_OUTDIR}"
+    TIMEOUT 120
+    LABELS "iccdev;tools;tiff;tiles;iccconnect;config;regression"
+  )
+  if(WIN32)
+    set(_tifftiles_windows_env_mods
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:iccTiffTilesTest>"
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCCONNECT}>"
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${TARGET_LIB_ICCPROFLIB}>"
+    )
+    foreach(_runtime_path IN LISTS ICCDEV_WINDOWS_RUNTIME_PATHS)
+      list(APPEND _tifftiles_windows_env_mods
+        "PATH=path_list_prepend:${_runtime_path}")
+    endforeach()
+    set_tests_properties(iccdev.tiff-tiles PROPERTIES
+      ENVIRONMENT_MODIFICATION "${_tifftiles_windows_env_mods}"
+    )
+  endif()
+endfunction()
+
 function(iccdev_add_console_sanitize_codepoint_test)
   if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
     return()
@@ -12687,6 +12761,7 @@ if(WIN32)
   iccdev_add_console_sanitize_codepoint_test()
   iccdev_add_tiff_create_overflow_test()
   iccdev_add_tiff_separated_strips_test()
+  iccdev_add_tiff_tiles_test()
   iccdev_add_embedded_profile_flags_test()
   iccdev_add_mpexml_unknown_reserved_test()
   iccdev_add_svcn_xml_reserved_roundtrip_test()
@@ -13238,6 +13313,7 @@ iccdev_add_utf8_converter_cursor_test()
 iccdev_add_console_sanitize_codepoint_test()
 iccdev_add_tiff_create_overflow_test()
 iccdev_add_tiff_separated_strips_test()
+iccdev_add_tiff_tiles_test()
 iccdev_add_embedded_profile_flags_test()
 iccdev_add_mpexml_unknown_reserved_test()
 iccdev_add_svcn_xml_reserved_roundtrip_test()
