@@ -57,6 +57,12 @@ if (-not (Test-Path -LiteralPath $CmakeExe -PathType Leaf)) {
   throw 'CMake was not found on PATH or in Visual Studio. Install the CMake component.'
 }
 
+# CTest ships beside CMake. Use that copy so both tools come from one install.
+$CtestExe = Join-Path (Split-Path -Parent $CmakeExe) 'ctest.exe'
+if (-not (Test-Path -LiteralPath $CtestExe -PathType Leaf)) {
+  throw "ctest.exe was not found beside $CmakeExe. Install the CMake component."
+}
+
 if ($env:VCPKG_ROOT) {
   $VcpkgRoot = $env:VCPKG_ROOT
 } else {
