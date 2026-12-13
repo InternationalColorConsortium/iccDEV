@@ -365,9 +365,20 @@ static void EmitWriteEvidenceJson(const char* tiffPath, const char* outputPath,
          image.IsTiled() ? image.GetTileDepth() : 0,
          image.GetImageDepth(), image.GetOrientation());
   // Unlike most fields in this receipt, these values come from the selected
-  // IFD bytes. libtiff can repair its in-memory ExtraSamples count and values.
-  printf("\"extraSamplesTagPresent\":%s,",
-         image.HasStoredExtraSamples() ? "true" : "false");
+  // IFD bytes. libtiff can repair its in-memory ExtraSamples count and values,
+  // and folds the obsolete Matteing tag into ExtraSamples, so tag presence is
+  // read from the IFD too. null means the directory could not be read.
+  switch (image.GetExtraSamplesTagPresence()) {
+  case CTiffImg::ExtraSamplesTagPresent:
+    printf("\"extraSamplesTagPresent\":true,");
+    break;
+  case CTiffImg::ExtraSamplesTagAbsent:
+    printf("\"extraSamplesTagPresent\":false,");
+    break;
+  default:
+    printf("\"extraSamplesTagPresent\":null,");
+    break;
+  }
   printf("\"effectiveExtraSamplesCount\":%u,", image.GetEffectiveExtraSamples());
   if (image.HasStoredExtraSamplesCount())
     printf("\"storedExtraSamplesCount\":%u,", image.GetStoredExtraSamplesCount());
@@ -1076,10 +1087,14 @@ int main(int argc, icChar* argv[])
   // carrier-contract question open on #2379/#2385, deliberately not decided here.
   unsigned int nExtra = SrcImg.GetExtraSamples();
   unsigned int nEffectiveExtra = SrcImg.GetEffectiveExtraSamples();
-  if (SrcImg.HasStoredExtraSamples()) {
-    // Gated on the flag, not on a nonzero count: a stored 0 is a legitimate value, and
-    // a false flag means the count could not be determined (an unreadable
-    // file) rather than that the tag was absent.
+  // Tag presence is read from the IFD, not from libtiff: libtiff also exposes the
+  // obsolete Matteing tag (32995) as ExtraSamples, which would be printed here as a
+  // stored tag 338 that the file does not contain.
+  const CTiffImg::ExtraSamplesTagPresence extraTag = SrcImg.GetExtraSamplesTagPresence();
+  if (extraTag == CTiffImg::ExtraSamplesTagPresent) {
+    // Gated on the flag, not on a nonzero count: a stored 0 is a legitimate value.
+    // Within this branch a false flag means the tag is present but its count could
+    // not be used (an implausible count in a malformed directory).
     if (SrcImg.HasStoredExtraSamplesCount() &&
         SrcImg.GetStoredExtraSamplesCount() != nExtra)
       printf("ExtraSamples:      %u (file stores %u; libtiff repaired the layout)\n",
@@ -1087,10 +1102,13 @@ int main(int argc, icChar* argv[])
     else
       printf("ExtraSamples:      %u\n", nExtra);
   }
+  else if (extraTag == CTiffImg::ExtraSamplesTagUnknown)
+    printf("ExtraSamples:      tag 338 could not be read from the IFD; libtiff treats %u of %u samples as non-color\n",
+      nEffectiveExtra, SrcImg.GetSamples());
   else if (nEffectiveExtra)
     printf("ExtraSamples:      not stored; libtiff treats %u of %u samples as non-color\n",
       nEffectiveExtra, SrcImg.GetSamples());
-  if (SrcImg.HasStoredExtraSamples()) {
+  if (extraTag == CTiffImg::ExtraSamplesTagPresent) {
     if (SrcImg.HasStoredExtraSamplesValues()) {
       const auto &values = SrcImg.GetStoredExtraSamplesValues();
       printf("ExtraSamples values: ");

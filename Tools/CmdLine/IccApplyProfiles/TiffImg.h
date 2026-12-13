@@ -91,6 +91,11 @@ public:
   CTiffImg();
   virtual ~CTiffImg();
 
+  // Releases the handle and returns the object to its constructed state. For an
+  // output it also reports whether the image is complete and flushed: false when
+  // fewer than Height() rows (Height() x ImageDepth() lines for a volume) were
+  // accepted by WriteLine(), or when libtiff could not flush. libtiff cannot
+  // write rows it was never handed, so an early Close() must not read as success.
   bool Close();
 
   // Match Create()'s requested-destination policy before a caller stages output.
@@ -136,7 +141,19 @@ public:
   // Resolve the command-line default, including its strict environment opt-in.
   static bool GetDefaultDecodeBufferLimit(unsigned int &nBytes);
   bool IsTiled() const { return m_bTiled; }
+  // One decoded tile band: the stride a sequential reader or writer advances by.
   unsigned int GetTileBandSize() const { return m_bTiled ? m_nTileBandSize : 0; }
+  // Bytes the open tiled image actually holds for decoded tiles. It equals
+  // GetTileBandSize() except when a volume read keeps one band per tile row for
+  // its depth group, so a budget shared by several open images must charge this
+  // figure, not the single-band stride.
+  unsigned int GetTileBufferBytes() const { return m_bTiled ? m_nTileBufferBytes : 0; }
+  // Rows per strip that Create() writes for a stripped image of this shape:
+  // about 8 KiB per strip, never less than one row and never more than nHeight.
+  // nSamplesPerRow is SamplesPerPixel for contiguous planes and 1 for separate
+  // planes. Callers use it to size strip-offset tables before creating a file.
+  static unsigned int DefaultRowsPerStrip(unsigned int nWidth, unsigned int nBitsPerSample,
+                                          unsigned int nSamplesPerRow, unsigned int nHeight);
   bool IsBigTiff() const { return m_hTif && TIFFIsBigTIFF(m_hTif); }
   unsigned int GetTileWidth() const { return m_nTileWidth; }
   unsigned int GetTileHeight() const { return m_nTileHeight; }
@@ -198,12 +215,25 @@ public:
   // split is correct is the carrier-contract question open on #2379/#2385, so it is
   // deliberately not decided here.
   unsigned int GetExtraSamples() { return m_nExtraSamples; }
-  // Whether tag 338 was present in the IFD at all.  This is the one thing that IS
-  // exact: it comes from the TIFFGetField() return, which tracks the field-present
-  // bit and is unaffected by the in-place repair above.  GetExtraSamples() answers 0
-  // both for "absent" and for a stored zero-length count, and Open() used to discard
-  // the return that separates them (#2386).
+  // Whether libtiff exposes an ExtraSamples declaration for the open image.  It comes
+  // from the TIFFGetField() return, which tracks libtiff's field-present bit and is
+  // unaffected by the in-place repair above.  That bit is also set by the obsolete
+  // Matteing tag (32995), which libtiff folds into ExtraSamples, so this can be true
+  // when tag 338 is not in the IFD.  Use GetExtraSamplesTagPresence() to learn what the
+  // file physically stores.  GetExtraSamples() answers 0 both for "absent" and for a
+  // stored zero-length count, and Open() used to discard the return that separates
+  // them (#2386).
   bool HasStoredExtraSamples() const { return m_bExtraSamplesStored; }
+  // Physical presence of tag 338 in the selected IFD, read from the IFD bytes rather
+  // than from libtiff.  Unknown means the raw scan could not decide (unreadable or
+  // malformed directory), which is not the same as absent.  A Matteing-only file is
+  // Absent here while HasStoredExtraSamples() is true.
+  enum ExtraSamplesTagPresence {
+    ExtraSamplesTagUnknown = 0,
+    ExtraSamplesTagAbsent,
+    ExtraSamplesTagPresent
+  };
+  ExtraSamplesTagPresence GetExtraSamplesTagPresence() const { return m_extraSamplesTag; }
   // The count libtiff is actually working with, including where tag 338 was absent
   // and the plain getter therefore returned nothing.  Equal to GetExtraSamples() in
   // every case except that one, which is exactly the case it exists for: an 81-band
@@ -219,10 +249,11 @@ public:
   // the repaired figure through every getter it has.  On a 6-sample MinIsBlack image
   // storing ExtraSamples [0] this answers 1 while GetExtraSamples() answers 5.
   //
-  // False means "could not determine" -- an unreadable or malformed directory --
-  // and NOT "tag 338 absent",
-  // which is HasStoredExtraSamples(). Keep the two apart: a stored count of 0 is a
-  // legitimate value, so the flag is what gates use of the number.
+  // True only when tag 338 was found in the selected IFD and its count read.  False
+  // means the tag is physically absent or its count could not be read; the two are
+  // told apart by GetExtraSamplesTagPresence(), not by HasStoredExtraSamples(), which
+  // reflects libtiff's view.  A stored count of 0 is a legitimate value, so the flag
+  // is what gates use of the number.
   //
   // Reporting only, like GetEffectiveExtraSamples(). Which count colour management
   // should key off is the carrier-contract question open on #2379/#2385 and is not
@@ -231,7 +262,7 @@ public:
   unsigned int GetStoredExtraSamplesCount() const { return m_nStoredExtraSamplesCount; }
   // Exact tag-338 SHORT values from the selected on-disk IFD, independent of
   // libtiff's effective/repaired values. False includes absent or unreadable
-  // payloads; use HasStoredExtraSamples() to distinguish an absent tag.
+  // payloads; use GetExtraSamplesTagPresence() to distinguish an absent tag.
   bool HasStoredExtraSamplesValues() const { return m_bStoredExtraSamplesValuesKnown; }
   const std::vector<icUInt16Number> &GetStoredExtraSamplesValues() const {
     return m_storedExtraSamplesValues;
@@ -286,6 +317,7 @@ protected:
   unsigned int m_nTilesAcross = 0;
   unsigned int m_nTileBandSize = 0;
   unsigned int m_nTileBufferLimit = 0;
+  unsigned int m_nTileBufferBytes = 0;
   bool m_bDepthTileCache = false;
   bool m_bRead;
   bool m_bOutputOpened;
@@ -299,6 +331,7 @@ protected:
   icUInt16Number m_nSamples;
   icUInt16Number m_nExtraSamples;
   bool m_bExtraSamplesStored;
+  ExtraSamplesTagPresence m_extraSamplesTag = ExtraSamplesTagUnknown;
   icUInt16Number m_nEffectiveExtraSamples;
   icUInt16Number m_nStoredExtraSamplesCount;
   bool m_bStoredExtraSamplesKnown;
