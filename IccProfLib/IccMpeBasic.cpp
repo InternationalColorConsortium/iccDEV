@@ -1982,29 +1982,23 @@ void CIccSingleSampledCurve::Describe(std::string &sDescription, int /* nVerbose
   const size_t bufSize = 128;
   icChar buf[bufSize];
 
-  if (m_nCount<2) {
-    sDescription += "Empty Single Sampled Curve [";
-    snprintf(buf, bufSize, "%.8f, ", m_firstEntry);
+  // Preserve small nonzero Cube domain endpoints that %.8f rounds to zero.
+  auto appendValue = [&](icFloatNumber value) {
+    if (value != 0.0f && std::fabs(value) < 1.0e-8f)
+      snprintf(buf, bufSize, "%.*g", std::numeric_limits<icFloatNumber>::max_digits10, value);
+    else
+      snprintf(buf, bufSize, "%.8f", value);
     sDescription += buf;
+  };
+  if (m_nCount < 2)
+    sDescription += "Empty ";
+  sDescription += "Single Sampled Curve [";
+  appendValue(m_firstEntry);
+  sDescription += ", ";
+  appendValue(m_lastEntry);
+  sDescription += "]\n";
 
-    snprintf(buf, bufSize, "%.8f", m_lastEntry);
-    sDescription += buf;
-
-    snprintf(buf, bufSize, "]\n");
-    sDescription += buf;
-  }
-  else {
-    sDescription += "Single Sampled Curve [";
-
-    snprintf(buf, bufSize, "%.8f, ", m_firstEntry);
-    sDescription += buf;
-
-    snprintf(buf, bufSize, "%.8f", m_lastEntry);
-    sDescription += buf;
-
-    snprintf(buf, bufSize, "]\n");
-    sDescription += buf;
-
+  if (m_nCount >= 2) {
     switch(m_storageType) {
       case icValueTypeUInt8:
         sDescription +="UInt8Number Array\n";
@@ -2042,8 +2036,10 @@ void CIccSingleSampledCurve::Describe(std::string &sDescription, int /* nVerbose
     icFloatNumber last = (icFloatNumber)(m_nCount-1);
 
     for (i=0; i<m_nCount; i++) {
-      snprintf(buf, bufSize, "%.8f %.8f\n", m_firstEntry + (icFloatNumber)i*range/last, m_pSamples[i]);
-      sDescription += buf;
+      appendValue(i == m_nCount - 1 ? m_lastEntry : m_firstEntry + (icFloatNumber)i*range/last);
+      sDescription += " ";
+      appendValue(m_pSamples[i]);
+      sDescription += "\n";
     }
   }
   sDescription += "\n";
