@@ -343,7 +343,6 @@ int main(int argc, char* argv[])
     }
     else {
       fprintf(stderr, "Unable to save profile - profile is invalid!\n");
-      return EXIT_FAILURE;
     }
     fprintf(stderr, "%s", icSanitizeConsoleLines(valid_report).c_str());
     fprintf(stderr, "\n");
