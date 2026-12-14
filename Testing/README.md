@@ -258,13 +258,23 @@ scripts check for the inputs it produces.
   [approved HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf),
   with [CRWL](https://registry.color.org/dicttype-metadata/crwl) and
   [MDCV](https://registry.color.org/dicttype-metadata/mdcv) metadata variants.
-  `SDR/invalid/` has missing-`A2B0` and missing-`B2A0` controls;
-  `HDR/invalid/` contains intentional conformance failures. In
-  `ColorSpace/Images/`, matching `.icc` and `.png` names pair each profile
-  with a 257-by-129 RGB image: 8-bit for SDR and 16-bit for HDR.
-  `Images/controls/` has the same gradients without ICC profiles.
-  `Images/valid/` and `Images/invalid/` identify the expected profile
-  validation result; an invalid ICC does not imply invalid PNG image data.
+  The fallback matrices encode PCSXYZ unity as 0x8000 (ICC.1 Table 11).
+  PQ and HLG use approximate SDR power curves of 2.4 and 2.0 respectively.
+  Linear uses an identity curve. The 16-bit narrow-range endpoints are
+  4096 and 60160. Compare nominal white against D50 in each direction.
+  Reciprocal scale errors can cancel in a round trip.
+
+  `SDR/invalid/` omits `A2B0` or `B2A0`. The three `HDR/invalid/` profiles
+  exercise the RGB data, XYZ PCS and transfer requirements of clause 8.7.1.2.
+  Each `ColorSpace/Images/` pair has a standalone ICC and a 257-by-129 RGB PNG
+  (8-bit SDR or 16-bit HDR). Only the embedded copy sets bit 0 of the profile
+  flags (ICC.1 Table 21). The profile ID stays the same. `Images/controls/`
+  holds the untagged gradients. All encodings share the full sample ramp,
+  including excursions outside narrow range. These are embedding controls.
+  No HDR tone mapping was applied to the pixels. The `xyz-data-space` negative
+  also deliberately mismatches the RGB PNG. See the
+  [PNG iCCP requirements](https://www.w3.org/TR/png-3/#11iCCP).
+
   HAGC variants await iccDEV tag/type support under the
   [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
 - [`Display`](Display) demonstrates spectral display modeling with observers

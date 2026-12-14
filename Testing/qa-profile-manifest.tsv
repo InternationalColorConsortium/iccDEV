@@ -27,9 +27,7 @@
 #   critical      "Profile has Critical Error(s) ..."           exit 255
 #   unknown       "Profile has unknown status!"                 exit 254
 # The manifest therefore records expected_status and expected_exit as independent
-# fields rather than deriving one from the other. No profile in the corpus currently
-# validates as overall noncompliant, so no row exercises that pairing today; the
-# mapping is recorded here so the contract is explicit if one appears.
+# fields. The HDR ColorSpace negatives exercise noncompliant with exit 0.
 #
 # sha256 is populated only for git-tracked profiles. The generated corpus resolves
 # <CreationDateTime>now</CreationDateTime> through localtime_r at conversion time and
@@ -141,6 +139,22 @@ ColorSpace/HDR/BT2100-PQ-Full.icc	positive	valid	0	none	generated	-	ICC.1 HDR Co
 ColorSpace/HDR/BT2100-PQ-Narrow.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with narrow-range PQ
 ColorSpace/HDR/P3D65-PQ-Full.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with full-range P3D65 PQ
 ColorSpace/HDR/P3D65-PQ-Narrow.icc	positive	valid	0	none	generated	-	ICC.1 HDR ColorSpace with narrow-range P3D65 PQ
+ColorSpace/Images/invalid/bt2020-missing-btoa0.icc	negative	critical	255	none	tracked	7bd887efa059f112a70f7474ab52fd82374060452f3d97647d6f8f3965f6f009	missing B2A0
+ColorSpace/Images/invalid/displayp3-missing-atob0.icc	negative	critical	255	none	tracked	a8456d115d9c9eba61351c919348888fdbf8c8620fb70b3822d5368c6973c08f	missing A2B0
+ColorSpace/Images/invalid/lab-pcs.icc	negative	noncompliant	0	none	tracked	791dd8ef95322fee1b2ea7a62703c404563a2071b6cc3ce63be8cf2a4ea68c8b	HDR requires XYZ PCS
+ColorSpace/Images/invalid/transfer-14-no-hagc.icc	negative	noncompliant	0	none	tracked	f181b3d040c9a079ec0f59d8054b3feedf8f3bacf2cbde26aaba7e1a89e43cd7	transfer 14 without HAGC
+ColorSpace/Images/invalid/xyz-data-space.icc	negative	noncompliant	0	none	tracked	9be1be8c717ddbad5330bfc1f4a42088d2952ebefbd750c85f0ce14ad000a5c2	HDR requires RGB data
+ColorSpace/Images/valid/BT2020-SDR-BT1886.icc	positive	valid	0	none	tracked	5323aa9837e31bd3d241217f63114f59475e360ada0a068abb8ccc177b7f5453	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/BT2100-HLG-Full-MDCV4000.icc	positive	valid	0	none	tracked	46fa2a535ed2713f3e2c2cbb7b22a0f47035bc40c5b80358bffeec87f14ef313	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/BT2100-HLG-Full.icc	positive	valid	0	none	tracked	9d58d7a975944066b852da157974ffb546403157f6c237c9378df5b2994698e8	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/BT2100-HLG-Narrow.icc	positive	valid	0	none	tracked	4a73435acb52c5a5187cbbb7d3fe59afbd54e17beda8bfbf0e0983777ab8a6ac	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/BT2100-Linear-Full-CRWL100.icc	positive	valid	0	none	tracked	9b11e15e529a1d5cba4d83431e8ee23fd815de5467a50a822e04706c1260d4d8	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/BT2100-Linear-Full.icc	positive	valid	0	none	tracked	52c974fd92fc6e0fad0b7934ad6a8a045f6b425d04b60ece3abe1116f6491933	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/BT2100-PQ-Full.icc	positive	valid	0	none	tracked	3cef9a98fd9ad6b3d4eefbac65c3243236832ea4cccf579318e898396f11b50a	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/BT2100-PQ-Narrow.icc	positive	valid	0	none	tracked	f667bd31c35e7f5812228e30211bbf13fcbc573c2ee1e4784529297a2fe9db97	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/DisplayP3-SDR.icc	positive	valid	0	none	tracked	c184e5351cc8c89e8a5fa175541b3110b436b7532fb2b7c3b598d799316cddac	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/P3D65-PQ-Full.icc	positive	valid	0	none	tracked	fde49b70bd069f9485df99616b2067c204773e5f6d3dd39c08827a8056c6de1c	Standalone profile for the matching PNG control
+ColorSpace/Images/valid/P3D65-PQ-Narrow.icc	positive	valid	0	none	tracked	f62003f9bcb85cf2a31fcf9d951e1a341b2766305974b9fbf7fa5fc071056728	Standalone profile for the matching PNG control
 ColorSpace/SDR/BT2020-SDR-BT1886.icc	positive	valid	0	none	generated	-	ICC.1 SDR ColorSpace with BT.2020 primaries and BT.1886 transfer
 ColorSpace/SDR/DisplayP3-SDR.icc	positive	valid	0	none	generated	-	ICC.1 SDR ColorSpace with Display P3 primaries and sRGB transfer
 Display/GrayGSDF.icc	positive	valid	0	none	generated	-	conformant example profile; validates clean

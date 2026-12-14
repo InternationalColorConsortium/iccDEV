@@ -178,7 +178,9 @@ then
 					RUNTEST_STATUS=1
 					continue
 				fi
-				if [ ! -s "$JSON_RT_PROFILE" ] || ! cmp -s "$JSON_RT_PROFILE" "${document%.json}.icc"
+				name=${document##*/}
+				if [ ! -s "$JSON_RT_PROFILE" ] || ! cmp -s "$JSON_RT_PROFILE" "${document%.json}.icc" ||
+				   ! cmp -s "$JSON_RT_PROFILE" "ColorSpace/Images/valid/${name%.json}.icc"
 				then
 					echo "[FAIL] Authored ColorSpace JSON/ICC byte parity: $document"
 					RUNTEST_STATUS=1
@@ -199,7 +201,7 @@ then
 			do
 				if [ ! -f "$document" ]
 				then
-					echo "[FAIL] Missing invalid HDR ColorSpace fixture: $document"
+					echo "[FAIL] Missing invalid ColorSpace fixture: $document"
 					RUNTEST_STATUS=1
 					continue
 				fi
@@ -207,36 +209,37 @@ then
 					*.xml) converter=iccFromXml ;;
 					*.json) converter=iccFromJson ;;
 				esac
-				case "$document" in
-					ColorSpace/SDR/*)
+				name=${document##*/}
+				name=${name%.*}
+				expected_verdict='Profile violates ICC specification'
+				expected_rc=0
+				case "$name" in
+					bt2020-missing-btoa0|displayp3-missing-atob0)
 						expected_verdict='Profile has Critical Error(s) that violate ICC specification'
-						expected_diagnostic='Critical tag(s) missing.'
-						expected_dump_failure=yes
+						expected_rc=255
+						case "$name" in
+							bt2020-*) expected_diagnostic="ColorSpace profile missing 'B2A0'" ;;
+							*) expected_diagnostic="ColorSpace profile missing 'A2B0'" ;;
+						esac
 						;;
-					ColorSpace/HDR/*)
-						expected_verdict='Profile violates ICC specification'
-						expected_diagnostic='HDR ColorSpace'
-						expected_dump_failure=no
-						;;
+					lab-pcs) expected_diagnostic='HDR ColorSpace requires XYZ PCS' ;;
+					xyz-data-space) expected_diagnostic='HDR ColorSpace requires RGB data' ;;
+					transfer-14-no-hagc) expected_diagnostic='HDR ColorSpace TransferCharacteristics=14' ;;
+					*) echo "[FAIL] No expected verdict for $document"; RUNTEST_STATUS=1; continue ;;
 				esac
 				rm -f "$JSON_RT_PROFILE"
-				if converter_output="$("$converter" "$document" "$JSON_RT_PROFILE" 2>&1)"
+				converter_rc=0
+				converter_output="$("$converter" "$document" "$JSON_RT_PROFILE" 2>&1)" || converter_rc=$?
+				if [ "$converter_rc" -ne 1 ] || ! cmp -s "$JSON_RT_PROFILE" "ColorSpace/Images/invalid/$name.icc"
 				then
-					echo "[FAIL] Invalid ColorSpace was accepted: $document"
-					RUNTEST_STATUS=1
-					continue
-				fi
-				if [ ! -s "$JSON_RT_PROFILE" ]
-				then
-					echo "[FAIL] Invalid ColorSpace did not reach validation: $document"
+					echo "[FAIL] Invalid ColorSpace import or byte parity (exit $converter_rc): $document"
 					printf '%s\n' "$converter_output"
 					RUNTEST_STATUS=1
 					continue
 				fi
 				dump_rc=0
 				dump_report="$(iccDumpProfile -v "$JSON_RT_PROFILE" 2>&1)" || dump_rc=$?
-				if [ "$dump_rc" -eq 0 ]; then dump_failed=no; else dump_failed=yes; fi
-				if [ "$dump_failed" = "$expected_dump_failure" ] &&
+				if [ "$dump_rc" -eq "$expected_rc" ] &&
 				   printf '%s\n' "$dump_report" | grep -Fq "$expected_verdict" &&
 				   printf '%s\n' "$dump_report" | grep -Fq "$expected_diagnostic"
 				then

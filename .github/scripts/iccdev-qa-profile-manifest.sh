@@ -202,9 +202,7 @@ write_header() {
 #   critical      "Profile has Critical Error(s) ..."           exit 255
 #   unknown       "Profile has unknown status!"                 exit 254
 # The manifest therefore records expected_status and expected_exit as independent
-# fields rather than deriving one from the other. No profile in the corpus currently
-# validates as overall noncompliant, so no row exercises that pairing today; the
-# mapping is recorded here so the contract is explicit if one appears.
+# fields. The HDR ColorSpace negatives exercise noncompliant with exit 0.
 #
 # sha256 is populated only for git-tracked profiles. The generated corpus resolves
 # <CreationDateTime>now</CreationDateTime> through localtime_r at conversion time and

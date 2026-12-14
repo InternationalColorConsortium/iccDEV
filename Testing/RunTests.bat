@@ -181,10 +181,8 @@ if ERRORLEVEL 1 (
 set "COLORSPACE_TMP=%TEMP%\iccdev-colorspace-%RANDOM%-%RANDOM%.icc"
 set "COLORSPACE_DUMP=%TEMP%\iccdev-colorspace-%RANDOM%-%RANDOM%.txt"
 for %%F in (ColorSpace\SDR\*.json ColorSpace\HDR\*.json) do call :check_colorspace_json "%%F"
-for %%F in (ColorSpace\SDR\invalid\*.xml) do call :check_invalid_colorspace "%%F" iccFromXml "Profile has Critical Error(s) that violate ICC specification" "Critical tag(s) missing." nonzero
-for %%F in (ColorSpace\SDR\invalid\*.json) do call :check_invalid_colorspace "%%F" iccFromJson "Profile has Critical Error(s) that violate ICC specification" "Critical tag(s) missing." nonzero
-for %%F in (ColorSpace\HDR\invalid\*.xml) do call :check_invalid_colorspace "%%F" iccFromXml "Profile violates ICC specification" "HDR ColorSpace" zero
-for %%F in (ColorSpace\HDR\invalid\*.json) do call :check_invalid_colorspace "%%F" iccFromJson "Profile violates ICC specification" "HDR ColorSpace" zero
+for %%F in (ColorSpace\SDR\invalid\*.xml ColorSpace\HDR\invalid\*.xml) do call :check_invalid_colorspace "%%F" iccFromXml
+for %%F in (ColorSpace\SDR\invalid\*.json ColorSpace\HDR\invalid\*.json) do call :check_invalid_colorspace "%%F" iccFromJson
 del /q "%COLORSPACE_TMP%" "%COLORSPACE_DUMP%" 2>nul
 
 :after_json
@@ -217,6 +215,7 @@ if not exist "%COLORSPACE_TMP%" (
 	exit /b 0
 )
 fc /b "%COLORSPACE_TMP%" "%~dpn1.icc" >nul 2>&1
+if not ERRORLEVEL 1 fc /b "%COLORSPACE_TMP%" "ColorSpace\Images\valid\%~n1.icc" >nul 2>&1
 if ERRORLEVEL 1 (
 	echo [FAIL] Authored ColorSpace JSON/ICC byte parity: %~1
 	set RUNTEST_STATUS=1
@@ -238,40 +237,49 @@ if ERRORLEVEL 1 (
 exit /b 0
 
 :check_invalid_colorspace
-del /q "%COLORSPACE_TMP%" "%COLORSPACE_DUMP%" 2>nul
-%~2 "%~1" "%COLORSPACE_TMP%" >nul 2>&1
-if not ERRORLEVEL 1 (
-	echo [FAIL] Invalid ColorSpace was accepted: %~1
+set "EXPECTED_VERDICT=Profile violates ICC specification"
+set "EXPECTED_RC=0"
+set "EXPECTED_DIAGNOSTIC="
+if "%~n1"=="lab-pcs" set "EXPECTED_DIAGNOSTIC=HDR ColorSpace requires XYZ PCS"
+if "%~n1"=="xyz-data-space" set "EXPECTED_DIAGNOSTIC=HDR ColorSpace requires RGB data"
+if "%~n1"=="transfer-14-no-hagc" set "EXPECTED_DIAGNOSTIC=HDR ColorSpace TransferCharacteristics=14"
+if "%~n1"=="bt2020-missing-btoa0" set "EXPECTED_DIAGNOSTIC=ColorSpace profile missing 'B2A0'"
+if "%~n1"=="displayp3-missing-atob0" set "EXPECTED_DIAGNOSTIC=ColorSpace profile missing 'A2B0'"
+if not defined EXPECTED_DIAGNOSTIC (
+	echo [FAIL] No expected verdict for %~1
 	set RUNTEST_STATUS=1
 	exit /b 0
 )
-if not exist "%COLORSPACE_TMP%" (
-	echo [FAIL] Invalid ColorSpace did not reach validation: %~1
+if /i "%~dp1"=="%CD%\ColorSpace\SDR\invalid\" (
+	set "EXPECTED_VERDICT=Profile has Critical Error(s) that violate ICC specification"
+	set "EXPECTED_RC=-1"
+)
+del /q "%COLORSPACE_TMP%" "%COLORSPACE_DUMP%" 2>nul
+%~2 "%~1" "%COLORSPACE_TMP%" >nul 2>&1
+if not "%ERRORLEVEL%"=="1" (
+	echo [FAIL] Invalid ColorSpace converter exit %ERRORLEVEL%: %~1
+	set RUNTEST_STATUS=1
+	exit /b 0
+)
+fc /b "%COLORSPACE_TMP%" "ColorSpace\Images\invalid\%~n1.icc" >nul 2>&1
+if ERRORLEVEL 1 (
+	echo [FAIL] Invalid ColorSpace ICC byte parity: %~1
 	set RUNTEST_STATUS=1
 	exit /b 0
 )
 iccDumpProfile -v "%COLORSPACE_TMP%" >"%COLORSPACE_DUMP%" 2>&1
-set "COLORSPACE_DUMP_RC=%ERRORLEVEL%"
-if "%~5"=="nonzero" (
-	if "%COLORSPACE_DUMP_RC%"=="0" (
-		echo [FAIL] Invalid ColorSpace dump unexpectedly succeeded: %~1
-		set RUNTEST_STATUS=1
-		exit /b 0
-	)
-) else (
-	if not "%COLORSPACE_DUMP_RC%"=="0" (
-		echo [FAIL] Invalid ColorSpace dump failed: %~1
-		set RUNTEST_STATUS=1
-		exit /b 0
-	)
+if not "%ERRORLEVEL%"=="%EXPECTED_RC%" (
+	echo [FAIL] Invalid ColorSpace dump exit %ERRORLEVEL%: %~1
+	set RUNTEST_STATUS=1
+	exit /b 0
 )
-findstr /l /c:"%~3" "%COLORSPACE_DUMP%" >nul
+findstr /l /c:"%EXPECTED_VERDICT%" "%COLORSPACE_DUMP%" >nul
 if ERRORLEVEL 1 (
 	echo [FAIL] Invalid ColorSpace verdict: %~1
 	set RUNTEST_STATUS=1
 	exit /b 0
 )
-findstr /l /c:"%~4" "%COLORSPACE_DUMP%" >nul
+findstr /l /c:"%EXPECTED_DIAGNOSTIC%" "%COLORSPACE_DUMP%" >nul
 if ERRORLEVEL 1 (
 	echo [FAIL] Invalid ColorSpace diagnostic: %~1
 	set RUNTEST_STATUS=1
