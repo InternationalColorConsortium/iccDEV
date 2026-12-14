@@ -317,7 +317,7 @@ qa_run cube-near-default-import success "" "$FROM_CUBE" \
     "$NEAR_DEFAULT_CUBE" "$QA_OUTDIR/cube-near-default.icc"
 qa_run cube-near-default-dump success "" "$DUMP_PROFILE" -v 100 \
     "$QA_OUTDIR/cube-near-default.icc" A2B0
-qa_assert_contains "$QA_LAST_LOG" "Single Sampled Curve [0.00000000, 1.00000000]" \
+qa_assert_contains "$QA_LAST_LOG" "Single Sampled Curve [4.99999997e-09, 1.00000000]" \
     "iccFromCube preserves a range below the old near threshold"
 qa_run cube-legacy-range-import success "" "$FROM_CUBE" \
     "$LEGACY_RANGE_CUBE" "$QA_OUTDIR/cube-legacy-range.icc"
