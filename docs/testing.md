@@ -10,10 +10,15 @@ and any remaining uncertainty.
 ## Interpreting results
 
 Read the tool's diagnostic, output and process status together. For example,
-`iccDumpProfile -v` can report a warning or specification violation and still
-exit 0. Check both the expected verdict and the expected exit code in
-`Testing/qa-profile-manifest.tsv`. For a conversion, also check whether
-the expected file was written.
+the invalid HDR ColorSpace controls exercise three separate outcomes.
+
+- `iccFromXml` and `iccFromJson` return 1 and still save a profile.
+- The converter output identifies the violating field.
+- Python validation of the saved profile reports `NON_COMPLIANT` for that field.
+
+For the same profiles, `iccDumpProfile -v` reports a specification violation
+and exits 0. See `Testing/qa-profile-manifest.tsv` for separate expected
+verdicts and exit codes.
 
 An exit number alone cannot establish a crash. On POSIX a program returning
 `-1` can appear as 255 in the shell. Check the process report for a signal

@@ -78,7 +78,7 @@ with explicit `pypi_packages` selection.
 
 For a packaging PR, check both the extension and the native tool comparisons.
 The parity suite covers profile headers, CMM operations, XML and JSON
-conversion, dumps and round trips. For a focused change,
+conversion, dumps, round trips and HDR validation. For a focused change,
 select the affected checks and review any skips. The following Bash example
 assumes a clean checkout and an isolated Python environment.
 

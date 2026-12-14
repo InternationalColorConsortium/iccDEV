@@ -378,7 +378,7 @@ python -m pytest --rootdir . --import-mode=importlib python/tests -v -m "not par
 ```
 
 Native parity tests cover profile headers and CMM operations, XML and JSON
-conversion, profile dumps and round trips.
+conversion, profile dumps, round trips and invalid HDR ColorSpace profiles.
 From the repository root, point the tests at the matching CMake build.
 
 ```bash
@@ -388,7 +388,8 @@ python -m pytest --rootdir . --import-mode=importlib python/tests -v -rs -m pari
 
 Check the skip reasons. Tests can skip when a required tool or profile is
 missing. Tool discovery checks configured directories, common build paths
-and `PATH`. See `tests/test_xml_json_parity.py` for the CLI comparisons.
+and `PATH`. For HDR cases, compare the converter diagnostic with Python's
+validation report for the saved profile. See `tests/test_xml_json_parity.py`.
 
 Wheel tests select `-m "not parity"`. For a non-editable installation, set
 `ICCDEV_REQUIRE_INSTALLED_PACKAGE=1` to reject imports from this checkout.

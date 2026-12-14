@@ -26,7 +26,8 @@ ICCDEV_REQUIRE_INSTALLED_PACKAGE=1 python -m pytest --rootdir . --import-mode=im
 ```
 
 - Choose `-m parity` for native profile and CMM comparisons or CLI-backed
-  helpers. Add `-k cli_blob_helpers` to isolate the XML and JSON test.
+  helpers. Add `-k cli_blob_helpers` for the XML and JSON helper test or
+  `-k invalid_hdr_color_space` for the HDR rejection cases.
 - Check the selected tools and inputs in `python/tests/parity_helpers.py`.
   Generate missing profiles only when the selected cases need them.
 - Review skip reasons. Empty collection fails CI. For a diagnostic mismatch,

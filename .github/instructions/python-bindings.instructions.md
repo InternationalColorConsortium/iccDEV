@@ -99,7 +99,8 @@ cmm.begin()
   extension against that library.
 - For `undefined symbol: deflateInit_`, check zlib linkage and runtime discovery.
 - Check `Testing/` for the inputs the selected tests use. The CLI parity
-  test starts with an RGB profile selected by `first_rgb_profile()`.
+  test starts with an RGB profile selected by `first_rgb_profile()`. The HDR
+  rejection cases convert tracked XML and JSON directly.
 
 - Current API is intentionally header/CMM focused. Tag-level reads, in-memory
   profile handles in the Cython object, CMM environment variables, named color

@@ -366,8 +366,10 @@ changed.
 Check the summary for skipped steps even when a script exits zero. For example,
 `RunTests.sh` can skip JSON tests when the converters are unavailable. Setting
 `ICCDEV_REQUIRE_JSON_ROUNDTRIP=1` makes that omission a failure in the
-shell script. Some specialized scripts return only
-the last command's status. See [Interpreting results](../docs/testing.md#interpreting-results).
+shell script. It uses `set -e` for unhandled failures and collects failures in
+the ColorSpace checks. `RunTests.bat` also collects failures. Some specialized
+scripts return only the last command's status.
+See [Interpreting results](../docs/testing.md#interpreting-results).
 
 All paths are relative to the stated working directory. Before using an
 application lane, generate the profiles required by that lane or use the CTest
