@@ -1175,11 +1175,15 @@ bool CIccTagJsonNamedColor2::ParseJson(const IccJson &j, std::string &parseStr)
 {
   icUInt32Number nDevCoords = 0;
   jGetValue(j, "countOfDeviceCoords", nDevCoords);
-  // ICC spec caps device colorants at 15. Reject pathologically large
-  // counts before SetSize (which allocates nColors * (33 + nDevCoords*4)
-  // bytes - an unbounded multiplication otherwise).
-  if (nDevCoords > 15u)
+  // Bound the count before SetSize allocates nColors entries of nDevCoords
+  // floats each.  256 is the bound CIccTagNamedColor2::Read, the XML reader
+  // and this tag's ToJson use.  The 15 used here before refused the JSON
+  // that ToJson writes for a tag with 16 or more coordinates (#3197).
+  const icUInt32Number kMaxNamedColorDeviceCoords = 256;
+  if (nDevCoords > kMaxNamedColorDeviceCoords) {
+    parseStr += "namedColor2 countOfDeviceCoords is more than 256\n";
     return false;
+  }
   bool colorsOverflow = false;
   icUInt32Number nColors = (jsonExistsField(j, "colors") && j["colors"].is_array())
                            ? icJsonSafeU32(j["colors"].size(), &colorsOverflow) : 0;

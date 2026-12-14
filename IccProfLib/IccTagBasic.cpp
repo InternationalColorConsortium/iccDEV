@@ -3443,6 +3443,14 @@ bool CIccTagNamedColor2::Write(CIccIO *pIO)
   if (!pIO)
    return false;
 
+  // Read() refuses more than 65536 colours or 256 device coordinates, as do
+  // the XML and JSON readers and writers.  Writing either wrote a profile none
+  // of them can read back (#3197).
+  const icUInt32Number kMaxNamedColorEntries = 65536;
+  const icUInt32Number kMaxNamedColorDeviceCoords = 256;
+  if (m_nSize > kMaxNamedColorEntries || m_nDeviceCoords > kMaxNamedColorDeviceCoords)
+    return false;
+
   if (!pIO->Write32(&sig))
    return false;
 
