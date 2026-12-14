@@ -35,27 +35,27 @@
     <AToB0Tag><lutAtoBType>
       <Channels InputChannels="3" OutputChannels="3"/>
       <MCurves>
-        <ParametricCurve FunctionType="4">2.0 1.1678082192 -0.0730593607 0 0.0625610948 0 0</ParametricCurve>
-        <ParametricCurve FunctionType="4">2.0 1.1678082192 -0.0730593607 0 0.0625610948 0 0</ParametricCurve>
-        <ParametricCurve FunctionType="4">2.0 1.1678082192 -0.0730593607 0 0.0625610948 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">2.0 1.1689319349 -0.0730593607 0 0.0625009537 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">2.0 1.1689319349 -0.0730593607 0 0.0625009537 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="4">2.0 1.1689319349 -0.0730593607 0 0.0625009537 0 0</ParametricCurve>
       </MCurves>
-      <Matrix e1="0.6734801879" e2="0.1656712067" e3="0.1250486055"
-              e4="0.2790425847" e5="0.6753444959" e6="0.0456129194"
-              e7="-0.0019334828" e8="0.0299828499" e9="0.7968506328"
+      <Matrix e1="0.3367452323" e2="0.0828368673" e3="0.0625252568"
+              e4="0.1395234213" e5="0.3376774005" e6="0.0228068077"
+              e7="-0.0009667562" e8="0.0149916537" e9="0.3984313960"
               e10="0" e11="0" e12="0"/>
       <BCurves><Curve/><Curve/><Curve/></BCurves>
     </lutAtoBType></AToB0Tag>
     <BToA0Tag><lutBtoAType>
       <Channels InputChannels="3" OutputChannels="3"/>
       <BCurves><Curve/><Curve/><Curve/></BCurves>
-      <Matrix e1="1.6472324327" e2="-0.3936124879" e3="-0.2359668125"
-              e4="-0.6826173272" e5="1.6476123702" e6="0.0128103488"
-              e7="0.0296814829" e8="-0.0629492597" e9="1.2538857727"
+      <Matrix e1="3.2944145959" e2="-0.7872129637" e3="-0.4719264239"
+              e4="-1.3652138226" e5="3.2951744593" e6="0.0256203067"
+              e7="0.0593620600" e8="-0.1258965983" e9="2.5077332798"
               e10="0" e11="0" e12="0"/>
       <MCurves>
-        <ParametricCurve FunctionType="4">0.5 0.7332582279 0 0 0 0.0625610948 0.0625610948</ParametricCurve>
-        <ParametricCurve FunctionType="4">0.5 0.7332582279 0 0 0 0.0625610948 0.0625610948</ParametricCurve>
-        <ParametricCurve FunctionType="4">0.5 0.7332582279 0 0 0 0.0625610948 0.0625610948</ParametricCurve>
+        <ParametricCurve FunctionType="4">0.5 0.7318491163 0 0 0 0.0625009537 0.0625009537</ParametricCurve>
+        <ParametricCurve FunctionType="4">0.5 0.7318491163 0 0 0 0.0625009537 0.0625009537</ParametricCurve>
+        <ParametricCurve FunctionType="4">0.5 0.7318491163 0 0 0 0.0625009537 0.0625009537</ParametricCurve>
       </MCurves>
     </lutBtoAType></BToA0Tag>
   </Tags>
