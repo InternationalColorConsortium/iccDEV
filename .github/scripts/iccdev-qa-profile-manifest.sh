@@ -75,7 +75,7 @@ classify_sanitizer() {
 # and nobody has to hand-adjudicate 213 rows:
 #   valid        -> positive       must stay clean; any diagnostic is a regression
 #   warning      -> compatibility  a known diagnostic is baselined, escalation fails
-#   critical     -> negative       rejection is the expected result; acceptance fails
+#   critical or noncompliant -> negative, with a specific expected verdict
 classify_suite() {
   case "$1" in
     valid)                   echo positive ;;
@@ -107,6 +107,9 @@ classify_rationale() {
       else
         echo "baselined: profile validates with warnings"
       fi
+      ;;
+    noncompliant)
+      echo "negative fixture: expected a noncompliant verdict"
       ;;
     critical)
       # Header damage is checked first because it is the broader defect: the one

@@ -125,16 +125,16 @@ if ERRORLEVEL 1 (
 	echo iccToJson/iccFromJson not found -- skipping JSON tests
 	goto after_json
 )
-del /q sRGB_v4_ICC_preference.json sRGB_v4_ICC_preference_rt.icc 2>nul
-call :run iccToJson sRGB_v4_ICC_preference.icc sRGB_v4_ICC_preference.json
-call :run iccFromJson sRGB_v4_ICC_preference.json sRGB_v4_ICC_preference_rt.icc
-if exist sRGB_v4_ICC_preference_rt.icc (
+set "JSON_RT_BASE=%TEMP%\iccdev-json-%RANDOM%-%RANDOM%"
+call :run iccToJson sRGB_v4_ICC_preference.icc "%JSON_RT_BASE%.json"
+call :run iccFromJson "%JSON_RT_BASE%.json" "%JSON_RT_BASE%.icc"
+if exist "%JSON_RT_BASE%.icc" (
 	echo JSON round-trip: PASS
-	del /q sRGB_v4_ICC_preference.json sRGB_v4_ICC_preference_rt.icc
 ) else (
 	echo JSON round-trip: FAIL
 	set RUNTEST_STATUS=1
 )
+del /q "%JSON_RT_BASE%.json" "%JSON_RT_BASE%.icc" 2>nul
 if not exist "ColorSpace\" goto after_json
 if not exist "ColorSpace\SDR\*.json" (
 	echo [FAIL] ColorSpace SDR JSON fixtures are missing

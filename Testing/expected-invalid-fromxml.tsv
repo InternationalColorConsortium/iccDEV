@@ -16,3 +16,8 @@ uio-CIccCalculatorFunc-CheckUnderflowOverflow-IccMpeCalc_cpp-Line4238	parse-fail
 calcOverMem_*	invalid-saved	accesses illegal temporary channels	calculator over-memory negative profiles intentionally validate illegal temporary channel access
 CMYK-*_Overprint_Profile	invalid-saved	Embedded profile device space	#2693: the embedded ICC.2 child is nc0005 under a CMYK host; Technical Note 04-2018 requires the same device space. Fixture rework pending
 MultSpectralRGB	invalid-saved	Embedded profile device space	#2693: the embedded ICC.2 child is 8CLR under an RGB host; Technical Note 04-2018 requires the same device space. Fixture rework pending
+bt2020-missing-btoa0	invalid-saved	ColorSpace profile missing 'B2A0'	#3173 SDR ColorSpace missing reverse transform
+displayp3-missing-atob0	invalid-saved	ColorSpace profile missing 'A2B0'	#3173 SDR ColorSpace missing forward transform
+lab-pcs	invalid-saved	HDR ColorSpace requires XYZ PCS	#3174 HDR ColorSpace with Lab PCS
+transfer-14-no-hagc	invalid-saved	HDR ColorSpace TransferCharacteristics=14	#3174 alternate transfer without HAGC
+xyz-data-space	invalid-saved	HDR ColorSpace requires RGB data	#3174 HDR ColorSpace with XYZ input

@@ -329,7 +329,7 @@ profile:
 | --- | --- | --- |
 | `positive` | `valid` | Must validate clean; any new diagnostic is a regression. |
 | `compatibility` | `warning` | A known diagnostic is baselined; escalation fails. |
-| `negative` | `critical` | Rejection is expected; acceptance is a failure. |
+| `negative` | `critical` or `noncompliant` | Each control must produce its expected verdict. |
 
 A sanitizer finding or fatal signal fails every suite, including negative
 fixtures. Stable SHA-256 values are recorded only for tracked profiles because
