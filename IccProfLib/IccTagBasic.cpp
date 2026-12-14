@@ -1302,6 +1302,16 @@ icValidateStatus CIccTagUtf8Text::Validate(std::string sigPath, std::string &sRe
     rv = icMaxStatus(rv, icValidateWarning);
   }
 
+  // ICC.2:2023 10.2.32 and Table 80 encode the text as UTF-8 (#3123).
+  if (m_szText && *m_szText) {
+    size_t nLen = strlen((const icChar*)m_szText);
+    if (nLen > INT_MAX || !isLegalUTF8String((const UTF8*)m_szText, (int)nLen)) {
+      sReport += icMsgValidateNonCompliant;
+      sReport += sSigPathName;
+      sReport += " - Text is not valid UTF-8.\n";
+      rv = icMaxStatus(rv, icValidateNonCompliant);
+    }
+  }
 
   return rv;
 }
