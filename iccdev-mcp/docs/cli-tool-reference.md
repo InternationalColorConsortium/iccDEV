@@ -422,17 +422,13 @@ fields.
 
 ## Exit Code Reference
 
-| Code | Meaning | Action |
-|------|---------|--------|
-| `0` | Success | Output is valid |
-| `1` | No ICC found (jpeg/png only) | Graceful, NOT a crash |
-| `254` | Bad transform matrix (v5_to_v4) | Incompatible display/observer pairing |
-| `255` | Tool error | Check stderr for details |
-| Non-zero | General error | Varies by tool |
+Check `timeout` first. If it is true, the MCP wrapper sets `returncode` to
+`-1` and reports the timeout in `stderr`. For completed commands it returns
+the subprocess status. Interpret that value with the tool's diagnostics and
+the host platform. A high code alone does not establish a crash.
 
-**Important**: Exit codes 1-127 indicate soft failures, NOT crashes.
-Only exit codes 128+ indicate signal termination (crash). The tool exit
-code is authoritative; fuzzer-reported `DEADLYSIGNAL` is a test artifact.
+For example, `iccFromXml` and `iccFromJson` can write an ICC file and return
+1 for a non-compliant profile. Check the validation report before using the file.
 
 ---
 

@@ -65,8 +65,8 @@ Use this skill for repeatable maintainer operations in
     `iccdev.profiling-smoke` for `ENABLE_PROFILING=ON` builds. Treat unavailable
     hardware counters as environment evidence, not a correctness failure.
 14. Scan logs for compiler warnings, ASAN, UBSAN, and signal termination.
-15. Trigger `ci-pr-action.yml` explicitly for a pre-PR branch; a push alone does
-    not trigger that workflow.
+15. For authorized CI, select the workflow for the stage. See
+    `docs/pre-pr-security-cycle.md` for branch QA and PR validation.
 16. Use only `latest`, `ci-qa-pr-docker-testing`, `ci-publish-colourbill-ctrl`,
     full-SHA, or release tags as selectors. Resolve the selector at run time; never hardcode one SHA tag as
     a long-lived workflow default. Existing legacy tags are continuity-only; do
@@ -88,7 +88,7 @@ entrypoint, server, and REST contracts; do not use CI as the first validation.
 - Do not mount the Docker socket, SSH keys, or GitHub token into untrusted code.
 - Do not use custom C++ reproducers.
 - Do not use `git clean` to mask a dirty image.
-- Exit `1-127` is graceful; exit `128+` is signal termination.
+- Interpret tool and container status separately. See `docs/testing.md`.
 - Attribute sanitizer findings by stack-frame paths.
 - Preserve evidence outside the disposable container.
 

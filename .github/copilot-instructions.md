@@ -1,8 +1,8 @@
 # Copilot Instructions for iccDEV
 
-Use this as the short cross-cutting guide. Path-specific details auto-load from
-`.github/instructions/*.instructions.md`; prefer those files over duplicating
-commands here.
+Use `AGENTS.md` for shared guidance and `.github/instructions/*.instructions.md`
+for path-specific examples. Adapt QA steps to the request and current checkout.
+Check past recommendations against Git history and the active workflow.
 
 ## Path-Specific Instructions
 
@@ -239,7 +239,7 @@ Key safety rules:
   `.github/scripts/check-license-notices.py`.
 - Validate all file-controlled sizes, offsets, counts, and loop bounds.
 - Bounds check pattern: `if (size > limit || offset > limit - size)`.
-- Exit 1-127 is graceful failure, not a crash; exit 128+ is signal termination.
+- Compare the tool verdict with the process status as described in `docs/testing.md`.
 
 ## Prompts
 

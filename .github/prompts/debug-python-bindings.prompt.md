@@ -1,79 +1,39 @@
 # Debug Python/Cython Bindings
 
-Use this prompt when the iccdev Python/Cython package fails to build, import, or
-produces incorrect results from ICC profile operations.
+Identify the failing revision, platform, Python interpreter and test.
+Compare the first failure with the last passing run for the same inputs.
+Use `.github/skills/python-bindings-test/SKILL.md` for setup and test selection.
 
-For the compiler-free install, use `python -m pip install iccdev` on a
-supported CPython 3.11-3.14 platform. Install `iccdev[numpy]` when diagnosing
-array operations. The rolling Latest Build remains the source for exact-tag
-wheel URLs; check CPython ABI, OS, and architecture before diagnosing a
-rejected wheel. PyPI currently publishes wheels, not a source distribution, so
-use the documented Git source install if no compatible wheel exists. For
-release failures, run the workflow regression suites from the repository root:
+## Check the installation
+
+From the repository root, use the interpreter that ran the test.
 
 ```bash
-python -m pytest --rootdir . --import-mode=importlib .github/tests/test_python_release_wheels.py .github/tests/test_python_test_collection.py -q
+python -m pip show iccdev
+python -c "import sys, iccdev, iccdev._iccdev as m; print(sys.executable, iccdev.__version__, m.__file__)"
 ```
 
-Validate each lane with `python .github/scripts/validate-python-release-wheels.py
-<wheel-dir> --identifiers <wheel-dir>/build-identifiers.txt --lane <lane-id>`.
-The lane selects the complete expected inventory independently of the artifact.
-For all downloaded release wheels, use `python
-.github/scripts/validate-python-release-wheels.py <release-assets> --release`.
-This needs no CI identifier files and rejects missing targets and inconsistent
-RECORD file coverage, hashes, or sizes. Verify both published checksum manifests
-and artifact provenance separately; record the release tag and source SHA.
-See `docs/python-packaging-release.md` for the artifact and source-build paths.
+- If installation failed, read the first compiler or linker error. Check
+  the headers, target architecture and library paths named there.
+- For an import failure, compare the extension and interpreter architectures.
+  Check runtime dependencies and zlib linkage for `deflateInit_` errors.
+- If results differ across machines, compare the loaded extension, native
+  tool paths and build options. Verify which library was linked before
+  reinstalling. A symptom alone rarely identifies a cause.
 
-For wheel CI failures, inspect the shared `_build-python-wheels.yml` used by
-both `ci-json-python` and `ci-latest-release`. Python 3.13 drives cibuildwheel
-3.4.0 for the full five-lane CPython 3.11-3.14 matrix. Every target
-requires binary NumPy wheels. Both
-callers run the installed-wheel `not parity` suite. Primary CI keeps its
-native parity and sdist checks, rejects empty test collection, and disables
-shared wheel artifact upload (`upload-wheels: false`); the release caller uploads
-explicitly named artifacts (`upload-wheels: true`). Keep wheel build jobs
-unprivileged and release credentials confined to their publishing steps.
+## Trace a parity failure
 
-## Build Diagnostics
-
-1. **Check Cython compilation**
-   ```bash
-   python -m pip install -e "./python[dev]" 2>&1 | tail -20
-   ```
-
-2. **Verify shared library linkage**
-   ```bash
-   python3 -c "import iccdev._iccdev as m; print(m.__file__)"
-   ldd $(python3 -c "import iccdev._iccdev as m; print(m.__file__)")
-   ```
-
-3. **Test basic import**
-   ```python
-   import iccdev
-   print(iccdev.__version__)
-   profile = iccdev.IccProfile("test.icc")
-   print(profile.header)
-   ```
-
-## Common Issues
-
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| `ImportError: undefined symbol: deflateInit_` | Static IccProfLib linked without zlib | Ensure the extension link includes zlib |
-| Other undefined IccProfLib symbol | Missing or stale libIccProfLib2 | Set `ICCDEV_BUILD_DIR`, rebuild, and reinstall |
-| macOS arm64 error in `IccTagLutAvx*.cpp` | Standalone build compiled CMake-managed x86 SIMD sources | Keep AVX2/AVX-512 sources out of inline or universal builds |
-| Cython compilation error | Missing headers | Install libxml2-dev, libtiff-dev |
-| Segfault on profile load | ASAN mismatch | Build with matching sanitizer flags |
-| Version mismatch | Stale extension | python -m pip install -e "./python[dev]" --force-reinstall |
-
-For isolated sdist validation, do not assume runtime environments contain
-setuptools. Packaging-configuration tests should skip when build dependencies
-are intentionally absent; importing `iccdev` must not require setuptools.
-
-## JSON Parity Testing
+Use `-rs` to distinguish skipped tests from successful comparisons. For a
+CLI helper failure, check which profile and tools were selected. Trace the
+XML and JSON conversions separately. Compare the helper and native tool
+output for the same input before editing an assertion.
 
 ```bash
-# Run full native parity suite from the repository root
-ICCDEV_BUILD_DIR=$PWD/Build python -m pytest --rootdir . --import-mode=importlib python/tests -v --tb=short -m parity
+git log -p -- python/iccdev/cli.py python/tests/test_xml_json_parity.py
 ```
+
+## Wheel or release failure
+
+Check the failing lane and Python ABI in `_build-python-wheels.yml` at the
+tested revision. See `docs/python-packaging-release.md` for workflow tests,
+artifact validation and release controls.

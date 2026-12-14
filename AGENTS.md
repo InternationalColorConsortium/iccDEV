@@ -1,13 +1,17 @@
 # AGENTS.md -- iccDEV
 
-This file is a short navigation aid for automated coding agents and maintainers.
-Detailed rules live in `.github/copilot-instructions.md` and
-`.github/instructions/*.instructions.md`.
+This is the shared starting point for maintainers and agents. `CLAUDE.md` and
+`GEMINI.md` route here. See `.github/copilot-instructions.md` and
+`.github/instructions/*.instructions.md` for path-specific guidance.
 
-`AGENTS.md` is the canonical agent-instruction file. GitHub Copilot also
-recognizes `CLAUDE.md` (Anthropic Claude) and `GEMINI.md` (Google Gemini) at the
-repository root; both are thin mirrors that route back here so every agent
-shares one source of truth. Update rules here, not in the mirrors.
+Treat QA examples, recommendations and past artifacts as guidance drawn from
+prior work. Use `git log -p -- <path>` to check why a
+recommendation exists. Apply judgment to the current request, revision,
+platform and risk. Adapt optional steps, explain coverage gaps and correct stale
+guidance as you learn. Respect explicit user limits, applicable specifications
+and checks enforced by the current build or workflow. Required review,
+authorization, safety and release controls below and in the referenced
+instructions remain requirements even when they are not automated.
 
 ## Ground Rules
 
@@ -25,7 +29,7 @@ shares one source of truth. Update rules here, not in the mirrors.
   Keep `HAVE_DOT=YES` for checked-in diagrams; leave CTest implementation and
   fixtures outside the generated package. Do not add generated output to Git.
 - Use 2-space C++ indentation, K&R braces, `m_` members, and return-value errors.
-- Exit 1-127 is graceful failure. Exit 128+ is signal termination.
+- Interpret process status alongside the tool verdict. See `docs/testing.md`.
 - Use sanitizer builds for bug hunting; see `.github/instructions/build-system.instructions.md`.
 - Prefer extending an existing regression over adding a CTest. CTest changes
   must add measured code coverage and cover CVSS 4.5-10 or ASAN scariness 25+.
@@ -50,7 +54,6 @@ shares one source of truth. Update rules here, not in the mirrors.
   `master` workflow with `pr_number` and `expected_head_sha`; use
   `docs/label-system.md` for commands and stacked-PR limits. The automatic
   fast lane does not replace the final full-scope PR gate.
-  Keep the final full-scope PR gate in the readiness sequence above.
 - Keep agent changes within requested files and unavoidable direct consumers.
   Report new scope before editing it. Review the complete diff and run focused
   positive and negative checks before an authorized push, then hand control
@@ -73,8 +76,8 @@ shares one source of truth. Update rules here, not in the mirrors.
   manifest. Build and smoke each platform before publishing a tag; Apple
   Silicon Docker hosts must select `linux/arm64` without emulation.
 - Python CI and rolling-release wheels share `_build-python-wheels.yml`
-  between `ci-json-python` and `ci-latest-release`, with Python 3.13 driving
-  cibuildwheel 3.4.0 for all five platform lanes and 28 wheels. Keep installed-wheel
+  between `ci-json-python` and `ci-latest-release`. Use the matrix and
+  tool versions at the revision under test. Keep installed-wheel
   tests and their binary NumPy dependency aligned across all lanes. Primary CI
   disables shared wheel artifact upload and fails on empty test collection; release
   CI enables explicitly named artifact intake validated by
@@ -87,8 +90,8 @@ shares one source of truth. Update rules here, not in the mirrors.
   report their diagnostic outcomes without blocking later package publications.
   Require complete package inventories, dual checksums, release
   attestations, the protected `release` environment, and OIDC publishing.
-  Validate downloaded release wheels with `--release` to require all 28
-  targets without CI identifier files. Require RECORD file coverage, secure
+  Validate downloaded release wheels with `--release` to require the full
+  inventory without CI identifier files. Require RECORD file coverage, secure
   hashes, and sizes before attestation; ZIP CRCs alone do not prove this contract.
 - Rolling-release MCP artifacts are a separate universal wheel and sdist,
   validated by `.github/scripts/validate-mcp-release-package.py`. Keep the

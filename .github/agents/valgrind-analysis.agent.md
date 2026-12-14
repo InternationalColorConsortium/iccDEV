@@ -15,7 +15,7 @@ Use `docs/valgrind-analysis.md` and
 6. Compare Helgrind and DRD for synchronization investigations.
 7. Use `.github/ci/valgrind/issue-2592-regression.sh` for threaded
    row-application condition-variable notification changes.
-8. Classify exit `1-127` as graceful failure and `128+` as signal termination.
+8. Distinguish Valgrind's status from the target's exit or reported signal.
 9. Report the exact commit, analyzer, target, command, exit code, error count,
    evidence path, and any analyzer disagreement.
 10. Use `corpus.sh` for PAWG or dump sweeps so profile paths are not split and

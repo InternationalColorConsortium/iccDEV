@@ -93,18 +93,15 @@ policy warning.
 zero. For numeric bug hunting, use IntegerSanitizer plus
 `float-divide-by-zero,float-cast-overflow`.
 
-Before changing compiler, sanitizer, coverage, or profiling flags in an existing
-tree, delete `Build/CMakeCache.txt` and `Build/CMakeFiles/`. Use `CC=clang`
-and `CXX=clang++` for environment compiler selection; `C=clang` is ignored by
-CMake and can leave a stale `/usr/bin/cc` cache entry after a failed configure.
+Use separate build directories for different compilers, instrumentation
+and profiling settings. Check `CMakeCache.txt` before reusing a build.
+CMake reads `CC` and `CXX` for initial compiler selection.
 
 ## Canonical Linux Instrumentation Configure Lines
 
-Run these from the repository root. They intentionally use CMake options instead
-of hand-written sanitizer flags so compile and link flags stay synchronized.
-The preset file lives in `Build/Cmake`; `cmake --preset` must therefore run in
-that directory. `-S Build/Cmake` does not change where CMake searches for a
-preset file.
+Run these from the repository root. The configure steps use CMake options
+from `Build/Cmake/CMakePresets.json`. Check the available presets with
+`(cd Build/Cmake && cmake --list-presets)`.
 
 ```bash
 # ASan preset: configure and build

@@ -82,7 +82,7 @@ If CMake or C++ changed, also run:
 - The test fails on the vulnerable or non-canonical behavior and passes on the
   patch.
 - Output names include the issue number or regression name.
-- Exit codes distinguish graceful tool failure from signal crashes.
+- Interpret tool diagnostics and process status together. See `docs/testing.md`.
 - ASAN/UBSAN findings are treated as failures except for documented benign
   suppressions.
 - Workflow changes follow `.github/instructions/workflow-governance.instructions.md`.

@@ -56,9 +56,9 @@ cd iccDEV/python
 pip install -e ".[dev]"
 ```
 
-When installing from the git repo, the build system auto-detects whether
-IccProfLib2 is pre-built (via `ICCDEV_BUILD_DIR`) or compiles all 36
-source files inline.
+For a checkout build, `setup.py` looks for a pre-built IccProfLib2 static
+library under `ICCDEV_BUILD_DIR` (default `Build/`). If none is found, it
+compiles the portable library sources into the extension.
 On Windows, normal release Python builds only link against release
 `IccProfLib2-static.lib`; Debug CRT libraries such as
 `IccProfLib2-staticd.lib` are rejected unless using a debug Python build or
@@ -377,20 +377,21 @@ pip install -e ".[dev]" --break-system-packages
 python -m pytest --rootdir . --import-mode=importlib python/tests -v -m "not parity"
 ```
 
-Native-backed parity tests mirror the CTest/CI tool workflow for ProfileLib,
-XML, JSON, display-profile round-trip, PAWG report, profile dump, and named-CMM
-configuration smoke operations. Run them after building iccDEV tools:
+Native parity tests cover profile headers and CMM operations, XML and JSON
+conversion, profile dumps and round trips.
+From the repository root, point the tests at the matching CMake build.
 
 ```bash
 export ICCDEV_BUILD_DIR=/path/to/Build
-python -m pytest --rootdir . --import-mode=importlib python/tests -v -m parity
+python -m pytest --rootdir . --import-mode=importlib python/tests -v -rs -m parity
 ```
 
-The parity marker discovers built tools from `ICCDEV_BUILD_DIR`,
-`ICCDEV_TOOLS_DIR`, or `PATH`, and skips when native tools or generated profiles
-are not available. Wheel smoke tests intentionally run the `not parity` subset.
-Run tests from the repository root with `--import-mode=importlib` so installed
-package validation does not accidentally import directly from `python/iccdev`.
+Check the skip reasons. Tests can skip when a required tool or profile is
+missing. Tool discovery checks configured directories, common build paths
+and `PATH`. See `tests/test_xml_json_parity.py` for the CLI comparisons.
+
+Wheel tests select `-m "not parity"`. For a non-editable installation, set
+`ICCDEV_REQUIRE_INSTALLED_PACKAGE=1` to reject imports from this checkout.
 
 ## Type Checking
 

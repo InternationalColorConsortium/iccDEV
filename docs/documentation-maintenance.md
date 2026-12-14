@@ -1,8 +1,11 @@
 # Documentation Maintenance
 
-Use this guide when editing iccDEV documentation. The goal is high signal:
-accurate commands, one canonical source per topic, and short routing docs that
-point to deeper references.
+Keep a single source for each procedure and link to it from prompts, skills
+and agent files. Check `git log -p -- <path>` for the original rationale and
+verify examples against the current code or workflow. Distinguish suggested
+QA steps from enforced checks. When experience changes a recommendation,
+update its source and direct references. Keep historical results tied to the
+revision and environment that produced them.
 
 ## Canonical Sources
 

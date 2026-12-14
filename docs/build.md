@@ -37,8 +37,10 @@ Maintainer sanitizer/regression containers add pinned CI-only packages such as
 current Clang/LLVM runtimes, GCC, AFL++, `libssl-dev`, and GNU `time`.
 
 Windows examples include both `cmd.exe` and PowerShell forms where shell syntax
-differs. If CMake reports `No such preset`, fetch and switch to a branch that
-contains the matching `Build/Cmake/CMakePresets.json` update.
+differs. If CMake reports `No such preset`, check the current revision
+with `(cd Build/Cmake && cmake --list-presets)` in a Unix shell. On Windows,
+run `cmake --list-presets` from `Build/Cmake`. Choose an available preset
+or use the matching configure options for that revision.
 
 Visual Studio presets use vcpkg through `VCPKG_ROOT`. For the Visual Studio
 Community system vcpkg layout, set `VCPKG_ROOT` to
@@ -1041,12 +1043,12 @@ with both Clang 18.1.3 and GCC 13.3.0.
 
 ## Instrumentation Builds
 
-Use CMake options instead of hand-written sanitizer flags. Clean the cache when
-changing compiler or instrumentation mode, and use `CC=clang` plus `CXX=clang++`
-for environment compiler selection. `CMakePresets.json` is stored in
-`Build/Cmake`, so preset commands must run from that directory. Supplying
-`-S Build/Cmake` while running `cmake --preset` from the repository root does
-not relocate preset discovery and fails before configuration.
+Use CMake options for instrumentation. Choose a separate build directory
+when changing compiler or instrumentation so cached settings stay isolated.
+Use `CC=clang` and `CXX=clang++` for environment compiler selection.
+Run the examples below from the repository root. The preset commands change
+into `Build/Cmake`, where `CMakePresets.json` lives; the direct-CMake commands
+select the same source directory with `-S Build/Cmake`.
 
 The following preset builds are independent copy/paste one-liners. Run them
 from the repository root. They configure by preset and build the explicit

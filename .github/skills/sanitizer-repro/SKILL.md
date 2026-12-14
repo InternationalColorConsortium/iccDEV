@@ -26,7 +26,7 @@ manual findings involving iccDEV command-line tools.
 2. Build from a clean CMake cache with sanitizer flags.
 3. Verify sanitizer linkage before claiming coverage.
 4. Run the exact reproduction command and capture exit code plus stderr.
-5. Classify exit codes: `0` success, `1-127` graceful failure, `128+` signal.
+5. Interpret the process status and diagnostic together. See `docs/testing.md`.
 6. Attribute root cause from sanitizer stack frames, not PoC filenames.
 7. Inspect tool argument semantics before writing a one-liner. If a tool
    appends channel numbers, expands prefixes, or parses config files, preserve
@@ -116,8 +116,9 @@ nm -D out/linux-clang-tsan/Tools/IccApplyProfiles/iccApplyProfiles | grep __tsan
 ldd out/linux-clang-msan/Tools/IccFromXml/iccFromXml && nm -D out/linux-clang-msan/Tools/IccFromXml/iccFromXml | grep __msan_init
 ```
 
-Use `CC=clang`, not `C=clang`; after any failed compiler configure, delete both
-`CMakeCache.txt` and `CMakeFiles/` before retrying. Do not enable coverage for a
+Use `CC=clang` and `CXX=clang++` for a new build directory. Check the
+cached compiler paths before reusing an existing build.
+Do not enable coverage for a
 sanitizer reproduction because coverage instrumentation can mask findings.
 Resolve the selected build directory before changing into `Testing`, prepend
 all of its immediate `Tools` subdirectories to `PATH`, and assert that

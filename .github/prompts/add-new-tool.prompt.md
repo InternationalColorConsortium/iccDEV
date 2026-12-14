@@ -102,22 +102,13 @@ ADD_SUBDIRECTORY(Tools/IccNewTool)
 
 ## Step 5: Build and Test
 
+From the repository root, adapt the example to the tool's actual arguments.
+Use a separate build directory for any instrumented checks. See `docs/build.md`.
+
 ```bash
-cd Build
-cmake Cmake -DCMAKE_CXX_COMPILER=clang++
-make -j"$(nproc)"
-
-# Test
-LD_LIBRARY_PATH=IccProfLib:IccXML \
-  Tools/IccNewTool/iccNewTool ../Testing/Display/sRGB_D65_MAT.icc
-
-# Test with sanitizers
-rm -rf CMakeCache.txt CMakeFiles/
-CC=clang CXX=clang++ cmake Cmake -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_SANITIZERS=ON
-make -j"$(nproc)"
-ASAN_OPTIONS=halt_on_error=0,detect_leaks=0 \
-LD_LIBRARY_PATH=IccProfLib:IccXML \
-  Tools/IccNewTool/iccNewTool ../Testing/Display/sRGB_D65_MAT.icc
+cmake -S Build/Cmake -B out/new-tool -DENABLE_TOOLS=ON
+cmake --build out/new-tool --target iccNewTool --parallel
+out/new-tool/Tools/IccNewTool/iccNewTool Testing/sRGB_v4_ICC_preference.icc
 ```
 
 ## Step 6: Add to Testing

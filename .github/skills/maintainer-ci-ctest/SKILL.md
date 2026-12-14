@@ -14,6 +14,9 @@ allowed-tools:
 
 # Maintainer CI and CTest Workflow
 
+Use `docs/testing.md` to scope checks. Verify triggers, inputs and required
+jobs in the workflow at the revision under review before relying on an older run.
+
 Use this skill only for iccDEV maintainer-owned infrastructure changes:
 `.github/**`, `Dockerfile*`, CTest registration, CPack and release packaging,
 sanitizer helper policy, CodeQL/workflow governance, vcpkg release verification,

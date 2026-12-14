@@ -183,11 +183,4 @@ gh issue create --repo InternationalColorConsortium/iccDEV \
 
 ## Exit Code Reference
 
-| Exit Code | Meaning | Is it a crash? |
-|-----------|---------|----------------|
-| 0 | Success | No |
-| 1-127 | Graceful rejection | **No** |
-| 134 | SIGABRT (ASan abort) | Yes |
-| 136 | SIGFPE | Yes |
-| 137 | SIGKILL (OOM) | Yes (resource exhaustion) |
-| 139 | SIGSEGV | Yes |
+See `docs/testing.md` for interpreting tool verdicts, process status and timeouts.

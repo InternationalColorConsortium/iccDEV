@@ -9,29 +9,18 @@ generation, validation, conversion, or tool behavior.
 - A known bad revision and a known good revision or release tag
 - A copy-pasteable command that returns success for good commits and failure for
   bad commits
-- A clean build tree; remove `Build/CMakeCache.txt` and `Build/CMakeFiles/` when
-  changing compiler or sanitizer flags
+- A build directory for the selected compiler and options, separate from
+  unrelated work
 
-Build instructions are in [build.md](build.md). Maintainer sanitizer details are
-in `.github/instructions/build-system.instructions.md`.
-
-For sanitizer bisects, configure without coverage instrumentation:
-
-```bash
-cd Build && rm -rf CMakeCache.txt CMakeFiles && CC=clang CXX=clang++ cmake Cmake -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_ASAN=ON -DENABLE_UBSAN=ON -DENABLE_INTEGER_SANITIZER=ON -DENABLE_FLOAT_SANITIZER=ON
-make -j"$(nproc)"
-```
+See [Build](build.md) for configuration and <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/Testing/README.md">Testing</a>
+for fixture prerequisites.
 
 ## Reproduce
 
-Run the smallest command that demonstrates the failure. For profile-suite
-failures, generate profiles first and then run the specific failing command
-before running the full suite.
-
-```bash
-Testing/CreateAllProfiles.sh
-Testing/RunTests.sh
-```
+Check the same input and expected result at both endpoints. Use the smallest
+command that exposes the regression. If the test needs generated profiles,
+put the selected tools on `PATH` and run `(cd Testing && sh CreateAllProfiles.sh)`
+from the repository root. Verify the working directory for the actual test.
 
 Classify the failure:
 
@@ -41,26 +30,25 @@ Classify the failure:
 | Parse failure | XML/JSON input is rejected unexpectedly |
 | ASAN finding | heap-buffer-overflow, use-after-free, SEGV |
 | UBSAN finding | signed overflow, enum out-of-range |
-| Crash | exit code >= 128 |
+| Crash | Process report confirms an unexpected fatal signal or exception |
 
 ## Bisect
 
-```bash
-git bisect start
-git bisect bad HEAD
-git bisect good <known_good>
-git bisect run bash -c '<build command> && <test command>'
-```
-
-For directory-sensitive tests, use a wrapper script that `cd`s into the test
-directory before running the tool.
-
-Useful known-good anchors:
+Use a clean checkout and substitute verified revisions for the placeholders.
 
 ```bash
-git tag --sort=-creatordate | head -10
-git log --oneline -1 <release-tag>
+git bisect start <bad-revision> <good-revision>
 ```
+
+At each revision, rebuild the affected targets. Mark the observed result
+with `git bisect good` or `git bisect bad`. Use `git bisect skip` when the
+revision cannot be tested, for example after an unrelated build failure.
+Use `git bisect reset` to return to the starting revision when finished.
+
+For automation, use `git bisect run` with a check that distinguishes the
+target regression from setup problems. Return 125 for an untestable
+revision. A validator that exits zero on a specification violation needs
+an explicit verdict check.
 
 ## Analyze
 
@@ -91,19 +79,10 @@ Common patterns:
 
 ## Verify
 
-Run the specific failing command, then the relevant broader suite.
-
-```bash
-Testing/CreateAllProfiles.sh
-Testing/RunTests.sh
-```
-
-For sanitizer bugs, confirm the rebuilt tool is instrumented and the output is
-clean:
-
-```bash
-nm Build/Tools/IccDumpProfile/iccDumpProfile | grep -c __asan
-```
+Recheck the original failure and a known-good input. Expand to related
+cases where the change affects shared behavior. For the full script suite,
+run `(cd Testing && sh RunTests.sh)` after generating the required profiles.
+Inspect skipped steps and the detailed validation report.
 
 ## Add Regression Coverage
 

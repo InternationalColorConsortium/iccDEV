@@ -4,37 +4,22 @@ applyTo: "python/**"
 
 # Python/Cython Bindings -- Path-Specific Instructions
 
-## What This Is
+## Where to look
 
-Python package providing Pythonic access to IccProfLib via Cython.
-The binding uses a C wrapper layer (`IccProfLib/IccWrapper.h/.cpp`) to
-bridge from C++ to C, which Cython then wraps into Python classes.
-
-## File Structure
-
-```
-python/
-  iccdev/
-    __init__.py          # Package init, re-exports from _iccdev
-    _iccdev.pyx          # Cython binding (1204 lines)
-    _iccdev.pyi          # PEP 561 type stubs
-    cicc_wrapper.pxd     # Cython extern declarations for IccWrapper.h
-  tests/
-    test_iccdev.py       # 37 tests (enums, utilities, exceptions, profiles, CMM)
-  setup.py               # Cython extension build
-  pyproject.toml          # PEP 517 build config (setuptools)
-  README.md               # Usage and API documentation
-IccProfLib/
-  IccWrapper.h           # C API declarations (thin wrapper over C++ classes)
-  IccWrapper.cpp          # C API implementation
-```
+- `IccProfLib/IccWrapper.h` and `IccWrapper.cpp` expose the C interface.
+- `python/iccdev/` contains Cython declarations (`cicc_wrapper.pxd`), bindings
+  (`_iccdev.pyx`), type stubs (`_iccdev.pyi`) and CLI helpers (`cli.py`).
+- `python/setup.py` selects native sources or a pre-built library.
+  `python/pyproject.toml` defines build dependencies and wheel settings.
+- `python/tests/parity_helpers.py` locates profiles and tools.
+  `test_proflib_parity.py` and `test_xml_json_parity.py` exercise them.
 
 ## Two Build Modes
 
 ### 1. Pre-built library (faster, recommended for development)
 
 ```bash
-export ICCDEV_BUILD_DIR=$PWD/Build
+export ICCDEV_BUILD_DIR="$PWD/Build"
 python -m pip install -e "./python[dev]"
 ```
 
@@ -60,13 +45,10 @@ source builds.
 
 ## Test
 
-```bash
-python -m pytest --rootdir . --import-mode=importlib python/tests -v
-```
-
-Tests find ICC profiles in `Testing/` from the repository root.
-The `find_test_profile()` helper searches for `sRGB_D65_MAT.icc` in several
-locations.
+Use `.github/skills/python-bindings-test/SKILL.md` for test selection and
+installed-package checks. For changes to native diagnostics, compare the
+actual exit, output file, validation status and reason in both XML and JSON
+cases. Keep expectations specific to the violated field.
 
 ## Dependencies and Build Constraints
 
@@ -112,62 +94,25 @@ cmm.begin()
 
 ## Common Pitfalls
 
-- If `ICCDEV_BUILD_DIR` points to a stale build, the extension may link against
-  an old library. Delete the build and rebuild both iccDEV and the extension.
-- The inline compilation mode compiles the portable source set and takes
-  several minutes.
-- `undefined symbol: deflateInit_` means the extension found a zlib-enabled
-  static IccProfLib but omitted zlib from the final extension link.
-- Test profiles must exist in `../Testing/` -- run `CreateAllProfiles.sh` first.
+- Verify `iccdev._iccdev.__file__` and the selected CLI paths before rebuilding.
+  If a static library changed, rebuild the affected tools and reinstall the
+  extension against that library.
+- For `undefined symbol: deflateInit_`, check zlib linkage and runtime discovery.
+- Check `Testing/` for the inputs the selected tests use. The CLI parity
+  test starts with an RGB profile selected by `first_rgb_profile()`.
+
 - Current API is intentionally header/CMM focused. Tag-level reads, in-memory
   profile handles in the Cython object, CMM environment variables, named color
   lookup, and gamut diagnostics require explicit API additions with matching
   `.pyi` stubs and tests. XML/JSON/blob conversion, `iccDumpProfile`, and
   `iccRoundTrip` are exposed through CLI-backed helpers in `iccdev.cli`.
 
-## PR, Merge, and Production Release
+## Packaging and release
 
-Use `docs/python-packaging-release.md` as the maintainer source for Python
-package PR validation, merge criteria, and production PyPI release steps.
-Both `ci-json-python` and `ci-latest-release` call the shared
-`.github/workflows/_build-python-wheels.yml` using Python 3.13 and
-cibuildwheel 3.4.0. Keep its five lanes, 28 CPython 3.11-3.14 wheels, and
-installed-wheel `not parity` tests aligned for both callers. Every wheel target
-installs binary NumPy for those tests.
-Primary CI retains native parity and isolated sdist tests, and treats pytest
-exit code 5 (no tests collected) as failure. It sets `upload-wheels: false`
-and requires Windows parity tools in `out/vs2022-vcpkg/bin/Release` before
-testing. Keep the parity helper aligned with both unified `bin` and legacy
-`Tools` CMake layouts. It disables duplicate native wheel smokes with
-`run-wheel-smoke: false`;
-other native workflow callers retain the default smoke check. The release
-caller sets `upload-wheels: true` for explicitly named `iccdev-python-*`
-artifacts.
-Validate every lane's identifier inventory with
-`.github/scripts/validate-python-release-wheels.py --lane <lane-id>` alongside
-the wheel directory and `--identifiers` file. The lane contract must reject
-missing or foreign identifiers independently of the downloaded inventory;
-validate wheel metadata/tags, safe unique archive members, and complete
-canonical BSD-3-Clause license contents. Include release wheels in
-checksums/provenance. Do not publish PR artifacts.
-For downloaded release assets, use `--release` instead of `--identifiers` and
-`--lane` to require the full 28-wheel inventory. Validate RECORD coverage,
-hashes, and sizes as well as ZIP CRCs; checksums and provenance are separate
-download authenticity checks.
-Keep wheel build jobs unprivileged and artifact downloads explicitly named.
-Publish only through the manual `ci-latest-release.yml` workflow from `master`,
-using the protected `release` environment, explicit `pypi_packages` selection,
-OIDC trusted publishing, and exact-version public-index smoke tests for
-both `iccdev` and `iccdev-mcp`.
-Keep the workflow/artifact regression suites in the shared wheel workflow;
-they do not require native CTest targets. Native sanitizer validation remains
-separate from portable release-wheel testing.
-Python packaging PRs must pass `ci-json-python`, keep
-`python/pyproject.toml` and `python/iccdev/__init__.py` versions synchronized,
-and avoid committing generated `dist/`, `wheelhouse/`, build tree, virtual
-environment, or vendored source artifacts unless a release manager explicitly
-requests them.
-
-Production release artifacts must be rebuilt from the maintainer-selected
-release commit or tag. Do not publish from pull request branches, forked
-branches, or CI scratch artifacts.
+Follow `docs/python-packaging-release.md` for the shared workflow, independent
+wheel inventory validation, checksums, provenance and publication controls.
+Check `_build-python-wheels.yml` at the revision under test for matrix and
+driver versions. Keep `python/pyproject.toml` and `python/iccdev/__init__.py`
+versions in sync. Keep generated distributions, vendored build outputs and
+virtual environments out of commits. Only publish authorized release builds
+through the protected release workflow.
