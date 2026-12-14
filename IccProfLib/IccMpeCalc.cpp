@@ -52,6 +52,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
+#include <cctype>
 #include <new>
 #include "IccMpeBasic.h"
 #include "IccMpeCalc.h"
@@ -2951,14 +2952,30 @@ bool CIccFuncTokenizer::GetEnvSig(icSigCmmEnvVar &envSig)
 
     int i;
 
+    // Between the brackets: eight hexadecimal digits, or a text signature of
+    // one to four characters, the two forms the env operation is written in.
     icUInt32Number sig = 0;
     if (l==10) {
-      // this is difficult to format correctly on all platforms, because of pointer and integer size differences
-      sscanf(szToken+1, "%x", &sig );
-
-      envSig = (icSigCmmEnvVar)sig;
+      // sscanf("%x") here ignored its result and stopped at the first
+      // character that was not a hex digit, so "env(ZZZZZZZZ)" loaded as
+      // signature 0 and "env(12ZZZZZZ)" as 0x12.  It also took a sign or a
+      // "0x" prefix (#3201).  All eight characters must be hex digits.
+      char szHex[9];
+      for (i=0; i<8; i++) {
+        if (!isxdigit((unsigned char)szToken[i+1]))
+          return false;
+        szHex[i] = szToken[i+1];
+      }
+      szHex[8] = 0;
+      envSig = (icSigCmmEnvVar)strtoul(szHex, NULL, 16);
       return true;
     }
+
+    // Anything else between the brackets is a text signature.  Only the first
+    // four characters were read, so a longer name such as "env(abcdefg)" loaded
+    // as 'abcd', and "env()" as four spaces (#3201).
+    if (l<3 || l>6)
+      return false;
 
     for (i=1; i<=4 && i<l-1; i++) {
       sig <<= 8;
