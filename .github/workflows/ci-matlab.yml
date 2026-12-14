@@ -59,7 +59,7 @@ jobs:
         # matlab-actions/run-command v3
         # These checks use MATLAB code plus checked-in tables and fixtures, so
         # they run before the native build rather than depending on it.
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5
+        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
             addpath('matlab');
@@ -221,7 +221,7 @@ jobs:
 
       - name: Build MATLAB MEX gateway
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5
+        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
             addpath('matlab');
@@ -230,7 +230,7 @@ jobs:
 
       - name: Run MATLAB QA
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5
+        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
             addpath('matlab');
@@ -340,7 +340,7 @@ jobs:
           release: R2023b
 
       - name: Build platform-native MATLAB MEX gateway
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5
+        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
             assert(strcmp(mexext(), getenv('EXPECTED_MEX')), 'Unexpected native MEX architecture.');
@@ -349,7 +349,7 @@ jobs:
           generate-summary: false
 
       - name: Run shared native MATLAB QA
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5
+        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
             addpath('matlab');
@@ -401,7 +401,7 @@ jobs:
 
       - name: Validate published container from MATLAB
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5
+        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
             addpath('matlab');
