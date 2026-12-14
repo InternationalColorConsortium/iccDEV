@@ -1441,12 +1441,12 @@ int main(int argc, icChar* argv[])
   // Other hosts retain single-node evaluation unless a grid backend is requested.
 #if defined(__APPLE__) && defined(__aarch64__)
   constexpr bool useNativeBlocks = true;
+  const size_t channels = static_cast<size_t>(nSrcSamples) + nDestSamples;
+  size_t blockSize = std::min(lutCount, std::max<size_t>(1, 65536 / (sizeof(icFloatNumber) * channels)));
 #else
   constexpr bool useNativeBlocks = false;
+  size_t blockSize = 1;
 #endif
-  const size_t channels = static_cast<size_t>(nSrcSamples) + nDestSamples;
-  size_t blockSize = useNativeBlocks ?
-      std::min(lutCount, std::max<size_t>(1, 65536 / (sizeof(icFloatNumber) * channels))) : 1;
   CIccCmm *gridCmm = &theCmm;
 
 #ifdef ICCDEV_LOCAL_PACKED_GPU
