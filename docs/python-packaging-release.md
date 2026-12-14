@@ -76,17 +76,19 @@ with explicit `pypi_packages` selection.
 
 ## Pull request validation
 
-Python packaging PRs must prove both the extension build and the native iccDEV
-tool parity path before merge. The parity path covers ProfileLib behavior plus
-dump, XML, JSON, named-CMM config, display-profile round-trip, and PAWG report
-CLI smoke checks. From a clean checkout:
+For a packaging PR, check both the extension and the native tool comparisons.
+The parity suite covers profile headers, CMM operations, XML and JSON
+conversion, dumps and round trips. For a focused change,
+select the affected checks and review any skips. The following Bash example
+assumes a clean checkout and an isolated Python environment.
 
 ```bash
 cmake -S Build/Cmake -B Build -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON
 cmake --build Build --parallel
-python -m pip install -e "./python[dev]"
-python -m pytest --rootdir . --import-mode=importlib python/tests -v --tb=short -m "not parity"
-ICCDEV_BUILD_DIR=$PWD/Build python -m pytest --rootdir . --import-mode=importlib python/tests -v --tb=short -m parity
+export ICCDEV_BUILD_DIR="$PWD/Build"
+python -m pip install "./python[dev]"
+ICCDEV_REQUIRE_INSTALLED_PACKAGE=1 python -m pytest --rootdir . --import-mode=importlib python/tests -v -rs --tb=short -m "not parity"
+ICCDEV_REQUIRE_INSTALLED_PACKAGE=1 python -m pytest --rootdir . --import-mode=importlib python/tests -v -rs --tb=short -m parity
 cd python
 python -m build
 python -m twine check dist/*.whl dist/*.tar.gz
@@ -110,19 +112,17 @@ CRT libraries are only valid with a debug Python interpreter or explicit
 authoritative and must not be rescued by another Release library elsewhere in
 the checkout.
 
-The PR must also pass the `ci-json-python` workflow. Its native binding and
-parity jobs cover Linux and Windows builds for Python 3.12, 3.13, and 3.14 and
-macOS builds for Python 3.11, 3.12, 3.13, and 3.14. It retains isolated sdist installation
-and `twine check`, and calls the same five-lane installed-wheel matrix as the
-release workflow. The shared wheel
-matrix replaces the former per-platform cibuildwheel import smoke builds:
-primary CI passes `run-wheel-smoke: false` to its native build jobs. Other
-callers retain a bounded cibuildwheel 3.4.0 smoke driver (Python 3.11-3.14)
-through the default `run-wheel-smoke: true`. Pytest exit code 5 (no tests collected) is a failure
-in primary CI. Windows native parity uses CMake's `bin/Release` runtime
-directory and requires all eight CLI tools before pytest, preventing a
-missing tool path from silently skipping the native comparisons. The test
-helper retains legacy `Tools/<target>/<config>` discovery for other builds.
+Check `ci-json-python` for the native platform and Python matrix. It runs
+native tests, isolated sdist installation and `twine check`, and shares the
+installed-wheel matrix with the release workflow. It disables redundant
+native wheel smoke builds with `run-wheel-smoke: false`. Empty pytest
+collection fails CI.
+
+The Windows job checks for `iccDumpProfile` and `iccRoundTrip` in
+`bin/Release` before pytest. XML and JSON parity also needs the corresponding
+converters. Check the pytest summary for skipped comparisons. The helper
+also searches legacy `Tools/<target>/<config>` paths.
+
 The shared wheel workflow runs the wiring and collection
 regressions in every lane. Run them locally from the repository root using
 Python 3.13 with cibuildwheel 3.4.0, pytest, PyYAML, and packaging installed so

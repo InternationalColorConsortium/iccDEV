@@ -307,11 +307,11 @@ changed.
 
 ## Exit Status and Safe Use
 
-An exit status of zero means the invoked script completed its intended lane.
-`RunTests.sh` fails at the first failed tool invocation. `RunTests.bat`
-aggregates failures to expose independent cases before returning nonzero.
-Other legacy specialized scripts return their final command's status, so use
-them for focused investigation and prefer CTest for a gated full run.
+Check the summary for skipped steps even when a script exits zero. For example,
+`RunTests.sh` can skip JSON tests when the converters are unavailable. Setting
+`ICCDEV_REQUIRE_JSON_ROUNDTRIP=1` makes that omission a failure in the
+shell script. Some specialized scripts return only
+the last command's status. See [Interpreting results](../docs/testing.md#interpreting-results).
 
 All paths are relative to the stated working directory. Before using an
 application lane, generate the profiles required by that lane or use the CTest

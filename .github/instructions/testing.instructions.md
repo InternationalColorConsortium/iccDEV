@@ -4,6 +4,9 @@ applyTo: "Testing/**"
 
 # Testing Instructions
 
+Choose fixtures and checks for the changed behavior. See `docs/testing.md`
+for interpreting results and `Testing/README.md` for script prerequisites.
+
 ## Test Infrastructure
 
 | Script | Purpose | Prerequisite |
@@ -37,9 +40,8 @@ Use `out/linux-clang-asan` plus `iccDumpProfile`, or
 `out/linux-clang-msan` plus `iccFromXml`, for the corresponding lane. Do not
 construct a tool path from the current Testing directory or an unmatched
 `Tools/*` glob: those forms can silently select no executable or a different
-checkout. Run every test command separately, retain its exit status and full
-log, and scan that log for the sanitizer signature; some legacy wrappers can
-return 0 after a child diagnostic.
+checkout. Check each command's exit status and diagnostics. Some legacy
+wrappers can return 0 after a child reports a failure.
 
 ## CTest Gate
 
@@ -61,16 +63,9 @@ ctest --test-dir out/vs2022-x64 -C Release --output-on-failure --no-tests=error
 cmake --build out/vs2022-x64 --config Release --target check
 ```
 
-Windows full tool builds register the IccConnect threaded CMM, EmbedIO Read8
-bounds, FileIO length-position, FileIO seek/tell, parser restore-call, and
-profile write failure regressions, two batch-backed suites through
-`Build/Cmake/Testing/RunWindowsBatchTest.cmake`, the
-iccDumpProfile smoke suite, the IccDEVCmm DLL smoke suite, the issue-987 shared
-export suite, the issue-1009 IccJson export suite, and the PAWG report smoke
-suite. Windows feature-disabled builds register the subset whose targets are
-available. The Windows batch wrapper runs scripts from a disposable copy of
-`Testing/` under the build tree and must not dirty the source `Testing/`
-directory.
+Windows test registration depends on the targets in the selected build.
+The batch wrapper runs scripts in a disposable copy of `Testing/` under
+the build tree to protect source fixtures.
 
 Use `.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1` with
 separate baseline and AVX2 Release build directories. The helper alternates
@@ -130,30 +125,18 @@ in the same change.
 
 ## Test Profile Directories
 
-| Directory | Content | Used By |
-|-----------|---------|---------|
-| `Testing/Calc/` | Calculator MPE profiles | CalcElement operation tests |
-| `Testing/CalcTest/` | Calculator operator test data | CalcElement validation |
-| `Testing/Display/` | Display profiles | observer/display round-trip |
-| `Testing/Encoding/` | 3-channel encoding profiles | encoding validation |
-| `Testing/Named/` | Named color profiles | NamedColor CMM tests |
-| `Testing/PCC/` | Profile Connection Conditions | multi-observer tests |
-| `Testing/SpecRef/` | Spectral reflectance profiles | spectral round-trip |
-| `Testing/HDR/` | HDR/HLG/PQ display profiles | HDR workflows |
-| `Testing/ICS/` | ICS interoperability profiles | ICS validation |
-| `Testing/Overprint/` | Overprint simulation profiles | overprint workflows |
-| `Testing/CMYK-3DLUTs/` | CMYK 3D LUT profiles | CMYK workflows |
-| `Testing/hybrid/` | Hybrid spectral/colorimetric profiles | hybrid workflows |
-| `Testing/mcs/` | Material Color Space profiles | MCS workflows |
-| `Testing/ApplyDataFiles/` | Input data for `iccApplyNamedCmm` | CMM input vectors |
+See the [profile directory reference](../../Testing/README.md#profile-directory-reference)
+for example files and the [round-trip classification](../../Testing/README.md#ci-round-trip-classification)
+for expected outcomes.
 
 ## Adding a New Test Profile
 
-1. Create `Testing/<Category>/<Name>.xml`.
-2. Add the `iccFromXml <Name>.xml <Name>.icc` command to
-   `CreateAllProfiles.sh` and `CreateAllProfiles.bat`.
-3. Add validation commands to `RunTests.sh` and `RunTests.bat` as needed:
-   `iccDumpProfile -v`, `iccRoundTrip`, or `iccApplyNamedCmm`.
+1. Check the nearest existing fixture for the expected formats and verdict.
+2. Add generation steps to `CreateAllProfiles.sh` and `CreateAllProfiles.bat`
+   for profiles the scripts should build. Keep deliberate validation
+   failures in the corresponding negative checks.
+3. When changing script coverage, keep `RunTests.sh` and `RunTests.bat`
+   aligned. Check both the reported reason and any expected output file.
 4. Add regression PoCs under `.github/ci/regression/` only when they should run
    in automated CI.
 5. If the profile affects automated coverage, update any scoped fixture or
@@ -180,37 +163,14 @@ CTest or workflow infrastructure directly.
 
 ## Validation Output
 
-`iccDumpProfile -v` validation messages use these prefixes:
-
-- `Warning!`: non-critical issue
-- `Error!`: critical issue
-- `NonCompliant!`: ICC specification violation
-
-Parse the overall status with:
-
-```bash
-iccDumpProfile -v profile.icc ALL 2>&1 | grep --text -A 3 "^Validation Report"
-```
+Read the full `Validation Report` from `iccDumpProfile -v`. Warnings and
+non-compliance can both return zero. The manifest in
+`Testing/qa-profile-manifest.tsv` records verdicts and exits separately.
 
 ## JSON and Python Testing
 
-`iccToJson` and `iccFromJson` round-trip tests should match the XML
-round-trip output for the same profile after the tools recalculate the profile
-ID on save.
-
-```bash
-iccToJson Testing/Display/sRGB_D65_MAT.icc /tmp/rt.json
-iccFromJson /tmp/rt.json /tmp/rt-json.icc
-iccToXml Testing/Display/sRGB_D65_MAT.icc /tmp/rt.xml
-iccFromXml /tmp/rt.xml /tmp/rt-xml.icc
-diff <(xxd /tmp/rt-json.icc) <(xxd /tmp/rt-xml.icc)
-```
-
-For Python bindings, point `ICCDEV_BUILD_DIR` at a configured iccDEV build and
-run the package tests:
-
-```bash
-export ICCDEV_BUILD_DIR=$PWD/Build
-python -m pip install -e "./python[dev]"
-python -m pytest --rootdir . --import-mode=importlib python/tests -v
-```
+For XML and JSON round trips, compare the returned ICC bytes separately
+from any document changes. Check the expected profile ID handling for
+the chosen save options. See
+[Authored XML and JSON fixtures](../../Testing/README.md#authored-xml-and-json-fixtures)
+and `.github/skills/python-bindings-test/SKILL.md`.

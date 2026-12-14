@@ -45,12 +45,12 @@ Canonical guide: `docs/regression-container.md`
    For instrumentation work, use a separate build tree, inventory the shipped
    coverage/profiling commands and pinned FlameGraph revision, and run
    `iccdev.profiling-smoke` for `ENABLE_PROFILING=ON` builds.
-10. Classify exit `1-127` as graceful and `128+` as signal termination.
+10. Check the tool verdict, container status and any reported signal separately.
 11. For AFL/CFL work, run `iccdev-fuzz-env`, verify patch-stack counts, and run
     the smallest patched or unpatched smoke that matches the requested scope.
-12. Save evidence outside the disposable container.
-13. If CI is requested, use the PR trigger or explicitly dispatch
-    `ci-pr-action.yml`; do not assume a branch push triggers it.
+12. Keep requested evidence outside the disposable container.
+13. For requested hosted checks, see `docs/pre-pr-security-cycle.md`.
+    Use `ci-qa-pr` for pre-PR QA and `ci-pr-action` for PR validation.
 14. Use only `latest`, `ci-qa-pr-docker-testing`, `ci-publish-colourbill-ctrl`,
     full-SHA, or release tags as selectors and resolve them at run time. Existing legacy tags are
     continuity-only; do not create, recommend, or depend on other branch, run,

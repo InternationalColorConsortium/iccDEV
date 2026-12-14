@@ -226,22 +226,17 @@ docker run --rm -v "$WORKTREE:/src:ro" "$IMAGE" bash -lc '
 '
 ```
 
-Use the smallest focused project test before the broad CTest envelope. Preserve
-evidence outside the disposable container. Exit `1` through `127` is a graceful
-failure; exit `128` or higher is signal termination. Attribute sanitizer
-findings by stack-frame source path, not input filename.
+Start with the focused test for the change. Keep requested evidence outside
+the disposable container. Read the tool verdict alongside the container status
+and any reported timeout or signal. See the
+<a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/docs/testing.md#interpreting-results">QA guide</a>.
+Use the stack frame's source path to attribute a sanitizer finding.
 
 ## Valgrind and Helgrind
 
-The unified image includes Valgrind. Build a separate non-sanitized Debug tree
-before using Memcheck or Helgrind; do not place either tool around the image's
-ASAN/UBSAN build. Issue #2380 provides a bounded manual workflow at
-`.github/workflows/ci-issue-2380-valgrind-repro.yml`. Its default
-scenario demonstrates the PR #2378 `GetNewApplyCmm()` race before and after the
-fix. It is a proof-of-concept workflow, not a hosted fuzzing service.
-
-For the maintained 14-target Memcheck, Helgrind, DRD, Massif, and Callgrind
-registry, use [Valgrind-Family Analysis](valgrind-analysis.md). The image
+Use a separate non-sanitized Debug build for Valgrind. See
+[Valgrind-Family Analysis](valgrind-analysis.md) for the maintained
+Memcheck, Helgrind, DRD, Massif and Callgrind targets. The image
 installs that component as `iccdev-valgrind-build`, `iccdev-valgrind-run`,
 `iccdev-valgrind-status`, and `iccdev-valgrind-validate`.
 
@@ -306,9 +301,8 @@ the linkage assertions and XML regression control. Use
 `linux-clang-valgrind` for a separate non-sanitized Debug tree and
 `linux-clang-tsan` for a separate race-detector tree.
 The canonical host ASan, TSan, and MSan preset and direct-CMake one-liners are
-in [Build](build.md). They run preset discovery from
-`Build/Cmake`; do not append `-S Build/Cmake` to a root-directory
-`cmake --preset` invocation.
+in [Build](build.md). Check which presets the selected revision provides
+with `(cd Build/Cmake && cmake --list-presets)`.
 
 For a local PR #2378 comparison, check out the default branch as `TOOLING` and
 the PR head as `TARGET`. These setup commands are each independently
