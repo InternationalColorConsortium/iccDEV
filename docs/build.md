@@ -1046,7 +1046,9 @@ with both Clang 18.1.3 and GCC 13.3.0.
 Use CMake options for instrumentation. Choose a separate build directory
 when changing compiler or instrumentation so cached settings stay isolated.
 Use `CC=clang` and `CXX=clang++` for environment compiler selection.
-The configure steps run in `Build/Cmake`, where `CMakePresets.json` lives.
+Run preset configure steps from `Build/Cmake`, where `CMakePresets.json` lives.
+`-S Build/Cmake` does not relocate preset discovery. Run the direct-CMake
+one-liners from the repository root.
 
 The following preset builds are independent copy/paste one-liners. Run them
 from the repository root. They configure by preset and build the explicit

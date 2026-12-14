@@ -4,12 +4,14 @@ This is the shared starting point for maintainers and agents. `CLAUDE.md` and
 `GEMINI.md` route here. See `.github/copilot-instructions.md` and
 `.github/instructions/*.instructions.md` for path-specific guidance.
 
-Treat all QA docs, prompts, skills, agent instructions and past artifacts as
-guidance drawn from prior work. Use `git log -p -- <path>` to check why a
+Treat QA examples, recommendations and past artifacts as guidance drawn from
+prior work. Use `git log -p -- <path>` to check why a
 recommendation exists. Apply judgment to the current request, revision,
-platform and risk. Adapt the steps, explain coverage gaps and correct stale
+platform and risk. Adapt optional steps, explain coverage gaps and correct stale
 guidance as you learn. Respect explicit user limits, applicable specifications
-and checks enforced by the current build or workflow.
+and checks enforced by the current build or workflow. Required review,
+authorization, safety and release controls below and in the referenced
+instructions remain requirements even when they are not automated.
 
 ## Ground Rules
 
