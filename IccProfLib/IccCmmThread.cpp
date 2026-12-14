@@ -136,6 +136,17 @@ public:
     return true;
   }
 
+  icStatusCMM ApplyFloat(std::vector<CIccApplyCmm*> &workers, icUInt32Number nPixels,
+                         int nActive, const IccFloatBuffers &buffers)
+  {
+    // The pool owns the descriptor. Pixel storage is borrowed until Apply
+    // has collected every worker, including on a callback error.
+    m_floatBuffers = buffers;
+    const icStatusCMM status = Apply(workers, nPixels, nActive, icApplyFloatSpan, &m_floatBuffers);
+    m_floatBuffers = {};
+    return status;
+  }
+
   icStatusCMM Apply(std::vector<CIccApplyCmm*> &workers,
                     icUInt32Number nPixels, int nActive,
                     IccWorkerSpan callback, void *userData)
@@ -181,9 +192,10 @@ public:
     }
 
     for (int i = 0; i < nActive - 1; i++) {
-      const CIccApplyThreadedCmmTask &task = m_tasks[(size_t)i];
+      CIccApplyThreadedCmmTask &task = m_tasks[(size_t)i];
       if (rv == icCmmStatOk && task.m_status != icCmmStatOk)
         rv = task.m_status;
+      task = {};
     }
 
     return rv;
@@ -234,6 +246,7 @@ private:
     }
   }
 
+  IccFloatBuffers m_floatBuffers{};
   std::vector<std::thread> m_threads;
   std::vector<CIccApplyThreadedCmmTask> m_tasks;
   std::vector<size_t> m_jobs;
@@ -389,8 +402,8 @@ icStatusCMM CIccApplyThreadedCmm::Apply(icFloatNumber *DstPixel, const icFloatNu
 
   ICC_PERF_THREADED_CMM(nPixels, nActive);
   ICC_PERF_THREADED_SCOPE();
-  IccFloatBuffers buffers = {DstPixel, SrcPixel, m_pCmm->GetDestSamples(), m_pCmm->GetSourceSamples()};
-  return m_pool->Apply(m_workers, nPixels, nActive, icApplyFloatSpan, &buffers);
+  return m_pool->ApplyFloat(m_workers, nPixels, nActive,
+                            {DstPixel, SrcPixel, m_pCmm->GetDestSamples(), m_pCmm->GetSourceSamples()});
 }
 
 #ifdef ICCDEV_LOCAL_PACKED_CPU
