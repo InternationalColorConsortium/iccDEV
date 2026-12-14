@@ -90,6 +90,7 @@ python -m pip install "./python[dev]"
 ICCDEV_REQUIRE_INSTALLED_PACKAGE=1 python -m pytest --rootdir . --import-mode=importlib python/tests -v -rs --tb=short -m "not parity"
 ICCDEV_REQUIRE_INSTALLED_PACKAGE=1 python -m pytest --rootdir . --import-mode=importlib python/tests -v -rs --tb=short -m parity
 cd python
+unset ICCDEV_BUILD_DIR  # Build the wheel from the sdist's vendored sources.
 python -m build
 python -m twine check dist/*.whl dist/*.tar.gz
 python -m cibuildwheel --print-build-identifiers --platform linux
@@ -328,6 +329,7 @@ by maintainers, not from a PR branch or CI scratch artifact.
    ```bash
    cd python
    python -m pip install --upgrade "build>=1.2,<1.4" "twine>=5.0,<7" "cibuildwheel==3.4.0"
+   unset ICCDEV_BUILD_DIR
    python -m build
    python -m twine check dist/*.whl dist/*.tar.gz
    python -m cibuildwheel --output-dir wheelhouse
