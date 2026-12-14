@@ -3944,17 +3944,8 @@ function(iccdev_add_mpe_acs_zero_signature_test)
   endif()
 endfunction()
 
-# #2001: iccPawgReport check C5 warned on every profile carrying a cicpTag,
-# because icSigCicpTag was missing from kCommonOptional. The tag is recognised by
-# IsSpecTag() (CIccTagCreator resolves 'cicp' to "cicpTag"), so it is never
-# bucketed as a private tag and falls straight through IsAllowedForClass() to the
-# warning. Compiles PawgReport.cpp into the test the same way the #1775
-# compression test does, then drives DumpPawgReport and reads the C5 line back:
-# C5's verdict is not exposed through PawgReport.h, and the emitted text is what
-# the issue was reported against. A/B against one base profile -- the tracked
-# plain-SDR sRGB v4 preference profile as the control, and the same
-# profile plus a BT.709 cicpTag as the subject -- which is also what shows the
-# defect is not HDR-specific. Needs IccProfLib only.
+# #2001 and #3173: check the emitted C5 verdict with and without CICP,
+# including class and version boundaries for ICC.1 HDR ColorSpace.
 function(iccdev_add_pawg_c5_cicp_test)
   if(NOT TARGET "${TARGET_LIB_ICCPROFLIB}")
     return()

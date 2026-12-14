@@ -1265,17 +1265,11 @@ static const icTagSignature kNamedColorRequired[] = {
 // The optional tags every class allows, expanded into kCommonOptional and into
 // the per-class lists below, so the lists cannot drift apart.
 //
-// #2000-adjacent, filed as #2001: cicpTag was missing here, so C5 warned on
-// every profile that carries one. The reason it reached the warning rather
-// than the private-tag bucket is not obvious from this array: IsSpecTag()
-// asks CIccInfo::GetTagSigName, which resolves 'cicp' to "cicpTag" via
-// CIccTagCreator, so the name does not begin with "Unknown" and the tag is
-// never treated as private -- it falls straight through IsAllowedForClass()
-// to the C5 warning. This affects ordinary SDR profiles, not just HDR ones.
+// CICP permissions depend on the version as well as the class (#2001).
+// Use the library rule in IsAllowedForClass instead of listing it here.
 #define PAWG_COMMON_OPTIONAL_TAGS \
   icSigCalibrationDateTimeTag, \
   icSigCharTargetTag, \
-  icSigCicpTag, \
   icSigChromaticAdaptationTag, \
   icSigChromaticityTag, \
   icSigColorantTableTag, \
@@ -1386,49 +1380,49 @@ const RuleTable *GetRuleTable(icProfileClassSignature cls)
     kMatrixTrcAlternative, CountOf(kMatrixTrcAlternative),
     kInputDisplayOptional, CountOf(kInputDisplayOptional),
     "A2B0 or matrix/TRC transform",
-    "ICC.1-2022-05 section 8.2"
+    "ICC.1-2022-05 section 8.3"
   };
   static const RuleTable displayRule = {
     kCommonRequired, CountOf(kCommonRequired),
     kMatrixTrcAlternative, CountOf(kMatrixTrcAlternative),
     kInputDisplayOptional, CountOf(kInputDisplayOptional),
     "A2B0 or matrix/TRC transform",
-    "ICC.1-2022-05 section 8.3"
+    "ICC.1-2022-05 section 8.4"
   };
   static const RuleTable outputRule = {
     kOutputRequired, CountOf(kOutputRequired),
     NULL, 0,
     kOutputColorSpaceOptional, CountOf(kOutputColorSpaceOptional),
     NULL,
-    "ICC.1-2022-05 section 8.4"
+    "ICC.1-2022-05 section 8.5"
   };
   static const RuleTable linkRule = {
     kLinkRequired, CountOf(kLinkRequired),
     NULL, 0,
     kCommonOptional, CountOf(kCommonOptional),
     NULL,
-    "ICC.1-2022-05 section 8.5"
+    "ICC.1-2022-05 section 8.6"
   };
   static const RuleTable colorSpaceRule = {
     kA2B0B2A0Required, CountOf(kA2B0B2A0Required),
     NULL, 0,
     kOutputColorSpaceOptional, CountOf(kOutputColorSpaceOptional),
     NULL,
-    "ICC.1-2022-05 section 8.6"
+    "ICC.1-2022-05 section 8.7"
   };
   static const RuleTable abstractRule = {
     kA2B0Required, CountOf(kA2B0Required),
     NULL, 0,
     kCommonOptional, CountOf(kCommonOptional),
     NULL,
-    "ICC.1-2022-05 section 8.7"
+    "ICC.1-2022-05 section 8.8"
   };
   static const RuleTable namedColorRule = {
     kNamedColorRequired, CountOf(kNamedColorRequired),
     NULL, 0,
     kCommonOptional, CountOf(kCommonOptional),
     NULL,
-    "ICC.1-2022-05 section 8.8"
+    "ICC.1-2022-05 section 8.9"
   };
 
   switch (cls) {
@@ -1461,8 +1455,11 @@ bool IsRequiredForClass(icProfileClassSignature cls, icTagSignature sig)
          ContainsTag(rule->alternative, rule->alternativeCount, sig);
 }
 
-bool IsAllowedForClass(icProfileClassSignature cls, icTagSignature sig)
+bool IsAllowedForClass(const icHeader &header, icTagSignature sig)
 {
+  if (sig == icSigCicpTag)
+    return CIccTagCicp::IsAllowedInClass(header);
+  const icProfileClassSignature cls = header.deviceClass;
   const RuleTable *rule = GetRuleTable(cls);
   if (!rule) {
     return false;
@@ -1514,6 +1511,8 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
     missing.push_back("chad when PCS illuminant is not D50");
   }
 
+  const std::string reference = pIcc->m_Header.version < icVersionNumberV5 ?
+    std::string(" (") + rule->specRef + ")" : "";
   if (!missing.empty()) {
     std::ostringstream oss;
     for (size_t i = 0; i < missing.size(); ++i) {
@@ -1522,11 +1521,11 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
       }
       oss << missing[i];
     }
-    detail = "missing " + oss.str();
+    detail = "missing " + oss.str() + reference;
     return false;
   }
 
-  detail = std::string("required tags present for profile class (") + rule->specRef + ")";
+  detail = "required tags present for profile class" + reference;
   return true;
 }
 
@@ -2346,18 +2345,17 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   bool requiredOk = HasRequiredTags(pIcc, requiredDetail);
   AddItem(items, "C4",
           "Are all required tags for profile class present?",
-          requiredOk ? PawgVerdict::Ok : PawgVerdict::Warn,
+          !pIcc ? PawgVerdict::NotRun : (requiredOk ? PawgVerdict::Ok : PawgVerdict::Warn),
           requiredDetail);
 
   bool extraTags = false;
   std::ostringstream extraTagDetail;
   if (pIcc) {
-    icProfileClassSignature cls = (icProfileClassSignature)pIcc->m_Header.deviceClass;
     for (TagEntryList::iterator it = pIcc->m_Tags.begin(); it != pIcc->m_Tags.end(); ++it) {
       icTagSignature ruleSig = it->TagInfo.sig;
       if (ruleSig == NamedColorTagFor(pIcc))
         ruleSig = icSigNamedColor2Tag;
-      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(cls, ruleSig)) {
+      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(pIcc->m_Header, ruleSig)) {
         if (extraTags) {
           extraTagDetail << ", ";
         }
@@ -2484,6 +2482,17 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
           "Round trip average and maximum differences of profile output in CIEDE2000 (if characterization data is present)",
           q4,
           q4Detail);
+
+  // With no input bytes, S2 carries the I/O error. Keep the checklist
+  // complete without attributing the default header fields to the file.
+  if (!raw.opened && !pIcc) {
+    for (auto &item : items) {
+      if (std::strcmp(item.id, "S2") != 0) {
+        item.verdict = PawgVerdict::NotRun;
+        item.detail = "profile unavailable";
+      }
+    }
+  }
 
   return items;
 }

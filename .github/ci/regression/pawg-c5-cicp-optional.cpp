@@ -29,37 +29,10 @@
  */
 // Regression: iccPawgReport check C5 warned on any profile with a cicpTag (#2001).
 //
-// C5 asks "Is the profile free of additional tags not required for profile class
-// (other than allowed optional tags)". icSigCicpTag was missing from
-// kCommonOptional in PawgReport.cpp, so every profile carrying one drew:
-//
-//   [WARN] C5 ... standard tags outside the local class rule table: 'cicp'
-//
-// The reason it reached the warning rather than the private-tag bucket is the
-// non-obvious part, and it is what this test really guards. IsSpecTag() asks
-// CIccInfo::GetTagSigName, which resolves 'cicp' to "cicpTag" through
-// CIccTagCreator (IccTagFactory.cpp), so the name does not begin with "Unknown"
-// and the tag is never classified as private -- it falls straight through
-// IsAllowedForClass() to the C5 warning. A conforming profile was therefore
-// reported as non-conforming.
-//
-// Deliberately built on a plain SDR profile. The base fixture is the tracked
-// sRGB v4 ICC preference profile and the cicp values written into it are
-// BT.709 primaries / BT.709 transfer / BT.709 matrix / limited range (1/1/1/0) --
-// no HDR transfer function, no HDR metadata. That matters because the defect was
-// found while working on HDR profiles but is not HDR-specific: it hits any
-// profile author who adds a cicpTag to an ordinary display profile. The corpus
-// offers nothing suitable to reuse: of the nine tracked XML carrying a cicpTag,
-// eight are under Testing/HDR/ and the ninth,
-// .github/ci/test-data/ub-cicp-colorprimaries-1346.xml, is a deliberately
-// malformed UB fixture that iccFromXml refuses outright, so it cannot be turned
-// into a profile to assess. Hence the synthesised subject below.
-//
-// Structure is A/B against the same base profile:
-//   control  -- base profile as tracked, no cicpTag  -> C5 must be OK
-//   subject  -- same profile + a cicpTag             -> C5 must be OK
-// The control is what proves the fixture was not already warning for some
-// unrelated reason, so a green subject means something.
+// C5 checks class permission independently of tag contents. The tracked
+// profile is v4.2 ColorSpace, where CICP was not defined. Exercise the
+// version boundary, the v4.4 HDR amendment, and SDR Display permission.
+// The same amendment does not extend to Output or ICC.2 ColorSpace.
 //
 // This test writes its own output to stderr, because capturing the report means
 // redirecting stdout with no portable way to restore it.
@@ -136,7 +109,7 @@ static std::string extractC5(const std::string &report)
   return report.substr(start, end - start);
 }
 
-static void checkC5(const char *szCase, const char *szProfile, const char *szTmp)
+static void checkC5(const char *szCase, const char *szProfile, const char *szTmp, bool expectWarning = false)
 {
   std::string report;
   if (!captureReport(szProfile, szTmp, report)) {
@@ -155,14 +128,13 @@ static void checkC5(const char *szCase, const char *szProfile, const char *szTmp
   bool bWarn = c5.find("[WARN]") != std::string::npos;
   bool bMentionsCicp = c5.find("cicp") != std::string::npos;
 
-  if (bWarn || bMentionsCicp) {
-    std::fprintf(stderr, "FAIL [%s]: C5 warned%s --\n%s\n", szCase,
-                bMentionsCicp ? " and named 'cicp'" : "", c5.c_str());
+  if (bWarn != expectWarning || bMentionsCicp != expectWarning ||
+      (!expectWarning && c5.find("[OK") == std::string::npos)) {
+    std::fprintf(stderr, "FAIL [%s]: unexpected C5 verdict\n%s\n", szCase, c5.c_str());
     g_failures++;
     return;
   }
-
-  std::fprintf(stderr, "ok   [%s]: C5 clean\n", szCase);
+  std::fprintf(stderr, "ok   [%s]: C5 %s\n", szCase, expectWarning ? "WARN cicp" : "OK");
 }
 
 int main(int argc, char *argv[])
@@ -179,36 +151,36 @@ int main(int argc, char *argv[])
   // nothing.
   checkC5("control-no-cicp", szBase, "pawg-c5-control.txt");
 
-  // Subject: same profile with a plain BT.709 SDR cicpTag attached.
-  {
-    CIccProfile *pIcc = ReadIccProfile(szBase);
-    if (!pIcc) {
-      std::fprintf(stderr, "FAIL [subject-with-cicp]: could not read '%s'\n", szBase);
-      g_failures++;
-    }
-    else {
-      CIccTagCicp *pCicp = new CIccTagCicp();
-      // BT.709 primaries / BT.709 transfer / BT.709 matrix / limited range.
-      pCicp->SetFields(1, 1, 1, 0);
+  CIccProfile *pIcc = ReadIccProfile(szBase);
+  if (!pIcc)
+    return 1;
 
-      if (!pIcc->AttachTag(icSigCicpTag, pCicp)) {
-        std::fprintf(stderr, "FAIL [subject-with-cicp]: AttachTag(icSigCicpTag) failed\n");
-        g_failures++;
-        delete pCicp;
-      }
-      else {
-        const char *szSubject = "pawg-c5-cicp-subject.icc";
-        if (!SaveIccProfile(szSubject, pIcc)) {
-          std::fprintf(stderr, "FAIL [subject-with-cicp]: could not write '%s'\n", szSubject);
-          g_failures++;
-        }
-        else {
-          checkC5("subject-with-cicp", szSubject, "pawg-c5-subject.txt");
-        }
-      }
-      delete pIcc;
-    }
+  CIccTagCicp *pCicp = new CIccTagCicp();
+  if (!pIcc->AttachTag(icSigCicpTag, pCicp)) {
+    delete pCicp;
+    delete pIcc;
+    return 1;
   }
+
+  auto check = [&](const char *label, icProfileClassSignature cls, icUInt32Number version, bool warn) {
+    pIcc->m_Header.deviceClass = cls;
+    pIcc->m_Header.version = version;
+    const char *path = "pawg-c5-cicp-subject.icc";
+    if (!SaveIccProfile(path, pIcc)) {
+      std::fprintf(stderr, "FAIL [%s]: could not write '%s'\n", label, path);
+      g_failures++;
+      return;
+    }
+    checkC5(label, path, "pawg-c5-subject.txt", warn);
+  };
+  pCicp->SetFields(1, 13, 0, 1);
+  check("sdr-display", icSigDisplayClass, icVersionNumberV4_4, false);
+  pCicp->SetFields(9, 16, 0, 1);
+  check("pre-cicp", icSigColorSpaceClass, icVersionNumberV4_2, true);
+  check("hdr-colorspace", icSigColorSpaceClass, icVersionNumberV4_4, false);
+  check("output", icSigOutputClass, icVersionNumberV4_4, true);
+  check("icc2-colorspace", icSigColorSpaceClass, icVersionNumberV5, true);
+  delete pIcc;
 
   if (g_failures) {
     std::fprintf(stderr, "%d case(s) regressed\n", g_failures);

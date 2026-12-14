@@ -5005,24 +5005,26 @@ bool CIccTagCicp::Write(CIccIO* pIO)
 }
 
 
-static struct {
-  const char* code;
-  const char* interp;
+static const struct {
+  icUInt8Number primaries, transfer, matrix, range;
+  const char *interp;
 } icExampleCicpCodes[] = {
-  { "1-1-0-0",    "RGB narrow range representation specified in Recommendation ITU-R BT.709-6, Item 3.4"},
-  { "1-13-0-1",   "RGB full range representation specified in IEC 61966-2-1 sRGB"},
-  { "9-14-0-0",   "R'G'B' narrow range representation specified in Recommendation ITU-R BT.2020-2, Table 5"},
-  { "9-16-0-0",   "PQ R'G'B' narrow range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
-  { "9-16-0-1",   "PQ R'G'B' full range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
-  { "9-18-0-0 ",  "HLG R'G'B' narrow range representation specified in Recommendation ITU-R BT.2100-2 "},
-  { "9-18-0-1",   "HLG R'G'B' full range representation specified in Recommendation ITU-R BT.2100-2"},
-  { "1-1-1-0 ",   "YCbCr representation specified in Recommendation ITU-R BT.709-6, Item 3.4"},
-  { "9-14-9-0",   "Y'Cb'Cr' narrow range representation specified in Recommendation ITU-R BT.2020-2, Table 5"},
-  { "9-16-9-0",   "PQ Y'Cb'Cr' narrow range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
-  { "9-16-14-0",  "PQ ICtCp narrow range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
-  { "9-18-9-0",   "HLG Y'Cb'Cr' narrow range representation specified in Recommendation ITU-R BT.2100-2"},
-  { "9-18-14-0 ", "HLG ICtCp narrow range representation specified in Recommendation ITU-R BT.2100-2"},
-  { NULL, NULL},
+  { 1, 1, 0, 0, "RGB narrow range representation specified in Recommendation ITU-R BT.709-6, Item 3.4"},
+  { 1, 13, 0, 1, "RGB full range representation specified in IEC 61966-2-1 sRGB"},
+  { 9, 14, 0, 0, "R'G'B' narrow range representation specified in Recommendation ITU-R BT.2020-2, Table 5"},
+  { 9, 16, 0, 0, "PQ R'G'B' narrow range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
+  { 9, 16, 0, 1, "PQ R'G'B' full range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
+  { 9, 18, 0, 0, "HLG R'G'B' narrow range representation specified in Recommendation ITU-R BT.2100-2"},
+  { 9, 18, 0, 1, "HLG R'G'B' full range representation specified in Recommendation ITU-R BT.2100-2"},
+  { 1, 1, 1, 0, "YCbCr representation specified in Recommendation ITU-R BT.709-6, Item 3.4"},
+  { 9, 14, 9, 0, "Y'Cb'Cr' narrow range representation specified in Recommendation ITU-R BT.2020-2, Table 5"},
+  { 9, 16, 9, 0, "PQ Y'Cb'Cr' narrow range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
+  { 9, 16, 14, 0, "PQ ICtCp narrow range representation specified in Recommendation ITU-R BT.2100-2, Table 9"},
+  { 9, 18, 9, 0, "HLG Y'Cb'Cr' narrow range representation specified in Recommendation ITU-R BT.2100-2"},
+  { 9, 18, 14, 0, "HLG ICtCp narrow range representation specified in Recommendation ITU-R BT.2100-2"},
+  { 9, 8, 0, 1, "Linear RGB full range with BT.2020 primaries (BT.2100)" },
+  { 12, 16, 0, 0, "PQ RGB narrow range with P3-D65 primaries" },
+  { 12, 16, 0, 1, "PQ RGB full range with P3-D65 primaries" }
 };
 
 /**
@@ -5057,18 +5059,16 @@ void CIccTagCicp::Describe(std::string& sDescription, int /* nVerboseness */)
   snprintf(buf, bufSize, "Combined Code: %s\r\n", code);
   sDescription += buf;
 
-  int i;
-  for (i = 0; icExampleCicpCodes[i].code; i++)
-    if (!strcmp(code, icExampleCicpCodes[i].code))
+  const char *interpretation = "No example listed for this H.273 combination";
+  for (const auto &entry : icExampleCicpCodes) {
+    if (entry.primaries == m_nColorPrimaries && entry.transfer == m_nTransferCharacteristics &&
+        entry.matrix == m_nMatrixCoefficients && entry.range == m_nVideoFullRangeFlag) {
+      interpretation = entry.interp;
       break;
-
+    }
+  }
   sDescription += "Interpretation: ";
-  if (icExampleCicpCodes[i].code) {
-    sDescription += icExampleCicpCodes[i].interp;
-  }
-  else {
-    sDescription += "unknown";
-  }
+  sDescription += interpretation;
   sDescription += "\r\n";
 }
 
@@ -5139,44 +5139,57 @@ icValidateStatus CIccTagCicp::Validate(std::string sigPath, std::string& sReport
   CIccInfo Info;
   std::string sSigPathName = Info.GetSigPathName(sigPath);
 
+  auto report = [&](const std::string &message) {
+    sReport += icMsgValidateNonCompliant;
+    sReport += sSigPathName;
+    sReport += " ";
+    sReport += message;
+    sReport += "\r\n";
+    rv = icMaxStatus(rv, icValidateNonCompliant);
+  };
+
+  // ICC.1 10.3 refers to H.273 (07/2024), Tables 2-4. Code 2 is
+  // unspecified, not reserved. The example list in Describe is not a registry.
+  const unsigned cp = m_nColorPrimaries, tc = m_nTransferCharacteristics;
+  const unsigned mc = m_nMatrixCoefficients;
+  const bool reservedTransfer = tc == 0 || tc == 3 || tc > 18;
+  const bool reservedMatrix = mc == 3 || mc > 17;
+  if (cp == 0 || cp == 3 || (cp > 12 && cp != 22))
+    report("Reserved ColourPrimaries=" + std::to_string(cp) + " (H.273 Table 2).");
+  if (reservedTransfer)
+    report("Reserved TransferCharacteristics=" + std::to_string(tc) + " (H.273 Table 3).");
+  if (reservedMatrix)
+    report("Reserved MatrixCoefficients=" + std::to_string(mc) + " (H.273 Table 4).");
+  if (m_nVideoFullRangeFlag > 1)
+    report("VideoFullRangeFlag=" + std::to_string(m_nVideoFullRangeFlag) + " must be 0 or 1 (H.273).");
+
   if (!pProfile)
     return rv;
 
-  if ((pProfile->m_Header.colorSpace == icSigRgbData || pProfile->m_Header.colorSpace == icSigXYZData) && m_nMatrixCoefficients) {
-    sReport += icMsgValidateNonCompliant;
-    sReport += sSigPathName;
-    sReport += " - CICP MatrixCoefficients not zero for RGB or XYZ colour space data.\r\n";
-    rv = icMaxStatus(rv, icValidateNonCompliant);
+  const icHeader &header = pProfile->m_Header;
+  const bool hdr = header.deviceClass == icSigColorSpaceClass && IsAllowedInClass(header);
+  if (hdr) {
+    if (header.colorSpace != icSigRgbData)
+      report("HDR ColorSpace requires RGB data (ICC.1 8.7.1.2).");
+    if (header.pcs != icSigXYZData)
+      report("HDR ColorSpace requires XYZ PCS (ICC.1 8.7.1.2).");
+
+    // The alternate-transfer exception requires validated HAGC support.
+    if (!reservedTransfer && tc != 8 && tc != 16 && tc != 18)
+      report("HDR ColorSpace TransferCharacteristics=" + std::to_string(tc) +
+             " requires 8, 16 or 18 without supported HAGC (ICC.1 8.7.1.2).");
+  }
+  else if (header.colorSpace != icSigRgbData && header.colorSpace != icSigXYZData &&
+           header.colorSpace != icSigYCbCrData) {
+    report(header.version < icVersionNumberV5 ?
+           "CICP requires RGB, YCbCr or XYZ data (ICC.1 9.2.17)." :
+           "CICP requires RGB, YCbCr or XYZ data (ICC.2 9.2.48).");
   }
 
-  if (pProfile->m_Header.colorSpace == icSigYCbCrData && !m_nMatrixCoefficients) {
-    sReport += icMsgValidateNonCompliant;
-    sReport += sSigPathName;
-    sReport += " - CICP MatrixCoefficients zero for YCbCr colour space data.\r\n";
-    rv = icMaxStatus(rv, icValidateNonCompliant);
-  }
-
-  // ICC.1 HDR ColorSpace Profiles amendment, 8.7.1.2. The HAGC transfer
-  // exception requires HAGC validation, which this implementation lacks.
-  if (pProfile->m_Header.deviceClass == icSigColorSpaceClass &&
-      pProfile->m_Header.version >= icVersionNumberV4_4 &&
-      pProfile->m_Header.version < icVersionNumberV5) {
-    if (pProfile->m_Header.colorSpace != icSigRgbData ||
-        pProfile->m_Header.pcs != icSigXYZData) {
-      sReport += icMsgValidateNonCompliant;
-      sReport += sSigPathName;
-      sReport += " - HDR ColorSpace profile requires RGB data and XYZ PCS.\r\n";
-      rv = icMaxStatus(rv, icValidateNonCompliant);
-    }
-
-    if (m_nTransferCharacteristics != 8 && m_nTransferCharacteristics != 16 &&
-        m_nTransferCharacteristics != 18) {
-      sReport += icMsgValidateNonCompliant;
-      sReport += sSigPathName;
-      sReport += " - HDR ColorSpace CICP TransferCharacteristics requires 8, 16, or 18 without supported HAGC.\r\n";
-      rv = icMaxStatus(rv, icValidateNonCompliant);
-    }
-  }
+  if (!reservedMatrix && (header.colorSpace == icSigRgbData || header.colorSpace == icSigXYZData) && mc)
+    report("CICP MatrixCoefficients=" + std::to_string(mc) + " must be zero for RGB or XYZ data.");
+  if (header.colorSpace == icSigYCbCrData && !mc)
+    report("CICP MatrixCoefficients must be nonzero for YCbCr data.");
 
   return rv;
 }

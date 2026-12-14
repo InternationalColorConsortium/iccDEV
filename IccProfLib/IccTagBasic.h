@@ -851,6 +851,14 @@ public:
   virtual CIccTag* NewCopy() const { return new CIccTagCicp(*this); }
   virtual ~CIccTagCicp();
 
+  // ICC.1 9.2.17 (as amended) and ICC.2 9.2.48. Only ICC.1 HDR
+  // ColorSpace profiles gain the additional class permission.
+  static bool IsAllowedInClass(const icHeader &header) {
+    return header.version >= icVersionNumberV4_4 &&
+           (header.deviceClass == icSigInputClass || header.deviceClass == icSigDisplayClass ||
+            (header.deviceClass == icSigColorSpaceClass && header.version < icVersionNumberV5));
+  }
+
   virtual icTagTypeSignature GetType() const { return icSigCicpType; }
   virtual const icChar* GetClassName() const { return "CIccTagCicp"; }
 
