@@ -55,6 +55,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <new>
+#include <vector>
 
 static inline icUInt32Number icJsonSafeU32(size_t n, bool *overflow = nullptr)
 {
@@ -2077,7 +2078,7 @@ bool CIccMpeJsonCalculator::UpdateLocals(std::string &func, std::string sFunc,
 // either the top-level JSON (importPath=="*") or an imported JSON file.
 // ---------------------------------------------------------------------------
 bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath,
-                                         std::string &parseStr)
+                                         std::string &parseStr, icUInt32Number nDepth)
 {
   // Process imports (nested JSON files)
   if (j.contains("imports") && j["imports"].is_array()) {
@@ -2092,6 +2093,15 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
       if (strstr(importPath.c_str(), look.c_str()))
         continue;  // Already imported -- skip
 
+      // A chain of distinct files, each importing the next, recursed once per
+      // file with nothing to stop it, so a long enough chain overflowed the
+      // stack (#3202).  The XML reader stops at the same depth.
+      if (nDepth >= kMaxImportDepth) {
+        parseStr += "Calculator import nesting exceeds " +
+                    std::to_string(kMaxImportDepth) + " levels\n";
+        return false;
+      }
+
       // The shared opener applies the import gate and path rule.  A refused
       // import used to be skipped with a note, so conversion carried on
       // without it while a CLUT or tint file failed; the XML reader refuses
@@ -2101,16 +2111,19 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
         return false;
       // Read to the end in chunks rather than trusting GetLength(), which is
       // 0 for a stream a host's IccJsonSetOpenFileIO() hook may return.
+      // The buffer is on the heap: this function recurses once per import
+      // level, and a 64 KiB array in every frame took 2 MiB of stack at the
+      // depth limit, past the 1 MiB default on Windows and Emscripten.
       std::string text;
-      char chunk[65536];
+      std::vector<char> chunk(65536);
       size_t nRead;
       bool bTooLarge = false;
-      while ((nRead = pIO->Read8(chunk, sizeof(chunk))) > 0) {
+      while ((nRead = pIO->Read8(chunk.data(), chunk.size())) > 0) {
         if (text.size() + nRead > IccJsonMaxImportBytes()) {
           bTooLarge = true;
           break;
         }
-        text.append(chunk, nRead);
+        text.append(chunk.data(), nRead);
       }
       delete pIO;
       if (bTooLarge) {
@@ -2126,7 +2139,7 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
         return false;
       }
 
-      if (!ParseImport(jImport, importPath + file + "*", parseStr))
+      if (!ParseImport(jImport, importPath + file + "*", parseStr, nDepth + 1))
         return false;
     }
   }
@@ -2407,6 +2420,24 @@ bool CIccMpeJsonCalculator::ToJson(IccJson &j)
 
 bool CIccMpeJsonCalculator::ParseJson(const IccJson &j, std::string &parseStr)
 {
+  // A calculator's sub-elements can hold calculators, directly or through a
+  // sampled calculator curve, and each level costs several stack frames.  With
+  // no limit, deeply nested JSON overflowed the stack, and so did an imported
+  // file whose sub-element calculator imports that file again, because each
+  // calculator starts its own import path (#3202).  The XML reader stops at
+  // the same depth.
+  static thread_local int s_jsonCalcDepth = 0;
+  struct DepthGuard {
+    int *p;
+    explicit DepthGuard(int *pp) : p(pp) { ++*p; }
+    ~DepthGuard() { --*p; }
+  } depthGuard(&s_jsonCalcDepth);
+  if (s_jsonCalcDepth > kMaxCalcDepth) {
+    parseStr += "CalculatorElement nesting exceeds " +
+                std::to_string(kMaxCalcDepth) + " levels\n";
+    return false;
+  }
+
   int nIn = 0, nOut = 0;
   jGetValue(j, "inputChannels",  nIn);
   jGetValue(j, "outputChannels", nOut);
