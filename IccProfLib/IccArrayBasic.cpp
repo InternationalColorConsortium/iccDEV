@@ -504,6 +504,11 @@ icValidateStatus CIccArrayNamedColor::Validate(std::string sigPath, std::string 
       rv = icMaxStatus(rv, icValidateCriticalError);
     }
 
+    // ICC.2:2023 12.2.5.2.5: nmclNameMbr holds the colour's unique name.
+    // Begin() keys the lookup by getName(), the text up to its first NUL, so
+    // two entries that compare equal there cannot both be found (#3117).
+    std::map<std::string, icUInt32Number> names;
+
     for (i=0; i<n; i++) {
       pSubTag = m_pTag->GetIndex(i);
       if (pSubTag) {
@@ -519,6 +524,21 @@ icValidateStatus CIccArrayNamedColor::Validate(std::string sigPath, std::string 
            CIccTagNumArray *pArray, *pTint;
            const size_t strSize = 256;
            char str[strSize];
+
+           if (i) {
+             std::string name = pColor->getName();
+             if (!name.empty()) {
+               std::map<std::string, icUInt32Number>::const_iterator dup = names.find(name);
+               if (dup != names.end()) {
+                 snprintf(str, strSize, "NamedColor[%u] has the same name as NamedColor[%u]\n",
+                          (unsigned int)i, (unsigned int)dup->second);
+                 sReport += str;
+                 rv = icMaxStatus(rv, icValidateNonCompliant);
+               }
+               else
+                 names[name] = i;
+             }
+           }
 
            pTint = pColor->GetNumArray(icSigNmclTintMbr);
 
