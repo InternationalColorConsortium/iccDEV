@@ -716,7 +716,8 @@ int main(int argc, char* argv[])
         }
       }
       fprintf(stderr, "[DIAG] Load mode: %s | Validation: %s | Verbosity: %d\n",
-              bUseRead ? "ReadIccProfile (eager)" : "OpenIccProfile (lazy)",
+              bDumpValidation ? "ValidateIccProfile" :
+              (bUseRead ? "ReadIccProfile (eager)" : "OpenIccProfile (lazy)"),
               bDumpValidation ? "ON" : "OFF", verbosity);
     }
     printf("\nHeader\n");

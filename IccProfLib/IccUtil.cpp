@@ -2126,7 +2126,7 @@ const icChar *CIccInfo::GetPlatformSigName(icPlatformSignature sig)
     return "Taligent";
 
   case icSigUnknownPlatform:
-    return "Unknown";
+    return "Unspecified (0)";
 
   default:
     return GetUnknownName(sig);
@@ -2139,6 +2139,9 @@ const icChar *CIccInfo::GetPlatformSigName(icPlatformSignature sig)
 const icChar *CIccInfo::GetCmmSigName(icCmmSignature sig)
 {
   switch (sig) {
+  case icSigUnknownCmm:
+    return "Unspecified (0)";
+
   case icSigAdobe:
     return "Adobe";
 

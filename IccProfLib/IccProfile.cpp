@@ -2431,86 +2431,62 @@ bool CIccProfile::CheckTagExclusion(std::string &sReport) const
   bool rv = true;
 
   CIccInfo Info;
-  const size_t bufSize = 128;
-  icChar buf[bufSize];
-  snprintf(buf, bufSize, "%s", Info.GetSigName(m_Header.deviceClass));
-  if (m_Header.deviceClass!=icSigInputClass && m_Header.deviceClass!=icSigDisplayClass &&
+  auto exclude = [&](icTagSignature tag) {
+    if (!GetTag(tag))
+      return;
+    icChar name[32];
+    sReport += icMsgValidateWarning;
+    sReport += Info.GetSigName(m_Header.deviceClass);
+    sReport += " profile excludes ";
+    sReport += Info.GetTagSigName(tag);
+    sReport += " ";
+    sReport += icGetSig(name, sizeof(name), tag, false);
+    if (tag == icSigCicpTag)
+      sReport += m_Header.version < icVersionNumberV5 ? " (ICC.1 9.2.17)" : " (ICC.2 9.2.48)";
+    sReport += ".\n";
+    rv = false;
+  };
+
+  if (!CIccTagCicp::IsAllowedInClass(m_Header))
+    exclude(icSigCicpTag);
+
+  if (m_Header.deviceClass != icSigInputClass && m_Header.deviceClass != icSigDisplayClass &&
       m_Header.deviceClass != icSigColorEncodingClass) {
-    if (GetTag(icSigGrayTRCTag) || GetTag(icSigRedTRCTag) || GetTag(icSigGreenTRCTag) ||
-       GetTag(icSigBlueTRCTag) || GetTag(icSigRedColorantTag) || GetTag(icSigGreenColorantTag) ||
-       GetTag(icSigBlueColorantTag) ||
-       (GetTag(icSigCicpTag) &&
-        (m_Header.deviceClass != icSigColorSpaceClass ||
-         m_Header.version < icVersionNumberV4_4 || m_Header.version >= icVersionNumberV5)))
-    {
-      sReport += icMsgValidateWarning;
-      sReport += buf;
-      sReport += "Tag exclusion test failed.\n";
-      rv = false;
-    }
+    exclude(icSigGrayTRCTag);
+    exclude(icSigRedTRCTag);
+    exclude(icSigGreenTRCTag);
+    exclude(icSigBlueTRCTag);
+    exclude(icSigRedColorantTag);
+    exclude(icSigGreenColorantTag);
+    exclude(icSigBlueColorantTag);
   }
 
-  switch(m_Header.deviceClass) {
+  switch (m_Header.deviceClass) {
   case icSigNamedColorClass:
-    {
-      if (GetTag(icSigAToB0Tag) || GetTag(icSigAToB1Tag) || GetTag(icSigAToB2Tag) ||
-        GetTag(icSigBToA0Tag) || GetTag(icSigBToA1Tag) || GetTag(icSigBToA2Tag) ||
-        GetTag(icSigProfileSequenceDescTag) || GetTag(icSigGamutTag))
-      {
-        sReport += icMsgValidateWarning;
-        sReport += buf;
-        sReport += "Tag exclusion test failed.\n";
-        rv = false;
-      }
-      break;
-    }
-
   case icSigMultiplexIdentificationClass:
   case icSigMultiplexLinkClass:
   case icSigMultiplexVisualizationClass:
-    {
-      if (GetTag(icSigAToB0Tag) || GetTag(icSigAToB1Tag) || GetTag(icSigAToB2Tag) ||
-        GetTag(icSigBToA0Tag) || GetTag(icSigBToA1Tag) || GetTag(icSigBToA2Tag) ||
-        GetTag(icSigProfileSequenceDescTag) || GetTag(icSigGamutTag) || GetTag(icSigNamedColor2Tag) || GetTag(icSigNamedColorTag))
-      {
-        sReport += icMsgValidateWarning;
-        sReport += buf;
-        sReport += "Tag exclusion test failed.\n";
-        rv = false;
-      }
-      break;
-    }
   case icSigAbstractClass:
-    {
-      if (GetTag(icSigNamedColor2Tag) || GetTag(icSigNamedColorTag) ||
-        GetTag(icSigAToB1Tag) || GetTag(icSigAToB2Tag) ||
-        GetTag(icSigBToA1Tag) || GetTag(icSigBToA2Tag) || GetTag(icSigGamutTag))
-      {
-        sReport += icMsgValidateWarning;
-        sReport += buf;
-        sReport += "Tag exclusion test failed.\n";
-        rv = false;
-      }
-      break;
-    }
-
   case icSigLinkClass:
-    {
-      if (GetTag(icSigMediaWhitePointTag) || GetTag(icSigNamedColor2Tag) || GetTag(icSigNamedColorTag) ||
-        GetTag(icSigAToB1Tag) || GetTag(icSigAToB2Tag) ||
-        GetTag(icSigBToA1Tag) || GetTag(icSigBToA2Tag) || GetTag(icSigGamutTag))
-      {
-        sReport += icMsgValidateWarning;
-        sReport += buf;
-        sReport += "Tag exclusion test failed.\n";
-        rv = false;
-      }
-      break;
+    if (m_Header.deviceClass == icSigLinkClass)
+      exclude(icSigMediaWhitePointTag);
+    if (m_Header.deviceClass != icSigNamedColorClass) {
+      exclude(icSigNamedColor2Tag);
+      exclude(icSigNamedColorTag);
     }
-
+    if (m_Header.deviceClass != icSigLinkClass && m_Header.deviceClass != icSigAbstractClass) {
+      exclude(icSigAToB0Tag);
+      exclude(icSigBToA0Tag);
+      exclude(icSigProfileSequenceDescTag);
+    }
+    exclude(icSigAToB1Tag);
+    exclude(icSigAToB2Tag);
+    exclude(icSigBToA1Tag);
+    exclude(icSigBToA2Tag);
+    exclude(icSigGamutTag);
+    break;
   default:
-    {
-    }
+    break;
   }
 
   return rv;
@@ -3382,9 +3358,14 @@ icValidateStatus CIccProfile::CheckRequiredTags(std::string &sReport, const CIcc
         break;
 
       case icSigColorSpaceClass:
-        if (!GetTag(icSigAToB0Tag) || !GetTag(icSigBToA0Tag)) {
+        if (!GetTag(icSigAToB0Tag)) {
           sReport += icMsgValidateCriticalError;
-          sReport += "Critical tag(s) missing.\n";
+          sReport += "ColorSpace profile missing 'A2B0' (AToB0Tag, ICC.1 8.7).\n";
+          rv = icMaxStatus(rv, icValidateCriticalError);
+        }
+        if (!GetTag(icSigBToA0Tag)) {
+          sReport += icMsgValidateCriticalError;
+          sReport += "ColorSpace profile missing 'B2A0' (BToA0Tag, ICC.1 8.7).\n";
           rv = icMaxStatus(rv, icValidateCriticalError);
         }
         break;

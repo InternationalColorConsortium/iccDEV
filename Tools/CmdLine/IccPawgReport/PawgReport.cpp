@@ -1279,17 +1279,11 @@ static const icTagSignature kNamedColorRequired[] = {
 // The optional tags every class allows, expanded into kCommonOptional and into
 // the per-class lists below, so the lists cannot drift apart.
 //
-// #2000-adjacent, filed as #2001: cicpTag was missing here, so C5 warned on
-// every profile that carries one. The reason it reached the warning rather
-// than the private-tag bucket is not obvious from this array: IsSpecTag()
-// asks CIccInfo::GetTagSigName, which resolves 'cicp' to "cicpTag" via
-// CIccTagCreator, so the name does not begin with "Unknown" and the tag is
-// never treated as private -- it falls straight through IsAllowedForClass()
-// to the C5 warning. This affects ordinary SDR profiles, not just HDR ones.
+// CICP permissions depend on the version as well as the class (#2001).
+// Use the library rule in IsAllowedForClass instead of listing it here.
 #define PAWG_COMMON_OPTIONAL_TAGS \
   icSigCalibrationDateTimeTag, \
   icSigCharTargetTag, \
-  icSigCicpTag, \
   icSigChromaticAdaptationTag, \
   icSigChromaticityTag, \
   icSigColorantTableTag, \
@@ -1480,8 +1474,10 @@ const RuleTable *GetRuleTable(const CIccProfile &profile)
   }
 }
 
-bool IsAllowedForClass(const RuleTable *rule, icTagSignature sig)
+bool IsAllowedForClass(const RuleTable *rule, const icHeader &header, icTagSignature sig)
 {
+  if (sig == icSigCicpTag)
+    return CIccTagCicp::IsAllowedInClass(header);
   if (!rule) {
     return false;
   }
@@ -1533,6 +1529,10 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
     missing.push_back("chad when PCS illuminant is not D50");
   }
 
+  const bool isV5 = pIcc->m_Header.version >= icVersionNumberV5;
+  std::string reference = isV5 ? " (ICC.2:2023 section " : " (ICC.1-2022-05 section ";
+  reference += isV5 ? rule->icc2Section : rule->icc1Section;
+  reference += ")";
   if (!missing.empty()) {
     std::ostringstream oss;
     for (size_t i = 0; i < missing.size(); ++i) {
@@ -1541,15 +1541,11 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
       }
       oss << missing[i];
     }
-    detail = "missing " + oss.str();
+    detail = "missing " + oss.str() + reference;
     return false;
   }
 
-  const bool isV5 = pIcc->m_Header.version >= icVersionNumberV5;
-  detail = "required tags present for profile class (";
-  detail += isV5 ? "ICC.2:2023 section " : "ICC.1-2022-05 section ";
-  detail += isV5 ? rule->icc2Section : rule->icc1Section;
-  detail += ")";
+  detail = "required tags present for profile class" + reference;
   return true;
 }
 
@@ -2430,7 +2426,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   bool requiredOk = HasRequiredTags(pIcc, requiredDetail);
   AddItem(items, "C4",
           "Are all required tags for profile class present?",
-          requiredOk ? PawgVerdict::Ok : PawgVerdict::Warn,
+          !pIcc ? PawgVerdict::NotRun : (requiredOk ? PawgVerdict::Ok : PawgVerdict::Warn),
           requiredDetail);
 
   bool extraTags = false;
@@ -2441,7 +2437,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
       icTagSignature ruleSig = it->TagInfo.sig;
       if (ruleSig == NamedColorTagFor(pIcc))
         ruleSig = icSigNamedColor2Tag;
-      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(rule, ruleSig)) {
+      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(rule, pIcc->m_Header, ruleSig)) {
         if (extraTags) {
           extraTagDetail << ", ";
         }
@@ -2573,6 +2569,17 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
           "Round trip average and maximum differences of profile output in CIEDE2000 (if characterization data is present)",
           q4,
           q4Detail);
+
+  // With no input bytes, S2 carries the I/O error. Keep the checklist
+  // complete without attributing the default header fields to the file.
+  if (!raw.opened && !pIcc) {
+    for (auto &item : items) {
+      if (std::strcmp(item.id, "S2") != 0) {
+        item.verdict = PawgVerdict::NotRun;
+        item.detail = "profile unavailable";
+      }
+    }
+  }
 
   return items;
 }
