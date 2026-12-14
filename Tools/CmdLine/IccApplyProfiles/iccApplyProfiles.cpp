@@ -496,16 +496,22 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
     }
     return true;
   }
-  if (channels != samples - extras)
+  // A hybrid overprint profile can describe every sample (e.g. CMYK + white).
+  // Its parent describes the TIFF base. Alpha was excluded as an input above.
+  const bool fullHybrid = hasUnspecified && channels == samples && embedded &&
+                          icIsSpaceCLR(space) && space == embedded->m_Header.colorSpace &&
+                          embedded->GetParentColorSpace() != icSigNoColorData;
+  const icColorSpaceSignature baseSpace = fullHybrid ? embedded->GetParentColorSpace() : space;
+  if (icGetSpaceSamples(baseSpace) != samples - extras)
     return false;
   if (photo == PHOTOMETRIC_RGB)
-    return space == icSigRgbData;
+    return baseSpace == icSigRgbData;
   if (photo == PHOTOMETRIC_CIELAB || photo == PHOTOMETRIC_ICCLAB)
-    return space == icSigLabData || space == icSigXYZData;
+    return baseSpace == icSigLabData || baseSpace == icSigXYZData;
   if (photo == PHOTOMETRIC_SEPARATED) {
     uint16_t inkset = INKSET_CMYK;
     TIFFGetFieldDefaulted(image.GetTiffHandle(), TIFFTAG_INKSET, &inkset);
-    return inkset == INKSET_CMYK ? space == icSigCmykData : icIsSpaceCLR(space);
+    return inkset == INKSET_CMYK ? baseSpace == icSigCmykData : icIsSpaceCLR(baseSpace);
   }
   return true;
 }
