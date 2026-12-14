@@ -28,8 +28,11 @@ CLI helper failure, check which profile and tools were selected. Trace the
 XML and JSON conversions separately. Compare the helper and native tool
 output for the same input before editing an assertion.
 
+For an HDR failure, check the same fixture stem in XML and JSON. Compare
+the converter exit, saved file, Python validation status and reported field.
+
 ```bash
-git log -p -- python/iccdev/cli.py python/tests/test_xml_json_parity.py
+git log -p -- IccProfLib/IccTagBasic.cpp python/iccdev/cli.py python/tests/test_xml_json_parity.py
 ```
 
 ## Wheel or release failure
