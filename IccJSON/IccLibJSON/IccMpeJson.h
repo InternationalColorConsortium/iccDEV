@@ -301,7 +301,8 @@ public:
   virtual bool ToJson(IccJson &j);
   virtual bool ParseJson(const IccJson &j, std::string &parseStr);
 
-  bool ParseImport(const IccJson &j, std::string importPath, std::string &parseStr);
+  bool ParseImport(const IccJson &j, std::string importPath, std::string &parseStr,
+                   icUInt32Number nDepth = 0);
 
 protected:
   void clean();
@@ -314,6 +315,10 @@ protected:
   // attacker-crafted long non-cyclic chains and any bypass of validation.
   // See codeql recursive-parse-no-depth-limit.ql.
   static const icUInt32Number kMaxFlattenDepth = 256;
+  // Import files recurse without entering ParseJson's separate element guard.
+  // Both limits match CIccMpeXmlCalculator (IccMpeXml.h, IccMpeXml.cpp).
+  static const icUInt32Number kMaxImportDepth = 32;
+  static const int kMaxCalcDepth = 32;
   bool Flatten(std::string &flatStr, std::string macroName, const char *szFunc,
                std::string &parseStr, icUInt32Number nLocalsOffset = 0,
                icUInt32Number nDepth = 0);
