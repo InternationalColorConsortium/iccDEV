@@ -153,7 +153,7 @@ then
 	fi
 	if [ -d ColorSpace ]
 	then
-		if [ ! -d ColorSpace/SDR ] || [ ! -d ColorSpace/HDR/invalid ]
+		if [ ! -d ColorSpace/SDR ] || [ ! -d ColorSpace/SDR/invalid ] || [ ! -d ColorSpace/HDR/invalid ]
 		then
 			echo "[FAIL] ColorSpace authored fixture directories are incomplete"
 			RUNTEST_STATUS=1
@@ -195,7 +195,7 @@ then
 					RUNTEST_STATUS=1
 				fi
 			done
-			for document in ColorSpace/HDR/invalid/*.xml ColorSpace/HDR/invalid/*.json
+			for document in ColorSpace/SDR/invalid/*.xml ColorSpace/SDR/invalid/*.json ColorSpace/HDR/invalid/*.xml ColorSpace/HDR/invalid/*.json
 			do
 				if [ ! -f "$document" ]
 				then
@@ -207,29 +207,42 @@ then
 					*.xml) converter=iccFromXml ;;
 					*.json) converter=iccFromJson ;;
 				esac
+				case "$document" in
+					ColorSpace/SDR/*)
+						expected_verdict='Profile has Critical Error(s) that violate ICC specification'
+						expected_diagnostic='Critical tag(s) missing.'
+						expected_dump_failure=yes
+						;;
+					ColorSpace/HDR/*)
+						expected_verdict='Profile violates ICC specification'
+						expected_diagnostic='HDR ColorSpace'
+						expected_dump_failure=no
+						;;
+				esac
 				rm -f "$JSON_RT_PROFILE"
 				if converter_output="$("$converter" "$document" "$JSON_RT_PROFILE" 2>&1)"
 				then
-					echo "[FAIL] Invalid HDR ColorSpace was accepted: $document"
+					echo "[FAIL] Invalid ColorSpace was accepted: $document"
 					RUNTEST_STATUS=1
 					continue
 				fi
 				if [ ! -s "$JSON_RT_PROFILE" ]
 				then
-					echo "[FAIL] Invalid HDR ColorSpace did not reach validation: $document"
+					echo "[FAIL] Invalid ColorSpace did not reach validation: $document"
 					printf '%s\n' "$converter_output"
 					RUNTEST_STATUS=1
 					continue
 				fi
 				dump_rc=0
 				dump_report="$(iccDumpProfile -v "$JSON_RT_PROFILE" 2>&1)" || dump_rc=$?
-				if [ "$dump_rc" -eq 0 ] &&
-				   printf '%s\n' "$dump_report" | grep -Fq 'Profile violates ICC specification' &&
-				   printf '%s\n' "$dump_report" | grep -Fq 'HDR ColorSpace'
+				if [ "$dump_rc" -eq 0 ]; then dump_failed=no; else dump_failed=yes; fi
+				if [ "$dump_failed" = "$expected_dump_failure" ] &&
+				   printf '%s\n' "$dump_report" | grep -Fq "$expected_verdict" &&
+				   printf '%s\n' "$dump_report" | grep -Fq "$expected_diagnostic"
 				then
-					echo "[OK] Invalid HDR ColorSpace rejected: $document"
+					echo "[OK] Invalid ColorSpace rejected: $document"
 				else
-					echo "[FAIL] Invalid HDR ColorSpace verdict: $document"
+					echo "[FAIL] Invalid ColorSpace verdict: $document"
 					printf '%s\n' "$dump_report"
 					RUNTEST_STATUS=1
 				fi

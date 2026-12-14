@@ -146,6 +146,16 @@ if not exist "ColorSpace\HDR\*.json" (
 	set RUNTEST_STATUS=1
 	goto after_json
 )
+if not exist "ColorSpace\SDR\invalid\*.xml" (
+	echo [FAIL] Invalid SDR XML fixtures are missing
+	set RUNTEST_STATUS=1
+	goto after_json
+)
+if not exist "ColorSpace\SDR\invalid\*.json" (
+	echo [FAIL] Invalid SDR JSON fixtures are missing
+	set RUNTEST_STATUS=1
+	goto after_json
+)
 if not exist "ColorSpace\HDR\invalid\*.xml" (
 	echo [FAIL] Invalid HDR XML fixtures are missing
 	set RUNTEST_STATUS=1
@@ -171,8 +181,10 @@ if ERRORLEVEL 1 (
 set "COLORSPACE_TMP=%TEMP%\iccdev-colorspace-%RANDOM%-%RANDOM%.icc"
 set "COLORSPACE_DUMP=%TEMP%\iccdev-colorspace-%RANDOM%-%RANDOM%.txt"
 for %%F in (ColorSpace\SDR\*.json ColorSpace\HDR\*.json) do call :check_colorspace_json "%%F"
-for %%F in (ColorSpace\HDR\invalid\*.xml) do call :check_invalid_colorspace "%%F" iccFromXml
-for %%F in (ColorSpace\HDR\invalid\*.json) do call :check_invalid_colorspace "%%F" iccFromJson
+for %%F in (ColorSpace\SDR\invalid\*.xml) do call :check_invalid_colorspace "%%F" iccFromXml "Profile has Critical Error(s) that violate ICC specification" "Critical tag(s) missing." nonzero
+for %%F in (ColorSpace\SDR\invalid\*.json) do call :check_invalid_colorspace "%%F" iccFromJson "Profile has Critical Error(s) that violate ICC specification" "Critical tag(s) missing." nonzero
+for %%F in (ColorSpace\HDR\invalid\*.xml) do call :check_invalid_colorspace "%%F" iccFromXml "Profile violates ICC specification" "HDR ColorSpace" zero
+for %%F in (ColorSpace\HDR\invalid\*.json) do call :check_invalid_colorspace "%%F" iccFromJson "Profile violates ICC specification" "HDR ColorSpace" zero
 del /q "%COLORSPACE_TMP%" "%COLORSPACE_DUMP%" 2>nul
 
 :after_json
@@ -229,32 +241,41 @@ exit /b 0
 del /q "%COLORSPACE_TMP%" "%COLORSPACE_DUMP%" 2>nul
 %~2 "%~1" "%COLORSPACE_TMP%" >nul 2>&1
 if not ERRORLEVEL 1 (
-	echo [FAIL] Invalid HDR ColorSpace was accepted: %~1
+	echo [FAIL] Invalid ColorSpace was accepted: %~1
 	set RUNTEST_STATUS=1
 	exit /b 0
 )
 if not exist "%COLORSPACE_TMP%" (
-	echo [FAIL] Invalid HDR ColorSpace did not reach validation: %~1
+	echo [FAIL] Invalid ColorSpace did not reach validation: %~1
 	set RUNTEST_STATUS=1
 	exit /b 0
 )
 iccDumpProfile -v "%COLORSPACE_TMP%" >"%COLORSPACE_DUMP%" 2>&1
+set "COLORSPACE_DUMP_RC=%ERRORLEVEL%"
+if "%~5"=="nonzero" (
+	if "%COLORSPACE_DUMP_RC%"=="0" (
+		echo [FAIL] Invalid ColorSpace dump unexpectedly succeeded: %~1
+		set RUNTEST_STATUS=1
+		exit /b 0
+	)
+) else (
+	if not "%COLORSPACE_DUMP_RC%"=="0" (
+		echo [FAIL] Invalid ColorSpace dump failed: %~1
+		set RUNTEST_STATUS=1
+		exit /b 0
+	)
+)
+findstr /l /c:"%~3" "%COLORSPACE_DUMP%" >nul
 if ERRORLEVEL 1 (
-	echo [FAIL] Invalid HDR ColorSpace dump: %~1
+	echo [FAIL] Invalid ColorSpace verdict: %~1
 	set RUNTEST_STATUS=1
 	exit /b 0
 )
-findstr /c:"Profile violates ICC specification" "%COLORSPACE_DUMP%" >nul
+findstr /l /c:"%~4" "%COLORSPACE_DUMP%" >nul
 if ERRORLEVEL 1 (
-	echo [FAIL] Invalid HDR ColorSpace verdict: %~1
-	set RUNTEST_STATUS=1
-	exit /b 0
-)
-findstr /c:"HDR ColorSpace" "%COLORSPACE_DUMP%" >nul
-if ERRORLEVEL 1 (
-	echo [FAIL] Invalid HDR ColorSpace diagnostic: %~1
+	echo [FAIL] Invalid ColorSpace diagnostic: %~1
 	set RUNTEST_STATUS=1
 ) else (
-	echo [OK] Invalid HDR ColorSpace rejected: %~1
+	echo [OK] Invalid ColorSpace rejected: %~1
 )
 exit /b 0

@@ -258,8 +258,15 @@ scripts check for the inputs it produces.
   [approved HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf),
   with [CRWL](https://registry.color.org/dicttype-metadata/crwl) and
   [MDCV](https://registry.color.org/dicttype-metadata/mdcv) metadata variants.
-  `HDR/invalid/` contains intentional conformance failures. HAGC variants
-  await iccDEV tag/type support under the [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
+  `SDR/invalid/` has missing-`A2B0` and missing-`B2A0` controls;
+  `HDR/invalid/` contains intentional conformance failures. In
+  `ColorSpace/Images/`, matching `.icc` and `.png` names pair each profile
+  with a 257-by-129 RGB image: 8-bit for SDR and 16-bit for HDR.
+  `Images/controls/` has the same gradients without ICC profiles.
+  `Images/valid/` and `Images/invalid/` identify the expected profile
+  validation result; an invalid ICC does not imply invalid PNG image data.
+  HAGC variants await iccDEV tag/type support under the
+  [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
 - [`Display`](Display) demonstrates spectral display modeling with observers
   selected at startup. The four `sRGB_D65_*` profiles place the break-point
   between the linear and power segments of the sRGB decoding curve at 0.0405,
