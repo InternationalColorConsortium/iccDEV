@@ -57,11 +57,12 @@ def test_python_cli_blob_helpers_align_with_native_tools(tmp_path):
 @pytest.mark.parametrize(
     ("stem", "expected_message"),
     [
-        ("lab-pcs", "HDR ColorSpace profile requires RGB data and XYZ PCS"),
-        ("xyz-data-space", "HDR ColorSpace profile requires RGB data and XYZ PCS"),
+        ("lab-pcs", "HDR ColorSpace requires XYZ PCS"),
+        ("xyz-data-space", "HDR ColorSpace requires RGB data"),
         (
             "transfer-14-no-hagc",
-            "HDR ColorSpace CICP TransferCharacteristics requires 8, 16, or 18",
+            "HDR ColorSpace TransferCharacteristics=14 requires 8, 16 or 18 "
+            "without supported HAGC",
         ),
     ],
 )
@@ -78,6 +79,7 @@ def test_python_validation_rejects_invalid_hdr_color_space(
     flag = "-no-file-includes" if source_format == "xml" else "-no-file-imports"
     conversion = run_tool(tool, source, blob_path, flag)
     assert conversion.returncode == 1, conversion.output
+    assert expected_message in conversion.output
     assert blob_path.is_file(), conversion.output
 
     result = iccdev.validate_profile_file(blob_path)
