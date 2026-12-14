@@ -24,7 +24,7 @@ environment value into the current transform. The active scripts use:
 | `0` | encoded-value data representation or linear interpolation, depending on position |
 | `1` | percent data representation, tetrahedral interpolation, or relative intent |
 | `3` | float data representation or absolute intent |
-| `80` | material-color-space connection intent |
+| `80 + intent` | multiplex connection space (MCS) transform. The intent selects the `MToS` or `MToB` variant only. |
 | `10000 + intent` | select the v5 sub-profile before applying the base intent |
 | `-embedded N` | read the embedded TIFF profile with intent `N` |
 
@@ -51,13 +51,18 @@ CreateAllProfiles.bat
 CreateAllProfiles.bat clean
 ```
 
-The default action converts the XML fixtures in Calc, Display, Encoding, ICS,
-Named, Overprint, MCS, PCC, SpecRef, and V2 into generated ICC profiles. The
-`clean` argument removes only generated profiles in directories that contain
-only generated outputs; it deliberately preserves the checked-in invalid
-Calculator fixtures in `CalcTest`. The V2 fixtures exercise `mft1`, `mft2`,
-matrix/TRC, gray-TRC, and the legacy Lab/XYZ PCS paths. No other positional
-argument is supported by the shell form.
+Both scripts build selected XML profiles from the directories in the Profile
+Directory Reference below, including the iccMAX profiles in `HDR` and the
+positive v4.4 examples in `ColorSpace`. The `RunTests` scripts check the
+invalid ColorSpace examples separately.
+
+Three directories have separate build steps. Convert individual `CLUT` and
+`Format` profiles with `iccFromXml`. Run the `BuildAndTest` script in
+`hybrid` for the hybrid profiles.
+
+The `clean` argument removes ICC outputs from the profile directories.
+It preserves the checked-in Calculator negatives in `CalcTest` and the ICC
+and PNG pairs in `ColorSpace/Images`. The shell script rejects other arguments.
 
 ### `RunTests.sh` and `RunTests.bat`
 
@@ -79,7 +84,9 @@ destination; this now matches on Unix and Windows. The spectral variants select
 named D50, D65, D93, Illuminant A, and observer profiles using `-pcc`.
 
 The final section performs an optional JSON round trip and invokes
-`iccProfileVisualize`. Missing JSON tools are a skip unless
+`iccProfileVisualize`. With the JSON tools and `ColorSpace` present, both
+scripts compare authored conversions against the tracked ICC files and check
+the verdict and diagnostic for each negative. Missing JSON tools are a skip unless
 `ICCDEV_REQUIRE_JSON_ROUNDTRIP=1` in the shell lane. A failed command produces
 a failing script status: the shell stops at the failed command, while the batch
 lane records failures and completes the remaining independent cases. The shell
@@ -101,9 +108,11 @@ This Bash-only exhaustive JSON parity lane finds every `Testing/**/*.icc`,
 writes JSON and ICC round-trip files in a private per-invocation temporary
 directory, and compares their byte sizes. Concurrent invocations therefore do
 not remove or replace one another's outputs.
-Known malformed Calculator under-stack fixtures are reported as expected
-failures. A profile rejected by either JSON tool is a skip; size differences
-outside `CalcTest` fail the script.
+The script compares every nonempty ICC file written by `iccFromJson`, even
+when validation reports a problem. If the converter writes no ICC, known
+Calculator underflow cases count as expected failures. Other missing outputs
+and failed `iccToJson` conversions count as skips. Size differences outside
+`CalcTest` fail the script.
 
 ## Authored XML and JSON Fixtures
 
@@ -244,73 +253,78 @@ scripts check for the inputs it produces.
 
 ## Profile Directory Reference
 
-- [`Calc`](Calc) demonstrates modeling with Calculator
-  MultiProcessElements. `srgbCalcTest` exercises all specified calculator
-  operations.
-- [`CLUT`](CLUT) contains 3D CLUT profiles with 8, 9, 11, 14, and 15 output
-  channels for interpolation and vector-dispatch checks.
-- [`CMYK-3DLUTs`](CMYK-3DLUTs) contains CMYK 3D LUT profile examples and
-  input vectors for CMYK transform checks.
-- [`ColorSpace`](ColorSpace) contains paired v4 `spac` XML and JSON examples.
-  `SDR/` has BT.2020 with BT.1886 and Display P3 with the sRGB transfer; both
-  omit CICP under [ICC.1:2022](https://www.color.org/specifications/ICC.1-2022-05.pdf).
-  `HDR/` uses CICP and `A2B0`/`B2A0` SDR fallbacks under the
-  [approved HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf),
-  with [CRWL](https://registry.color.org/dicttype-metadata/crwl) and
-  [MDCV](https://registry.color.org/dicttype-metadata/mdcv) metadata variants.
-  The fallback matrices encode PCSXYZ unity as 0x8000 (ICC.1 Table 11).
-  PQ and HLG use approximate SDR power curves of 2.4 and 2.0 respectively.
-  Linear uses an identity curve. The 16-bit narrow-range endpoints are
-  4096 and 60160. Compare nominal white against D50 in each direction.
-  Reciprocal scale errors can cancel in a round trip.
+Each row links to a directory with XML profile sources. For ICC v4.4 HDR
+ColorSpace profiles, start in [`ColorSpace/HDR`](ColorSpace/HDR). For iccMAX
+scene and display profiles, use [`HDR`](HDR).
 
-  `SDR/invalid/` omits `A2B0` or `B2A0`. The three `HDR/invalid/` profiles
-  exercise the RGB data, XYZ PCS and transfer requirements of clause 8.7.1.2.
-  Each `ColorSpace/Images/` pair has a standalone ICC and a 257-by-129 RGB PNG
-  (8-bit SDR or 16-bit HDR). Only the embedded copy sets bit 0 of the profile
-  flags (ICC.1 Table 21). The profile ID stays the same. `Images/controls/`
-  holds the untagged gradients. All encodings share the full sample ramp,
-  including excursions outside narrow range. These are embedding controls.
-  No HDR tone mapping was applied to the pixels. The `xyz-data-space` negative
-  also deliberately mismatches the RGB PNG. See the
-  [PNG iCCP requirements](https://www.w3.org/TR/png-3/#11iCCP).
+| Directory | Profiles and examples |
+| --- | --- |
+| [`Calc`](Calc) | Calculator elements for camera and projector models. `srgbCalcTest.xml` exercises calculator operations. `srgbCalc++Test.xml` uses `calcImport.xml` and `calcVars.xml` as imports. |
+| [`CalcTest`](CalcTest) | `calcCheckInit.xml` and `calcExercizeOps.xml` exercise initialization and operators. The checked-in invalid ICC files test rejection of calculator errors. |
+| [`CLUT`](CLUT) | RGB DeviceLink profiles with 3D lookup tables and 8, 9, 11, 14 or 15 output channels for interpolation and vector dispatch checks. |
+| [`CMYK-3DLUTs`](CMYK-3DLUTs) | Two CMYK output profiles use calculator elements and multiple 3D lookup tables to produce Lab values. Keep the referenced text tables beside the XML. |
+| [`ColorSpace`](ColorSpace) | ICC v4.4 `spac` profiles in XML and JSON, with [SDR](ColorSpace/SDR) and [HDR](ColorSpace/HDR) examples, deliberate validation failures and [paired ICC and PNG files](ColorSpace/Images). |
+| [`Display`](Display) | Colorimetric and spectral displays, including Rec. 2020 examples for comparing observers and sRGB profiles at different luminances. |
+| [`Encoding`](Encoding) | Three-channel ColorEncodingSpace (`cenc`) profiles with named or explicitly defined encodings. |
+| [`Format`](Format) | Authored XML and JSON for testing readers and writers with dates, CICP, Unicode strings and numeric arrays. |
+| [`HDR`](HDR) | iccMAX BT.2100 PQ and HLG profiles for full and narrow range, plus scene-to-display DeviceLinks. Run `mkprofiles.sh` or `mkprofiles.bat` here to build just this set. |
+| [`hybrid`](hybrid) | Hybrid colorimetric and spectral profiles for TIFF conversion and overprint previews. [`Data`](hybrid/Data) includes observer profiles, spectral measurements and TIFF inputs. |
+| [`ICS`](ICS) | Integer and floating-point Lab and XYZ examples, spectral reflectance under D50 and D93, and LUT and algorithmic implementations of Rec. 2100 HLG. |
+| [`mcs`](mcs) | Multiplex connection space (MCS) profiles for selecting inks and previewing spot colors. [`Flexo-CMYKOGP`](mcs/Flexo-CMYKOGP) includes identification, link and visualization profiles. |
+| [`Named`](Named) | Named colors with tints, spectral reflectance, fluorescence and sparse matrices. |
+| [`Overprint`](Overprint) | `17ChanPart1.xml` simulates CMYK plus 13 spot colors. The local `RunTests` scripts apply the profile to `17ChanData.txt`. |
+| [`PCC`](PCC) | Profile connection conditions for different illuminants and observers, including [custom observers](PCC/CustomObservers). |
+| [`SpecRef`](SpecRef) | Spectral reflectance encoding and decoding, including six-channel camera and input profiles. `RefEstimationImport.xml` supplies shared calculator elements. |
+| [`V2`](V2) | Legacy ICC v2.1 profiles for CMYK 16-bit LUTs (`mft2`), RGB 8-bit LUTs (`mft1`), RGB matrix/TRC transforms and gray curves with Lab or XYZ PCS. |
 
-  HAGC variants await iccDEV tag/type support under the
-  [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
-- [`Display`](Display) demonstrates spectral display modeling with observers
-  selected at startup. The four `sRGB_D65_*` profiles place the break-point
-  between the linear and power segments of the sRGB decoding curve at 0.0405,
-  where IEC 61966-2-1 gives 0.04045. Their XML once gave 0.04045 as the first
-  segment's `End` and 0.0405 as the second's `Start`; the binary encoding
-  keeps one break-point, the `Start`, so the built profiles have always
-  carried 0.0405. The two curves differ by about 4e-8, between the two
-  values only. The XML now states 0.0405 so that the profiles do not change
-  (#2804); moving to 0.04045 would change all four.
-- [`Encoding`](Encoding) contains three-channel encoding-class profiles,
-  including name-only and fully specified variants.
-- [`Format`](Format) contains hand-authored XML/JSON pairs for format-level
-  parser and writer symmetry, including date-time, CICP, UTF-16, and numeric
-  array coverage. `metadata-numeric-coverage` pins the issue #3092
-  `u16Fixed16ArrayType` XML factory extension and unsigned writer path with
-  values above 32767, and also covers 64-bit integers above 32 bits.
-- [`HDR`](HDR) contains BT.2100 HLG and PQ scene and display profiles for
-  full and narrow ranges, plus scene-to-display links.
-- [`hybrid`](hybrid) contains spectral and colorimetric profiles, overprint
-  examples, and image application fixtures.
-- [`ICS`](ICS) contains multi-part profile chains for Lab, XYZ, spectral
-  reflectance, and Rec.2100 HLG encodings.
-- [`mcs`](mcs) contains Material Color Space selectors and multi-channel spot
-  profiles for overprint preview workflows.
-- [`Named`](Named) contains named-color profiles with tints, spectral
-  reflectance, fluorescence, and sparse notation.
-- [`Overprint`](Overprint) contains a 17-channel overprint profile, input
-  vectors, and its application scripts.
-- [`PCC`](PCC) contains abstract Profile Connection Condition profiles for
-  multiple observers, illuminants, and colorimetric intents.
-- [`SpecRef`](SpecRef) contains profiles that convert and manipulate spectral
-  reflectance, including six-channel abridged spectral encodings.
-- [`V2`](V2) contains legacy ICC v2 LUT and matrix/TRC profiles, including
-  gray and RGB examples with Lab or XYZ PCS.
+[`ApplyDataFiles`](ApplyDataFiles) supplies input vectors and a
+[test profile](ApplyDataFiles/test-profiles) for application checks.
+[`AppleMobile`](AppleMobile) contains the mobile smoke test sources.
+
+### ColorSpace controls
+
+The [SDR profiles](ColorSpace/SDR) use BT.2020 with BT.1886 and Display P3
+with the sRGB transfer curve. Both omit CICP. The [HDR profiles](ColorSpace/HDR)
+use CICP and `A2B0`/`B2A0` SDR fallbacks under the
+[HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf)
+to [ICC.1:2022](https://www.color.org/specifications/ICC.1-2022-05.pdf).
+Metadata variants set [CRWL](https://registry.color.org/dicttype-metadata/crwl)
+to 100 or [MDCV](https://registry.color.org/dicttype-metadata/mdcv) maximum
+luminance to 4000 cd/m². HAGC variants await iccDEV tag and type support under
+the [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
+
+The fallback matrices encode PCSXYZ unity as `0x8000` (ICC.1 Table 11).
+PQ and HLG use approximate SDR power curves of 2.4 and 2.0 respectively.
+Linear uses an identity curve. The 16-bit narrow-range endpoints are
+4096 and 60160. Compare nominal white against D50 in each direction.
+Reciprocal scale errors can cancel in a round trip.
+
+The [SDR negatives](ColorSpace/SDR/invalid) omit `A2B0` or `B2A0`.
+The [HDR negatives](ColorSpace/HDR/invalid) exercise the RGB data, XYZ PCS
+and transfer requirements of clause 8.7.1.2.
+
+Each [valid](ColorSpace/Images/valid) or [invalid](ColorSpace/Images/invalid)
+pair has a standalone ICC and a 257-by-129 RGB PNG (8-bit SDR or 16-bit HDR).
+Only the embedded copy sets bit 0 of the profile flags (ICC.1 Table 21).
+The profile ID stays the same. The [untagged gradients](ColorSpace/Images/controls)
+use the same full sample ramp, including excursions outside narrow range.
+No HDR tone mapping was applied to the pixels. The `xyz-data-space` negative
+also deliberately mismatches the RGB PNG. See the
+[PNG iCCP requirements](https://www.w3.org/TR/png-3/#11iCCP).
+
+### Display and format notes
+
+The four `Display/sRGB_D65_*` profiles use 0.0405 for the breakpoint
+between the linear and power segments of the sRGB decoding curve.
+IEC 61966-2-1 gives 0.04045. The XML previously gave 0.04045 as the
+first segment's `End` and 0.0405 as the second's `Start`. The binary
+encoding keeps only the `Start`, so the built profiles have always used
+0.0405. The two curves differ by about 4e-8 between these values.
+The XML now states 0.0405 to preserve the existing profiles (#2804).
+
+The `Format/metadata-numeric-coverage` pair exercises the
+`u16Fixed16ArrayType` XML factory extension and unsigned writer with values
+above 32767 (#3092). It also covers integers that exceed the 32-bit unsigned range.
 
 ## CI Round-Trip Classification
 
