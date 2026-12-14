@@ -439,15 +439,14 @@ int main(int argc, char* argv[])
              "PCS-to-device transform (B2A or B2D)\n", srcName.c_str());
       return 1;
     }
-    // Decode the status so callers can tell an outright failure (e.g. an
-    // unreadable profile) from a deliberate refusal such as "Too many samples
-    // used", which guards the round trip against wide device spaces (#1405).
+    // A sampling limit (#1405) leaves no DeltaE measurements to report.
+    if (stat == icCmmStatTooManySamples) {
+      printf("Skipped: round trip on '%s': %s\n", srcName.c_str(), CIccCmm::GetStatusText(stat));
+      return 2;
+    }
     printf("Unable to perform round trip on '%s': %s\n", srcName.c_str(),
            CIccCmm::GetStatusText(stat));
-    if (stat == icCmmStatTooManySamples) {
-      return 0;
-    }
-    return -1;
+    return 1;
   }
 
   profile.reset();

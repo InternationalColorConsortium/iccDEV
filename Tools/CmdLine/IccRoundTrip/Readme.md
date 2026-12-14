@@ -11,6 +11,11 @@ Run without arguments to print the current command syntax and supported options:
 iccRoundTrip
 ```
 
+A completed evaluation prints two sets of DeltaE measurements. An optional
+PRMG skip leaves those measurements available. If the main evaluation exceeds
+the sampling limit, the tool prints `Skipped` and exits 2. Other evaluation
+errors exit 1.
+
 ## Forward-only input profiles
 
 [ICC.1:2022 §8.3.2](https://www.color.org/specifications/ICC.1-2022-05.pdf)

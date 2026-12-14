@@ -1284,13 +1284,11 @@ static const icTagSignature kNamedColorRequired[] = {
 // The optional tags every class allows, expanded into kCommonOptional and into
 // the per-class lists below, so the lists cannot drift apart.
 //
-// IsSpecTag() recognizes 'cicp' through CIccTagCreator. C5 also needs it
-// in this list to accept it as optional in SDR and HDR profiles (#2001).
-// CIccInfo display labels do not determine whether a tag is private.
+// CICP permissions depend on the version as well as the class (#2001).
+// Use the library rule in IsAllowedForClass instead of listing it here.
 #define PAWG_COMMON_OPTIONAL_TAGS \
   icSigCalibrationDateTimeTag, \
   icSigCharTargetTag, \
-  icSigCicpTag, \
   icSigChromaticAdaptationTag, \
   icSigChromaticityTag, \
   icSigColorimetricIntentImageStateTag, \
@@ -1510,6 +1508,8 @@ bool HasMatrixOrGrayTransform(CIccProfile *profile)
 
 bool IsAllowedForClass(const RuleTable *rule, const icHeader &header, icTagSignature sig)
 {
+  if (sig == icSigCicpTag)
+    return CIccTagCicp::IsAllowedInClass(header);
   if (!rule) {
     return false;
   }
@@ -1618,6 +1618,12 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
 
   // ICC.1:2022 8.2 conditions 'chad' on the adopted white of the measurement
   // data. The PCS illuminant checked by S4 and C10 cannot establish it.
+  std::string reference;
+  if (header.version >= icVersionNumberV4) {
+    reference = isV5 ? " (ICC.2:2023 section " : " (ICC.1-2022-05 section ";
+    reference += isV5 ? rule->icc2Section : rule->icc1Section;
+    reference += ")";
+  }
   if (!missing.empty()) {
     std::ostringstream oss;
     for (size_t i = 0; i < missing.size(); ++i) {
@@ -1626,7 +1632,7 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
       }
       oss << missing[i];
     }
-    detail = "missing " + oss.str();
+    detail = "missing " + oss.str() + reference;
     return false;
   }
 
@@ -1634,10 +1640,7 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
     detail = "required tags present under the local profile class rules";
     return true;
   }
-  detail = "required tags present for profile class (";
-  detail += isV5 ? "ICC.2:2023 section " : "ICC.1-2022-05 section ";
-  detail += isV5 ? rule->icc2Section : rule->icc1Section;
-  detail += ")";
+  detail = "required tags present for profile class" + reference;
   return true;
 }
 
@@ -2566,7 +2569,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   bool requiredOk = HasRequiredTags(pIcc, requiredDetail);
   AddItem(items, "C4",
           "Are all required tags for profile class present?",
-          requiredOk ? PawgVerdict::Ok : PawgVerdict::Warn,
+          !pIcc ? PawgVerdict::NotRun : (requiredOk ? PawgVerdict::Ok : PawgVerdict::Warn),
           requiredDetail);
 
   bool extraTags = false;
@@ -2714,6 +2717,17 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
           "Round trip average and maximum differences of profile output in CIEDE2000 (if characterization data is present)",
           q4,
           q4Detail);
+
+  // With no input bytes, S2 carries the I/O error. Keep the checklist
+  // complete without attributing the default header fields to the file.
+  if (!raw.opened && !pIcc) {
+    for (auto &item : items) {
+      if (std::strcmp(item.id, "S2") != 0) {
+        item.verdict = PawgVerdict::NotRun;
+        item.detail = "profile unavailable";
+      }
+    }
+  }
 
   return items;
 }
