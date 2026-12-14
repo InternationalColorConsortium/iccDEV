@@ -452,8 +452,15 @@ The inverse search's simplex stopping tolerance does not bound colour error.
   [approved HDR Profiles amendment](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf),
   with [CRWL](https://registry.color.org/dicttype-metadata/crwl) and
   [MDCV](https://registry.color.org/dicttype-metadata/mdcv) metadata variants.
-  `HDR/invalid/` contains intentional conformance failures. HAGC variants
-  await iccDEV tag/type support under the [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
+  `SDR/invalid/` has missing-`A2B0` and missing-`B2A0` controls;
+  `HDR/invalid/` contains intentional conformance failures. In
+  `ColorSpace/Images/`, matching `.icc` and `.png` names pair each profile
+  with a 257-by-129 RGB image: 8-bit for SDR and 16-bit for HDR.
+  `Images/controls/` has the same gradients without ICC profiles.
+  `Images/valid/` and `Images/invalid/` identify the expected profile
+  validation result; an invalid ICC does not imply invalid PNG image data.
+  HAGC variants await iccDEV tag/type support under the
+  [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
 - [`Display`](Display) contains colorimetric and spectral display profiles. The four `sRGB_D65_*` examples retain the original 0.0405 curve breakpoint to preserve the generated profiles (#2804).
 - [`Encoding`](Encoding) contains three-channel encoding-class profiles, including name-only and fully specified variants.
 - [`Format`](Format) shows how to represent ICC tags in XML and JSON, including localized text, numeric arrays, and response curves.
