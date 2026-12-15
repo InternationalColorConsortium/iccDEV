@@ -135,6 +135,34 @@ echo "CalcElement based aRGB profile test"
 iccApplyNamedCmm -debugcalc Calc/srgbCalcTest.txt 3 0 Calc/argbCalc.icc 1
 
 echo "==========================================================================="
+echo "Test malformed CLUT XML rejection (#3216)"
+CLUT_REJECT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-clut-reject.XXXXXX")" || exit 1
+cleanup_clut_reject() {
+    rm -rf "$CLUT_REJECT_DIR"
+}
+trap cleanup_clut_reject EXIT
+if command -v iccFromXml > /dev/null
+then
+    if iccFromXml Format/clut-large-grid-3216.xml "$CLUT_REJECT_DIR/xml-large.icc" ||
+        [ -e "$CLUT_REJECT_DIR/xml-large.icc" ]; then
+        echo "CLUT large XML grid rejection: FAIL"
+        RUNTEST_STATUS=1
+    else
+        echo "CLUT large XML grid rejection: PASS"
+    fi
+    if iccFromXml Format/clut-invalid-grid-3216.xml "$CLUT_REJECT_DIR/xml-invalid.icc" ||
+        [ -e "$CLUT_REJECT_DIR/xml-invalid.icc" ]; then
+        echo "CLUT invalid XML grid rejection: FAIL"
+        RUNTEST_STATUS=1
+    else
+        echo "CLUT invalid XML grid rejection: PASS"
+    fi
+else
+    echo "iccFromXml not found -- CLUT XML rejection cannot run"
+    RUNTEST_STATUS=1
+fi
+
+echo "==========================================================================="
 echo "Test JSON round-trip (iccToJson / iccFromJson)"
 if command -v iccToJson > /dev/null && command -v iccFromJson > /dev/null
 then
@@ -151,6 +179,13 @@ then
 		echo "JSON round-trip: FAIL"
 		RUNTEST_STATUS=1
 	fi
+	if iccFromJson Format/clut-large-grid-3216.json "$CLUT_REJECT_DIR/json-large.icc" ||
+	    [ -e "$CLUT_REJECT_DIR/json-large.icc" ]; then
+		echo "CLUT large JSON grid rejection: FAIL"
+		RUNTEST_STATUS=1
+	else
+		echo "CLUT large JSON grid rejection: PASS"
+	fi
 	rm -rf "$JSON_RT_DIR"
 else
 	echo "iccToJson/iccFromJson not found -- skipping JSON tests"
@@ -158,6 +193,9 @@ else
 		RUNTEST_STATUS=1
 	fi
 fi
+
+cleanup_clut_reject
+trap - EXIT
 
 echo "==========================================================================="
 echo "Test iccProfileVisualize with sRGBv4_preference"

@@ -2618,7 +2618,7 @@ static icUInt32Number icParseCLUTTextBuf(const char *buf, size_t bufLen,
   return n;
 }
 
-// Construct and initialize a CIccCLUT from a JSON object.
+// Construct and initialize a CIccCLUT from a JSON object after checking its data size.
 // Supports inline "data" array or external "file" (text or binary).
 //
 // External file JSON keys:
@@ -2637,94 +2637,181 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
   // Resolve variable type from stored precision field (mirrors icConvertVariable in XML)
   if (nType == icConvertVariable) {
     int prec = 2;
-    jGetValue(j, "precision", prec);
+    if (jsonExistsField(j, "precision") &&
+        (!j["precision"].is_number_integer() ||
+         !jGetValue(j, "precision", prec) ||
+         (prec != 1 && prec != 2))) {
+      parseStr += "Invalid CLUT precision (expected 1 or 2)\n";
+      return nullptr;
+    }
     nType = (prec == 1) ? icConvert8Bit : icConvert16Bit;
   }
   int nPrecision = (nType == icConvert8Bit) ? 1 : 2;
-  CIccCLUT *pCLUT = new(std::nothrow) CIccCLUT((icUInt8Number)nIn, (icUInt16Number)nOut, nPrecision);
-  if (!pCLUT) return nullptr;
 
-  // Initialize grid dimensions
+  // Validate the dimensions and the available data before Init allocates the
+  // float table.  A small JSON document can otherwise request gigabytes.
+  icUInt8Number pts[16] = {};
+  icUInt8Number scalarPoint = 0;
+  bool scalarGrid = false;
+  auto parseGridPoint = [](const IccJson &value, icUInt8Number &point) {
+    int parsed = 0;
+    if (!jsonToValue(value, parsed) || parsed < 2 || parsed > 255)
+      return false;
+    if (value.is_number_float()) {
+      double d = value.get<double>();
+      if (d < (double)parsed || d > (double)parsed)
+        return false;
+    }
+    point = (icUInt8Number)parsed;
+    return true;
+  };
+
   if (jsonExistsField(j, "gridPoints") && j["gridPoints"].is_array()) {
     const IccJson &gp = j["gridPoints"];
-    icUInt8Number pts[16] = {};
-    size_t cnt = gp.size() < (size_t)nIn ? gp.size() : (size_t)nIn;
-    for (size_t i = 0; i < cnt; i++) {
-      int gridPoint = 0;
-      if (!jsonToValue(gp[i], gridPoint)) {
-        parseStr += "Invalid CLUT gridPoints array value\n";
-        delete pCLUT; return nullptr;
-      }
-      pts[i] = (icUInt8Number)gridPoint;
+    if (gp.size() != (size_t)nIn) {
+      parseStr += "CLUT gridPoints array length does not match input channels\n";
+      return nullptr;
     }
-    if (!pCLUT->Init(pts)) {
-      parseStr += "Failed to initialize CLUT from gridPoints array\n";
-      delete pCLUT; return nullptr;
+    for (size_t i = 0; i < gp.size(); i++) {
+      if (!parseGridPoint(gp[i], pts[i])) {
+        parseStr += "Invalid CLUT gridPoints array value\n";
+        return nullptr;
+      }
     }
   } else if (jsonExistsField(j, "gridPoints") && j["gridPoints"].is_number()) {
-    int gridPoint = 0;
-    if (!jGetValue(j, "gridPoints", gridPoint)) {
+    if (!parseGridPoint(j["gridPoints"], scalarPoint)) {
       parseStr += "Invalid CLUT gridPoints scalar\n";
-      delete pCLUT; return nullptr;
+      return nullptr;
     }
-    icUInt8Number gran = (icUInt8Number)gridPoint;
-    if (!pCLUT->Init(gran)) {
-      parseStr += "Failed to initialize CLUT from gridPoints scalar\n";
-      delete pCLUT; return nullptr;
-    }
+    scalarGrid = true;
+    for (int i = 0; i < nIn; i++)
+      pts[i] = scalarPoint;
   } else {
     parseStr += "Missing gridPoints in CLUT\n";
-    delete pCLUT; return nullptr;
+    return nullptr;
   }
 
-  icUInt64Number nTotal64 = (icUInt64Number)pCLUT->NumPoints() * (icUInt64Number)nOut;
-  if (nTotal64 > 0xFFFFFFFFULL) {
-    parseStr += "CLUT size overflow\n";
-    delete pCLUT; return nullptr;
+  icUInt64Number nTotal64 = (icUInt64Number)nOut;
+  for (int i = 0; i < nIn; i++) {
+    if (nTotal64 > 0xFFFFFFFFULL / pts[i]) {
+      parseStr += "CLUT size overflow\n";
+      return nullptr;
+    }
+    nTotal64 *= pts[i];
   }
   icUInt32Number nTotal = (icUInt32Number)nTotal64;
-  icFloatNumber *pData  = pCLUT->GetData(0);
-  if (!pData) { delete pCLUT; return nullptr; }
 
-  // -----------------------------------------------------------------------
-  // External file
-  // -----------------------------------------------------------------------
+  CIccIO *file = nullptr;
+  std::string filename;
+  std::string format = "text";
+  std::string encoding;
+  std::string endian = "big";
+  icConvertType fileType = nType;
+  icUInt32Number maxDataBytes = nTotal;
+  icUInt8Number bytesPerPoint = 1;
+  size_t fileBytes = 0;
+
   if (jsonExistsField(j, "file") && j["file"].is_string()) {
-    std::string filename;
     if (!jGetString(j, "file", filename)) {
       parseStr += "Invalid CLUT file field\n";
-      delete pCLUT; return nullptr;
+      return nullptr;
     }
+    const std::string safeFilename = icSanitizeConsoleText(filename);
 
-    std::string format   = "text";
-    std::string encoding;
-    std::string endian   = "big";
     jGetString(j, "format",   format);
     jGetString(j, "encoding", encoding);
     jGetString(j, "endian",   endian);
 
     // Resolve encoding -> effective convert type
-    icConvertType fileType = nType;
     if      (encoding == "int8")  fileType = icConvert8Bit;
     else if (encoding == "int16") fileType = icConvert16Bit;
     else if (encoding == "float") fileType = icConvertFloat;
 
-    CIccIO *file = IccJsonOpenImportFile(filename, "CLUT", parseStr);
-    if (!file) {
-      delete pCLUT; return nullptr;
-    }
+    file = IccJsonOpenImportFile(filename, "CLUT", parseStr);
+    if (!file)
+      return nullptr;
 
     // Size cap so a multi-GB file doesn't OOM the library.
     static const size_t kMaxClutFileBytes = 64ULL * 1024 * 1024;
-    if (file->GetLength() > kMaxClutFileBytes) {
-      parseStr += "CLUT file '" + icSanitizeConsoleText(filename) + "' exceeds 64 MB limit\n";
-      delete file; delete pCLUT; return nullptr;
+    fileBytes = file->GetLength();
+    if (fileBytes > kMaxClutFileBytes) {
+      parseStr += "CLUT file '" + safeFilename + "' exceeds 64 MB limit\n";
+      delete file;
+      return nullptr;
     }
 
+    if (format == "text") {
+      if (fileBytes < nTotal) {
+        parseStr += "Error! - Entry count in '" + safeFilename + "' does not match CLUT size.\n";
+        delete file;
+        return nullptr;
+      }
+    }
+    else if (format == "binary") {
+      bytesPerPoint = (fileType == icConvert8Bit) ? 1 :
+                      (fileType == icConvert16Bit) ? 2 : 4;
+      if (fileType == icConvert8Bit && fileBytes != nTotal) {
+        parseStr += "Error! - Binary file '" + safeFilename + "' size does not match CLUT.\n";
+        delete file;
+        return nullptr;
+      }
+      if (fileBytes / bytesPerPoint < nTotal) {
+        parseStr += "Error! - Binary file '" + safeFilename + "' too small for CLUT.\n";
+        delete file;
+        return nullptr;
+      }
+    }
+    else {
+      parseStr += "Unknown CLUT file format '" + icSanitizeConsoleText(format) +
+                  "' (expected 'text' or 'binary')\n";
+      delete file;
+      return nullptr;
+    }
+    maxDataBytes = (icUInt32Number)fileBytes;
+  }
+  else {
+    if (!jsonExistsField(j, "data") || !j["data"].is_array()) {
+      parseStr += "Missing 'data' or 'file' in CLUT\n";
+      return nullptr;
+    }
+    const IccJson &data = j["data"];
+    bool dataOverflow = false;
+    if (icJsonSafeU32(data.size(), &dataOverflow) != nTotal || dataOverflow) {
+      parseStr += "Inline CLUT data count does not match CLUT size\n";
+      return nullptr;
+    }
+  }
+
+  CIccCLUT *pCLUT = new(std::nothrow) CIccCLUT((icUInt8Number)nIn, (icUInt16Number)nOut, nPrecision);
+  if (!pCLUT) {
+    delete file;
+    return nullptr;
+  }
+  bool initialized = scalarGrid ?
+      pCLUT->Init(scalarPoint, maxDataBytes, bytesPerPoint) :
+      pCLUT->Init(pts, maxDataBytes, bytesPerPoint);
+  if (!initialized) {
+    parseStr += scalarGrid ? "Failed to initialize CLUT from gridPoints scalar\n" :
+                             "Failed to initialize CLUT from gridPoints array\n";
+    delete file;
+    delete pCLUT;
+    return nullptr;
+  }
+  icFloatNumber *pData = pCLUT->GetData(0);
+  if (!pData) {
+    delete file;
+    delete pCLUT;
+    return nullptr;
+  }
+
+  // -----------------------------------------------------------------------
+  // External file
+  // -----------------------------------------------------------------------
+  if (file) {
     bool ok = false;
 
     if (format == "text") {
-      size_t num = file->GetLength();
+      size_t num = fileBytes;
       char *buf = (char *)malloc(num + 1);
       if (!buf) {
         parseStr += "Memory error reading '" + filename + "'\n";
@@ -2747,7 +2834,7 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
       bool little_endian = (endian == "little");
 
       if (fileType == icConvert8Bit) {
-        size_t num = file->GetLength();
+        size_t num = fileBytes;
         if (num != nTotal) {
           parseStr += "Error! - Binary file '" + filename + "' size does not match CLUT.\n";
           delete file; delete pCLUT; return nullptr;
@@ -2763,7 +2850,7 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
         ok = true;
       }
       else if (fileType == icConvert16Bit) {
-        size_t num = file->GetLength() / sizeof(icUInt16Number);
+        size_t num = fileBytes / sizeof(icUInt16Number);
         if (num < nTotal) {
           parseStr += "Error! - Binary file '" + filename + "' too small for CLUT.\n";
           delete file; delete pCLUT; return nullptr;
@@ -2787,7 +2874,7 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
         ok = true;
       }
       else { // float32
-        size_t num = file->GetLength() / sizeof(icFloat32Number);
+        size_t num = fileBytes / sizeof(icFloat32Number);
         if (num < nTotal) {
           parseStr += "Error! - Binary file '" + filename + "' too small for CLUT.\n";
           delete file; delete pCLUT; return nullptr;
@@ -2825,16 +2912,7 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
   // -----------------------------------------------------------------------
   // Inline data array
   // -----------------------------------------------------------------------
-  if (!jsonExistsField(j, "data") || !j["data"].is_array()) {
-    parseStr += "Missing 'data' or 'file' in CLUT\n";
-    delete pCLUT; return nullptr;
-  }
   const IccJson &data = j["data"];
-  bool dataOverflow = false;
-  if (icJsonSafeU32(data.size(), &dataOverflow) != nTotal || dataOverflow) {
-    parseStr += "Inline CLUT data count does not match CLUT size\n";
-    delete pCLUT; return nullptr;
-  }
   for (icUInt32Number k = 0; k < nTotal; k++) {
     if (!data[k].is_number()) {
       parseStr += "Inline CLUT data contains non-numeric value\n";

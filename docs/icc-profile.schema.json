@@ -656,7 +656,7 @@
       "properties": {
         "gridPoints": {
           "type": "array",
-          "items": { "type": "integer", "minimum": 2 },
+          "items": { "type": "integer", "minimum": 2, "maximum": 255 },
           "description": "Grid point count per input dimension (one entry per input channel)"
         },
         "precision": {

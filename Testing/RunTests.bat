@@ -114,6 +114,40 @@ echo CalcElement based aRGB profile test
 call :run iccApplyNamedCmm -debugcalc Calc\srgbCalcTest.txt 3 0 Calc\argbCalc.icc 1
 
 echo ===========================================================================
+echo Test malformed CLUT XML rejection (#3216)
+where iccFromXml >nul 2>nul
+if ERRORLEVEL 1 goto missing_clut_xml
+set "CLUT_XML_LARGE=%TEMP%\iccdev-clut-large-3216-%RANDOM%.icc"
+del /q "%CLUT_XML_LARGE%" 2>nul
+iccFromXml Format\clut-large-grid-3216.xml "%CLUT_XML_LARGE%"
+if not ERRORLEVEL 1 (
+	echo CLUT large XML grid rejection: FAIL: accepted input
+	set RUNTEST_STATUS=1
+)
+if exist "%CLUT_XML_LARGE%" (
+	echo CLUT large XML grid rejection: FAIL: wrote output
+	set RUNTEST_STATUS=1
+	del /q "%CLUT_XML_LARGE%"
+)
+set "CLUT_XML_INVALID=%TEMP%\iccdev-clut-invalid-3216-%RANDOM%.icc"
+del /q "%CLUT_XML_INVALID%" 2>nul
+iccFromXml Format\clut-invalid-grid-3216.xml "%CLUT_XML_INVALID%"
+if not ERRORLEVEL 1 (
+	echo CLUT invalid XML grid rejection: FAIL: accepted input
+	set RUNTEST_STATUS=1
+)
+if exist "%CLUT_XML_INVALID%" (
+	echo CLUT invalid XML grid rejection: FAIL: wrote output
+	set RUNTEST_STATUS=1
+	del /q "%CLUT_XML_INVALID%"
+)
+goto after_clut_xml
+:missing_clut_xml
+echo iccFromXml not found -- CLUT XML rejection cannot run
+set RUNTEST_STATUS=1
+:after_clut_xml
+
+echo ===========================================================================
 echo Test JSON round-trip (iccToJson / iccFromJson)
 where iccToJson >nul 2>nul
 if ERRORLEVEL 1 (
@@ -134,6 +168,19 @@ if exist sRGB_v4_ICC_preference_rt.icc (
 ) else (
 	echo JSON round-trip: FAIL
 	set RUNTEST_STATUS=1
+)
+
+set "CLUT_JSON_LARGE=%TEMP%\iccdev-clut-json-3216-%RANDOM%.icc"
+del /q "%CLUT_JSON_LARGE%" 2>nul
+iccFromJson Format\clut-large-grid-3216.json "%CLUT_JSON_LARGE%"
+if not ERRORLEVEL 1 (
+	echo CLUT large JSON grid rejection: FAIL: accepted input
+	set RUNTEST_STATUS=1
+)
+if exist "%CLUT_JSON_LARGE%" (
+	echo CLUT large JSON grid rejection: FAIL: wrote output
+	set RUNTEST_STATUS=1
+	del /q "%CLUT_JSON_LARGE%"
 )
 
 :after_json

@@ -449,6 +449,10 @@ to indicate integer encoding, matching the behaviour of iccXML:
 | `2`           | 0 - 65535       | 16-bit  |
 | *(absent)*    | floating-point  | float   |
 
+For the JSON array form, iccDEV requires one `gridPoints` value from 2 to 255
+per input channel. Inline `data` must contain exactly `outputChannels` times
+the product of those grid point counts.
+
 Named colour device coordinates (`"deviceCoords"`) are always 16-bit integers (0-65535).
 
 ```json

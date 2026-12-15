@@ -4667,6 +4667,96 @@ bool icMatrixFromXml(CIccMatrix *pMatrix, xmlNode *pNode)
   return true;
 }
 
+// Grid dimensions are not an ordinary saturating uInt8Array: splitting a
+// malformed number into several 255s can turn a tiny XML table into a huge
+// allocation. Accept the writer's text and <n> forms, including comma-separated
+// values, with one whole value per input channel.
+static bool icXmlParseCLUTGridPoints(xmlNode *grid, icUInt8Number nInput,
+                                    icUInt8Number points[16])
+{
+  bool elementForm = false;
+  for (xmlNode *node = grid->children; node; node = node->next) {
+    if (node->type == XML_ELEMENT_NODE) {
+      elementForm = true;
+      break;
+    }
+  }
+
+  icUInt8Number count = 0;
+  auto parsePoint = [&](const std::string &token) {
+    if (count >= nInput || !icXmlParseU8(token.c_str(), points[count]) ||
+        points[count] < 2)
+      return false;
+    count++;
+    return true;
+  };
+  auto parseValues = [&](const char *content, bool singlePoint) {
+    icUInt8Number startCount = count;
+    std::string token;
+    bool commaPending = false;
+    bool sawValue = false;
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>(content); *p; p++) {
+      if (std::isspace(*p) || *p == ',') {
+        if (!token.empty()) {
+          if (!parsePoint(token))
+            return false;
+          token.clear();
+          sawValue = true;
+          commaPending = false;
+        }
+        if (*p == ',') {
+          if (!sawValue || commaPending)
+            return false;
+          commaPending = true;
+        }
+      }
+      else {
+        token += static_cast<char>(*p);
+      }
+    }
+    if (!token.empty()) {
+      if (!parsePoint(token))
+        return false;
+      sawValue = true;
+      commaPending = false;
+    }
+    return sawValue && !commaPending && (!singlePoint || count == startCount + 1);
+  };
+
+  if (elementForm) {
+    for (xmlNode *node = grid->children; node; node = node->next) {
+      if (node->type == XML_ELEMENT_NODE) {
+        if (!xmlStrEqual(node->name, BAD_CAST "n"))
+          return false;
+        xmlChar *content = xmlNodeGetContent(node);
+        if (!content)
+          return false;
+        bool valid = parseValues(reinterpret_cast<const char *>(content), true);
+        xmlFree(content);
+        if (!valid)
+          return false;
+      }
+      else if (node->type == XML_TEXT_NODE || node->type == XML_CDATA_SECTION_NODE) {
+        for (const xmlChar *p = node->content; p && *p; p++) {
+          if (!std::isspace(static_cast<unsigned char>(*p)))
+            return false;
+        }
+      }
+    }
+  }
+  else {
+    xmlChar *content = xmlNodeGetContent(grid);
+    if (!content)
+      return false;
+    bool valid = parseValues(reinterpret_cast<const char *>(content), false);
+    xmlFree(content);
+    if (!valid)
+      return false;
+  }
+
+  return count == nInput;
+}
+
 CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType,  std::string &parseStr)
 {
   CIccCLUT *pCLUT = NULL;
@@ -4684,8 +4774,12 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
   // truncated -- CIccCLUT::Init() would reject them anyway, so nothing valid is
   // lost, and refusing here keeps the element's count and its CLUT in agreement
   // instead of leaving the disagreement for the apply path to catch.
-  if (nIn < 1 || nIn > 16 || nOut < 1) {
+  if (nIn < 1 || nIn > 16) {
     parseStr += "Error! - InputChannels must be between 1 and 16 for a CLUT.\n";
+    return NULL;
+  }
+  if (nOut < 1 || nOut > 0xffff) {
+    parseStr += "Error! - OutputChannels must be between 1 and 65535 for a CLUT.\n";
     return NULL;
   }
 
@@ -4699,23 +4793,10 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
     return NULL;
   }
 
+  icUInt8Number gridPoints[16] = {};
   xmlNode *grid = icXmlFindNode(pNode->children, "GridPoints");
   if (grid) {
-    CIccUInt8Array points;
-
-    if (points.ParseArray(grid->children)) {
-      if (points.GetSize() < nInput) {
-        parseStr += "Error! - The number of GridPoints and InputChannels do not match.\n";
-        delete pCLUT;
-        return NULL;
-      }
-      if (!pCLUT->Init(points.GetBuf())) {
-        parseStr += "Error in setting the size of GridPoints. Check values of GridPoints, InputChannel, or OutputChannels.\n";
-        delete pCLUT;
-        return NULL;
-      }
-    }
-    else {
+    if (!icXmlParseCLUTGridPoints(grid, nInput, gridPoints)) {
       parseStr += "Error parsing GridPoints.\n";
       delete pCLUT;
       return NULL;
@@ -4743,22 +4824,31 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
       delete pCLUT;
       return NULL;
     }
-    if (!pCLUT->Init(nGridGranularity)) {
-      parseStr += "Error in setting the size of GridGranularity. Check values of GridGranularity, InputChannel, or OutputChannels.\n";
+    for (int i = 0; i < nIn; i++)
+      gridPoints[i] = nGridGranularity;
+  }
+
+  icUInt64Number nSamples = nOutput;
+  for (int i = 0; i < nIn; i++) {
+    if (gridPoints[i] < 2 || nSamples > 0xffffffffull / gridPoints[i]) {
+      parseStr += "Error in setting the size of GridPoints. Check values of GridPoints, InputChannel, or OutputChannels.\n";
       delete pCLUT;
       return NULL;
     }
+    nSamples *= gridPoints[i];
   }
 
   xmlNode *table = icXmlFindNode(pNode->children, "TableData");
 
   if (table) {
     if (nType == icConvertVariable) {
-      // atoi() read Precision="1abc" as 1 and any non-number as 2.  An absent
-      // attribute still selects 2-byte data; a present one must be a number.
+      // An absent attribute still selects 2-byte data. A specified numeric
+      // precision must be one of the two encodings defined for this CLUT.
       const char *precision = icXmlAttrValue(table, "Precision");
       icUInt8Number nTablePrecision = 2;
-      if (precision && *precision && !icXmlParseU8(precision, nTablePrecision)) {
+      if (precision && *precision &&
+          (!icXmlParseU8(precision, nTablePrecision) ||
+           (nTablePrecision != 1 && nTablePrecision != 2))) {
         parseStr += "Invalid TableData Precision.\n";
         delete pCLUT;
         return NULL;
@@ -4778,27 +4868,65 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
       filename = icXmlAttrValue(table, "File");
     }
 
+    // A parsed CLUT stores float samples even when the XML uses int8 or int16.
+    // Check that the source could contain the declared number of samples before
+    // Init() reserves the float table. Every inline or text sample needs at
+    // least one character, and every binary sample needs at least one byte.
+    CIccIO *file = NULL;
+    icUInt32Number fileLength = 0;
+    size_t availableBytes = 0;
     if (filename && filename[0]) {
-      CIccIO *file = IccXmlSafeOpenFileIO(filename, "rb");
-
+      file = IccXmlSafeOpenFileIO(filename, "rb");
       if (!file) {
-        // added error message
         parseStr += "Error! - File '";
         parseStr += filename;
         parseStr += "' could not be opened (file includes may be disabled or path rejected as unsafe).\n";
         delete pCLUT;
         return NULL;
       }
+      if (!icXmlValidateFileCount(file->GetLength(), fileLength, parseStr, filename)) {
+        delete file;
+        delete pCLUT;
+        return NULL;
+      }
+      availableBytes = fileLength;
+    }
+    else {
+      xmlChar *content = xmlNodeGetContent(table);
+      if (!content) {
+        parseStr += "Error! - unable to parse data in CLUT.\n";
+        delete pCLUT;
+        return NULL;
+      }
+      availableBytes = std::strlen(reinterpret_cast<const char *>(content));
+      xmlFree(content);
+    }
+
+    if (nSamples > availableBytes) {
+      parseStr += "Error! - Number of entries is not equal to the size of the CLUT Table.\n";
+      delete file;
+      delete pCLUT;
+      return NULL;
+    }
+
+    // Init's byte limit is 32-bit; never pass zero, which disables its bound.
+    icUInt32Number maxSize = availableBytes > 0xffffffffull / sizeof(icFloatNumber) ?
+      0xffffffffu : static_cast<icUInt32Number>(availableBytes * sizeof(icFloatNumber));
+    if (!pCLUT->Init(gridPoints, maxSize)) {
+      parseStr += grid ?
+        "Error in setting the size of GridPoints. Check values of GridPoints, InputChannel, or OutputChannels.\n" :
+        "Error in setting the size of GridGranularity. Check values of GridGranularity, InputChannel, or OutputChannels.\n";
+      delete file;
+      delete pCLUT;
+      return NULL;
+    }
+
+    if (file) {
 
       const char *format = icXmlAttrValue(table, "Format");
 
       if (!strcmp(format, "text")) {
-        icUInt32Number num;
-        if (!icXmlValidateFileCount(file->GetLength(), num, parseStr, filename)) {
-          delete file;
-          delete pCLUT;
-          return NULL;
-        }
+        icUInt32Number num = fileLength;
         char *buf = (char *)malloc(num);
 
         if (!buf) {  
@@ -4968,7 +5096,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
         }
 
         if (nType == icConvert8Bit){
-          size_t num = file->GetLength();
+          size_t num = fileLength;
           icUInt32Number count;
           icUInt8Number value;
           // if number of entries in file is not equal to size of CLUT table, flag as error
@@ -5005,7 +5133,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           }
         }
         else if (nType == icConvert16Bit){
-          size_t num = file->GetLength() / sizeof(icUInt16Number);
+          size_t num = fileLength / sizeof(icUInt16Number);
           icUInt32Number count;
           icUInt16Number value;
           icUInt8Number *ptr = (icUInt8Number*)&value;
@@ -5053,7 +5181,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           }
         }
         else if (nType == icConvertFloat){
-          size_t num = file->GetLength()/sizeof(icFloat32Number);
+          size_t num = fileLength / sizeof(icFloat32Number);
           icUInt32Number count;
           icFloat32Number value;
           icUInt8Number *ptr = (icUInt8Number*)&value;
@@ -5110,6 +5238,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
       }
       else {
         parseStr += "Error! Unknown Format type.\n";
+        delete file;
         delete pCLUT;
         return NULL;
       }

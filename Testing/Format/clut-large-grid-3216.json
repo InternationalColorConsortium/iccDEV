@@ -1,0 +1,78 @@
+{
+  "IccProfile": {
+    "Tags": [
+      {
+        "AToB0Tag": {
+          "data": {
+            "type": "multiProcessElementType",
+            "elements": [
+              {
+                "wavelengths": {
+                  "steps": 3,
+                  "end": 700.0,
+                  "start": 400.0
+                },
+                "storageType": 0,
+                "flags": 0,
+                "clut": {
+                  "data": [
+                    0
+                  ],
+                  "gridPoints": [
+                    2,
+                    2,
+                    2,
+                    255,
+                    255,
+                    255,
+                    2
+                  ]
+                },
+                "outputChannels": 3,
+                "whiteData": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "inputChannels": 7,
+                "type": "EmissionCLutElement"
+              }
+            ],
+            "outputChannels": 3,
+            "inputChannels": 7
+          }
+        }
+      }
+    ],
+    "Header": {
+      "ProfileID": "a05574d85cc9fc883231a30544d72a5d",
+      "PCSIlluminant": [
+        0.964202880859375,
+        1.0,
+        0.8249053955078125
+      ],
+      "CMMFlags": {
+        "UseWithEmbeddedDataOnly": false,
+        "EmbeddedInFile": true
+      },
+      "ProfileCreator": "",
+      "PreferredCMMType": "",
+      "ProfileDeviceClass": "mntr",
+      "DataColourSpace": "7CLR",
+      "ProfileFileSignature": "acsp",
+      "CreationDateTime": "2026-10-19T12:00:00",
+      "RenderingIntent": "Perceptual",
+      "PCS": "XYZ ",
+      "PrimaryPlatform": "",
+      "DeviceManufacturer": "",
+      "ProfileVersion": "5.00",
+      "DeviceModel": "",
+      "DeviceAttributes": {
+        "MediaColour": "colour",
+        "MediaPolarity": "positive",
+        "GlossyOrMatte": "glossy",
+        "ReflectiveOrTransparency": "reflective"
+      }
+    }
+  }
+}

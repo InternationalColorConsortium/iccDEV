@@ -107,6 +107,12 @@ outside `CalcTest` fail the script.
 
 ## Authored XML and JSON Fixtures
 
+The `clut-large-grid-3216.xml`, `clut-invalid-grid-3216.xml`, and
+`clut-large-grid-3216.json` fixtures are deliberately invalid. The large
+grids declare 255 points in three dimensions but supply one sample; the second
+XML fixture has an invalid grid token. `RunTests.sh` and `RunTests.bat`
+require parser rejection without an ICC output file.
+
 To inspect the unsigned 16.16 values 32768 and 65535.5 in the
 `metadata-numeric-coverage` fixtures, run these commands from the repository
 root with the iccDEV tools on `PATH`.
