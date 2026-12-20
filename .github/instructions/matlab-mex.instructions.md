@@ -173,8 +173,7 @@ interactive UI defaults before automation-only hidden or headless variants.
 
 For MATLAB-only workflow or documentation iteration, use
 `.github/scripts/preflight-safety-checks.sh --fast-lane=matlab` and the focused
-MATLAB tests. Do not run unrelated broad CTest suites unless native CTest
-behavior is part of the change.
+MATLAB tests and replay the affected native command line tool directly.
 
 For Docker CLI interoperability:
 
@@ -190,31 +189,9 @@ test_luminance_normalization();
 run('matlab/examples/luminance_normalization.m');
 ```
 
-Then run the native C++ implementation check from a CMake tree configured with
-`ENABLE_TESTS=ON`:
-
-```powershell
-$NativeBuildArgs = @(
-  '--build', $Build
-  '--config', 'Release'
-  '--target', 'iccLuminanceNormalizationTest'
-)
-cmake @NativeBuildArgs
-
-$NativeTestArgs = @(
-  '--test-dir', $Build
-  '-C', 'Release'
-  '-R', '^iccdev\.luminance-normalization$'
-  '--output-on-failure'
-  '--no-tests=error'
-)
-ctest @NativeTestArgs
-```
-
 The MATLAB layer validates XML fixture scaling and emulates `icFloatNumber`
-precision. The native CTest calls `CIccInfo::CheckLuminance` and pins its
-warning status, message, nominal `0.99`/`1.01` endpoints, adjacent float
-values, and physical Y values 5, 300, and 500.
+precision. Replay the native behavior with the affected iccDEV command line
+tool and preserve its raw output and process status.
 
 The rolling release bundles ship platform-native MATLAB MEX gateways for
 Windows x64 (`mexw64`), Linux x86_64 (`mexa64`), and Apple Silicon macOS
@@ -224,8 +201,7 @@ MEX support; document R2023b as the prebuilt compatibility floor. This does
 not change the source-build MATLAB/Octave requirements. Do not imply that
 Intel macOS, Linux ARM64, or GNU Octave have prebuilt gateways.
 
-For issue #1475 and TN-06 tristimulus QA, run both the independent MATLAB model
-and the native reduction-method contract:
+For issue #1475 and TN-06 tristimulus QA, run the independent MATLAB model:
 
 ```matlab
 test_colorimetry_issue_1475();
@@ -233,19 +209,8 @@ run(fullfile(repo_root, 'matlab', 'examples', ...
   'colorimetry_issue_1475.m'));
 ```
 
-```powershell
-$Repo = (git rev-parse --show-toplevel).Trim()
-$Build = Join-Path $Repo 'msvc'
-cmake --build $Build --config Release --target iccColorimetryMethodsTest -- /m
-$ColorimetryTestArgs = @(
-  '--test-dir', $Build
-  '-C', 'Release'
-  '-R', '^iccdev\.colorimetry-methods$'
-  '--output-on-failure'
-  '--no-tests=error'
-)
-ctest @ColorimetryTestArgs
-```
+Replay relevant native behavior with a built iccDEV executable and a durable
+profile. Record the exact command and output.
 
 Shell `export` is valid only in explicitly labelled Unix shell examples. In
 MATLAB use `setenv('ICCDEV_BUILD_DIR', build_dir)`; in Windows PowerShell use
@@ -273,8 +238,7 @@ MATLAB use `setenv('ICCDEV_BUILD_DIR', build_dir)`; in Windows PowerShell use
   with `jsondecode` and a Java-enabled runtime.
 - `iccdev.qa.audit_pawg_q1` requires `iccPawgReport`, `jsondecode`, and a
   Java-enabled runtime. Keep `iccPawgReport` in the minimum Release target
-  list used by `docs/matlab-bindings.md`; build
-  `iccPawgQ1QualityContractTest` for native agreement evidence, and verify
+  list used by `docs/matlab-bindings.md`; verify
   `$Build\bin\Release\iccPawgReport.exe` exists before running
   `run_local_qa()`. Compare against its structured Q1 JSON metrics rather than
   parsing the human-readable detail string;

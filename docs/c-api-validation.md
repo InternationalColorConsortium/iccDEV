@@ -29,15 +29,9 @@ the call.
 ## Runtime loading
 
 The API is intended for runtime loading as well as normal shared-library use.
-The CTest regression compiles a C99 executable, resolves
-`icc_validate_profile` through `dlopen` on Unix or `LoadLibrary` on Windows,
-and validates a tracked profile plus invalid-input behavior:
-
-```bash
-cmake -S Build/Cmake -B build -DENABLE_TESTS=ON -DENABLE_SHARED_LIBS=ON -DENABLE_STATIC_LIBS=OFF
-cmake --build build --target iccCValidationDlopenTest --parallel "$(nproc)"
-ctest --test-dir build -R '^iccdev\.c-validation-dlopen$' --output-on-failure --no-tests=error
-```
+The standalone `examples/c-validation-dlopen/` program shows symbol lookup
+through `dlopen` on Unix or `LoadLibrary` on Windows. For profile defect
+reproduction, run the built `iccDumpProfile` command line tool directly.
 
 Runtime loading requires a shared build. Static-library consumers can call the
 same C API directly after linking the static IccProfLib target.
@@ -73,5 +67,4 @@ Review changes to this ABI with the following invariants:
 - the export remains named `icc_validate_profile`;
 - invalid pointers and sizes are rejected before parsing;
 - every non-empty report buffer is NUL-terminated; and
-- the C `dlopen` CTest and standalone example both build without linking to
-  IccProfLib.
+- the standalone C example builds without linking to IccProfLib.

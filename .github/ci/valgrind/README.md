@@ -1,24 +1,15 @@
-# Valgrind QA Component
+# Valgrind build and run
 
-This directory is the executable source of truth for iccDEV Memcheck,
-Helgrind, DRD, Massif, and Callgrind lanes. It mirrors the repository-owned
-AFL++ and CFL helpers while keeping dynamic analysis in a separate,
-non-sanitized Debug build. Shared cache, dependency, symbol, and string probes
-fail closed when sanitizer instrumentation is present or cannot be ruled out.
+Only `build.sh` and `run.sh` are executable entry points here. `build.sh`
+configures a separate non-sanitized Debug tree and builds the targets named by
+the maintainer. `run.sh` forwards the supplied options, binary, and arguments
+to real Valgrind with `exec`; Valgrind's output and exit code are unchanged.
 
-Use `build.sh` to configure the build, `run.sh` to execute named lanes,
-`corpus.sh` to sweep `.icc` files with `iccPawgReport` or `iccDumpProfile`,
-`status.sh` to summarize evidence, `validate.sh` to check the registry, and
-`self-test.sh` to verify build isolation and failure classification after the
-`dump` target is built. User and maintainer commands live in
-`docs/valgrind-analysis.md`.
+Use absolute paths and literal ICC arguments. The direct Memcheck and Helgrind
+commands are in `docs/build.md`.
 
-`issue-2592-regression.sh` builds `applyprofiles-row`, requires clean DRD and
-Helgrind runs, and verifies that both analyzers produce the same output TIFF.
-
-`corpus.sh` accepts paths containing spaces, applies a per-profile timeout, and
-stores a summary, analyzer log, stdout, stderr, and profiler output for every
-input. Build the matching `pawg` or `dump` target before invoking it.
-
-The older `.github/scripts/iccdev-valgrind-qa.sh` remains the focused
-before/after regression helper for the historical `GetNewApplyCmm()` race.
+```bash
+.github/ci/valgrind/build.sh /workspace/iccDEV /workspace/valgrind/build iccDumpProfile iccBenchApply
+.github/ci/valgrind/run.sh --tool=memcheck --error-exitcode=86 --leak-check=full --show-leak-kinds=all /workspace/valgrind/build/Tools/IccDumpProfile/iccDumpProfile -v 1 /workspace/iccDEV/Testing/sRGB_v4_ICC_preference.icc
+.github/ci/valgrind/run.sh --tool=helgrind --error-exitcode=86 /workspace/valgrind/build/Tools/IccBenchApply/iccBenchApply -pixels 512 -repeats 1 -threads 1,2 1 /workspace/iccDEV/Testing/sRGB_v4_ICC_preference.icc 140
+```

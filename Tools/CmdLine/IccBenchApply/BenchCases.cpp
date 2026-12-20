@@ -144,9 +144,8 @@ static void EnsureRoots()
 // On Windows the generated profiles do not live under <build>/Testing at all.
 // iccdev.windows-create-profiles copies the source Testing/ tree to
 // ${ICCDEV_TEST_OUTDIR}/windows-testing and generates its 135 profiles there
-// (Build/Cmake/Testing/CMakeLists.txt:5238, RunWindowsBatchTest.cmake:184-194),
 // so with ICCDEV_BENCH_BUILD_ROOT=${CMAKE_BINARY_DIR} the probe looked in
-// <build>/Testing -- the CTest scratch directory -- and missed all nine cases.
+// <build>/Testing and missed all nine cases.
 // A directory that is already a Testing tree can now be named directly.
 //
 // On POSIX the same second form fixes the other reported case: running the tool

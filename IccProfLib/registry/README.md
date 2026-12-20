@@ -37,12 +37,8 @@ arrays; the snapshot date lives in `data/FETCHED_ON` and the generated banner co
 only. (`--fetch` sends a browser `User-Agent`; the registry returns HTTP 403 to the
 default `Python-urllib` agent.)
 
-After regenerating, rebuild and run the regression test that anchors the data against
-canonical CIE white points:
-
-```sh
-ctest --test-dir <build> -R iccdev.colorimetry-methods --output-on-failure
-```
+After regenerating, rebuild and inspect the affected profile with the
+`iccDumpProfile` command line tool. Preserve its output and status.
 
 ## The data
 

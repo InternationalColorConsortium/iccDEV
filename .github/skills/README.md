@@ -6,7 +6,6 @@ long command references.
 
 | Skill | Use when |
 |-------|----------|
-| `afl-smoke` | Running or updating the manual AFL++ smoke workflow, seeds, and maintainer documentation. |
 | `docs-maintenance` | Reducing documentation noise or reorganizing docs. |
 | `ios-manual-examples` | Maintaining local build helpers and docs for manual iOS example apps. |
 | `ios-clut-editor` | Building, reviewing, or maintaining the iOS profile and 3D CLUT editor proof-of-concept app. |
@@ -14,10 +13,8 @@ long command references.
 | `code-review` | Reviewing pull requests with changed-line evidence, including focused MATLAB MEX checks, without duplicate or speculative findings. |
 | `stacked-pr-fast-lane` | Managing related short-window PR stacks and guarded maintainer fast-lane validation. |
 | `sanitizer-repro` | Reproducing ASAN/UBSAN findings or security advisories. |
-| `valgrind-analysis` | Running registered Memcheck, Helgrind, DRD, Massif, or Callgrind lanes with preserved evidence. |
 | `json-config-regression` | Editing JSON/profile config parsing or tests. |
 | `iis-isapi-qa` | Building, deploying, and validating the Windows IIS ISAPI HTTP and browser assessment surface. |
-| `maintainer-ci-ctest` | Updating maintainer-owned CI, CTest, CPack, sanitizer, workflow, or release gates. |
 | `code-coverage-analysis` | Reviewing deterministic LLVM coverage, coverage workflow signal, or local build-configuration timing variance. |
 | `maintainer-label-system` | Maintaining label taxonomy, path labeler rules, issue triage, PR status labels, and CodeQL label routing. |
 | `matlab-bindings-test` | Building and validating the MATLAB MEX gateway, IccJSON conversion, profiles, examples, dependencies, and lifecycle tests. |

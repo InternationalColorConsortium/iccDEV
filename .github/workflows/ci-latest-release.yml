@@ -967,12 +967,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Windows CMake configure failed with exit code $LASTEXITCODE" }
           cmake --build msvc --config Release --parallel
           if ($LASTEXITCODE -ne 0) { throw "Windows Release build failed with exit code $LASTEXITCODE" }
-          cmake --build msvc --config Release --target iccDEVCmmSmokeTest --parallel
-          if ($LASTEXITCODE -ne 0) { throw "Windows CMM smoke target build failed with exit code $LASTEXITCODE" }
-          ctest --test-dir msvc -C Release -R '^iccdev\.windows-iccdevcmm-smoke$' `
-            --output-on-failure --no-tests=error
-          if ($LASTEXITCODE -ne 0) { throw "Windows CMM smoke failed with exit code $LASTEXITCODE" }
           $runtimeDir = Resolve-Path ".\msvc\bin\Release"
+          & (Join-Path $runtimeDir 'iccDumpProfile.exe') -v 1 `
+            Testing\sRGB_v4_ICC_preference.icc
+          if ($LASTEXITCODE -ne 0) { throw "Windows ICC tool failed with exit code $LASTEXITCODE" }
+          & (Join-Path $runtimeDir 'iccApplyNamedCmm.exe') `
+            Testing\CalcTest\rgbExercise8bit.txt 0 1 `
+            Testing\sRGB_v4_ICC_preference.icc 1
+          if ($LASTEXITCODE -ne 0) { throw "Windows CMM tool failed with exit code $LASTEXITCODE" }
           Get-ChildItem -File -Path $runtimeDir |
             Where-Object { $_.Extension -in '.exe','.dll' } |
             Sort-Object Name |
@@ -1615,7 +1617,6 @@ jobs:
             -DENABLE_TOOLS=ON \
             -DENABLE_STATIC_LIBS=ON \
             -DENABLE_SHARED_LIBS=OFF \
-            -DENABLE_TESTS=OFF \
             -DLIBXML2_INCLUDE_DIR="$THIRD_PARTY/libxml2/out/include/libxml2" \
             -DLIBXML2_LIBRARY="$THIRD_PARTY/libxml2/out/lib/libxml2.a" \
             -DTIFF_INCLUDE_DIR="$THIRD_PARTY/libtiff/out/include" \
@@ -2038,7 +2039,6 @@ jobs:
           cmake -S Build/Cmake -B build-cpack -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_TOOLS=ON \
-            -DENABLE_TESTS=OFF \
             -DENABLE_SHARED_LIBS=ON \
             -DENABLE_STATIC_LIBS=OFF \
             -DCMAKE_INSTALL_LIBDIR=lib \

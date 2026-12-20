@@ -170,9 +170,8 @@ Types: `dbz` (div-by-zero), `hbo` (heap-buffer-overflow),
 `ub` (undefined-behavior), `oom` (out-of-memory)
 
 Prefer a durable ICC, XML, JSON, TIFF, PNG, JPEG, or `.cube` artifact that an
-existing project tool consumes. Do not create a standalone C++ PoC. Direct
-library contracts belong in the nearest checked-in regression executable and
-must have a one-line CTest command.
+existing project tool consumes. Record a one-line command using the unpatched
+iccDEV executable, with its output and exit status.
 
 ## Quality Checklist
 

@@ -1,18 +1,4 @@
-###############################################################
-#
-# Copyright (c) 2026 International Color Consortium.
-#                 All rights reserved.
-#                 https://color.org
-#
-# Intent: Clang source-based code coverage for iccDEV.
-#
-# Builds iccDEV with clang coverage instrumentation, exercises the legacy
-# profile generation, tool paths, and full CTest inventory, then uploads
-# separately labeled broad and core-library reports.
-#
-###############################################################
-
-name: "ci-code-coverage"
+name: ci-code-coverage
 
 permissions:
   contents: read
@@ -20,1223 +6,282 @@ permissions:
 on:
   workflow_dispatch:
 
-concurrency:
-  group: "coverage-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}"
-  cancel-in-progress: true
-
-env:
-  BASH_ENV: /dev/null
-  ICCDEV_BUILD_JOBS: 4
-  TRUSTED_SCRIPTS: ${{ github.workspace }}/trusted/.github/scripts
-  WORKSPACE_DIR: ${{ github.workspace }}
-
 jobs:
   coverage:
-    name: "Coverage Report"
+    name: Direct CLI CTest coverage
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash --noprofile --norc {0}
-
+    env:
+      BASH_ENV: /dev/null
     steps:
-      - name: "Checkout repository"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
-      - name: "Checkout trusted coverage helpers"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
-          path: trusted
-          sparse-checkout: |
-            .github/scripts
-            .github/ci/qa-detection-matrix.json
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: "Install dependencies"
-        env:
-          DEBIAN_FRONTEND: noninteractive
+      - name: Install coverage tools
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
           bash .github/scripts/ci-safe-apt-update.sh
-          bash .github/scripts/ci-ensure-llvm-22.sh \
-            clang-22 llvm-22 libclang-rt-22-dev
+          bash .github/scripts/ci-ensure-llvm-22.sh clang-22 llvm-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            clang-22 \
-            cloc \
-            cmake \
-            curl \
-            jq \
-            libclang-rt-22-dev \
-            libbrotli-dev \
-            libfreetype-dev \
-            libjpeg-dev \
-            libpng-dev \
-            libtiff-dev \
-            libxml2-dev \
-            llvm-22 \
-            nlohmann-json3-dev \
-            zlib1g-dev
+            binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev \
+            libtiff-dev libxml2-dev nlohmann-json3-dev
 
-      - name: "Show toolchain versions"
+      - name: Build instrumented CLI tools
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
+          cmake --preset linux-clang-coverage -S Build/Cmake \
+            -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
+          cmake --build out/linux-clang-coverage --parallel 4
 
-          echo "::group::Toolchain versions"
-          printf 'clang: %s\n' "$(clang-22 --version | head -1)"
-          printf 'llvm-cov: %s\n' "$(llvm-cov-22 --version | head -1)"
-          printf 'llvm-profdata: %s\n' "$(llvm-profdata-22 show --version 2>&1 | head -1 || printf unknown)"
-          printf 'cmake: %s\n' "$(cmake --version | head -1)"
-          printf 'runner: %s\n' "$(uname -srm)"
-          printf 'cpu: %s\n' "$(lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -1)"
-          printf 'logical CPUs: %s\n' "$(nproc)"
-          printf 'build jobs: %s\n' "$ICCDEV_BUILD_JOBS"
-          echo "::endgroup::"
-
-          mkdir -p coverage-report/timing
-          {
-            printf 'phase\tmilliseconds\n'
-          } > coverage-report/timing/phases.tsv
-          {
-            printf 'commit=%s\n' "$(git rev-parse HEAD)"
-            printf 'runner_image=%s\n' "${ImageOS:-unknown}"
-            printf 'kernel=%s\n' "$(uname -srm)"
-            printf 'cpu=%s\n' "$(lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -1)"
-            printf 'logical_cpus=%s\n' "$(nproc)"
-            printf 'build_jobs=%s\n' "$ICCDEV_BUILD_JOBS"
-            printf 'memory_kib=%s\n' "$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
-          } > coverage-report/timing/environment.txt
-
-      - name: "Generate code statistics"
+      - name: Run direct CLI CTests
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          stats_dir="coverage-report/code-stats"
-          mkdir -p "$stats_dir"
-          stats_start_ns="$(date +%s%N)"
-
-          exclude_dirs="trusted,build-coverage,profraw,coverage-report,opencv,demo-rit,issue-711"
-          cloc --quiet --exclude-dir="$exclude_dirs" --json --out="${stats_dir}/cloc.json" .
-          cloc --quiet --exclude-dir="$exclude_dirs" . > "${stats_dir}/cloc.txt"
-
-          code_stats_files="$(jq -r '.SUM.nFiles // 0' "${stats_dir}/cloc.json")"
-          code_stats_blank="$(jq -r '.SUM.blank // 0' "${stats_dir}/cloc.json")"
-          code_stats_comment="$(jq -r '.SUM.comment // 0' "${stats_dir}/cloc.json")"
-          code_stats_code="$(jq -r '.SUM.code // 0' "${stats_dir}/cloc.json")"
-          code_stats_languages="$(
-            jq -r '[keys[] | select(. != "header" and . != "SUM")] | length' "${stats_dir}/cloc.json"
-          )"
-          code_stats_total="$((code_stats_blank + code_stats_comment + code_stats_code))"
-          stats_end_ns="$(date +%s%N)"
-          stats_elapsed_ms="$(( (stats_end_ns - stats_start_ns) / 1000000 ))"
-          printf 'code-statistics\t%s\n' "$stats_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-
-          jq -r '
-            "| Language | Files | Code | Comments | Blanks |",
-            "|----------|------:|-----:|---------:|-------:|",
-            (to_entries
-              | map(select(.key != "header" and .key != "SUM"))
-              | sort_by(.value.code // 0)
-              | reverse
-              | .[:10][]
-              | "| \(.key) | \(.value.nFiles // 0) | \(.value.code // 0) | "
-                + "\(.value.comment // 0) | \(.value.blank // 0) |")
-          ' "${stats_dir}/cloc.json" > "${stats_dir}/top-languages.md"
-
-          {
-            printf 'code_stats_files=%s\n' "$code_stats_files"
-            printf 'code_stats_blank=%s\n' "$code_stats_blank"
-            printf 'code_stats_comment=%s\n' "$code_stats_comment"
-            printf 'code_stats_code=%s\n' "$code_stats_code"
-            printf 'code_stats_languages=%s\n' "$code_stats_languages"
-            printf 'code_stats_total=%s\n' "$code_stats_total"
-          } >> "$GITHUB_ENV"
-
-      - name: "Generate QA detector ownership report"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          python3 "${TRUSTED_SCRIPTS}/qa-detection-matrix.py" \
-            --input trusted/.github/ci/qa-detection-matrix.json \
-            --repo-root "$WORKSPACE_DIR" \
-            --markdown coverage-report/qa-detection-matrix.md \
-            --json coverage-report/qa-detection-matrix.json
-
-      - name: "Build with coverage instrumentation"
-        env:
-          CC: clang-22
-          CXX: clang++-22
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          BUILD_DIR="${WORKSPACE_DIR}/build-coverage"
-          mkdir -p "$BUILD_DIR"
-
-          echo "::group::CMake configure"
-          configure_start_ns="$(date +%s%N)"
-          cmake "${WORKSPACE_DIR}/Build/Cmake" \
-            -B "$BUILD_DIR" \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_C_COMPILER=clang-22 \
-            -DCMAKE_CXX_COMPILER=clang++-22 \
-            -DENABLE_COVERAGE=ON \
-            -DENABLE_STATIC_LIBS=ON \
-            -DENABLE_TESTS=ON \
-            -DENABLE_TOOLS=ON \
-            -Wno-dev
-          configure_end_ns="$(date +%s%N)"
-          configure_ms="$(( (configure_end_ns - configure_start_ns) / 1000000 ))"
-          echo "::endgroup::"
-
-          echo "::group::Compile"
-          compile_start_ns="$(date +%s%N)"
-          cmake --build "$BUILD_DIR" --parallel "$ICCDEV_BUILD_JOBS"
-          compile_end_ns="$(date +%s%N)"
-          compile_ms="$(( (compile_end_ns - compile_start_ns) / 1000000 ))"
-          echo "::endgroup::"
-
-          {
-            printf 'configure\t%s\n' "$configure_ms"
-            printf 'compile\t%s\n' "$compile_ms"
-          } >> coverage-report/timing/phases.tsv
-
-          tool="$(find "$BUILD_DIR" -name iccDumpProfile -type f -executable -print -quit)"
-          if [ -z "$tool" ]; then
-            echo "::error title=Build failed::iccDumpProfile binary not found"
-            exit 1
-          fi
-
-          proflib="$(find "$BUILD_DIR" -name 'libIccProfLib2*.so' ! -name '*.so.*' -print -quit)"
-          xmllib="$(find "$BUILD_DIR" -name 'libIccXML2*.so' ! -name '*.so.*' -print -quit)"
-          if [ -z "$proflib" ] || [ -z "$xmllib" ]; then
-            echo "::error title=Build incomplete::Shared libraries not found"
-            exit 1
-          fi
-
-          real_proflib="$(readlink -f "$proflib")"
-          readelf -S "$real_proflib" > coverage-report/timing/proflib-sections.txt
-          if grep -q "__llvm_covmap" coverage-report/timing/proflib-sections.txt; then
-            printf 'Coverage instrumentation confirmed in %s\n' "$(basename "$proflib")"
-          else
-            echo "::error title=Coverage symbols::__llvm_covmap section not found in shared library"
-            exit 1
-          fi
-
-          tool_path_dirs=""
-          while IFS= read -r dir; do
-            tool_path_dirs="${dir}:${tool_path_dirs}"
-          done < <(find "$BUILD_DIR" -path '*/Tools/*' -type f -executable -exec dirname {} \; | sort -u)
-
-          library_path_dirs=""
-          while IFS= read -r dir; do
-            library_path_dirs="${dir}:${library_path_dirs}"
-          done < <(find "$BUILD_DIR" -name 'lib*.so' -type f -exec dirname {} \; | sort -u)
-
-          tool_count="$(find "$BUILD_DIR" -path '*/Tools/*' -type f -executable ! -name iccDumpProfileGui | wc -l)"
-          proflib_kb="$(( $(stat -c%s "$(readlink -f "$proflib")" 2>/dev/null || printf 0) / 1024 ))"
-          xmllib_kb="$(( $(stat -c%s "$(readlink -f "$xmllib")" 2>/dev/null || printf 0) / 1024 ))"
-
-          {
-            printf 'tool_path=%s\n' "$tool"
-            printf 'build_dir=%s\n' "$BUILD_DIR"
-            printf 'tool_path_dirs=%s\n' "$tool_path_dirs"
-            printf 'library_path_dirs=%s\n' "$library_path_dirs"
-            printf 'tool_count=%s\n' "$tool_count"
-            printf 'configure_ms=%s\n' "$configure_ms"
-            printf 'compile_ms=%s\n' "$compile_ms"
-          } >> "$GITHUB_ENV"
-
-          build_notice="${tool_count} tools, libIccProfLib2=${proflib_kb}KB, libIccXML2=${xmllib_kb}KB"
-          echo "::notice title=Build summary::${build_notice}"
-
-      - name: "Run CI inside stub coverage suite"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          export LLVM_PROFILE_FILE="${WORKSPACE_DIR}/profraw/ci-stub-%4m.profraw"
-          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
-          export ICCDEV_TOOLS_DIR="${build_dir}/Tools"
-          export ICCDEV_TESTING_DIR="${WORKSPACE_DIR}/Testing"
-          export ICCDEV_BUILD_DIR="${build_dir}"
-          mkdir -p "${WORKSPACE_DIR}/profraw" coverage-report/ci-inside-stub
-
-          cd Testing
-          echo "=== Updating PATH ==="
-          for d in "${build_dir}/Tools"/*; do
-            if [ -d "$d" ]; then
-              tool_realpath="$(realpath "$d")"
-              export PATH="${tool_realpath}:$PATH"
-            fi
-          done
-
-          stub_report="${WORKSPACE_DIR}/coverage-report/ci-inside-stub/summary.txt"
-          : > "$stub_report"
-          stub_pass=0
-          stub_fail=0
-          stub_start_ns="$(date +%s%N)"
-
-          run_stub_script() {
-            local name="$1"
-            local log
-            shift
-            local start_ns
-            local end_ns
-            local elapsed_ms
-            local rc
-
-            log="${WORKSPACE_DIR}/coverage-report/ci-inside-stub/${name}.log"
-            start_ns="$(date +%s%N)"
-            set +e
-            "$@" > "$log" 2>&1
-            rc="$?"
-            set -e
-            end_ns="$(date +%s%N)"
-            elapsed_ms="$(( (end_ns - start_ns) / 1000000 ))"
-
-            printf '%s exit=%s milliseconds=%s log=%s\n' \
-              "$name" "$rc" "$elapsed_ms" "$(basename "$log")" \
-              >> "$stub_report"
-            printf 'stub-%s\t%s\n' "$name" "$elapsed_ms" \
-              >> "${WORKSPACE_DIR}/coverage-report/timing/phases.tsv"
-
-            if [ "$rc" -eq 0 ]; then
-              stub_pass=$((stub_pass + 1))
-            else
-              stub_fail=$((stub_fail + 1))
-              echo "::group::ci-inside-stub ${name} tail"
-              tail -60 "$log" | while IFS= read -r line; do
-                sanitize_line "$line"
-                printf '\n'
-              done
-              echo "::endgroup::"
-            fi
-          }
-
-          run_stub_script create-all-profiles sh CreateAllProfiles.sh
-          run_stub_script run-tests sh RunTests.sh
-          run_stub_script hdr-mkprofiles sh -c 'cd HDR && sh mkprofiles.sh'
-          run_stub_script calc-tests sh -c 'cd CalcTest && sh runtests.sh'
-          run_stub_script mcs-updateprev sh -c 'cd mcs && sh updateprev.sh'
-          run_stub_script mcs-updateprev-bkgd sh -c 'cd mcs && sh updateprevWithBkgd.sh'
-
-          profile_count="$(find . -name '*.icc' -type f | wc -l)"
-          stub_end_ns="$(date +%s%N)"
-          stub_elapsed_ms="$(( (stub_end_ns - stub_start_ns) / 1000000 ))"
-          stub_exit=0
-          if [ "$stub_fail" -gt 0 ]; then
-            stub_exit=1
-          fi
-          stub_total="$((stub_pass + stub_fail))"
-
-          {
-            printf '\nTotals: pass=%s fail=%s milliseconds=%s\n' \
-              "$stub_pass" "$stub_fail" "$stub_elapsed_ms"
-            printf 'Hybrid pipeline: owned by the registered CTest gate\n'
-          } >> "$stub_report"
-
-          {
-            printf 'ci_stub_exit_code=%s\n' "$stub_exit"
-            printf 'ci_stub_pass=%s\n' "$stub_pass"
-            printf 'ci_stub_fail=%s\n' "$stub_fail"
-            printf 'ci_stub_total=%s\n' "$stub_total"
-            printf 'ci_stub_elapsed_ms=%s\n' "$stub_elapsed_ms"
-            printf 'profile_count=%s\n' "$profile_count"
-          } >> "$GITHUB_ENV"
-
-          echo "::notice title=Test profiles::Created ${profile_count} ICC profiles"
-          echo "::group::ci-inside-stub summary"
-          while IFS= read -r line; do
-            sanitize_line "$line"
-            printf '\n'
-          done < "$stub_report"
-          echo "::endgroup::"
-
-          if [ "$stub_fail" -gt 0 ]; then
-            echo "::error title=ci-inside-stub::${stub_fail} required script(s) exited non-zero"
-            exit 1
-          fi
-
-      - name: "Run focused hybrid CTest coverage gate"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          export PATH="${tool_path_dirs}${PATH}"
-          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
-          export LLVM_PROFILE_FILE="${WORKSPACE_DIR}/profraw/ctest-%4m.profraw"
-          mkdir -p coverage-report/ctest
-
-          ctest_json="coverage-report/ctest/ctest-tests.json"
-          ctest_log="coverage-report/ctest/ctest-output.txt"
-          ctest_junit="${WORKSPACE_DIR}/coverage-report/ctest/ctest-junit.xml"
-          ctest_report="coverage-report/ctest/ctest-measurement.txt"
-          ctest_large="coverage-report/ctest/large-profile-test.txt"
-          ctest_filter='^iccdev\.hybrid-pipeline$'
-
-          if ctest --test-dir "$build_dir" -R "$ctest_filter" --show-only=json-v1 \
-              > "$ctest_json" 2>/dev/null; then
-            ctest_test_count="$(jq -r '.tests | length' "$ctest_json")"
-          else
-            ctest_test_count=0
-            printf '{}\n' > "$ctest_json"
-          fi
-
-          ctest_start_ns="$(date +%s%N)"
-          set +e
-          ctest --test-dir "$build_dir" \
-            -R "$ctest_filter" \
-            --output-on-failure \
-            --no-tests=error \
-            --output-junit "$ctest_junit" \
-            > "$ctest_log" 2>&1
-          ctest_rc="$?"
-          set -e
-          ctest_end_ns="$(date +%s%N)"
-          ctest_elapsed_ms="$(( (ctest_end_ns - ctest_start_ns) / 1000000 ))"
-          printf 'ctest-hybrid\t%s\n' "$ctest_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-          ctest_profile_count="$(
-            find "${WORKSPACE_DIR}/profraw" -maxdepth 1 -type f \
-              -name 'ctest-*.profraw' -size +0c -print | wc -l | tr -d ' '
-          )"
-
-          ctest_total_line="$(grep -E 'tests failed out of [0-9]+|No tests were found' "$ctest_log" | tail -1 || true)"
-          ctest_time_line="$(grep -E '^Total Test time' "$ctest_log" | tail -1 || true)"
-          large_profile_line="$(grep -E 'iccdev\.hybrid-pipeline' "$ctest_log" | tail -1 || true)"
-          large_profile_seconds="n/a"
-          if [ -n "$large_profile_line" ]; then
-            large_profile_seconds="$(
-              awk '
-                {
-                  for (i = 1; i <= NF; i++) {
-                    if ($i == "sec") {
-                      print $(i - 1)
-                      exit
-                    }
-                  }
-                }
-              ' <<< "$large_profile_line"
-            )"
-            large_profile_seconds="${large_profile_seconds:-n/a}"
-            sanitize_line "$large_profile_line" > "$ctest_large"
-            printf '\n' >> "$ctest_large"
-          else
-            printf 'iccdev.hybrid-pipeline timing not found\n' > "$ctest_large"
-          fi
-
-          {
-            printf 'iccDEV focused CTest coverage measurement\n'
-            printf '=========================================\n\n'
-            printf 'Registered tests: %s\n' "$ctest_test_count"
-            printf 'CTest exit code: %s\n' "$ctest_rc"
-            printf 'Nonempty CTest profiles: %s\n' "$ctest_profile_count"
-            printf 'Elapsed wall time: %s milliseconds\n' "$ctest_elapsed_ms"
-            printf 'CTest filter: %s\n' "$ctest_filter"
-            printf 'CTest summary: %s\n' "${ctest_total_line:-n/a}"
-            printf 'CTest timing: %s\n' "${ctest_time_line:-n/a}"
-            printf 'Large profile CTest: %s\n' "${large_profile_line:-n/a}"
-            printf '\n'
-            printf 'Notes:\n'
-            printf '%s\n' '- This focused gate runs the registered hybrid pipeline and its fixture.'
-            printf '%s\n' '- It is not the complete CTest inventory.'
-            printf '%s\n' '- The run is required and contributes to the broad module-matched report.'
-          } > "$ctest_report"
-
-          {
-            printf 'ctest_exit_code=%s\n' "$ctest_rc"
-            printf 'ctest_test_count=%s\n' "$ctest_test_count"
-            printf 'ctest_profile_count=%s\n' "$ctest_profile_count"
-            printf 'ctest_elapsed_ms=%s\n' "$ctest_elapsed_ms"
-            printf 'ctest_large_profile_seconds=%s\n' "$large_profile_seconds"
-          } >> "$GITHUB_ENV"
-
-          echo "::group::CTest measurement summary"
-          while IFS= read -r line; do
-            sanitize_line "$line"
-            printf '\n'
-          done < "$ctest_report"
-          echo "::endgroup::"
-
-          if [ "$ctest_rc" -ne 0 ]; then
-            echo "::error title=CTest::Required coverage test exited with code ${ctest_rc}"
-            exit "$ctest_rc"
-          fi
-          if [ "$ctest_profile_count" -eq 0 ]; then
-            echo "::error title=CTest coverage::Hybrid CTest produced no nonempty raw profiles"
-            exit 1
-          fi
-
-      - name: "Exercise profiles with iccDumpProfile"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          export LLVM_PROFILE_FILE="${WORKSPACE_DIR}/profraw/dump-%4m.profraw"
-          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
-
-          tool="${tool_path}"
-          total=0
-          pass_count=0
-          fail_count=0
           mkdir -p coverage-report
-          fail_log="coverage-report/dump-failures.txt"
-          : > "$fail_log"
-          dump_start_ns="$(date +%s%N)"
+          ctest --test-dir out/linux-clang-coverage --no-tests=error -V \
+            --output-junit "$GITHUB_WORKSPACE/coverage-report/ctest-results.xml"
 
-          while IFS= read -r -d '' icc; do
-            total=$((total + 1))
-            if timeout 10s "$tool" "$icc" >/dev/null 2>&1; then
-              pass_count=$((pass_count + 1))
-            else
-              rc="$?"
-              fail_count=$((fail_count + 1))
-              printf '%s  exit=%s\n' "$(basename "$icc")" "$rc" >> "$fail_log"
-            fi
-          done < <(find Testing -name '*.icc' -type f -print0 | sort -z)
-
-          dump_end_ns="$(date +%s%N)"
-          dump_elapsed_ms="$(( (dump_end_ns - dump_start_ns) / 1000000 ))"
-          printf 'dump-profiles\t%s\n' "$dump_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-
-          {
-            printf 'dump_total=%s\n' "$total"
-            printf 'dump_pass=%s\n' "$pass_count"
-            printf 'dump_fail=%s\n' "$fail_count"
-            printf 'dump_elapsed_ms=%s\n' "$dump_elapsed_ms"
-          } >> "$GITHUB_ENV"
-
-          printf 'IccDumpProfile: %s tested, %s pass, %s fail\n' "$total" "$pass_count" "$fail_count"
-          if [ "$fail_count" -gt 0 ]; then
-            echo "::warning title=IccDumpProfile::${fail_count} of ${total} profiles failed"
-            echo "::group::IccDumpProfile failed files"
-            while IFS= read -r line; do
-              sanitize_line "$line"
-              printf '\n'
-            done < "$fail_log"
-            echo "::endgroup::"
-          fi
-
-      - name: "Exercise XML round-trip and iccRoundTrip"
+      - name: Exercise Testing CLI scripts for coverage
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
+          cmake --install out/linux-clang-coverage \
+            --prefix "$GITHUB_WORKSPACE/out/coverage-install"
+          cp -a Testing out/coverage-testing
+          mkdir -p out/linux-clang-coverage/coverage-raw/scripts \
+            coverage-report/scripts
+          export PATH="$GITHUB_WORKSPACE/out/coverage-install/bin:$PATH"
+          export LLVM_PROFILE_FILE="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
+          log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
+          cd out/coverage-testing
+          ./CreateAllProfiles.sh 2>&1 | tee "$log_dir/CreateAllProfiles.log"
+          ./RunTests.sh 2>&1 | tee "$log_dir/RunTests.log"
+          (cd HDR && ./mkprofiles.sh) 2>&1 | tee "$log_dir/HDR-mkprofiles.log"
+          (cd Display && ./RunProtoTests.sh) 2>&1 | tee "$log_dir/Display-RunProtoTests.log"
+          (cd hybrid && ./BuildAndTest.sh) 2>&1 | tee "$log_dir/hybrid-BuildAndTest.log"
+          (cd CalcTest && ./checkInvalidProfiles.sh) 2>&1 | tee "$log_dir/CalcTest-checkInvalidProfiles.log"
+          (cd mcs && ./updateprev.sh) 2>&1 | tee "$log_dir/mcs-updateprev.log"
+          (cd mcs && ./updateprevWithBkgd.sh) 2>&1 | tee "$log_dir/mcs-updateprevWithBkgd.log"
 
-          export LLVM_PROFILE_FILE="${WORKSPACE_DIR}/profraw/xml-%4m.profraw"
-          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
-
-          to_xml="$(find "$build_dir" -name iccToXml -type f -executable -print -quit)"
-          from_xml="$(find "$build_dir" -name iccFromXml -type f -executable -print -quit)"
-          roundtrip="$(find "$build_dir" -name iccRoundTrip -type f -executable -print -quit)"
-
-          printf 'iccToXml: %s\n' "${to_xml:-NOT FOUND}"
-          printf 'iccFromXml: %s\n' "${from_xml:-NOT FOUND}"
-          printf 'iccRoundTrip: %s\n' "${roundtrip:-NOT FOUND}"
-
-          if [ -z "$to_xml" ] || [ -z "$from_xml" ] || [ -z "$roundtrip" ]; then
-            echo "::error title=Coverage tools::Required XML or round-trip tool is missing"
-            exit 1
-          fi
-
-          mkdir -p coverage-report
-          xml_fail_log="coverage-report/xml-roundtrip-failures.txt"
-          xml_from_fail_log="coverage-report/xml-fromxml-failures.txt"
-          rt_fail_log="coverage-report/icc-roundtrip-failures.txt"
-          : > "$xml_fail_log"
-          : > "$xml_from_fail_log"
-          : > "$rt_fail_log"
-
-          converted=0
-          xml_fail=0
-          from_xml_fail=0
-          mapfile -d '' -t icc_files < <(find Testing -name '*.icc' -type f -print0 | sort -z)
-          printf 'XML round-trip: testing %s profiles\n' "${#icc_files[@]}"
-          xml_roundtrip_start_ns="$(date +%s%N)"
-
-          for icc in "${icc_files[@]}"; do
-            base="$(sanitize_filename "$(basename "$icc" .icc)")"
-            if [ -z "$base" ]; then
-              base="profile-$(sha256sum "$icc" | awk '{print $1}')"
-            fi
-            xml_out="/tmp/${base}.xml"
-            icc_out="/tmp/${base}-rt.icc"
-
-            if [ -n "$to_xml" ] && timeout 10s "$to_xml" "$icc" "$xml_out" >/dev/null 2>&1; then
-              converted=$((converted + 1))
-              if [ -n "$from_xml" ]; then
-                set +e
-                timeout 10s "$from_xml" "$xml_out" "$icc_out" >/dev/null 2>&1
-                rc="$?"
-                set -e
-                if [ "$rc" -ne 0 ]; then
-                  from_xml_fail=$((from_xml_fail + 1))
-                  printf '%s  exit=%s\n' "$(basename "$icc")" "$rc" >> "$xml_from_fail_log"
-                fi
-              else
-                from_xml_fail=$((from_xml_fail + 1))
-                printf '%s  exit=127\n' "$(basename "$icc")" >> "$xml_from_fail_log"
-              fi
-            else
-              rc="$?"
-              xml_fail=$((xml_fail + 1))
-              printf '%s  exit=%s\n' "$(basename "$icc")" "$rc" >> "$xml_fail_log"
-            fi
-            rm -f "$xml_out" "$icc_out"
-          done
-          xml_roundtrip_end_ns="$(date +%s%N)"
-          xml_roundtrip_elapsed_ms="$(( (xml_roundtrip_end_ns - xml_roundtrip_start_ns) / 1000000 ))"
-          printf 'xml-roundtrip\t%s\n' "$xml_roundtrip_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-
-          printf 'XML round-trip: %s converted, %s iccToXml failures, %s non-blocking iccFromXml exits\n' \
-            "$converted" "$xml_fail" "$from_xml_fail"
-          {
-            printf 'xml_converted=%s\n' "$converted"
-            printf 'xml_failed=%s\n' "$xml_fail"
-            printf 'xml_from_failed=%s\n' "$from_xml_fail"
-          } >> "$GITHUB_ENV"
-
-          if [ "$xml_fail" -gt 0 ]; then
-            echo "::notice title=XML round-trip::${xml_fail} profiles failed iccToXml conversion"
-          fi
-          if [ "$from_xml_fail" -gt 0 ]; then
-            echo "::notice title=XML round-trip::${from_xml_fail} non-blocking iccFromXml exits"
-          fi
-
-          rt_pass=0
-          rt_fail=0
-          rt_exercised=0
-          rt_total=0
-          rt_suitable=0
-          roundtrip_classes="mntr prtr scnr"
-
-          if [ -n "$roundtrip" ]; then
-            icc_roundtrip_start_ns="$(date +%s%N)"
-            for icc in "${icc_files[@]}"; do
-              rt_total=$((rt_total + 1))
-              profile_class=""
-              if [ -f "$icc" ] && [ "$(stat -c%s "$icc" 2>/dev/null || printf 0)" -ge 128 ]; then
-                profile_class="$(dd if="$icc" bs=1 skip=12 count=4 2>/dev/null | tr -d '\0 ')"
-              fi
-
-              if timeout 15s "$roundtrip" "$icc" >/dev/null 2>&1; then
-                rc=0
-              else
-                rc="$?"
-              fi
-
-              is_suitable=false
-              for cls in $roundtrip_classes; do
-                if [ "$profile_class" = "$cls" ]; then
-                  is_suitable=true
-                  break
-                fi
-              done
-
-              if [ "$is_suitable" = true ]; then
-                rt_suitable=$((rt_suitable + 1))
-                if [ "$rc" -eq 0 ]; then
-                  rt_pass=$((rt_pass + 1))
-                else
-                  rt_fail=$((rt_fail + 1))
-                  printf '%s  class=%s  exit=%s\n' "$(basename "$icc")" "$profile_class" "$rc" >> "$rt_fail_log"
-                fi
-              else
-                rt_exercised=$((rt_exercised + 1))
-              fi
-            done
-            icc_roundtrip_end_ns="$(date +%s%N)"
-            icc_roundtrip_elapsed_ms="$(( (icc_roundtrip_end_ns - icc_roundtrip_start_ns) / 1000000 ))"
-            printf 'icc-roundtrip\t%s\n' "$icc_roundtrip_elapsed_ms" \
-              >> coverage-report/timing/phases.tsv
-          fi
-
-          {
-            printf 'rt_pass=%s\n' "$rt_pass"
-            printf 'rt_fail=%s\n' "$rt_fail"
-            printf 'rt_suitable=%s\n' "$rt_suitable"
-            printf 'rt_exercised=%s\n' "$rt_exercised"
-            printf 'rt_total=%s\n' "$rt_total"
-          } >> "$GITHUB_ENV"
-
-          printf 'IccRoundTrip: %s suitable, %s pass, %s fail, %s others exercised\n' \
-            "$rt_suitable" "$rt_pass" "$rt_fail" "$rt_exercised"
-          if [ "$rt_fail" -gt 0 ]; then
-            echo "::notice title=IccRoundTrip::${rt_fail} non-blocking exits from ${rt_suitable} suitable profiles"
-          fi
-
-          review_report="coverage-report/coverage-exercise-review.txt"
-          append_review_section() {
-            local title="$1"
-            local path="$2"
-
-            {
-              printf '\n## %s\n\n' "$title"
-              if [ -s "$path" ]; then
-                cat "$path"
-              else
-                printf 'none\n'
-              fi
-            } >> "$review_report"
-          }
-
-          {
-            printf 'iccDEV coverage exercise review\n'
-            printf '================================\n\n'
-            printf 'This report lists non-blocking coverage exercise exits for maintainer review.\n'
-            printf 'The coverage workflow remains green when these exits are expected for coverage-only paths.\n\n'
-            printf 'iccToXml conversion failures: %s\n' "$xml_fail"
-            printf 'iccFromXml non-blocking exits: %s\n' "$from_xml_fail"
-            printf 'iccRoundTrip non-blocking exits: %s of %s suitable profiles\n' "$rt_fail" "$rt_suitable"
-            printf 'Other profiles exercised by iccRoundTrip for coverage only: %s\n' "$rt_exercised"
-          } > "$review_report"
-          append_review_section "iccToXml conversion failures" "$xml_fail_log"
-          append_review_section "iccFromXml non-blocking exits" "$xml_from_fail_log"
-          append_review_section "iccRoundTrip non-blocking exits" "$rt_fail_log"
-
-      - name: "Merge profdata and generate reports"
+      - name: Match raw profiles and report measured coverage
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          mkdir -p coverage-report
-          profraw_count="$(find "${WORKSPACE_DIR}/profraw" -name '*.profraw' 2>/dev/null | wc -l)"
-          if [ "$profraw_count" -eq 0 ]; then
-            echo "::error title=No coverage data::No profraw files generated"
+          shopt -s nullglob
+          ctest_profiles=(out/linux-clang-coverage/coverage-raw/*.profraw)
+          script_profiles=(out/linux-clang-coverage/coverage-raw/scripts/*.profraw)
+          if (( ${#ctest_profiles[@]} == 0 || ${#script_profiles[@]} == 0 )); then
+            echo "Missing CTest or Testing-script raw coverage profiles" >&2
             exit 1
           fi
-
-          printf 'Matching and merging %s profraw files...\n' "$profraw_count"
-          merge_start_ns="$(date +%s%N)"
-          LLVM_COV=llvm-cov-22 \
-          LLVM_PROFDATA=llvm-profdata-22 \
-            Build/Cmake/Testing/iccdev-matched-coverage-report.sh \
-              "$build_dir" "${WORKSPACE_DIR}/profraw" coverage-report
-          merge_end_ns="$(date +%s%N)"
-          merge_elapsed_ms="$(( (merge_end_ns - merge_start_ns) / 1000000 ))"
-          printf 'matched-coverage-report\t%s\n' "$merge_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-
-          while IFS='=' read -r key value; do
-            case "$key" in
-              mismatch_count|html_mismatch_count|matched_object_count|\
-              probe_candidate_count|probe_mismatch_count|\
-              probe_mismatched_function_count|probe_command_failure_count|\
-              probe_zero_coverage_count|probe_compatible_count|\
-              profile_signature_count|html_count|lcov_records|profdata_kb|\
-              region_pct|func_pct|line_pct|branch_pct)
-                printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
-                printf -v "$key" '%s' "$value"
-                ;;
-              *)
-                echo "::error title=Coverage metadata::Unexpected key ${key}"
-                exit 1
-                ;;
-            esac
-          done < coverage-report/coverage-env.txt
-          printf 'profraw_count=%s\n' "$profraw_count" >> "$GITHUB_ENV"
-          printf 'merge_elapsed_ms=%s\n' "$merge_elapsed_ms" >> "$GITHUB_ENV"
-
-          matched_notice="${matched_object_count} objects, ${mismatch_count} mismatches"
-          echo "::notice title=Matched coverage::${matched_notice}, ${profdata_kb}KB profdata"
-          printf 'Coverage: regions=%s functions=%s lines=%s branches=%s\n' \
-            "$region_pct" "$func_pct" "$line_pct" "$branch_pct"
-
-      - name: "Build and run full CTest core-library coverage"
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          full_ctest_dir="${WORKSPACE_DIR}/profraw-full-ctest"
-          core_profraw_dir="${WORKSPACE_DIR}/profraw-full-ctest-core"
-          full_report_dir="${WORKSPACE_DIR}/coverage-report/full-ctest-core"
-          full_ctest_artifacts="${WORKSPACE_DIR}/coverage-report/ctest-full"
-          mkdir -p \
-            "$full_ctest_dir" \
-            "$core_profraw_dir" \
-            "$full_report_dir" \
-            "$full_ctest_artifacts"
-
-          helper_log="${full_ctest_artifacts}/build-test-binaries.log"
-          helper_start_ns="$(date +%s%N)"
-          set +e
-          cmake --build "$build_dir" \
-            --target build-test-binaries \
-            --parallel "$ICCDEV_BUILD_JOBS" \
-            > "$helper_log" 2>&1
-          helper_rc="$?"
-          set -e
-          helper_end_ns="$(date +%s%N)"
-          helper_elapsed_ms="$(( (helper_end_ns - helper_start_ns) / 1000000 ))"
-          printf 'build-test-binaries\t%s\n' "$helper_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-
-          if [ "$helper_rc" -ne 0 ]; then
-            echo "::group::build-test-binaries tail"
-            tail -80 "$helper_log" | while IFS= read -r line; do
-              sanitize_line "$line"
-              printf '\n'
-            done
-            echo "::endgroup::"
-            echo "::error title=CTest helpers::build-test-binaries exited with code ${helper_rc}"
-            exit "$helper_rc"
-          fi
-
-          full_ctest_json="${full_ctest_artifacts}/ctest-tests.json"
-          full_ctest_log="${full_ctest_artifacts}/ctest-output.txt"
-          full_ctest_junit="${full_ctest_artifacts}/ctest-junit.xml"
-          full_ctest_report="${full_ctest_artifacts}/ctest-measurement.txt"
-          ctest --test-dir "$build_dir" \
-            -LE '^standalone-aggregate$' \
-            --show-only=json-v1 \
-            > "$full_ctest_json"
-          full_ctest_test_count="$(jq -r '.tests | length' "$full_ctest_json")"
-
-          export PATH="${tool_path_dirs}${PATH}"
-          export LD_LIBRARY_PATH="${library_path_dirs}${LD_LIBRARY_PATH:-}"
-          export LLVM_PROFILE_FILE="${full_ctest_dir}/full-ctest-%4m.profraw"
-
-          full_ctest_start_ns="$(date +%s%N)"
-          set +e
-          ctest --test-dir "$build_dir" \
-            -j "$ICCDEV_BUILD_JOBS" \
-            -LE '^standalone-aggregate$' \
-            --output-on-failure \
-            --no-tests=error \
-            --output-junit "$full_ctest_junit" \
-            > "$full_ctest_log" 2>&1
-          full_ctest_rc="$?"
-          set -e
-          full_ctest_end_ns="$(date +%s%N)"
-          full_ctest_elapsed_ms="$(( (full_ctest_end_ns - full_ctest_start_ns) / 1000000 ))"
-          printf 'ctest-full\t%s\n' "$full_ctest_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-          full_ctest_profile_count="$(
-            find "$full_ctest_dir" -maxdepth 1 -type f \
-              -name 'full-ctest-*.profraw' -size +0c -print | wc -l | tr -d ' '
-          )"
-
-          full_ctest_total_line="$(
-            grep -E 'tests failed out of [0-9]+|No tests were found' \
-              "$full_ctest_log" | tail -1 || true
-          )"
-          full_ctest_time_line="$(grep -E '^Total Test time' "$full_ctest_log" | tail -1 || true)"
-          {
-            printf 'iccDEV full CTest coverage measurement\n'
-            printf '=====================================\n\n'
-            printf 'Discovered tests: %s\n' "$full_ctest_test_count"
-            printf 'CTest exit code: %s\n' "$full_ctest_rc"
-            printf 'Nonempty raw profiles: %s\n' "$full_ctest_profile_count"
-            printf 'Elapsed wall time: %s milliseconds\n' "$full_ctest_elapsed_ms"
-            printf 'Excluded label: standalone-aggregate (run by the focused phase)\n'
-            printf 'CTest summary: %s\n' "${full_ctest_total_line:-n/a}"
-            printf 'CTest timing: %s\n' "${full_ctest_time_line:-n/a}"
-          } > "$full_ctest_report"
-
-          if [ "$full_ctest_rc" -ne 0 ]; then
-            echo "::group::Full CTest tail"
-            tail -120 "$full_ctest_log" | while IFS= read -r line; do
-              sanitize_line "$line"
-              printf '\n'
-            done
-            echo "::endgroup::"
-            echo "::error title=Full CTest::Full coverage suite exited with code ${full_ctest_rc}"
-            exit "$full_ctest_rc"
-          fi
-          if [ "$full_ctest_profile_count" -eq 0 ]; then
-            echo "::error title=Full CTest coverage::Full suite produced no nonempty raw profiles"
-            exit 1
-          fi
-
-          core_signatures="${full_ctest_artifacts}/core-library-signatures.txt"
-          awk -F '\t' '
-            NR > 1 && $2 ~ /libIcc(ProfLib|XML|JSON|Connect)2/ {
-              print $1
-            }
-          ' coverage-report/matched-objects.tsv | sort -u > "$core_signatures"
-          core_signature_count="$(wc -l < "$core_signatures" | tr -d ' ')"
-          if [ "$core_signature_count" -ne 4 ]; then
-            core_error="Expected 4 core library signatures"
-            echo "::error title=Core coverage signatures::${core_error}, found ${core_signature_count}"
-            exit 1
-          fi
-
-          while IFS= read -r signature; do
-            signature_profile_count="$(
-              find "$full_ctest_dir" -maxdepth 1 -type f \
-                \( -name "*-${signature}.profraw" \
-                   -o -name "*-${signature}_[0-9]*.profraw" \) \
-                -size +0c -print | wc -l | tr -d ' '
-            )"
-            if [ "$signature_profile_count" -eq 0 ]; then
-              echo "::error title=Core CTest coverage::No profile for signature ${signature}"
+          # A process emits separate profiles for its executable and linked
+          # libraries. Match ELF build IDs before merging to avoid mixing
+          # same-named functions from different binaries.
+          mkdir -p coverage-report/ctest coverage-report/combined \
+            coverage-report/combined/tools
+          : > coverage-report/ctest/profile-binary-ids.tsv
+          : > coverage-report/combined/profile-binary-ids.tsv
+          for raw in "${ctest_profiles[@]}"; do
+            binary_id=$(llvm-profdata-22 show --binary-ids "$raw" |
+              awk '/^Binary IDs:/ {getline; print $1; exit}')
+            if [[ -z "$binary_id" ]]; then
+              printf 'Missing binary ID: %s\n' "$raw" >&2
               exit 1
             fi
-            find "$full_ctest_dir" -maxdepth 1 -type f \
-              \( -name "*-${signature}.profraw" \
-                 -o -name "*-${signature}_[0-9]*.profraw" \) \
-              -exec cp '{}' "$core_profraw_dir/" \;
-          done < "$core_signatures"
-          full_ctest_core_profile_count="$(
-            find "$core_profraw_dir" -maxdepth 1 -type f \
-              -name '*.profraw' -size +0c -print | wc -l | tr -d ' '
-          )"
-          if [ "$full_ctest_core_profile_count" -eq 0 ]; then
-            echo "::error title=Core CTest coverage::No core-library profiles were selected"
-            exit 1
-          fi
+            printf '%s\t%s\n' "$binary_id" "$raw" \
+              >> coverage-report/ctest/profile-binary-ids.tsv
+            printf '%s\t%s\n' "$binary_id" "$raw" \
+              >> coverage-report/combined/profile-binary-ids.tsv
+          done
+          for raw in "${script_profiles[@]}"; do
+            binary_id=$(llvm-profdata-22 show --binary-ids "$raw" |
+              awk '/^Binary IDs:/ {getline; print $1; exit}')
+            if [[ -z "$binary_id" ]]; then
+              printf 'Missing binary ID: %s\n' "$raw" >&2
+              exit 1
+            fi
+            printf '%s\t%s\n' "$binary_id" "$raw" \
+              >> coverage-report/combined/profile-binary-ids.tsv
+          done
 
-          full_report_start_ns="$(date +%s%N)"
-          LLVM_COV=llvm-cov-22 \
-          LLVM_PROFDATA=llvm-profdata-22 \
-            Build/Cmake/Testing/iccdev-matched-coverage-report.sh \
-              "$build_dir" "$core_profraw_dir" "$full_report_dir"
-          full_report_end_ns="$(date +%s%N)"
-          full_report_elapsed_ms="$(( (full_report_end_ns - full_report_start_ns) / 1000000 ))"
-          printf 'matched-coverage-full-ctest-core\t%s\n' "$full_report_elapsed_ms" \
-            >> coverage-report/timing/phases.tsv
-
-          while IFS='=' read -r key value; do
-            case "$key" in
-              mismatch_count|html_mismatch_count|matched_object_count|\
-              probe_candidate_count|probe_mismatch_count|\
-              probe_mismatched_function_count|probe_command_failure_count|\
-              probe_zero_coverage_count|probe_compatible_count|\
-              profile_signature_count|html_count|lcov_records|profdata_kb|\
-              region_pct|func_pct|line_pct|branch_pct)
-                printf 'full_ctest_core_%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
-                printf -v "full_ctest_core_${key}" '%s' "$value"
-                ;;
-              *)
-                echo "::error title=Full CTest coverage metadata::Unexpected key ${key}"
+          for phase in ctest combined; do
+            phase_dir="coverage-report/$phase"
+            printf 'library\tprofiles\tregions\tfunctions\tlines\tbranches\tstatus\n' \
+              > "$phase_dir/libraries.tsv"
+            for spec in IccProfLib2:IccProfLib IccXML2:IccXML \
+              IccJSON2:IccJSON IccConnect2:IccConnect; do
+              name=${spec%%:*}
+              source_dir=${spec#*:}
+              library="out/linux-clang-coverage/$source_dir/lib${name}d.so"
+              binary_id=$(readelf -n "$library" |
+                awk '/Build ID:/ {print $3; exit}')
+              if [[ -z "$binary_id" ]]; then
+                printf 'Missing ELF build ID: %s\n' "$library" >&2
                 exit 1
-                ;;
-            esac
-          done < "$full_report_dir/coverage-env.txt"
-          if [ "$full_ctest_core_profile_signature_count" -ne 4 ] ||
-             [ "$full_ctest_core_matched_object_count" -ne 4 ]; then
-            core_report_error="Expected 4 profile signatures and matched objects"
-            echo "::error title=Core CTest report::${core_report_error}"
+              fi
+              inputs="$phase_dir/$name-inputs.txt"
+              awk -F '\t' -v id="$binary_id" \
+                '$1 == id {print $2}' "$phase_dir/profile-binary-ids.tsv" \
+                > "$inputs"
+              if [[ ! -s "$inputs" ]]; then
+                if [[ "$phase" == ctest && "$name" == IccConnect2 ]]; then
+                  printf '%s\t0\t-\t-\t-\t-\tnot linked\n' "$name" \
+                    >> "$phase_dir/libraries.tsv"
+                  continue
+                fi
+                printf 'No matched profiles: %s\n' "$library" >&2
+                exit 1
+              fi
+              llvm-profdata-22 merge -sparse --input-files="$inputs" \
+                -o "$phase_dir/$name.profdata"
+              llvm-cov-22 report "$library" \
+                -instr-profile="$phase_dir/$name.profdata" "$source_dir" \
+                > "$phase_dir/$name.txt" \
+                2> "$phase_dir/$name-warnings.txt"
+              if [[ -s "$phase_dir/$name-warnings.txt" ]]; then
+                cat "$phase_dir/$name-warnings.txt" >&2
+                exit 1
+              fi
+              llvm-cov-22 export "$library" \
+                -instr-profile="$phase_dir/$name.profdata" \
+                -summary-only "$source_dir" \
+                > "$phase_dir/$name-summary.json" \
+                2> "$phase_dir/$name-warnings.txt"
+              if [[ -s "$phase_dir/$name-warnings.txt" ]]; then
+                cat "$phase_dir/$name-warnings.txt" >&2
+                exit 1
+              fi
+              jq -r --arg name "$name" \
+                --arg count "$(wc -l < "$inputs")" \
+                '[ $name, $count, .data[0].totals.regions.percent,
+                   .data[0].totals.functions.percent,
+                   .data[0].totals.lines.percent,
+                   .data[0].totals.branches.percent, "measured" ] | @tsv' \
+                "$phase_dir/$name-summary.json" \
+                >> "$phase_dir/libraries.tsv"
+              cat "$phase_dir/$name.txt"
+            done
+            jq -rs '
+              def rate($key):
+                (map(.data[0].totals[$key].covered) | add) * 100 /
+                (map(.data[0].totals[$key].count) | add);
+              [rate("regions"), rate("functions"), rate("lines"),
+               rate("branches")] | @tsv
+            ' "$phase_dir"/*-summary.json > "$phase_dir/aggregate.tsv"
+          done
+
+          printf 'tool\tprofiles\tregions\tfunctions\tlines\tbranches\n' \
+            > coverage-report/combined/tools.tsv
+          for tool in iccDumpProfile iccToXml iccFromXml iccToJson iccFromJson \
+            iccPngDump iccJpegDump iccTiffDump iccPawgReport \
+            iccRoundTrip iccProfilePlot iccApplyNamedCmm iccApplyProfiles \
+            iccApplySearch iccV5DspObsToV4Dsp iccProfileVisualize; do
+            binary="out/linux-clang-coverage/Tools/Icc${tool#icc}/$tool"
+            binary_id=$(readelf -n "$binary" |
+              awk '/Build ID:/ {print $3; exit}')
+            if [[ -z "$binary_id" ]]; then
+              printf 'Missing ELF build ID: %s\n' "$binary" >&2
+              exit 1
+            fi
+            inputs="coverage-report/combined/tools/$tool-inputs.txt"
+            awk -F '\t' -v id="$binary_id" \
+              '$1 == id {print $2}' \
+              coverage-report/combined/profile-binary-ids.tsv > "$inputs"
+            if [[ ! -s "$inputs" ]]; then
+              printf 'No matched profiles: %s\n' "$binary" >&2
+              exit 1
+            fi
+            llvm-profdata-22 merge -sparse --input-files="$inputs" \
+              -o "coverage-report/combined/tools/$tool.profdata"
+            llvm-cov-22 export "$binary" \
+              -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+              -summary-only \
+              > "coverage-report/combined/tools/$tool-summary.json" \
+              2> "coverage-report/combined/tools/$tool-warnings.txt"
+            if [[ -s "coverage-report/combined/tools/$tool-warnings.txt" ]]; then
+              cat "coverage-report/combined/tools/$tool-warnings.txt" >&2
+              exit 1
+            fi
+            jq -r --arg name "$tool" \
+              --arg count "$(wc -l < "$inputs")" \
+              '[ $name, $count, .data[0].totals.regions.percent,
+                 .data[0].totals.functions.percent,
+                 .data[0].totals.lines.percent,
+                 .data[0].totals.branches.percent ] | @tsv' \
+              "coverage-report/combined/tools/$tool-summary.json" \
+              >> coverage-report/combined/tools.tsv
+          done
+
+      - name: Publish measured coverage summary
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          tests=$(xmllint --xpath 'string(/testsuite/@tests)' coverage-report/ctest-results.xml)
+          failures=$(xmllint --xpath 'string(/testsuite/@failures)' coverage-report/ctest-results.xml)
+          skipped=$(xmllint --xpath 'string(/testsuite/@skipped)' coverage-report/ctest-results.xml)
+          if [[ ! "$tests" =~ ^[0-9]+$ || ! "$failures" =~ ^[0-9]+$ ||
+                ! "$skipped" =~ ^[0-9]+$ ]]; then
+            echo 'Invalid CTest JUnit counts' >&2
             exit 1
           fi
           {
-            printf 'full_ctest_exit_code=%s\n' "$full_ctest_rc"
-            printf 'full_ctest_test_count=%s\n' "$full_ctest_test_count"
-            printf 'full_ctest_profile_count=%s\n' "$full_ctest_profile_count"
-            printf 'full_ctest_core_profile_count=%s\n' "$full_ctest_core_profile_count"
-            printf 'full_ctest_elapsed_ms=%s\n' "$full_ctest_elapsed_ms"
-            printf 'full_ctest_helper_elapsed_ms=%s\n' "$helper_elapsed_ms"
-            printf 'full_ctest_report_elapsed_ms=%s\n' "$full_report_elapsed_ms"
-          } >> "$GITHUB_ENV"
+            printf '## Code Coverage Report\n\n'
+            printf 'Commit: '
+            git rev-parse HEAD
+            printf '\n'
+            printf '### Direct CLI CTests\n\n'
+            printf '%s tests; %s failures; %s skipped. Metrics use only CTest profiles.\n\n' \
+              "$tests" "$failures" "$skipped"
+            printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
+            printf '|---|---:|---:|---:|---:|---:|---|\n'
+            awk -F '\t' 'NR > 1 {if ($7 == "measured")
+              printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n", $1,$2,$3,$4,$5,$6,$7;
+              else printf "| %s | %s | - | - | - | - | %s |\n", $1,$2,$7}' \
+              coverage-report/ctest/libraries.tsv
+            awk -F '\t' '{f = "| **Linked core aggregate** | | **%.2f%%** | **%.2f%%** | "
+              f = f "**%.2f%%** | **%.2f%%** | |\n\n"
+              printf f, $1,$2,$3,$4}' \
+              coverage-report/ctest/aggregate.tsv
+            printf '### CTests and Testing CLI scripts\n\n'
+            printf 'Eight Testing scripts exited zero. Their output is preserved in the artifact; '
+            printf 'coverage records execution, not color correctness.\n\n'
+            printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
+            printf '|---|---:|---:|---:|---:|---:|---|\n'
+            awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n",
+              $1,$2,$3,$4,$5,$6,$7}' \
+              coverage-report/combined/libraries.tsv
+            awk -F '\t' '{f = "| **Four-library aggregate** | | **%.2f%%** | **%.2f%%** | "
+              f = f "**%.2f%%** | **%.2f%%** | |\n\n"
+              printf f, $1,$2,$3,$4}' \
+              coverage-report/combined/aggregate.tsv
+            printf '| CLI tool | Raw profiles | Regions | Functions | Lines | Branches |\n'
+            printf '|---|---:|---:|---:|---:|---:|\n'
+            awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% |\n", $1,$2,$3,$4,$5,$6}' \
+              coverage-report/combined/tools.tsv
+          } > coverage-report/report.md
+          # Only fixed labels, a Git SHA, and numeric LLVM/JUnit values enter report.md.
+          cat coverage-report/report.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
 
-          full_core_line_pct="$(
-            sed -n 's/^line_pct=//p' "$full_report_dir/coverage-env.txt"
-          )"
-          full_core_notice="${full_ctest_test_count} tests"
-          full_core_notice+=", ${full_ctest_core_profile_count} core profiles"
-          full_core_notice+=", ${full_core_line_pct} lines"
-          echo "::notice title=Full CTest core coverage::${full_core_notice}"
-
-      - name: "Write workflow summary"
+      - name: Upload coverage evidence
         if: always()
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          summary_line() {
-            sanitize_line "$1" >> "$GITHUB_STEP_SUMMARY"
-            printf '\n' >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-          }
-
-          summary_pre_line() {
-            sanitize_print "$1" >> "$GITHUB_STEP_SUMMARY"
-            printf '\n' >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-          }
-
-          summary_line "## Code Coverage Report"
-          summary_line ""
-          summary_line "### Broad tool and profile coverage"
-          summary_line "| Metric | Coverage |"
-          summary_line "|--------|----------|"
-          summary_line "| Regions | ${region_pct:-n/a} |"
-          summary_line "| Functions | ${func_pct:-n/a} |"
-          summary_line "| Lines | ${line_pct:-n/a} |"
-          summary_line "| Branches | ${branch_pct:-n/a} |"
-          summary_line ""
-          summary_line "Module-matched aggregate from the focused hybrid CTest and broad tool/profile exercises."
-          summary_line "Selected-report mismatched function records: ${mismatch_count:-n/a}"
-          summary_line "Candidate-probe command failures: ${probe_command_failure_count:-n/a}"
-          summary_line ""
-          summary_line "### Full CTest core-library coverage"
-          summary_line "| Metric | Coverage |"
-          summary_line "|--------|----------|"
-          summary_line "| Regions | ${full_ctest_core_region_pct:-n/a} |"
-          summary_line "| Functions | ${full_ctest_core_func_pct:-n/a} |"
-          summary_line "| Lines | ${full_ctest_core_line_pct:-n/a} |"
-          summary_line "| Branches | ${full_ctest_core_branch_pct:-n/a} |"
-          summary_line ""
-          full_core_scope="Four build-tree core libraries only; excludes tool, helper-test,"
-          full_core_scope+=" rebuilt-package, and platform-only objects."
-          summary_line "$full_core_scope"
-          summary_line "Candidate-probe command failures: ${full_ctest_core_probe_command_failure_count:-n/a}"
-          summary_line ""
-          summary_line "### Test Execution"
-          summary_line "| Step | Result | Details |"
-          summary_line "|------|--------|---------|"
-          summary_line "| ICC profiles created | ${profile_count:-n/a} | ci-inside-stub |"
-          summary_line \
-            "| ci-inside-stub | ${ci_stub_pass:-0}/${ci_stub_total:-0} pass | ${ci_stub_elapsed_ms:-n/a} ms |"
-          focused_ctest_row="| Focused hybrid CTest | exit ${ctest_exit_code:-n/a} |"
-          focused_ctest_row+=" ${ctest_test_count:-0} tests, ${ctest_elapsed_ms:-n/a} ms |"
-          summary_line "$focused_ctest_row"
-          summary_line \
-            "| CTest raw profiles | ${ctest_profile_count:-0} | nonempty ctest-*.profraw files |"
-          summary_line \
-            "| Large profile CTest | ${ctest_large_profile_seconds:-n/a}s | iccdev.hybrid-pipeline |"
-          full_ctest_row="| Full CTest | exit ${full_ctest_exit_code:-n/a} |"
-          full_ctest_row+=" ${full_ctest_test_count:-0} tests, ${full_ctest_elapsed_ms:-n/a} ms |"
-          summary_line "$full_ctest_row"
-          full_profile_row="| Full CTest raw profiles | ${full_ctest_profile_count:-0} |"
-          full_profile_row+=" ${full_ctest_core_profile_count:-0} selected for core report |"
-          summary_line "$full_profile_row"
-          summary_line "| iccDumpProfile | ${dump_pass:-0}/${dump_total:-0} pass | ${dump_fail:-0} failures |"
-          summary_line "| ICC to XML | ${xml_converted:-0} converted | ${xml_failed:-0} iccToXml failures |"
-          summary_line "| ICC.2 XML specification QA | ${xml_spec_qa:-not run} | spectral, bi-spectral, MCS |"
-          summary_line "| iccFromXml | ${xml_from_failed:-0} non-blocking exits | see exercise review |"
-          summary_line \
-            "| iccRoundTrip | ${rt_pass:-0}/${rt_suitable:-0} suitable pass | ${rt_fail:-0} non-blocking exits |"
-          summary_line "| Other profiles | ${rt_exercised:-0} exercised | coverage only |"
-          summary_line ""
-          summary_line "### Build"
-          summary_line "| Component | Value |"
-          summary_line "|-----------|-------|"
-          summary_line "| Compiler | clang-22 source-based coverage |"
-          summary_line "| Configure | ${configure_ms:-n/a} ms |"
-          summary_line "| Compile | ${compile_ms:-n/a} ms |"
-          summary_line "| CTest helper build | ${full_ctest_helper_elapsed_ms:-n/a} ms |"
-          summary_line "| Matched report | ${merge_elapsed_ms:-n/a} ms |"
-          summary_line "| Full CTest core report | ${full_ctest_report_elapsed_ms:-n/a} ms |"
-          summary_line "| Tools built | ${tool_count:-n/a} |"
-          summary_line "| Profraw files | ${profraw_count:-n/a} |"
-          summary_line "| Profile signatures | ${profile_signature_count:-n/a} |"
-          summary_line "| Matched objects | ${matched_object_count:-n/a} |"
-          summary_line "| Candidate object probes | ${probe_candidate_count:-n/a} |"
-          summary_line "| Compatible candidate probes | ${probe_compatible_count:-n/a} |"
-          summary_line "| HTML pages | ${html_count:-n/a} |"
-          summary_line "| LCOV source records | ${lcov_records:-n/a} |"
-          summary_line ""
-          summary_line "### Code Statistics"
-          summary_line "| Metric | Value |"
-          summary_line "|--------|------:|"
-          summary_line "| Languages | ${code_stats_languages:-n/a} |"
-          summary_line "| Files | ${code_stats_files:-n/a} |"
-          summary_line "| Code lines | ${code_stats_code:-n/a} |"
-          summary_line "| Comment lines | ${code_stats_comment:-n/a} |"
-          summary_line "| Blank lines | ${code_stats_blank:-n/a} |"
-          summary_line "| Total lines | ${code_stats_total:-n/a} |"
-          summary_line ""
-          if [ -f coverage-report/code-stats/top-languages.md ]; then
-            while IFS= read -r line; do
-              summary_line "$line"
-            done < coverage-report/code-stats/top-languages.md
-            summary_line ""
-          fi
-          summary_line "### Developer Report Artifact"
-          summary_line "Coverage HTML, lcov, CTest data, code stats, review data, and failure logs"
-          summary_line "are packaged in the sanitized developer report artifact, including partial failure evidence."
-          summary_line ""
-          if [ -f coverage-report/qa-detection-matrix.md ]; then
-            while IFS= read -r line; do
-              summary_line "$line"
-            done < coverage-report/qa-detection-matrix.md
-            summary_line ""
-          fi
-          summary_line "### llvm-cov Text Report"
-          printf '<pre>\n' >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-          if [ -f coverage-report/coverage-summary.txt ]; then
-            while IFS= read -r line; do
-              summary_pre_line "$line"
-            done < coverage-report/coverage-summary.txt
-          else
-            summary_pre_line "No coverage data available"
-          fi
-          printf '</pre>\n' >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-
-      - name: "Package developer coverage report"
-        if: always()
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source "${TRUSTED_SCRIPTS}/sanitize-sed.sh"
-
-          report_dir="coverage-report/developer-report"
-          mkdir -p "$report_dir"
-
-          {
-            printf 'iccDEV coverage developer report\n'
-            printf '================================\n\n'
-            printf 'Commit: %s\n' "$(git rev-parse HEAD)"
-            printf 'Run: %s\n\n' "${GITHUB_RUN_ID:-local}"
-            printf 'Open developer-report/index.html for the presentation view.\n'
-            printf 'Broad coverage HTML is under html/ and the full CTest core-library '
-            printf 'report is under full-ctest-core/. Supporting data is in ctest/, '
-            printf 'ctest-full/, code-stats/, matched/, profdata/, and timing/. '
-            printf 'Candidate matching is classified in probe-candidates.tsv; only '
-            printf 'candidate command failures are in probe-command-failures.txt.\n'
-          } > "${report_dir}/README.txt"
-
-          html="${report_dir}/index.html"
-          {
-            printf '%s\n' '<!doctype html>'
-            printf '%s\n' '<html lang="en"><head><meta charset="utf-8">'
-            printf '%s\n' '<title>iccDEV Coverage Developer Report</title>'
-            printf '%s' '<style>body{font-family:system-ui,sans-serif;margin:2rem;'
-            printf '%s' 'line-height:1.4}table{border-collapse:collapse;width:100%;'
-            printf '%s' 'margin:1rem 0}th,td{border:1px solid #ddd;padding:.45rem;'
-            printf '%s' 'text-align:left}th{background:#f4f6f8}code{background:#f4f6f8;'
-            printf '%s\n' 'padding:.1rem .25rem}</style>'
-            printf '%s\n' '</head><body>'
-            printf '<h1>iccDEV Coverage Developer Report</h1>\n'
-            printf '<h2>Broad tool and profile coverage</h2>\n'
-            printf '<table><tr><th>Component</th><th>Value</th></tr>\n'
-            printf '<tr><td>Commit</td><td><code>%s</code></td></tr>\n' "$(escape_html "$(git rev-parse --short HEAD)")"
-            printf '<tr><td>Run</td><td><code>%s</code></td></tr>\n' "$(escape_html "${GITHUB_RUN_ID:-local}")"
-            printf '<tr><td>Regions</td><td>%s</td></tr>\n' "$(escape_html "${region_pct:-n/a}")"
-            printf '<tr><td>Functions</td><td>%s</td></tr>\n' "$(escape_html "${func_pct:-n/a}")"
-            printf '<tr><td>Lines</td><td>%s</td></tr>\n' "$(escape_html "${line_pct:-n/a}")"
-            printf '<tr><td>Branches</td><td>%s</td></tr>\n' "$(escape_html "${branch_pct:-n/a}")"
-            mismatch_html="$(escape_html "${mismatch_count:-n/a}")"
-            printf '<tr><td>Selected-report mismatched function records</td><td>%s</td></tr>\n' \
-              "$mismatch_html"
-            printf '<tr><td>Candidate-probe command failures</td><td>%s</td></tr>\n' \
-              "$(escape_html "${probe_command_failure_count:-n/a}")"
-            printf '</table>\n'
-
-            printf '<h2>Full CTest core-library coverage</h2>\n'
-            printf '<table><tr><th>Metric</th><th>Coverage</th></tr>\n'
-            printf '<tr><td>Regions</td><td>%s</td></tr>\n' \
-              "$(escape_html "${full_ctest_core_region_pct:-n/a}")"
-            printf '<tr><td>Functions</td><td>%s</td></tr>\n' \
-              "$(escape_html "${full_ctest_core_func_pct:-n/a}")"
-            printf '<tr><td>Lines</td><td>%s</td></tr>\n' \
-              "$(escape_html "${full_ctest_core_line_pct:-n/a}")"
-            printf '<tr><td>Branches</td><td>%s</td></tr>\n' \
-              "$(escape_html "${full_ctest_core_branch_pct:-n/a}")"
-            printf '<tr><td>Selected-report mismatched function records</td><td>%s</td></tr>\n' \
-              "$(escape_html "${full_ctest_core_mismatch_count:-n/a}")"
-            printf '</table>\n'
-
-            if [ -f coverage-report/coverage-summary.txt ]; then
-              printf '<h2>Clean Per-Signature Coverage</h2><pre>\n'
-              while IFS= read -r line; do
-                sanitize_print "$line"
-                printf '\n'
-              done < coverage-report/coverage-summary.txt
-              printf '</pre>\n'
-            fi
-
-            if [ -f coverage-report/full-ctest-core/coverage-summary.txt ]; then
-              printf '<h2>Full CTest Core-Library Per-Signature Coverage</h2><pre>\n'
-              while IFS= read -r line; do
-                sanitize_print "$line"
-                printf '\n'
-              done < coverage-report/full-ctest-core/coverage-summary.txt
-              printf '</pre>\n'
-            fi
-
-            if [ -f coverage-report/code-stats/top-languages.md ]; then
-              printf '<h2>Top Languages</h2><pre>\n'
-              while IFS= read -r line; do
-                sanitize_print "$line"
-                printf '\n'
-              done < coverage-report/code-stats/top-languages.md
-              printf '</pre>\n'
-            fi
-
-            printf '<h2>Coverage HTML</h2><ul>\n'
-            if [ -d coverage-report/html ]; then
-              find coverage-report/html -name index.html -type f | sort | while IFS= read -r file; do
-                rel="${file#coverage-report/}"
-                printf '<li><a href="../%s">%s</a></li>\n' \
-                  "$(escape_html "$rel")" \
-                  "$(escape_html "$rel")"
-              done
-            else
-              printf '<li>Coverage HTML was not generated.</li>\n'
-            fi
-            printf '</ul>\n'
-
-            printf '<h2>Full CTest Core-Library Coverage HTML</h2><ul>\n'
-            if [ -d coverage-report/full-ctest-core/html ]; then
-              find coverage-report/full-ctest-core/html -name index.html -type f \
-                | sort | while IFS= read -r file; do
-                rel="${file#coverage-report/}"
-                printf '<li><a href="../%s">%s</a></li>\n' \
-                  "$(escape_html "$rel")" \
-                  "$(escape_html "$rel")"
-              done
-            else
-              printf '<li>Full CTest core-library HTML was not generated.</li>\n'
-            fi
-            printf '</ul>\n'
-
-            printf '<h2>Included Data</h2><ul>\n'
-            find coverage-report \
-              -path 'coverage-report/developer-report' -prune -o \
-              -type f -print | sort | while IFS= read -r file; do
-              rel="${file#coverage-report/}"
-              printf '<li><a href="../%s">%s</a></li>\n' \
-                "$(escape_html "$rel")" \
-                "$(escape_html "$rel")"
-            done
-            printf '</ul></body></html>\n'
-          } > "$html"
-
-      - name: "Upload developer coverage report"
-        if: always()
-        # preflight: allow-untrusted-artifact reason=sanitized-developer-report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: iccdev-code-coverage-developer-report
-          path: coverage-report
+          name: iccdev-code-coverage-report
+          path: |
+            coverage-report/
+            out/linux-clang-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: error
-          # llvm-cov includes generated pages under html/.../.github/.
-          include-hidden-files: true
           retention-days: 14

@@ -26,7 +26,7 @@ CSS, browser runtime JavaScript, or Playwright HTML tests for this workflow.
 ```
 # Common: "wasm branch not found" - the wasm branch was consolidated into master
 # All WASM CMake guards are in Build/Cmake/CMakeLists.txt under if(EMSCRIPTEN)
-# WASM builds MUST use: -DENABLE_TESTS=OFF -DENABLE_TOOLS=ON -DENABLE_SHARED_LIBS=OFF
+# WASM builds MUST use: -DENABLE_TOOLS=ON -DENABLE_SHARED_LIBS=OFF
 ```
 
 ## WASM Build Architecture
@@ -40,7 +40,6 @@ CSS, browser runtime JavaScript, or Playwright HTML tests for this workflow.
 ```bash
 emcmake cmake ../Build/Cmake \
   -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
-  -DENABLE_TESTS=OFF \
   -DENABLE_TOOLS=ON \
   -DENABLE_SHARED_LIBS=OFF \
   -DENABLE_STATIC_LIBS=ON \

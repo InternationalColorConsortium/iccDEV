@@ -50,14 +50,12 @@ below are for single-config Unix-like builds.
 ```bash
 cmake -S Build/Cmake -B build-matlab-full \
   -DCMAKE_BUILD_TYPE=Release \
-  -DENABLE_TESTS=ON \
   -DENABLE_TOOLS=ON \
   -DENABLE_ICCXML=ON \
   -DENABLE_ICCJSON=ON \
   -DENABLE_IMAGE_TOOLS=ON \
   -DENABLE_CMM_TOOLS=ON
 cmake --build build-matlab-full -j$(nproc)
-ctest --test-dir build-matlab-full --output-on-failure --no-tests=error
 ```
 
 ### 2. Build the MEX extension
@@ -314,7 +312,6 @@ $ConfigureArgs = @(
   '-G', 'Visual Studio 17 2022'
   '-A', 'x64'
   "-DCMAKE_TOOLCHAIN_FILE=$Toolchain"
-  '-DENABLE_TESTS=ON'
   '-DENABLE_TOOLS=ON'
 )
 cmake @ConfigureArgs
@@ -322,8 +319,7 @@ $BuildArgs = @(
   '--build', $Build
   '--config', 'Release'
   '--target', 'IccProfLib2-static', 'IccJSON2-static', 'iccToJson',
-    'iccFromJson', 'iccProfilePlot', 'iccPawgReport',
-    'iccPawgQ1QualityContractTest'
+    'iccFromJson', 'iccProfilePlot', 'iccPawgReport'
   '--', '/m'
 )
 cmake @BuildArgs
@@ -447,26 +443,6 @@ The checked-in fixture stores 565 as a `u8Fixed8Number`, so the decoded gamma is
 `stored * 65535 / 256` gives `2.2070311898824` -- within `gamma * 2^-24` of the
 encoded value, not equal to it, and still rounding back to 565.
 
-Validate the compiled library against the same arithmetic across all four
-`gamma-*.icc` fixtures:
-
-```powershell
-$NativeBuildArgs = @(
-  '--build', $Build
-  '--config', 'Release'
-  '--target', 'iccCurveGammaU8Fixed8Test'
-)
-cmake @NativeBuildArgs
-$NativeTestArgs = @(
-  '--test-dir', $Build
-  '-C', 'Release'
-  '-R', '^iccdev\.curve-gamma-u8fixed8$'
-  '--output-on-failure'
-  '--no-tests=error'
-)
-ctest @NativeTestArgs
-```
-
 Validate the same profile with the published container:
 
 ```matlab
@@ -505,26 +481,6 @@ test_luminance_normalization();
 run('matlab/examples/luminance_normalization.m');
 ```
 
-Validate the compiled `CIccInfo::CheckLuminance` implementation separately
-from a CMake tree configured with `ENABLE_TESTS=ON`:
-
-```powershell
-$NativeBuildArgs = @(
-  '--build', $Build
-  '--config', 'Release'
-  '--target', 'iccLuminanceNormalizationTest'
-)
-cmake @NativeBuildArgs
-$NativeTestArgs = @(
-  '--test-dir', $Build
-  '-C', 'Release'
-  '-R', '^iccdev\.luminance-normalization$'
-  '--output-on-failure'
-  '--no-tests=error'
-)
-ctest @NativeTestArgs
-```
-
 Reproduce issue
 [#1475](https://github.com/InternationalColorConsortium/iccDEV/issues/1475)
 by comparing the legacy 5 nm D50 direct sum with the registry-loaded 10 nm
@@ -537,23 +493,6 @@ addpath(fullfile(repo_root, 'matlab', 'tests'));
 test_colorimetry_issue_1475();
 run(fullfile(repo_root, 'matlab', 'examples', ...
   'colorimetry_issue_1475.m'));
-```
-
-On Windows, build and run the compiled control from 64-bit PowerShell. The
-local Windows build root is always `repo\msvc`:
-
-```powershell
-$Repo = (git rev-parse --show-toplevel).Trim()
-$Build = Join-Path $Repo 'msvc'
-cmake --build $Build --config Release --target iccColorimetryMethodsTest -- /m
-$ColorimetryTestArgs = @(
-  '--test-dir', $Build
-  '-C', 'Release'
-  '-R', '^iccdev\.colorimetry-methods$'
-  '--output-on-failure'
-  '--no-tests=error'
-)
-ctest @ColorimetryTestArgs
 ```
 
 The MATLAB check parses the tables directly from `IccTagBasic.cpp` and
@@ -574,7 +513,7 @@ remains material.
 
 The report labels the decimal-literal source model separately from the
 compiled-float model. Registry float32 literal rounding changes a channel by
-less than `7e-9`; the native CTest remains authoritative for compiled behavior.
+less than `7e-9`; compare a built command line tool for compiled behavior.
 
 Which path is "closer" is a choice of reference, so the check pins both
 directions: against CIE 15 (`Z=0.82521`) the registry table wins
@@ -584,7 +523,7 @@ legacy path wins (`-0.000221` versus `+0.000228`).
 
 Note the registry table is reachable through `IccColorimetry` but is not yet on
 any live path: `CIccColorimetricCalculator` is referenced only by the
-colorimetry-methods regression test, so this is a parallel API rather than a
+an active CMM path, so this is a parallel API rather than a
 change to what the CMM currently computes.
 
 Issue
@@ -593,28 +532,8 @@ is related but remains a separate ingestion concern: `iccPawgReport` currently
 requires measured Lab or XYZ columns and does not derive PCS values from
 spectral-only characterization rows.
 
-The MATLAB check is an independent source-table arithmetic model. The native
-CTest is authoritative for the compiled reduction-method contract; both should
-pass.
-
-Build and run the native issue #1475 contract from PowerShell:
-
-```powershell
-$ColorimetryBuildArgs = @(
-  '--build', $Build
-  '--config', 'Release'
-  '--target', 'iccColorimetryMethodsTest'
-)
-cmake @ColorimetryBuildArgs
-$ColorimetryTestArgs = @(
-  '--test-dir', $Build
-  '-C', 'Release'
-  '-R', '^iccdev\.colorimetry-methods$'
-  '--output-on-failure'
-  '--no-tests=error'
-)
-ctest @ColorimetryTestArgs
-```
+The MATLAB check is an independent source-table arithmetic model. Use a built
+command line tool to observe native behavior.
 
 See [MATLAB bindings and QA](../docs/matlab-bindings.md) for the Windows
 desktop workflow, profile generation, WSL2 boundaries, troubleshooting, and

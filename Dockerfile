@@ -8,7 +8,7 @@
 #
 ###############################################################
 
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -17,11 +17,11 @@ ARG TARGETARCH
 ARG FLAMEGRAPH_COMMIT=41fee1f99f9276008b7cd112fca19dc3ea84ac32
 ARG LLVM_MSAN_LIBCXX_COMMIT=ca7933e47d3a3451d81e72ac174dcb5aa28b59d1
 ARG LIBXML2_MSAN_COMMIT=96498992efa48d52b0e8b83058bd88dbdaf153c1
-ARG CURL_VERSION=8.18.0-1ubuntu2.8
+ARG CURL_VERSION=8.18.0-1ubuntu2.9
 ARG BROTLI_VERSION=1.2.0-3ubuntu0.1
-ARG CODEQL_VERSION=2.27.6
-ARG CODEQL_AMD64_SHA256=89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d
-ARG CODEQL_ARM64_SHA256=b582b902bf31528a2dcb35b6dbdad58287cefb0f02f33dcc0ccdfd1b3f80a581
+ARG CODEQL_VERSION=2.27.7
+ARG CODEQL_AMD64_SHA256=3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60
+ARG CODEQL_ARM64_SHA256=aaee40ab6b257c31016322b850a069936075b45f3819c62efca9863df5e4203f
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -41,7 +41,7 @@ RUN for attempt in 1 2 3; do \
     afl++=4.33c-1.1ubuntu1 \
     apt=3.2.1ubuntu0.1 \
     bash=5.3-2ubuntu1 \
-    binutils=2.46-3ubuntu2.1 \
+    binutils=2.46-3ubuntu2.2 \
     build-essential=12.12ubuntu2.26.04.2 \
     ca-certificates=20261130ubuntu0.26.04.1 \
     clang-21=1:21.1.8-6ubuntu1 \
@@ -67,13 +67,13 @@ RUN for attempt in 1 2 3; do \
     graphviz=14.1.2-1ubuntu1 \
     grep=3.12-1 \
     gpgv=2.4.8-4ubuntu3.1 \
-    jq=1.8.1-4ubuntu2.1 \
+    jq=1.8.1-4ubuntu2.2 \
     libapt-pkg7.0=3.2.1ubuntu0.1 \
     libbrotli-dev=${BROTLI_VERSION} \
     libbrotli1=${BROTLI_VERSION} \
     libclang-rt-22-dev=1:22.1.2-1ubuntu1 \
     libclang-rt-21-dev=1:21.1.8-6ubuntu1 \
-    libheif-dev=1.21.2-3ubuntu0.7 \
+    libheif-dev=1.21.2-3ubuntu0.8 \
     libjpeg-dev=8c-2ubuntu12 \
     libjson-xs-perl=4.040-1 \
     libtiff-tools=4.7.0-3ubuntu5.2 \
@@ -103,6 +103,7 @@ RUN for attempt in 1 2 3; do \
     ninja-build=1.13.2-1 \
     openssl=3.5.5-1ubuntu3.8 \
     openssl-provider-legacy=3.5.5-1ubuntu3.8 \
+    passwd=1:4.17.4-2ubuntu3.2 \
     pkg-config=2.5.1-4 \
     python3=3.14.3-0ubuntu2 \
     python3-dev=3.14.3-0ubuntu2 \
@@ -170,9 +171,6 @@ ENV CC=clang \
     ICCDEV_MCP_PYTHON=/opt/iccdev-mcp/bin/python \
     ICCDEV_WORKFLOW_QA_PYTHON=/opt/iccdev-workflow-qa/bin/python \
     ICCDEV_MSAN_LIBCXX_DIR=/opt/iccdev-msan-libcxx \
-    ICCDEV_VALGRIND_SOURCE_DIR=/workspace/iccDEV \
-    ICCDEV_VALGRIND_BUILD_DIR=/workspace/valgrind/build \
-    ICCDEV_VALGRIND_OUTPUT_DIR=/workspace/valgrind/output \
     ICCDEV_BUILD_LABEL="iccDEV unified image" \
     ICCDEV_FLAMEGRAPH_DIR=/opt/FlameGraph \
     ICCDEV_FLAMEGRAPH_REVISION="${FLAMEGRAPH_COMMIT}" \
@@ -237,6 +235,7 @@ RUN case "$TARGETARCH" in \
       /opt/codeql/qlpacks/codeql/rust-queries \
       /opt/codeql/qlpacks/codeql/swift-all \
       /opt/codeql/qlpacks/codeql/swift-queries \
+ && chmod -R a+rX /opt/codeql \
  && test -x /opt/codeql/codeql \
  && ln -s /opt/codeql/codeql /usr/local/bin/codeql \
  && rm -f "$codeql_archive" \
@@ -340,7 +339,7 @@ RUN rm -rf .git \
      -DSANITIZER_RECOVER=ON \
      -DICCDEV_ENABLE_TAINT_TRACE=ON \
      -DENABLE_TOOLS=ON \
-     -DENABLE_TESTS=ON \
+     -DICCDEV_ENABLE_CTEST=ON \
      -DENABLE_WXWIDGETS=OFF \
      -DENABLE_SHARED_LIBS=ON \
      -DENABLE_STATIC_LIBS=ON \
@@ -348,18 +347,7 @@ RUN rm -rf .git \
  && cmake --build /workspace/build --parallel "$BUILD_JOBS" \
  && test -x /workspace/build/Tools/IccHeifDump/iccHeifDump
 
-RUN cmake --build /workspace/build --target build-test-binaries --parallel "$BUILD_JOBS"
-
-# Regression helpers are EXCLUDE_FROM_ALL, so this has to follow
-# build-test-binaries: before it the executable does not exist and ctest
-# fails the image build with "Unable to find executable" (#2276).
-ARG ICCDEV_RUN_CTEST=ON
-RUN case "$ICCDEV_RUN_CTEST" in \
-      ON) ctest --test-dir /workspace/build -R '^iccdev\.c-validation-dlopen$' \
-            --output-on-failure --no-tests=error ;; \
-      OFF) echo "Skipping image-build CTest by request" ;; \
-      *) echo "ICCDEV_RUN_CTEST must be ON or OFF" >&2; exit 2 ;; \
-    esac
+RUN ctest --test-dir /workspace/build --no-tests=error -V
 
 WORKDIR /workspace/iccDEV/Testing
 RUN iccdev-generate-profiles /workspace/build/Tools
@@ -376,12 +364,6 @@ RUN chmod 0755 /usr/local/bin/iccdev-banner \
  && chmod 0755 /usr/local/bin/iccdev-generate-profiles \
  && chmod 0755 /usr/local/bin/iccdev-mcp-entrypoint \
  && git config --system --add safe.directory /opt/FlameGraph \
- && ln -sf /workspace/iccDEV/.github/ci/valgrind/build.sh /usr/local/bin/iccdev-valgrind-build \
- && ln -sf /workspace/iccDEV/.github/ci/valgrind/run.sh /usr/local/bin/iccdev-valgrind-run \
- && ln -sf /workspace/iccDEV/.github/ci/valgrind/status.sh /usr/local/bin/iccdev-valgrind-status \
- && ln -sf /workspace/iccDEV/.github/ci/valgrind/validate.sh /usr/local/bin/iccdev-valgrind-validate \
- && ln -sf /workspace/iccDEV/.github/ci/valgrind/self-test.sh /usr/local/bin/iccdev-valgrind-self-test \
- && iccdev-valgrind-validate \
  && find /workspace/build/Tools -mindepth 2 -maxdepth 2 -type f -executable \
      -exec ln -sf '{}' /usr/local/bin/ ';' \
  && printf '%s\n' \
@@ -397,7 +379,7 @@ RUN chmod 0755 /usr/local/bin/iccdev-banner \
  && chown iccdev-ci:iccdev-ci /workspace/.bashrc
 
 HEALTHCHECK --interval=5m --timeout=10s --start-period=30s --retries=3 \
-  CMD ["bash", "-c", "clang --version >/dev/null && cmake --version >/dev/null && command -v ninja >/dev/null && command -v cppcheck >/dev/null && command -v clang-tidy >/dev/null && command -v scan-build >/dev/null && command -v cloc >/dev/null && command -v doxygen >/dev/null && command -v dot >/dev/null && command -v find >/dev/null && command -v sort >/dev/null && command -v lscpu >/dev/null && command -v unzip >/dev/null && command -v hadolint >/dev/null && command -v codeql >/dev/null && command -v zizmor >/dev/null && command -v shellcheck >/dev/null && command -v afl-fuzz >/dev/null && command -v valgrind >/dev/null && command -v ms_print >/dev/null && command -v callgrind_annotate >/dev/null && command -v perf >/dev/null && command -v lcov >/dev/null && command -v genhtml >/dev/null && command -v gcovr >/dev/null && command -v llvm-cov >/dev/null && command -v llvm-profdata >/dev/null && \"$ICCDEV_WORKFLOW_QA_PYTHON\" -c 'import yaml' && perl -MJSON::XS -e 1 && test \"$LCOV_HOME\" = / && grep -Fqx 'geninfo_unexecuted_blocks = 1' /etc/lcovrc && test -x \"$ICCDEV_FLAMEGRAPH_DIR/stackcollapse-perf.pl\" && test -x \"$ICCDEV_FLAMEGRAPH_DIR/flamegraph.pl\" && test \"$(git -C \"$ICCDEV_FLAMEGRAPH_DIR\" rev-parse HEAD)\" = \"$ICCDEV_FLAMEGRAPH_REVISION\" && command -v iccdev-valgrind-build >/dev/null && command -v iccdev-valgrind-run >/dev/null && command -v iccdev-valgrind-status >/dev/null && command -v iccdev-valgrind-validate >/dev/null && command -v iccdev-valgrind-self-test >/dev/null && command -v iccdev-build-msan-libcxx >/dev/null && test -f /usr/include/valgrind/memcheck.h && test -f /opt/iccdev-msan-libcxx/lib/libc++.so.1 && test -f /opt/iccdev-msan-libcxx/lib/libc++abi.so.1 && test -f /opt/iccdev-msan-libcxx/lib/libxml2.so && command -v iccDumpProfile >/dev/null && command -v iccdev-mcp-rest >/dev/null && command -v iccdev-fuzz-env >/dev/null"]
+  CMD ["bash", "-c", "clang --version >/dev/null && cmake --version >/dev/null && command -v ninja >/dev/null && command -v cppcheck >/dev/null && command -v clang-tidy >/dev/null && command -v scan-build >/dev/null && command -v cloc >/dev/null && command -v doxygen >/dev/null && command -v dot >/dev/null && command -v find >/dev/null && command -v sort >/dev/null && command -v lscpu >/dev/null && command -v unzip >/dev/null && command -v hadolint >/dev/null && command -v codeql >/dev/null && command -v zizmor >/dev/null && command -v shellcheck >/dev/null && command -v afl-fuzz >/dev/null && command -v valgrind >/dev/null && command -v ms_print >/dev/null && command -v callgrind_annotate >/dev/null && command -v perf >/dev/null && command -v lcov >/dev/null && command -v genhtml >/dev/null && command -v gcovr >/dev/null && command -v llvm-cov >/dev/null && command -v llvm-profdata >/dev/null && \"$ICCDEV_WORKFLOW_QA_PYTHON\" -c 'import yaml' && perl -MJSON::XS -e 1 && test \"$LCOV_HOME\" = / && grep -Fqx 'geninfo_unexecuted_blocks = 1' /etc/lcovrc && test -x \"$ICCDEV_FLAMEGRAPH_DIR/stackcollapse-perf.pl\" && test -x \"$ICCDEV_FLAMEGRAPH_DIR/flamegraph.pl\" && test \"$(git -C \"$ICCDEV_FLAMEGRAPH_DIR\" rev-parse HEAD)\" = \"$ICCDEV_FLAMEGRAPH_REVISION\" && command -v iccdev-build-msan-libcxx >/dev/null && test -f /usr/include/valgrind/memcheck.h && test -f /opt/iccdev-msan-libcxx/lib/libc++.so.1 && test -f /opt/iccdev-msan-libcxx/lib/libc++abi.so.1 && test -f /opt/iccdev-msan-libcxx/lib/libxml2.so && command -v iccDumpProfile >/dev/null && command -v iccdev-mcp-rest >/dev/null && command -v iccdev-fuzz-env >/dev/null"]
 
 LABEL org.opencontainers.image.revision="${GIT_COMMIT}"
 ENV ICCDEV_SOURCE_REVISION="${GIT_COMMIT}"

@@ -94,34 +94,21 @@ iccDumpProfile 2>&1 | head -1   # Should print usage
 
 ---
 
-## Run iccDEV Test Suite
+## Run direct CLI CTests
 
-The iccDEV Testing/ directory contains profile creation scripts and
-validation tests.
-
-### Full Test Sequence
+From the repository root on Linux, configure and build the tools used by the
+direct CLI CTests. The first test exercises issue #987; the remaining tests
+invoke one command line tool each. `ctest -V` prints each invocation and its
+output.
 
 ```bash
-cd iccDEV/Testing
-
-# Create all test profiles from XML specifications
-sh CreateAllProfiles.sh
-
-# Run validation tests
-sh RunTests.sh
-
-# HDR profiles
-cd HDR && sh mkprofiles.sh && cd ..
-
-# Hybrid profiles
-cd hybrid && sh BuildAndTest.sh && cd ..
-
-# Calculator test (invalid profile rejection)
-cd CalcTest && sh checkInvalidProfiles.sh && cd ..
-
-# Multi-channel spectral
-cd mcs && sh updateprev.sh && sh updateprevWithBkgd.sh && cd ..
+cmake --preset linux-gcc-ctest -S Build/Cmake
+cmake --build out/linux-gcc-ctest --parallel 8
+ctest --test-dir out/linux-gcc-ctest --no-tests=error -V
 ```
+
+Use the matching platform preset on Windows or macOS. `Testing/README.md`
+describes the separate profile generation and application lanes.
 
 ### Sanitizer Settings for Testing
 
@@ -136,11 +123,9 @@ export LLVM_PROFILE_FILE=/dev/null
 ### Quick Smoke Test
 
 ```bash
-# Test a single profile through the pipeline
-iccDumpProfile -v Testing/sRGB_D65_MAT.icc ALL
-iccToXml Testing/sRGB_D65_MAT.icc /tmp/test.xml
-iccFromXml /tmp/test.xml /tmp/test_rt.icc
-iccRoundTrip Testing/sRGB_D65_MAT.icc 1
+# Inspect a tracked profile and exercise its transform round trip
+iccDumpProfile -v 1 Testing/sRGB_v4_ICC_preference.icc
+iccRoundTrip Testing/sRGB_v4_ICC_preference.icc
 ```
 
 ---

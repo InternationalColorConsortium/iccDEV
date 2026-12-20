@@ -18,7 +18,6 @@
       "name": "qa-flags-base",
       "hidden": true,
       "cacheVariables": {
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ICC_USE_ZLIB": "ON",
         "ICCDEV_ENABLE_QA_FLAGS": "ON"
@@ -29,7 +28,6 @@
       "hidden": true,
       "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ICCDEV_ENABLE_TELEMETRY": "ON"
       }
@@ -41,6 +39,11 @@
       "description": "Builds Windows executables and DLLs into bin/<Config> so tools run from the build tree without an iccDEV PATH helper.",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$penv{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
         "VCPKG_MANIFEST_DIR": "${sourceDir}",
@@ -53,6 +56,27 @@
       "displayName": "Windows ClangCL (VS2022)",
       "description": "Builds with the Visual Studio LLVM toolset and the same unified bin/<Config> runtime layout as vs2022-x64.",
       "toolset": "ClangCL"
+    },
+    {
+      "name": "vs2022-x64-ctest",
+      "inherits": "vs2022-x64",
+      "displayName": "Windows MSVC direct CLI CTests",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ICCDEV_ENABLE_CTEST": "ON",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
+      "name": "vs2022-clangcl-x64-ctest",
+      "inherits": "vs2022-clangcl-x64",
+      "displayName": "Windows ClangCL direct CLI CTests",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ICCDEV_ENABLE_CTEST": "ON",
+        "ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS": "ON",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
     },
     {
       "name": "vs2022-x64-telemetry",
@@ -152,6 +176,15 @@
       }
     },
     {
+      "name": "mingw-x64-ctest",
+      "inherits": "mingw-x64",
+      "displayName": "Windows MinGW direct CLI CTests",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ICCDEV_ENABLE_CTEST": "ON"
+      }
+    },
+    {
       "name": "mingw-x64-qa-flags",
       "inherits": ["mingw-x64", "qa-flags-base"],
       "displayName": "Windows MinGW UCRT64 QA flags"
@@ -166,7 +199,6 @@
       "inherits": "mingw-ucrt64-base",
       "displayName": "Windows MinGW UCRT64 core static",
       "cacheVariables": {
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ICCDEV_WINDOWS_UNIFIED_RUNTIME": "ON",
         "ENABLE_STATIC_LIBS": "ON",
@@ -191,6 +223,17 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++"
+      }
+    },
+    {
+      "name": "linux-gcc-ctest",
+      "inherits": "linux-gcc",
+      "displayName": "Linux GCC direct CLI CTests",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ICCDEV_ENABLE_CTEST": "ON",
+        "ENABLE_WXWIDGETS": "OFF"
       }
     },
     {
@@ -281,7 +324,6 @@
       "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_ASAN": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
@@ -296,7 +338,6 @@
       "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_ASAN": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
@@ -311,7 +352,6 @@
       "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_SANITIZERS": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
@@ -333,7 +373,6 @@
         "ENABLE_UBSAN": "ON",
         "ENABLE_INTEGER_SANITIZER": "ON",
         "ENABLE_FLOAT_SANITIZER": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
@@ -348,7 +387,6 @@
       "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_TSAN": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
@@ -368,7 +406,6 @@
       },
       "cacheVariables": {
         "ENABLE_MSAN": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_IMAGE_TOOLS": "OFF",
@@ -387,11 +424,10 @@
       "name": "linux-clang-valgrind",
       "inherits": "linux-clang",
       "displayName": "Linux Clang Debug for Valgrind",
-      "description": "Non-sanitized Debug build for Memcheck, Helgrind, DRD, Massif, and Callgrind.",
+      "description": "Non-sanitized Debug build for direct Valgrind invocations.",
       "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_SANITIZERS": "OFF",
@@ -416,7 +452,6 @@
       "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_UBSAN": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_TOOLS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
@@ -427,8 +462,14 @@
       "name": "linux-clang-coverage",
       "inherits": "linux-clang",
       "displayName": "Linux Clang with source coverage",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_COVERAGE": "ON",
+        "ENABLE_TOOLS": "ON",
+        "ENABLE_SHARED_LIBS": "ON",
+        "ENABLE_STATIC_LIBS": "OFF",
+        "ENABLE_WXWIDGETS": "OFF",
+        "ICCDEV_ENABLE_CTEST": "ON",
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
@@ -487,6 +528,16 @@
       }
     },
     {
+      "name": "macos-clang-ctest",
+      "inherits": "macos-clang",
+      "displayName": "macOS Clang direct CLI CTests",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ICCDEV_ENABLE_CTEST": "ON",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
       "name": "macos-clang-guard-malloc",
       "inherits": "macos-clang",
       "displayName": "macOS Clang with GuardMalloc support",
@@ -494,7 +545,6 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ENABLE_TOOLS": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
         "ENABLE_MACOS_GUARD_MALLOC": "ON"
@@ -513,7 +563,6 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ENABLE_TOOLS": "ON",
-        "ENABLE_TESTS": "ON",
         "ENABLE_WXWIDGETS": "OFF",
         "ENABLE_LTO": "OFF",
         "ENABLE_SANITIZERS": "ON",
@@ -533,6 +582,16 @@
       },
       "cacheVariables": {
         "CMAKE_OSX_ARCHITECTURES": "arm64"
+      }
+    },
+    {
+      "name": "macos-xcode-ctest",
+      "inherits": "macos-xcode",
+      "displayName": "macOS Xcode direct CLI CTests",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ICCDEV_ENABLE_CTEST": "ON",
+        "ENABLE_WXWIDGETS": "OFF"
       }
     },
     {
@@ -559,7 +618,6 @@
         "ENABLE_SHARED_LIBS": "OFF",
         "ENABLE_STATIC_LIBS": "ON",
         "ENABLE_TOOLS": "OFF",
-        "ENABLE_TESTS": "OFF",
         "ENABLE_ICCXML": "OFF",
         "ENABLE_ICCJSON": "OFF",
         "ICC_USE_ZLIB": "OFF",
@@ -903,6 +961,60 @@
     {
       "name": "apple-visionos-simulator-extended-core",
       "configurePreset": "apple-visionos-simulator-extended-core"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "linux-gcc-ctest",
+      "configurePreset": "linux-gcc-ctest",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "linux-clang-coverage",
+      "configurePreset": "linux-clang-coverage",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "vs2022-x64-ctest",
+      "configurePreset": "vs2022-x64-ctest",
+      "configuration": "Release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "vs2022-clangcl-x64-ctest",
+      "configurePreset": "vs2022-clangcl-x64-ctest",
+      "configuration": "Release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "mingw-x64-ctest",
+      "configurePreset": "mingw-x64-ctest",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "macos-clang-ctest",
+      "configurePreset": "macos-clang-ctest",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "macos-xcode-ctest",
+      "configurePreset": "macos-xcode-ctest",
+      "configuration": "Release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
     }
   ]
 }

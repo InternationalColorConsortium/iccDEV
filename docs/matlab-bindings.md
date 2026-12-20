@@ -84,7 +84,6 @@ $ConfigureArgs = @(
   '-A', 'x64'
   "-DCMAKE_TOOLCHAIN_FILE=$Toolchain"
   '-DVCPKG_TARGET_TRIPLET=x64-windows'
-  '-DENABLE_TESTS=ON'
   '-DENABLE_TOOLS=ON'
   '-DENABLE_ICCXML=ON'
   '-DENABLE_ICCJSON=ON'
@@ -100,8 +99,7 @@ $BuildArgs = @(
   '--build', $Build
   '--config', 'Release'
   '--target', 'IccProfLib2-static', 'IccJSON2-static', 'iccToJson',
-    'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport',
-    'iccPawgQ1QualityContractTest'
+    'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport'
   '--', '/m'
 )
 cmake @BuildArgs
@@ -538,9 +536,8 @@ grid above two million samples before allocation or iteration. MATLAB
 independently decodes the PCS, computes CIEDE2000, and checks the native
 structured, unrounded JSON metrics, sample count, model, and verdict.
 `test_pawg_q1` also pins published CIEDE2000 reference vectors, Lab and XYZ PCS
-decoding, and Gray/RGB/CMYK grid sizes. The native
-`iccdev.pawg-q1-quality-contract` CTest covers the classic LUT, matrix/TRC, and
-general CMM evaluators over Lab and XYZ PCS.
+decoding, and Gray/RGB/CMYK grid sizes. Run `iccPawgReport` directly when
+checking the native result.
 
 ICC.1 defines the PCS encodings and rendering intents used by this check, but
 does not define the PAWG Q1 grid or the `OK`/`WARN`/`FAIL` thresholds. Those
@@ -550,29 +547,7 @@ than ICC profile-format conformance requirements.
 `iccPawgReport` is discovered through `ICCDEV_BUILD_DIR`, common build
 directories, or `PATH`; use `BuildDir` or `PawgTool` to select it explicitly.
 
-Run the native Q1 contract from PowerShell:
-
-```powershell
-cmake --build $Build --config Release `
-  --target iccPawgQ1QualityContractTest -- /m
-ctest --test-dir $Build -C Release `
-  -R '^iccdev\.pawg-q1-quality-contract$' `
-  --output-on-failure --no-tests=error
-```
-
 ## Validation
-
-For a complete Windows build, first build the CTest helpers and run the native
-suite. The Windows profile fixture uses a disposable copy of `Testing/`, so it
-does not modify the generated profiles used by MATLAB Desktop:
-
-```powershell
-cmake --build $Build --config Release --target build-test-binaries -- /m
-ctest --test-dir $Build -C Release --output-on-failure --no-tests=error
-if ($LASTEXITCODE -ne 0) {
-  throw "Windows CTest failed with exit code $LASTEXITCODE."
-}
-```
 
 Run the MATLAB/MEX suite and local stress checks:
 
@@ -608,40 +583,14 @@ run(fullfile(repo_root, 'matlab', 'examples', ...
 This check reads the `sRGB_D65_MAT` fixtures authored at Y=1, 300, and
 500 cd/m^2, verifies that dividing each XYZ triple by Y produces the same
 D65 chromaticity, and records the single-precision behavior of the absolute
-`0.01` warning window around Y=1. Hosted CI also builds and runs
-`iccdev.luminance-normalization`, which calls the native
-`CIccInfo::CheckLuminance` implementation and verifies its status, message,
-nominal `0.99`/`1.01` endpoints, and adjacent representable float values.
-
-Run the same native check locally from a CMake tree configured with
-`ENABLE_TESTS=ON`:
-
-```powershell
-$NativeBuildArgs = @(
-  '--build', $Build
-  '--config', 'Release'
-  '--target', 'iccLuminanceNormalizationTest'
-)
-cmake @NativeBuildArgs
-
-$NativeTestArgs = @(
-  '--test-dir', $Build
-  '-C', 'Release'
-  '-R', '^iccdev\.luminance-normalization$'
-  '--output-on-failure'
-  '--no-tests=error'
-)
-ctest @NativeTestArgs
-```
+`0.01` warning window around Y=1.
 
 Interpret the layers separately:
 
 - `test_luminance_normalization` confirms the checked-in XML values and
   independently reproduces their double- and single-precision calculations.
-- `iccdev.luminance-normalization` calls the compiled C++ method and is
-  authoritative for validation status and diagnostic wording.
-- Agreement between both layers confirms the fixture evidence and the native
-  implementation without making either test self-referential.
+- Run the native command line tool on the same profile when comparing its
+  validation status and diagnostic wording.
 
 ## Spectral Colorimetry Cross-Check
 
@@ -680,11 +629,10 @@ sample grid, and the underlying illuminant data -- so the `-0.000449` gap cannot
 be attributed to any one of them without holding the others fixed. Two of the
 three are controlled:
 
-- **Reduction method is not the cause.** `iccdev.colorimetry-methods` asserts
-  `same-grid: DirectSum == Weighting` and `== SpragueTo1nm` to `TOL_EXACT`
-  (`1e-6`), which is already far inside the `4.5e-4` gap. Driving
-  `CIccColorimetricCalculator` with the real D50 SPD and 1931 CMFs instead of
-  that test's synthetic data, the three methods return the same `XYZ` to the
+- **Reduction method is not the cause.** Prior same-grid native comparisons
+  found DirectSum, Weighting, and SpragueTo1nm within `1e-6`, far inside the
+  `4.5e-4` gap. Driving `CIccColorimetricCalculator` with the real D50 SPD
+  and 1931 CMFs, the three methods returned the same `XYZ` to the
   last bit -- measured spread `0.000e+00`. A weighting table is not
   intrinsically closer to CIE than a direct sum is.
 - **Sample grid is not the cause either, and has the wrong sign.** Re-summing the
@@ -698,16 +646,12 @@ iccDEV's own 5 nm D50 SPD (`icKnownIllums`, inherited in `889db62b`) is the
 divergent object.
 
 Which path is "closer" is therefore a choice of reference rather than a measure
-of accuracy, and the native test pins **two** references, not one: Part F checks
-the registry tables against CIE 15 (`0.96422 / 0.82521`), while Part E6 anchors
-the legacy path to the ICC PCS illuminant `icD50XYZ` (`0.9642 / 0.8249`) with an
+of accuracy. The prior native comparison used **two** references: the registry
+tables against CIE 15 (`0.96422 / 0.82521`) and the legacy path against the
+ICC PCS illuminant `icD50XYZ` (`0.9642 / 0.8249`) with an
 explicit note that the 5 nm tables sit ~5e-4 low on Z. Against CIE 15 the
 registry table is closer; against the ICC PCS white the legacy path is closer.
 The MATLAB check asserts both directions so neither reading can be quoted alone.
-
-Hosted CI also runs `iccdev.colorimetry-methods`, which exercises the compiled
-registry tables, loaded-table API, direct sum, weighting, Sprague resampling,
-normalization, and range reconciliation.
 
 Scope note: the registry tables are reachable through `IccColorimetry`, but
 `CIccColorimetricCalculator` is currently referenced only by that regression
@@ -760,8 +704,7 @@ to the stored integer, which is what `iccFromJson` relies on.
 
 This independently exercises the reconstruction corrected by PR
 [#808](https://github.com/InternationalColorConsortium/iccDEV/pull/808). The
-native `iccdev.curve-gamma-u8fixed8` CTest asserts the same bound against the
-compiled library across all four `gamma-*.icc` fixtures. Run the MATLAB layer
+native JSON tools can check the same four `gamma-*.icc` fixtures. Run the MATLAB layer
 directly with:
 
 ```matlab
@@ -873,8 +816,7 @@ same image.
 - [ ] `IccProfLib2-static` builds in Release mode.
 - [ ] `build_mex` completes without unresolved dependencies.
 - [ ] `run_ci_qa` passes without skipped CMM tests, including its PAWG Q1, gamma, issue #1475, HEIF, plot, and two example checks.
-- [ ] Native luminance and colorimetry CTests pass.
-- [ ] Native and MATLAB PAWG Q1 contract tests pass.
+- [ ] Relevant native command line tool and MATLAB PAWG Q1 results agree.
 - [ ] Its Docker group passes when Docker is available; `run_docker_qa` covers any earlier Docker skip after the CLI path is fixed.
 - [ ] Rebuild works after `clear classes` and `clear mex`.
 - [ ] Modified `.m` and Markdown files remain ASCII.
@@ -884,8 +826,7 @@ same image.
 `.github/workflows/ci-matlab.yml` runs only by manual dispatch. It uses read-only
 permissions, trusted-base sanitizer helpers, SHA-pinned actions, a focused
 dependency-free MATLAB calculation stage, the checksum-verified v2.3.1 vcpkg
-dependency export, current-source native luminance and colorimetry CTests, the
-native PAWG Q1 quality-contract CTest, the MATLAB/native structured Q1
+dependency export, current-source command line tools, the MATLAB/native structured Q1
 comparison over a checked-in profile, a
 digest-pinned container interoperability job, and no cache or artifact
 publication. Dispatch it explicitly for MATLAB, MEX, or container

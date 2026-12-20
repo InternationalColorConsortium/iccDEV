@@ -106,7 +106,6 @@ jobs:
           sparse-checkout: |
             .github/scripts
             .github/ci/lint-reviewed-findings.json
-            .github/ci/qa-detection-matrix.json
           fetch-depth: 1
           persist-credentials: false
 
@@ -259,7 +258,6 @@ jobs:
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DENABLE_TOOLS=ON \
-            -DENABLE_TESTS=ON \
             -DENABLE_WXWIDGETS=OFF \
             -DICC_USE_ZLIB=ON \
             -DICCDEV_ENABLE_QA_FLAGS=ON \
@@ -397,11 +395,6 @@ jobs:
           if [ "$RUN_CLANG_TIDY_INPUT" = 'true' ]; then
             audit_tool_args+=(--enabled-tool clang-tidy)
           fi
-          python3 trusted/.github/scripts/qa-detection-matrix.py \
-            --input trusted/.github/ci/qa-detection-matrix.json \
-            --repo-root "$PWD" \
-            --markdown lint_reports/qa-detection-matrix.md \
-            --json lint_reports/qa-detection-matrix.json
           python3 trusted/.github/scripts/audit-lint-findings.py \
             --cppcheck lint_reports/cppcheck.txt \
             --clang-tidy lint_reports/clang_tidy.txt \
@@ -754,7 +747,6 @@ jobs:
             cmake -S Build/Cmake -B "$SCAN_BUILD_DIR" -G "Unix Makefiles" \
               -DCMAKE_BUILD_TYPE=Release \
               -DENABLE_TOOLS=ON \
-              -DENABLE_TESTS=OFF \
               -DENABLE_WXWIDGETS=OFF \
               -DICC_USE_ZLIB=ON \
               -DICCDEV_ENABLE_STRICT_WARNINGS=ON \

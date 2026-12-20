@@ -80,9 +80,8 @@ Common patterns:
 ## Verify
 
 Recheck the original failure and a known-good input. Expand to related
-cases where the change affects shared behavior. For the full script suite,
-run `(cd Testing && sh RunTests.sh)` after generating the required profiles.
-Inspect skipped steps and the detailed validation report.
+cases where the change affects shared behavior. Run the affected ICC tool
+directly with the same durable input and arguments at each bisect revision.
 
 ## Add Regression Coverage
 

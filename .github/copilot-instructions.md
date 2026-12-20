@@ -41,7 +41,7 @@ For documentation edits, run the bounded graph-light Doxygen check in
 `docs/documentation-maintenance.md` before handoff and require
 `docs/generated/doxygen-warnings.log` to be empty. Time is valuable: full
 graph generation belongs to release packaging or graph changes. Keep
-`HAVE_DOT=YES` for checked-in diagrams; exclude CTest implementation and
+`HAVE_DOT=YES` for checked-in diagrams; exclude test harnesses and
 fixtures from the generated package. Keep
 Markdown links inside the Doxygen INPUT tree; use relative Markdown links for
 generated Markdown pages, `\ref` for generated source files, and absolute GitHub
@@ -76,13 +76,9 @@ For `mluc` text, see [Localized Unicode text](../Testing/README.md#localized-uni
 Run the tracked IT8 and TIFF configurations directly with `iccApplyNamedCmm -cfg`
 and `iccApplyProfiles -cfg` as shown in [JSON command-line configurations](../Testing/README.md#json-command-line-configurations).
 
-Canonical regression scripts:
-
-- `.github/scripts/iccdev-namedcolor-apply-regression-tests.sh`
-- `.github/scripts/iccdev-v5-namedcmm-regression-tests.sh`
-- `.github/scripts/iccdev-namedcolor-overprint-regression-tests.sh`
-- `.github/scripts/iccdev-applynamedcmm-cli-args-regression.sh`
-- `.github/scripts/iccdev-applysearch-cli-args-regression.sh`
+For every issue, preserve a durable input and the exact command line used to
+replay it with an unpatched iccDEV executable. Include raw output and status.
+Do not use script logic or a wrapper summary to decide whether the CLI passed.
 
 For regression workflow updates, use
 `.github/skills/regression-workflow-governance/SKILL.md` and
@@ -118,11 +114,10 @@ fuzzer runtime boundary, and replay the pinned #2687 artifact before fuzzing.
 - AVX2 CLUT debugging and optimization handoff:
   `docs/avx2-clut-diagnostics.md`, with
   `vs2022-clangcl-x64-avx2-diagnostics` for tracepoints and
-  `vs2022-clangcl-x64-avx2-qa-flags` for measurements. Use
-  `.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1` for interleaved
-  8-16-output comparisons, and require `output_vector_match=True` for every
-  row; AVX2 dispatch is limited to 15 outputs, and native MSVC intentionally
-  retains SSE2.
+  `vs2022-clangcl-x64-avx2-qa-flags` for measurements. Compare it with the
+  matching ClangCL baseline on the tracked `Testing/CLUT` fixtures and require
+  identical `iccBenchApply` checksums; AVX2 dispatch is limited to 15 outputs,
+  and native MSVC intentionally retains SSE2.
 
 ## Pull Requests
 
@@ -258,11 +253,8 @@ Key safety rules:
 | Cross-platform CI | `.github/prompts/cross-platform-ci.prompt.md` |
 | Manual iOS examples | `.github/prompts/ios-manual-examples.prompt.md` |
 | Regression workflow gate | `.github/prompts/add-regression-workflow.prompt.md` |
-| Maintainer AFL smoke | `.github/prompts/maintainer-afl-smoke.prompt.md` |
 | ClusterFuzzLite integration | `.github/prompts/clusterfuzzlite.prompt.md` |
-| Maintainer CTest selection | `.github/prompts/maintainer-ci-ctest.prompt.md` |
 | Maintainer regression container | `.github/prompts/regression-container-maintainer.prompt.md` |
-| Valgrind-family analysis | `.github/prompts/valgrind-analysis.prompt.md` |
 | Workflow governance audit | `.github/prompts/audit-workflow-governance.prompt.md` |
 | Maintainer label triage | `.github/prompts/maintainer-label-triage.prompt.md` |
 | vcpkg debug | `.github/prompts/vcpkg-port-debug.prompt.md` |
@@ -281,15 +273,12 @@ Key safety rules:
 | Documentation maintenance | `.github/skills/docs-maintenance/SKILL.md` |
 | Manual iOS example app helpers | `.github/skills/ios-manual-examples/SKILL.md` |
 | iOS CLUT editor app | `.github/skills/ios-clut-editor/SKILL.md` |
-| AFL smoke workflow | `.github/skills/afl-smoke/SKILL.md` |
 | ClusterFuzzLite integration | `.github/skills/clusterfuzzlite/SKILL.md` |
 | Sanitizer reproduction | `.github/skills/sanitizer-repro/SKILL.md` |
-| Valgrind-family analysis | `.github/skills/valgrind-analysis/SKILL.md` |
 | IIS ISAPI endpoint QA | `.github/skills/iis-isapi-qa/SKILL.md` |
 | JSON/config regressions | `.github/skills/json-config-regression/SKILL.md` |
 | Regression workflow governance | `.github/skills/regression-workflow-governance/SKILL.md` |
 | Regression container maintainer | `.github/skills/regression-container-maintainer/SKILL.md` |
-| Maintainer CI and CTest | `.github/skills/maintainer-ci-ctest/SKILL.md` |
 | Coverage and timing analysis | `.github/skills/code-coverage-analysis/SKILL.md` |
 | Pre-PR security cycle | `.github/skills/pre-pr-security-cycle/SKILL.md` |
 | Focused pull request review | `.github/skills/code-review/SKILL.md` |

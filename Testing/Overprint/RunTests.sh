@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 #################################################################################
 # Overprint/RunTests.sh | iccDEV Project
 # Copyright (C) 2024-2026 The International Color Consortium.

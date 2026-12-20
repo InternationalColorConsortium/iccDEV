@@ -40,7 +40,7 @@ multi-profile CMM chain target, separate XML/JSON serializer targets, and V5
 display-observer conversion. Defer image/carrier targets until their external
 libraries have instrumented MSan boundaries.
 
-Before handoff, run the configuration CTest, workflow linters, preflight safety
+Before handoff, run the relevant iccDEV tool directly, workflow linters, preflight safety
 checks, and the OSS-Fuzz `build_fuzzers`, `check_build`, and bounded
 `run_fuzzer` commands for every target under every sanitizer. Report exact
 commands, results, skips, image digest, resolved MSan runtime, #2687 replay,

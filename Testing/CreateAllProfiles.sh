@@ -1,4 +1,5 @@
 #!/bin/sh
+set -e
 #################################################################################
 # Testing/CreateAllProfiles.sh | iccDEV Project
 # Copyright (C) 2024-2026 The International Color Consortium. 

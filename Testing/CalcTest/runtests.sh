@@ -1,23 +1,17 @@
 #!/bin/sh
-#################################################################################
-# CalcTest/runtests.sh | iccDEV Project
-# Copyright (C) 2024-2026 The International Color Consortium.
-# SPDX-License-Identifier: BSD-3-Clause
-#                                        All rights reserved.
-#
-# Intent: Validate Calculator MPE rejection and valid execution cases.
-#################################################################################
-set -e
+# Run the calculator rejection and execution cases through the CLI tools.
+set -eu
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$SCRIPT_DIR/../path.sh" ]; then
-    . "$SCRIPT_DIR/../path.sh"
+script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+if [ -f "$script_dir/../path.sh" ]; then
+  . "$script_dir/../path.sh"
 fi
+cd "$script_dir"
+command -v iccFromXml
+command -v iccApplyNamedCmm
 
-cd "$SCRIPT_DIR"
-"$SCRIPT_DIR/checkInvalidProfiles.sh"
-
+./checkInvalidProfiles.sh
 iccFromXml calcCheckInit.xml calcCheckInit.icc
-iccApplyNamedCmm -debugcalc rgbExercise8bit.txt 0 1 calcCheckInit.icc 1 >> report.txt
+iccApplyNamedCmm -debugcalc rgbExercise8bit.txt 0 1 calcCheckInit.icc 1
 iccFromXml calcExercizeOps.xml calcExercizeOps.icc
-iccApplyNamedCmm -debugcalc rgbExercise8bit.txt 0 1 calcExercizeOps.icc 1 >> report.txt
+iccApplyNamedCmm -debugcalc rgbExercise8bit.txt 0 1 calcExercizeOps.icc 1

@@ -10,9 +10,13 @@ Native packages install into the platform layout:
 - `@CMAKE_INSTALL_DOCDIR@` for package notes, license, version, and tool catalog
 
 Portable archives use the same runtime install component and are intended for
-unpack-and-run testing. Build a portable, self-contained archive from a static
-configuration (`ENABLE_SHARED_LIBS=OFF`, `ENABLE_STATIC_LIBS=ON`). Build native
-`.deb` and `.rpm` packages from a dynamic configuration.
+unpack-and-run testing on compatible hosts. A static configuration
+(`ENABLE_SHARED_LIBS=OFF`, `ENABLE_STATIC_LIBS=ON`) links the RefIccMAX
+libraries into the tools, but system libraries such as libtiff and zlib are
+still required. Build native `.deb` and `.rpm` packages from a dynamic
+configuration.
+
+MinGW archives require the matching MSYS2 UCRT64 runtime DLLs on `PATH`.
 
 The rolling Linux release ZIP uses the dynamic configuration also used for
 DEB/RPM. Its tools locate bundled RefIccMAX libraries through relative install

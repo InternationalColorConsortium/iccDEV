@@ -94,12 +94,8 @@ The two defects were therefore in the **library dump code**, not the tools:
 Both are output/formatting only - no change to parsing, validation verdicts, or
 on-disk bytes.
 
-**Regression:** `.github/ci/regression/compression-describe-labels.cpp`
-(CTest `iccdev.compression-describe-labels`) builds compressed `data` tags in
-memory and asserts the `"Compressed"` label survives (C1, plus an uncompressed
-control that must *not* be labelled), and asserts the corrected no-zlib marker
-spelling/balance (C2, self-gated to no-zlib builds). It needs no deflate/inflate,
-so - unlike the zlib-gated #1521/#1743 tests - it runs in **every** configuration.
+Inspect compressed and uncompressed tags with the built `iccDumpProfile` tool
+when changing these labels. Record the input profile, output, and exit status.
 
 ---
 

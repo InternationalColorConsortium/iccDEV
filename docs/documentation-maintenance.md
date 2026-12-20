@@ -15,12 +15,11 @@ revision and environment that produced them.
 | Hands-on use of prebuilt tools, Python, MATLAB, WebAssembly, and MCP | `docs/using-iccdev.md` |
 | MCP server source, capability, and package QA | `iccdev-mcp/docs/build-and-test.md` and `.github/skills/mcp-server-qa/SKILL.md` |
 | User build instructions | `docs/build.md` |
-| Apple mobile static cores and smoke app | `docs/build.md`, `.github/instructions/build-system.instructions.md`, and `.github/skills/maintainer-ci-ctest/SKILL.md` |
+| Apple mobile static cores and smoke app | `docs/build.md` and `.github/instructions/build-system.instructions.md` |
 | Manual iOS example apps | `docs/build.md`, `examples/ios-*/README.md`, and app-specific skills or prompts |
 | MATLAB bindings and Windows PowerShell setup | `docs/matlab-bindings.md` |
 | MATLAB MEX code review | `.github/instructions/matlab-code-review.instructions.md` and `.github/skills/code-review/SKILL.md` |
 | MATLAB IccJSON conversion, PAWG Q1 runtime, native contract, and release support files | `docs/matlab-bindings.md`, `docs/iccjson.md`, and `.github/skills/matlab-bindings-test/SKILL.md` |
-| CTest tool suites and add-test process | `docs/ctest.md` |
 | CLI tools and shared option tables | `docs/tools-cli-reference.md` |
 | Apply tool and TIFF pipeline diagrams | `docs/iccapply/README.md`, `docs/iccapply/tiff-processing-pipeline.dox`, `docs/iccapply/diagrams/*.dot`, and `docs/tiff/` |
 | JSON workflow | `docs/iccjson.md` |
@@ -45,7 +44,6 @@ revision and environment that produced them.
 | Workflow hardening | `.github/instructions/workflow-governance.instructions.md` |
 | vcpkg port policy | `.github/instructions/vcpkg-port.instructions.md` |
 | Agent skills | `.github/skills/README.md` |
-| Maintainer CI and CTest workflow | `.github/skills/maintainer-ci-ctest/SKILL.md` and `.github/prompts/maintainer-ci-ctest.prompt.md` |
 | Maintainer label workflow | `.github/skills/maintainer-label-system/SKILL.md` and `.github/prompts/maintainer-label-triage.prompt.md` |
 | IIS sample setup | `Tools/Winnt/IccIisIsapi/isapi-instructions.md` |
 | IIS API reference | `Tools/Winnt/IccIisIsapi/api.md` |
@@ -60,7 +58,7 @@ revision and environment that produced them.
   shell `export` examples as Unix-only.
 - Runnable MATLAB smoke examples must use existing `Testing/...` profiles
   rather than placeholder filenames.
-- Route workflow, CTest, CPack, sanitizer, release packaging, and security
+- Route workflow, CPack, sanitizer, release packaging, and security
   automation changes through iccDEV maintainers.
 - Prefer tables for indexes and terse prose for workflows.
 - Remove duplicate explanations after preserving any unique details.
@@ -73,9 +71,7 @@ revision and environment that produced them.
   use an explicit absolute source link such as
   `<a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/python/README.md">python/README.md</a>`.
 - Keep the Doxygen package focused on libraries, tools, examples, and
-  maintainer guidance. CTest implementation, fixtures, QA script sources, and
-  `docs/ctest.md` stay outside the generated package. Link to the source CTest
-  guide with an absolute GitHub HTML anchor rather than adding it back as a generated page.
+  maintainer guidance. Fixtures and QA script sources stay outside the generated package.
 - Time is valuable: validate documentation with Doxygen parsing and warnings
   first, without rendering call/caller/include graphs. The release package
   retains graphs; a prose or input-scope change does not require regenerating

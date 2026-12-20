@@ -3,9 +3,8 @@ function result = check_colorimetry_issue_1475()
 %
 %   result = iccdev.qa.check_colorimetry_issue_1475()
 %
-% This dependency-free source-table audit is the MATLAB half of the TN-06
-% perfect-diffuser QA. Run the compiled half with the
-% iccdev.colorimetry-methods CTest from a build configured with ENABLE_TESTS.
+% This dependency-free source-table audit models the TN-06 perfect-diffuser
+% calculation. Use a built command line tool for native behavior.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.
@@ -48,8 +47,7 @@ function result = check_colorimetry_issue_1475()
 % closer_to_* fields. Note also that this reads the C++ SOURCE TEXT as double.
 % The library stores table literals as icFloatNumber (float, IccDefs.h:88).
 % registry_runtime_xyz below rounds the literals to single before accumulating
-% them in double, matching icApplyWeightingTable. The native CTest remains
-% authoritative for compiled library behaviour.
+% them in double, matching icApplyWeightingTable.
 
   qa_dir = fileparts(mfilename('fullpath'));
   matlab_dir = fileparts(fileparts(qa_dir));
@@ -108,7 +106,7 @@ function result = check_colorimetry_issue_1475()
 
   % Two references, deliberately both. CIE 15 is the external colorimetric truth;
   % icD50XYZ is the PCS illuminant iccDEV has always encoded (IccUtil.cpp) and is
-  % what the native CTest anchors the legacy path to. They are 3.1e-4 apart in Z,
+  % the ICC PCS illuminant. They are 3.1e-4 apart in Z,
   % which is comparable to the effect under study.
   canonical_xyz = [0.96422; 1.0; 0.82521];      % CIE 15 D50/1931
   icc_pcs_xyz = [0.9642; 1.0; 0.8249];          % icD50XYZ, the ICC PCS illuminant

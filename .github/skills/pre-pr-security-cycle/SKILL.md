@@ -41,14 +41,14 @@ security automation.
    surface.
 5. Fix confirmed findings.
 6. Repeat only the checks affected by the fix.
-7. On the pushed pre-PR branch, run `ci-qa-pr` with `ctest-mode=full` and
-   `ctest-recent-limit=0`, plus `ci-codeql-security` on the same head. Wait
+7. On the pushed pre-PR branch, run the applicable build workflows and
+   `ci-codeql-security` on the same head. Wait
    for terminal results on that head.
 8. Review the complete diff and directly affected consumers before pushing.
    Follow `../../../AGENTS.md` for scope and review limits.
 9. Open the PR only after explicit user authorization and applicable checks.
     Run `ci-pr-action` with `ci_scope=full` on the PR head for final
-    cross-platform builds, profile checks, and representative CTest coverage;
+    cross-platform builds, profile checks, and direct command line tool runs;
     it does not replace local or pre-PR screening. A push or rebase on an
     open same-repository PR targeting `master` starts the bounded fast lane
     automatically; completion refreshes status labels. Verify the current
@@ -62,7 +62,7 @@ security automation.
 For focused local iteration, run
 `.github/scripts/preflight-safety-checks.sh --fast-lane=matlab` for MATLAB-only
 work, or plain `--fast-lane` for other changed workflow/script surfaces. These
-skip local CodeQL database/query work. Do not add unrelated CTest coverage:
+skip local CodeQL database/query work. Use direct tool calls:
 MATLAB-only changes use the focused MATLAB build and QA, while the full local
 or hosted preflight remains the final workflow security signal.
 
@@ -94,7 +94,7 @@ be test-only and explicitly visible in preflight output.
 
 Choose the smallest dynamic check that proves the changed behavior:
 
-- CTest suite or focused regression for profile/tool changes.
+- Direct command line tool call on a durable profile for profile/tool changes.
 - ASAN/UBSAN/IntSan command for parser or untrusted input changes.
 - Docker runtime smoke and image vulnerability/secret scan for container
   changes.
@@ -109,7 +109,7 @@ Choose the smallest dynamic check that proves the changed behavior:
   matrix to the aggregate status.
 - For container changes, validate the same helper checks that the publishing
   workflow validates, including patch checkers, applicators, environment
-  banners, and healthcheck semantics.
+  banners, and direct CLI and API behavior.
 - WASM validation and parity for Emscripten changes.
 - Release ZIP/checksum/artifact shape check for release packaging changes.
 - vcpkg consumer smoke for port/export changes.
@@ -119,7 +119,6 @@ Choose the smallest dynamic check that proves the changed behavior:
 - `../../../docs/pre-pr-security-cycle.md`
 - `../../../docs/workflow-security-trust-boundaries.md`
 - `../../../docs/build.md`
-- `../../../docs/ctest.md`
 - `../../../docs/codeql.md`
 - `../../../docs/regression-workflow-governance.md`
 - `../../prompts/audit-workflow-governance.prompt.md`

@@ -4237,7 +4237,7 @@ bool CIccProfile::calcLumIlluminantXYZ(icFloatNumber *pXYZ, IIccProfileConnectio
       //    reflectance branch of CIccCombinedConnectionConditions, which reads
       //    this field directly.
       //  - A zero illuminant stays zero instead of being replaced by D50, the
-      //    contract #958 set (.github/ci/regression/pcc-zero-illuminant.cpp).
+      //    contract #958 set.
       // The return value stays false: nothing was computed from spectral data.
       //
       // Known limits, left for the #3066 follow-up issue:

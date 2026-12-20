@@ -11,7 +11,7 @@ foreach(_required_var IN LISTS _required_vars)
   endif()
 endforeach()
 
-include("${CMAKE_CURRENT_LIST_DIR}/Testing/WindowsRuntimePaths.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/WindowsRuntimePaths.cmake")
 
 file(MAKE_DIRECTORY "${ICCDEV_RUNTIME_DIR}")
 

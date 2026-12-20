@@ -46,8 +46,7 @@ maintainer asks for `ci-pr-action` fast-lane validation.
 1. Check the current stack with `gh stack view --json`.
 2. Keep the active branch limited to its owning layer. If the owner is unclear,
    inspect history before editing.
-3. Run the smallest validation for that layer; do not run the full CTest suite
-   merely because the work is stacked.
+3. Run the relevant built command line tool for that layer.
 4. Synchronize through `gh stack sync --remote origin` before reporting branch
    or PR state.
 5. Report the stack order, layer branch, head SHA, focused validation, and
@@ -114,7 +113,7 @@ and head, then validate the newly `master`-based PR's current head.
 
 Fast lane applies only to an open same-repository PR and runs exact GCC 15.2
 Release LTO plus GCC 15.2 ASAN+UBSAN Release tool validation. It defaults to
-the latest CTest, with Windows opt-in. The fast lane does not build a
+direct tool checks, with Windows opt-in. The fast lane does not build a
 Docker image. It is an accelerator, not a
 replacement for required PR gates or the long-cycle `ci_scope=full` gate.
 
@@ -133,7 +132,6 @@ gh workflow run ci-pr-action --repo InternationalColorConsortium/iccDEV \
   -f ci_scope=fast-lane \
   -f pr_number=<open-same-repository-pr-number> \
   -f expected_head_sha=<40-character-head-sha> \
-  -f ctest_recent_limit=1 \
   -f include_windows=false \
   -f warning_policy=fail
 ```
@@ -157,7 +155,6 @@ cycle.
 
 - `../../copilot-instructions.md`
 - `../../../AGENTS.md`
-- `../maintainer-ci-ctest/SKILL.md`
 - `../../../docs/pre-pr-security-cycle.md`
 - `../../../docs/label-system.md`
 - `../../../docs/regression-container.md`

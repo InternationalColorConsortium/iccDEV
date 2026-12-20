@@ -110,20 +110,48 @@ set(CPACK_RPM_PACKAGE_AUTOREQ ON)
 
 include(CPack)
 
-set(ICCDEV_PACKAGE_SHA256_DEPENDS)
-if(TARGET build-test-binaries)
-  list(APPEND ICCDEV_PACKAGE_SHA256_DEPENDS build-test-binaries)
+# Build every configured iccDEV runtime target before CPack installs the
+# runtime component. Install rules, not these dependencies, select the archive
+# contents; static libraries and development files use the dev component.
+add_custom_target(dist-bin
+  COMMAND "${CMAKE_CPACK_COMMAND}"
+    --config "${CMAKE_CURRENT_BINARY_DIR}/CPackConfig.cmake"
+    -G TGZ
+    -C "$<CONFIG>"
+  COMMENT "Create the runtime binary tar.gz archive"
+  VERBATIM
+)
+set(_iccdev_binary_package_targets
+  ${_iccdev_tool_targets}
+  iccBenchApply
+  iccProfilePlot
+  iccProfileVisualizePlot
+  RefIccMAX
+)
+if(ENABLE_SHARED_LIBS)
+  list(APPEND _iccdev_binary_package_targets
+    IccProfLib2
+    IccXML2
+    IccJSON2
+    IccConnect2
+  )
 endif()
-
 add_custom_target(package-sha256
   COMMAND ${CMAKE_CPACK_COMMAND}
     --config "${CMAKE_CURRENT_BINARY_DIR}/CPackConfig.cmake"
+    -C "$<CONFIG>"
   COMMAND ${CMAKE_COMMAND}
     -DICCDEV_SHA256_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/SHA256SUMS
     -DICCDEV_SHA256_GLOB_DIR=${CMAKE_CURRENT_BINARY_DIR}
     -DICCDEV_SHA256_PREFIX=${ICCDEV_PACKAGE_FILE_NAME}
     -P "${ICCDEV_PACKAGING_SOURCE_DIR}/WriteSha256Sums.cmake"
-  DEPENDS ${ICCDEV_PACKAGE_SHA256_DEPENDS}
   COMMENT "Write SHA256SUMS for generated CPack artifacts"
   VERBATIM
 )
+
+foreach(_iccdev_binary_package_target IN LISTS _iccdev_binary_package_targets)
+  if(TARGET "${_iccdev_binary_package_target}")
+    add_dependencies(dist-bin "${_iccdev_binary_package_target}")
+    add_dependencies(package-sha256 "${_iccdev_binary_package_target}")
+  endif()
+endforeach()

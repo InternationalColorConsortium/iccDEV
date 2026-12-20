@@ -19,10 +19,10 @@ out/debug/Tools/IccRoundTrip/iccRoundTrip Testing/sRGB_v4_ICC_preference.icc
 
 - For generated profiles, put the selected build's tool directories on
   `PATH` using absolute paths. From the repository root, run
-  `(cd Testing && sh CreateAllProfiles.sh && sh RunTests.sh)` when the
-  full script suite is relevant. See `Testing/README.md` for prerequisites.
-- For CTest selection, use `docs/ctest.md`. Check which tests are registered
-  for the platform and build options.
+  `(cd Testing && sh CreateAllProfiles.sh)` when generated profiles are
+  needed. See `Testing/README.md` for prerequisites.
+- For a defect, run the affected iccDEV command line executable directly on a
+  durable input. Preserve its raw output and exit status.
 - For compiler options and instrumentation, see `docs/build.md` and
   `.github/instructions/build-system.instructions.md`. List available presets
   with `(cd Build/Cmake && cmake --list-presets)`.

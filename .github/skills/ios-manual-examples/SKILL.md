@@ -50,7 +50,7 @@ apps.
   for apps without scene adoption; the iOS 18.x/26.x simulator runtimes
   available locally do not enforce this, so simulator-only QA can miss it.
 - Keep generated Xcode projects and local signing data out of the repository.
-- Do not add CTest or workflow registration unless a maintainer explicitly
+- Do not add workflow registration unless a maintainer explicitly
   requests it.
 
 ## Validation

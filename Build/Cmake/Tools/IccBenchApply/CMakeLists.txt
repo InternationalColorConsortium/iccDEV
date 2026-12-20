@@ -6,8 +6,7 @@
 #
 # Links ${TARGET_LIB_ICCPROFLIB} and nothing else, deliberately. The tool exists
 # to measure IccProfLib, so pulling in IccConnect or IccJSON would put their code
-# in the binary being measured -- and per the note in Build/Cmake/Testing/
-# CMakeLists.txt, a target linking IccXML/IccJson plus the static IccProfLib gets
+# in the binary being measured -- a target linking IccXML/IccJson plus the static IccProfLib gets
 # two copies of the library's globals.
 #
 

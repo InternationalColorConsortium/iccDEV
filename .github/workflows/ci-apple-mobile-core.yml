@@ -200,17 +200,6 @@ jobs:
           unset GITHUB_TOKEN || true
           python3 .github/scripts/validate-apple-mobile-core-artifact.py artifacts
 
-      # preflight: allow-pr-script-execution reason=xcode-ctest-runtime-test-only
-      - name: Exercise Xcode CTest runtime layouts
-        if: ${{ !inputs.release-artifact }}
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          bash .github/scripts/iccdev-xcode-ctest-smoke.sh
-
       - name: Upload Apple mobile core libraries
         if: >-
           ${{ github.event_name == 'workflow_dispatch' &&

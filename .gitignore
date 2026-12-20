@@ -64,6 +64,7 @@ Developer Defs.props
 
 #build files
 out/*
+/coverage-report/
 /msvc/
 /build-matlab-full/
 

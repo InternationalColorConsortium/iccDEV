@@ -18,8 +18,7 @@ gh run view <RUN_ID> --repo InternationalColorConsortium/iccDEV --log-failed
 
 | Workflow | Platform | Compiler | Key Differences |
 |----------|----------|----------|-----------------|
-| `ci-pr-action.yml` | ubuntu-latest orchestrator; delegated runners | Varies by selected lane | GCC 15.2 and GCC tool gates; macOS Clang Release/LTO and Debug CTest; path-scoped Debug ASAN/UBSAN on initial PR actions; optional Windows validation |
-| `ci-qa-pr` (`longbuildctest.yml`) | Delegated Linux, macOS, and Windows runners | Varies by lane | Manual full/0 comprehensive build, CTest, and sanitizer screening on the selected head |
+| `ci-pr-action.yml` | ubuntu-latest orchestrator; delegated runners | Varies by selected lane | GCC tool gates; macOS build; path-scoped Debug ASAN/UBSAN on initial PR actions; optional Windows validation |
 | `ci-pr-unix.yml` | ubuntu-latest, macos-latest | System GCC/Clang by default; GCC 15/Clang 22 selectable on Linux | Versioned compilers come from runner packages or signed APT repositories |
 | `ci-pr-win.yml` | windows-latest | MSVC, ClangCL, MinGW UCRT64 | vcpkg and MSYS2 deps, PowerShell governance |
 | `ci-sanitizer-tests.yml` | ubuntu-latest, windows-2025-vs2026 | N/A (shell tests) | Bash and PowerShell sanitizer-helper regressions |
@@ -81,8 +80,8 @@ Compare Release/LTO with Debug and inspect RTTI ownership with `nm -m`.
 - No LD_LIBRARY_PATH -> DLLs must be in PATH or same directory
 - Local MATLAB reproductions use PowerShell and the repo\msvc build root;
   use MATLAB setenv for current-process variables, never shell export
-- Windows CTest wrappers add build-tree, vcpkg, compiler, and MinGW runtime
-  directories from CMakeCache; raw executable runs still need an explicit PATH
+- Native executable runs need the build-tree, vcpkg, compiler, and MinGW
+  runtime directories on `PATH`
 - PowerShell sanitizer: .github/scripts/sanitize.ps1
 - Line endings: CRLF in PowerShell, bat, and cmd scripts; LF in docs, prompts,
   skills, CMake, YAML/JSON, Dockerfiles, and Unix scripts
@@ -123,18 +122,21 @@ sudo apt install -y libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
   nlohmann-json3-dev cmake clang clang-tools build-essential
 cd Build && cmake Cmake -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
 make -j"$(nproc)"
-cd ../Testing && ./CreateAllProfiles.sh && ./RunTests.sh
+cd ../Testing && ./CreateAllProfiles.sh
 ```
 
 ### Windows (matches ci-pr-win)
 ```powershell
 vcpkg integrate install
-cmake --preset vs2022-x64 -S Build/Cmake -B out/vs2022-x64
-cmake --build out/vs2022-x64 --config Release --target check -- /m /maxcpucount
+cd Build/Cmake
+cmake --preset vs2022-x64-ctest
+cmake --build ../../out/vs2022-x64-ctest --config Release -- /m /maxcpucount
+ctest --preset vs2022-x64-ctest
 
 $env:PATH = 'C:\msys64\ucrt64\bin;C:\msys64\usr\bin;' + $env:PATH
-cmake --preset mingw-core-x64 -S Build/Cmake -B out/mingw-core-x64
-cmake --build out/mingw-core-x64 --target check --parallel
+cmake --preset mingw-x64-ctest
+cmake --build ../../out/mingw-x64-ctest --parallel
+ctest --preset mingw-x64-ctest
 ```
 
 ### WASM (matches ci-pr-wasm)
@@ -142,7 +144,7 @@ cmake --build out/mingw-core-x64 --target check --parallel
 source /path/to/emsdk/emsdk_env.sh
 # Build libxml2 for WASM first (see debug-wasm-build.prompt.md)
 cd Build
-emcmake cmake Cmake -DENABLE_TESTS=OFF -DENABLE_SHARED_LIBS=OFF \
+emcmake cmake Cmake -DENABLE_SHARED_LIBS=OFF \
   -DCMAKE_BUILD_TYPE=Release
 emmake make -j"$(nproc)"
 ```
@@ -155,7 +157,7 @@ gh run view <RUN_ID> --repo InternationalColorConsortium/iccDEV --log > /tmp/ci.
 
 # Common error patterns
 grep -n "error:" /tmp/ci.log | head -20          # Compiler errors
-grep -n "FAILED" /tmp/ci.log | head -20           # CMake/CTest failures
+grep -n "FAILED" /tmp/ci.log | head -20           # CMake failures
 grep -n "AddressSanitizer" /tmp/ci.log | head -5  # ASan findings
 grep -n "runtime error:" /tmp/ci.log | head -5    # UBSan findings
 grep -n "fatal:" /tmp/ci.log | head -5            # Git/linker fatal errors

@@ -5,10 +5,10 @@
 
 from __future__ import annotations
 
-import os
 import importlib.util
 import io
 import json
+import shutil
 from types import SimpleNamespace
 import subprocess
 from pathlib import Path
@@ -73,34 +73,17 @@ def test_container_cleans_up_and_logs_on_failure(monkeypatch, tmp_path):
     assert (tmp_path / "rest-container.log").read_text() == "startup failure\ndiagnostic\n"
 
 
-def _write_stub(bin_dir: Path, name: str) -> None:
-    stub = bin_dir / name
-    stub.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        "printf '%s\\n' \"$@\"\n",
-        encoding="ascii",
-    )
-    stub.chmod(0o755)
-
-
-def test_leading_option_runs_default_mcp_command(tmp_path):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    _write_stub(bin_dir, "iccdev-mcp")
-    env = os.environ.copy()
-    env["PATH"] = f"{bin_dir}:{env['PATH']}"
-
+def test_leading_option_runs_default_mcp_command():
+    assert shutil.which("iccdev-mcp"), "iccdev-mcp must be installed on PATH"
     result = subprocess.run(
         ["bash", str(ENTRYPOINT), "--help"],
         check=False,
         capture_output=True,
         text=True,
-        env=env,
     )
 
     assert result.returncode == 0
-    assert result.stdout == "--help\n"
+    assert "usage: iccdev-mcp" in result.stdout
     assert result.stderr == ""
 
 

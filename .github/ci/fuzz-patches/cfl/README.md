@@ -17,7 +17,5 @@ When a normal source fix lands, remove only its issue patch. Run these checks
 after changing the inventory:
 
 ```bash
-.github/scripts/iccdev-fuzz-patch-check-tests.sh
 .github/scripts/check-fuzz-patches.sh
-.github/scripts/iccdev-clusterfuzzlite-config-tests.sh
 ```

@@ -83,7 +83,7 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          python -m pytest iccdev-mcp/tests -q
+          python -m pytest iccdev-mcp/tests -q -rs
 
       - name: Install native TIFF test dependencies
         if: matrix.python-version == '3.14'
@@ -95,8 +95,8 @@ jobs:
           unset GITHUB_TOKEN || true
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake libjpeg-dev libpng-dev libtiff-dev \
-            libxml2-dev nlohmann-json3-dev zlib1g-dev
+            build-essential cmake libheif-dev libjpeg-dev libpng-dev libtiff-dev \
+            libxml2-dev nlohmann-json3-dev pkg-config zlib1g-dev
 
       - name: Build native import test tools
         if: matrix.python-version == '3.14'
@@ -108,24 +108,39 @@ jobs:
           unset GITHUB_TOKEN || true
           cmake -S Build/Cmake -B build-mcp-import \
             -DCMAKE_BUILD_TYPE=Release \
-            -DENABLE_TESTS=OFF \
-            -DENABLE_IMAGE_TOOLS=OFF \
+            -DENABLE_STATIC_LIBS=ON \
+            -DENABLE_SHARED_LIBS=ON \
             -DENABLE_WXWIDGETS=OFF
           cmake --build build-mcp-import --parallel 4 --target \
-            iccFromXml iccFromJson iccToJson
+            IccProfLib2-static iccFromXml iccFromJson iccToJson \
+            iccDumpProfile iccToXml iccRoundTrip iccPawgReport iccHeifDump
 
-      - name: Run native file import boundaries
+      # preflight: allow-package-install reason=mcp-server-native-python-bindings
+      - name: Install native Python bindings
         if: matrix.python-version == '3.14'
         env:
           BASH_ENV: /dev/null
+          ICCDEV_BUILD_DIR: ${{ github.workspace }}/build-mcp-import
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          python -m pip install ./python
+          python -m pip check
+
+      - name: Run MCP suite with native tools
+        if: matrix.python-version == '3.14'
+        env:
+          BASH_ENV: /dev/null
+          ICCDEV_BUILD_DIR: ${{ github.workspace }}/build-mcp-import
           ICCDEV_TOOLS_DIR: ${{ github.workspace }}/build-mcp-import/Tools
+          ICCDEV_VALIDATION_LIBRARY: ${{ github.workspace }}/build-mcp-import/IccProfLib/libIccProfLib2.so
           ICCDEV_TESTING_DIR: ${{ github.workspace }}/Testing
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          python -m pytest iccdev-mcp/tests/test_security_boundaries.py -q \
-            -k 'test_xml_include_is_local_cli_only or test_json_tint_file_is_local_cli_only'
+          python -m pytest iccdev-mcp/tests -q -rs
 
       - name: Build MCP wheel
         env:

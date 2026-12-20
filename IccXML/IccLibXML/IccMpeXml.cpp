@@ -3523,7 +3523,7 @@ bool CIccMpeXmlCalculator::Flatten(std::string &flatStr, std::string macroName, 
         // this one line.  Deferred from #2365 (#2323) because it changes what the
         // parser accepts.
         //
-        // It changes five input families, not one, and the CTest pins each --
+        // It changes five input families, not one --
         // "in{Lab(1)}" 4 -> 5, an unterminated "(XXXX" from silently accepted to
         // refused by the guard below, "in{Lab(1),2}" from refused to in(5,2), and
         // the two ",(" spellings (a selector whose FIRST character is a comma,

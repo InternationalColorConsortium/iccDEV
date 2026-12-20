@@ -17,13 +17,15 @@ package/release contract. See `iccdev-mcp/README.md` for user setup and
 
    ```bash
    python -m pip install -e "./iccdev-mcp[dev,rest]"
-   python -m pytest iccdev-mcp/tests -q
+   python -m pytest iccdev-mcp/tests -q -rs
    python .github/scripts/iccdev-mcp-package-smoke.py --source-tree
    ```
 
-   Record skips. If the change needs native tools, set `ICCDEV_TOOLS_DIR`
-   and `ICCDEV_TESTING_DIR` to a real matching build and
-   rerun the relevant tests; a skip is not native coverage.
+   Record skips. The package-only run does not establish native CLI or C ABI
+   behavior. For native validation, install the compiled `iccdev` bindings,
+   set `ICCDEV_BUILD_DIR`, `ICCDEV_TOOLS_DIR`,
+   `ICCDEV_VALIDATION_LIBRARY`, and `ICCDEV_TESTING_DIR` to a matching build,
+   then rerun the full suite with `-q -rs`.
 3. For package or release changes, build the universal wheel and sdist,
    validate both:
 

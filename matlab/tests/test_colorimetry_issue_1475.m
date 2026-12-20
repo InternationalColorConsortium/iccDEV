@@ -2,7 +2,7 @@ function test_colorimetry_issue_1475()
 %TEST_COLORIMETRY_ISSUE_1475 Verify the independent MATLAB reproduction.
 %
 % Run from the repository root after adding matlab/ and matlab/tests/ to the
-% MATLAB path. The compiled companion is iccdev.colorimetry-methods.
+% MATLAB path. Compare native behavior through the relevant iccDEV tool.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.

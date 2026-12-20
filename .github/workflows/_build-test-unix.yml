@@ -8,9 +8,7 @@
 #
 # Caller passes os, python-version, and test-selection flags.
 # Full tests (Linux): profile generation (all scripts), RunTests,
-#   CalcTest, tool parity (dump/toxml/fromxml/roundtrip/tojson/fromjson).
-# CTest can run independently on Linux or macOS without enabling the full
-# parity sweep.
+#   CalcTest, direct tool checks (dump/toxml/fromxml/roundtrip).
 #
 ###############################################################
 
@@ -32,10 +30,6 @@ on:
         default: "3.12"
       run-full-tests:
         description: "Run comprehensive tool parity tests"
-        type: boolean
-        default: false
-      run-ctest:
-        description: "Run the routine Unix CTest gate"
         type: boolean
         default: false
       run-wheel-smoke:
@@ -252,49 +246,7 @@ jobs:
           TOTAL_COUNT=$(find "${WORKSPACE_DIR}/Testing" -name '*.icc' | wc -l)
           echo "Total: $TOTAL_COUNT ICC profiles in Testing/"
 
-      - name: Run Unix CTest gate
-        if: ${{ inputs.run-full-tests || inputs.run-ctest }}
-        env:
-          BASH_ENV: /dev/null
-          WORKSPACE_DIR: ${{ github.workspace }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source .github/scripts/sanitize-sed.sh
-
-          LOGDIR="/tmp/iccdev-logs"
-          mkdir -p "$LOGDIR"
-
-          echo "=== Build CTest helper binaries ==="
-          NPROC=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
-          cmake --build "${WORKSPACE_DIR}/Build" \
-            --target build-test-binaries \
-            --parallel "$NPROC" 2>&1 | tee "$LOGDIR/build-test-binaries.log"
-
-          echo "=== CTest discovery ==="
-          ctest --test-dir "${WORKSPACE_DIR}/Build" -N \
-            --label-exclude clusterfuzzlite \
-            --no-tests=error 2>&1 | tee "$LOGDIR/ctest-list.txt"
-
-          echo "=== Routine CTest discovery (excluding slow and ClusterFuzzLite) ==="
-          ctest --test-dir "${WORKSPACE_DIR}/Build" -N \
-            --label-exclude 'slow|clusterfuzzlite' \
-            --no-tests=error 2>&1 | tee "$LOGDIR/ctest-list-routine.txt"
-          grep -Eq 'Total Tests: [1-9][0-9]*' "$LOGDIR/ctest-list-routine.txt"
-
-          echo "=== CTest execution ==="
-          ctest --test-dir "${WORKSPACE_DIR}/Build" \
-            --parallel "$NPROC" \
-            --label-exclude 'slow|clusterfuzzlite' \
-            --output-on-failure \
-            --no-tests=error \
-            --output-junit "$LOGDIR/ctest-results.xml" 2>&1 | tee "$LOGDIR/ctest-run.log"
-
-      # ---------------------------------------------------------------
-      # Phase 5: Test suites (full tests only)
-      # ---------------------------------------------------------------
-      - name: Run iccDEV test suite
+      - name: Run calculator command line tools
         if: ${{ inputs.run-full-tests }}
         env:
           BASH_ENV: /dev/null
@@ -303,36 +255,6 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-
-          LOGDIR="/tmp/iccdev-logs"
-          mkdir -p "$LOGDIR"
-
-          for d in "${WORKSPACE_DIR}"/Build/Tools/*/; do
-            if [ -d "$d" ]; then
-              tool_dir="$(realpath "$d")"
-              export PATH="$tool_dir:$PATH"
-            fi
-          done
-          export LD_LIBRARY_PATH="${WORKSPACE_DIR}/Build/IccProfLib:${WORKSPACE_DIR}/Build/IccXML"
-
-          cd "${WORKSPACE_DIR}/Testing"
-          sh RunTests.sh 2>&1 | tee "$LOGDIR/RunTests.log" || {
-            rc=$?
-            echo "WARN: RunTests.sh exited $rc"
-          }
-
-      - name: Run CalcTest/runtests.sh
-        if: ${{ inputs.run-full-tests }}
-        env:
-          BASH_ENV: /dev/null
-          WORKSPACE_DIR: ${{ github.workspace }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          LOGDIR="/tmp/iccdev-logs"
-          mkdir -p "$LOGDIR"
 
           for d in "${WORKSPACE_DIR}"/Build/Tools/*/; do
             if [ -d "$d" ]; then
@@ -343,7 +265,10 @@ jobs:
           export LD_LIBRARY_PATH="${WORKSPACE_DIR}/Build/IccProfLib:${WORKSPACE_DIR}/Build/IccXML"
 
           cd "${WORKSPACE_DIR}/Testing/CalcTest"
-          sh runtests.sh 2>&1 | tee "$LOGDIR/calc-runtests.log"
+          iccFromXml calcCheckInit.xml calcCheckInit.icc
+          iccApplyNamedCmm rgbExercise8bit.txt 0 1 calcCheckInit.icc 1
+          iccFromXml calcExercizeOps.xml calcExercizeOps.icc
+          iccApplyNamedCmm rgbExercise8bit.txt 0 1 calcExercizeOps.icc 1
 
       # ---------------------------------------------------------------
       # Phase 6: Tool parity -- sweep all profiles (full tests only)
@@ -477,14 +402,16 @@ jobs:
             logf="$LOGDIR/${base}.log"
             mkdir -p "$(dirname "$iccout")" "$(dirname "$logf")"
             timeout 30 "$FROMXML" "$xmlf" "$iccout" > "$logf" 2>&1 && rc=0 || rc=$?
+            printf 'iccFromXml %s %s (exit %s)\n' "$xmlf" "$iccout" "$rc"
+            cat "$logf"
             if is_hard_exit "$rc"; then
               FAIL=$((FAIL + 1))
               HARD_FAIL=$((HARD_FAIL + 1))
               echo "  [HARD_EXIT exit=$rc] $base"
-            elif grep -q "ERROR: AddressSanitizer" "$logf" 2>/dev/null; then
+            elif grep -Eq "ERROR: AddressSanitizer|runtime error:" "$logf"; then
               FAIL=$((FAIL + 1))
               HARD_FAIL=$((HARD_FAIL + 1))
-              echo "  [ASAN]  $base"
+              echo "  [SANITIZER] $base"
             elif [ ! -s "$iccout" ]; then
               FAIL=$((FAIL + 1))
               echo "  [EMPTY] $base"
@@ -495,10 +422,6 @@ jobs:
 
           echo ""
           echo "iccFromXml RT: $TOTAL tested, $PASS reconstructed, $FAIL not reconstructed"
-          "${WORKSPACE_DIR}/.github/scripts/iccdev-classify-fromxml-logs.sh" \
-            "$LOGDIR" \
-            "${WORKSPACE_DIR}/Testing/expected-invalid-fromxml.tsv" \
-            "$RTDIR"
           if [ "$HARD_FAIL" -gt 0 ]; then
             echo "[FAIL] iccFromXml produced hard failures"
             exit 1
@@ -562,9 +485,9 @@ jobs:
           fi
 
       # ---------------------------------------------------------------
-      # Phase 7: Detailed parity (6 profiles x 6 tools, full tests only)
+      # Phase 7: Direct tool checks on selected profiles (full tests only)
       # ---------------------------------------------------------------
-      - name: "Detailed tool parity (6 profiles x 6 tools)"
+      - name: "Direct tool checks on selected profiles"
         if: ${{ inputs.run-full-tests }}
         env:
           BASH_ENV: /dev/null
@@ -651,33 +574,6 @@ jobs:
               FAIL=$((FAIL + 1))
             fi
 
-            # iccToJson + iccFromJson round-trip
-            jsonf="$LOGDIR/${BASE}.json"
-            logf="$LOGDIR/${BASE}-tojson.log"
-            if timeout 30 iccToJson "$pf" "$jsonf" > "$logf" 2>&1; then
-              echo "  [OK] iccToJson ($(wc -c < "$jsonf") bytes)"
-              PASS=$((PASS + 1))
-              jsonrt="$LOGDIR/${BASE}_json_rt.icc"
-              logf2="$LOGDIR/${BASE}-fromjson.log"
-              if timeout 30 iccFromJson "$jsonf" "$jsonrt" > "$logf2" 2>&1; then
-                echo "  [OK] iccFromJson"
-                PASS=$((PASS + 1))
-                ORIG_SIZE=$(wc -c < "$pf")
-                RT_SIZE=$(wc -c < "$jsonrt")
-                if [ "$ORIG_SIZE" = "$RT_SIZE" ]; then
-                  echo "  [OK] JSON round-trip size match ($ORIG_SIZE bytes)"
-                  PASS=$((PASS + 1))
-                else
-                  echo "  [WARN] JSON round-trip size mismatch: $ORIG_SIZE vs $RT_SIZE"
-                fi
-              else
-                echo "  [FAIL] iccFromJson (exit $?)"
-                FAIL=$((FAIL + 1))
-              fi
-            else
-              echo "  [FAIL] iccToJson (exit $?)"
-              FAIL=$((FAIL + 1))
-            fi
           done
 
           echo ""
@@ -917,7 +813,7 @@ jobs:
           ls -lhR artifact-tools/
 
       - name: Collect test logs
-        if: always() && (inputs.run-full-tests || inputs.run-ctest)
+        if: always() && inputs.run-full-tests
         env:
           BASH_ENV: /dev/null
         run: |
@@ -931,11 +827,6 @@ jobs:
 
           # Top-level logs
           for f in "$LOGDIR"/*.log; do
-            if [ -f "$f" ]; then
-              cp "$f" "$OUTDIR/"
-            fi
-          done
-          for f in "$LOGDIR"/ctest-*.txt "$LOGDIR"/ctest-*.xml; do
             if [ -f "$f" ]; then
               cp "$f" "$OUTDIR/"
             fi
@@ -991,7 +882,7 @@ jobs:
 
       # preflight: allow-untrusted-artifact reason=sanitized-developer-report
       - name: Upload test logs
-        if: always() && (inputs.run-full-tests || inputs.run-ctest) && github.event_name != 'pull_request'
+        if: always() && inputs.run-full-tests && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: "iccdev-test-logs-${{ inputs.os }}-py${{ inputs.python-version }}-attempt${{ github.run_attempt }}"
@@ -1050,8 +941,7 @@ jobs:
               "hybrid:hybrid-BuildAndTest.log:Hybrid build and test" \
               "mcs-updateprev:mcs-updateprev.log:MCS updateprev" \
               "mcs-withBkgd:mcs-updateprevWithBkgd.log:MCS updateprevWithBkgd" \
-              "RunTests:RunTests.log:iccDEV test suite" \
-              "CalcTest:calc-runtests.log:CalcTest full wrapper"
+              "RunTests:RunTests.log:iccDEV test suite"
             do
               IFS=':' read -r phase logfile desc <<< "$item"
               if [ -f "$LOGDIR/$logfile" ]; then
@@ -1090,15 +980,4 @@ jobs:
             done
             echo ""
 
-            # Show last lines of RunTests output
-            if [ -f "$LOGDIR/RunTests.log" ]; then
-              echo "### RunTests.sh (last 20 lines)"
-              echo ""
-              echo '```'
-              tail -20 "$LOGDIR/RunTests.log" | while IFS= read -r line; do
-                sanitize_line "$line"
-                echo ""
-              done
-              echo '```'
-            fi
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized

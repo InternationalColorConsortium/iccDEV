@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -197,27 +199,27 @@ class TestProfileEndpoints(unittest.TestCase):
         self.assertEqual(data["profiles"][0]["path"], selected["path"])
 
     def test_list_profiles_includes_nested_hybrid_directory(self):
-        from iccdev_mcp.profiles import _find_testing_dir
+        source = Path(__file__).resolve().parents[2] / "Testing" / "sRGB_v4_ICC_preference.icc"
+        self.assertTrue(source.is_file())
+        with tempfile.TemporaryDirectory() as temporary:
+            testing = Path(temporary)
+            (testing / "hybrid" / "ICC").mkdir(parents=True)
+            shutil.copyfile(source, testing / "hybrid" / "sRGB_v4_ICC_preference.icc")
+            shutil.copyfile(source, testing / "hybrid" / "ICC" / "sRGB_v4_ICC_preference.icc")
+            with patch.dict("os.environ", {"ICCDEV_TESTING_DIR": str(testing)}):
+                client = _make_client()
+                resp = client.get("/api/profiles")
+                self.assertEqual(resp.status_code, 200)
+                directory_names = {item["name"] for item in resp.json()["directories"]}
+                self.assertIn("hybrid", directory_names)
+                self.assertIn("hybrid/ICC", directory_names)
 
-        testing = _find_testing_dir()
-        if testing is None or not (testing / "hybrid").is_dir():
-            self.skipTest("Testing/hybrid directory not available")
-
-        resp = self.client.get("/api/profiles")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        directory_names = {item["name"] for item in data["directories"]}
-        if "hybrid" not in directory_names:
-            self.skipTest("Testing/hybrid has no generated ICC profiles")
-        self.assertIn("hybrid", directory_names)
-        self.assertIn("hybrid/ICC", directory_names)
-
-        hybrid_resp = self.client.get("/api/profiles?directory=hybrid")
-        self.assertEqual(hybrid_resp.status_code, 200)
-        hybrid_profiles = hybrid_resp.json()["profiles"]
-        self.assertTrue(
-            any(item["name"] == "CMYK_Hybrid_Profile.icc" for item in hybrid_profiles)
-        )
+                hybrid_resp = client.get("/api/profiles?directory=hybrid")
+                self.assertEqual(hybrid_resp.status_code, 200)
+                hybrid_profiles = hybrid_resp.json()["profiles"]
+                self.assertTrue(
+                    any(item["name"] == "sRGB_v4_ICC_preference.icc" for item in hybrid_profiles)
+                )
 
     def test_list_files_by_kind(self):
         resp = self.client.get("/api/files?kind=xml")

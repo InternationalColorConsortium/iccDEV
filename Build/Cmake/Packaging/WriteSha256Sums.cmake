@@ -20,7 +20,7 @@ if(NOT DEFINED ICCDEV_SHA256_OUTPUT OR ICCDEV_SHA256_OUTPUT STREQUAL "")
   message(FATAL_ERROR "ICCDEV_SHA256_OUTPUT is required")
 endif()
 
-file(WRITE "${ICCDEV_SHA256_OUTPUT}" "")
+set(_sha_lines "")
 foreach(_sha_file IN LISTS _sha_files)
   if(NOT EXISTS "${_sha_file}")
     message(FATAL_ERROR "Cannot checksum missing file: ${_sha_file}")
@@ -30,5 +30,13 @@ foreach(_sha_file IN LISTS _sha_files)
     continue()
   endif()
   file(SHA256 "${_sha_file}" _sha_value)
-  file(APPEND "${ICCDEV_SHA256_OUTPUT}" "${_sha_value}  ${_sha_name}\n")
+  string(APPEND _sha_lines "${_sha_value}  ${_sha_name}\n")
 endforeach()
+
+# file(WRITE/APPEND) uses native CRLF on Windows, which sha256sum treats as
+# part of the filename. Write a portable LF manifest on every platform.
+file(CONFIGURE OUTPUT "${ICCDEV_SHA256_OUTPUT}"
+  CONTENT "${_sha_lines}"
+  NEWLINE_STYLE UNIX
+  @ONLY
+)

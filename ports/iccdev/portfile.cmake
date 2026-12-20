@@ -80,7 +80,6 @@ vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}/Build/Cmake"
     OPTIONS
         -DENABLE_INSTALL_RIM=ON
-        -DENABLE_TESTS=OFF
         -DENABLE_SANITIZERS=OFF
         -DENABLE_COVERAGE=OFF
         -DENABLE_FUZZING=OFF

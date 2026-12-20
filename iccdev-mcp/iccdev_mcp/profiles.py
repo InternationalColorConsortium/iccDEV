@@ -259,11 +259,17 @@ def _matching_directory_counts(
     """Count matching files once, attributing each file to ancestor dirs."""
     root = testing.resolve()
     counts: dict[Path, int] = {}
+    seen: set[Path] = set()
     for ext in extensions:
         for candidate in testing.rglob(ext):
             resolved = candidate.resolve()
-            if not resolved.is_file() or not _is_under_base(resolved, root):
+            if (
+                resolved in seen
+                or not resolved.is_file()
+                or not _is_under_base(resolved, root)
+            ):
                 continue
+            seen.add(resolved)
             try:
                 rel_parent = resolved.parent.relative_to(root)
             except ValueError:
@@ -281,6 +287,7 @@ def _list_testing_directories(extensions: tuple[str, ...]) -> list[dict]:
     testing = _find_testing_dir()
     if not testing:
         return []
+    testing = testing.resolve()
 
     results: list[dict] = []
     counts = _matching_directory_counts(testing, extensions)

@@ -2,7 +2,7 @@
 name: json-config-regression
 description: >
   Validate iccDEV JSON/profile config parser changes with fail-closed
-  regression gates and CLI exercises.
+  direct CLI exercises.
 allowed-tools:
   - bash
   - read
@@ -59,8 +59,8 @@ Build/Tools/IccDumpProfile/iccDumpProfile /tmp/srgb-d65-observer.icc desc
 ## Review Checklist
 
 - Verify exact CLI command names and config keys.
-- Add malformed tests for rejected input.
-- Confirm success paths still round-trip valid profiles/configs.
+- Replay malformed inputs with the affected CLI and record its raw output and exit status.
+- Inspect valid profile and configuration results through the CLI without a script verdict.
 - Keep test output reproducible from the repository root.
 
 ## References

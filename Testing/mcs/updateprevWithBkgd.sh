@@ -1,4 +1,5 @@
 #!/bin/sh
+set -e
 #################################################################################
 # updateprevWithBkgd.sh | iccDEV Project
 # Copyright (C) 2024-2026 The International Color Consortium.
@@ -10,8 +11,6 @@
 #################################################################################
 
 echo "====================== Entering mcs/updateprevWithBkgd.sh =========================="
-
-echo "====================== Updating PATH =========================="
 
 echo "====================== Running iccFromXml 6ChanSelect-MID.xml 6ChanSelect-MID.icc =========================="
 
