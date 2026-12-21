@@ -70,6 +70,8 @@ jobs:
           printf 'CreateAllProfiles.sh\t0\n' >> "$log_dir/status.tsv"
           ./RunTests.sh 2>&1 | tee "$log_dir/RunTests.log"
           printf 'RunTests.sh\t0\n' >> "$log_dir/status.tsv"
+          ./RunBadTests.sh 2>&1 | tee "$log_dir/RunBadTests.log"
+          printf 'RunBadTests.sh\t0\n' >> "$log_dir/status.tsv"
           (cd HDR && ./mkprofiles.sh) 2>&1 | tee "$log_dir/HDR-mkprofiles.log"
           printf 'HDR/mkprofiles.sh\t0\n' >> "$log_dir/status.tsv"
           (cd Display && ./RunProtoTests.sh) 2>&1 | tee "$log_dir/Display-RunProtoTests.log"
@@ -273,7 +275,9 @@ jobs:
           done
 
           {
-            printf '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>iccDEV code coverage</title></head><body>\n'
+            printf '%s%s\n' \
+              '<!doctype html><html lang="en"><head><meta charset="utf-8">' \
+              '<title>iccDEV code coverage</title></head><body>'
             printf '<h1>iccDEV code coverage</h1><p>Open a report to inspect annotated source lines.</p>\n'
             for phase in combined ctest; do
               printf '<h2>%s libraries</h2><ul>\n' "$phase"

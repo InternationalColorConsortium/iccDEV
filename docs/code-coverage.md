@@ -26,6 +26,11 @@ creation. The report includes their source coverage and each Testing script's
 exit status. The MCS preview scripts may return a nonzero status under issue
 #2379; their logs and warning statuses remain in the artifact.
 
+`RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
+Each CLI invocation prints its raw output and exact exit status, and the script
+stops if a status changes. Its log and measured coverage are included in the
+combined report.
+
 ## Ubuntu 26.04 local reproduction
 
 Run these commands in the native Linux filesystem. They select the same Clang
@@ -49,6 +54,7 @@ export PATH="$PWD/out/coverage-install/bin:$PATH"
 export LLVM_PROFILE_FILE="$PWD/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
 (cd out/coverage-testing && ./CreateAllProfiles.sh)
 (cd out/coverage-testing && ./RunTests.sh)
+(cd out/coverage-testing && ./RunBadTests.sh)
 (cd out/coverage-testing/HDR && ./mkprofiles.sh)
 (cd out/coverage-testing/Display && ./RunProtoTests.sh)
 (cd out/coverage-testing/hybrid && ./BuildAndTest.sh)
