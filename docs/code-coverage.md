@@ -14,6 +14,8 @@ and combined coverage separate. It matches raw profiles to ELF build IDs
 before merging, then reports each core library and exercised CLI tool from
 `llvm-cov`. Library metrics use each library source tree; CLI metrics use each
 tool's own source directory, excluding compiled library and shared CLI headers.
+Clang coverage builds use atomic counters so threaded tools retain consistent
+branch totals.
 The CLI table gives covered and total lines so the denominator is explicit.
 The Actions summary and evidence artifact contain measured percentages, the
 JUnit result, tool logs, profile maps, and text reports. Download the separate
