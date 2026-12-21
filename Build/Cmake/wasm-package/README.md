@@ -29,6 +29,11 @@ const { IccDumpProfile } = require('iccdev');
 `IccApplySearch`, `IccApplyToLink`, `IccTiffDump`, `IccJpegDump`,
 `IccPngDump`, `IccSpecSepToTiff`, `IccV5DspObsToV4Dsp`.
 
+For `IccSpecSepToTiff --split`, choose a new directory in the module's
+private in-memory filesystem (MEMFS). Read the completed bands from
+`mod.FS` after a successful call. Publishing a split to a mounted
+filesystem is unsupported.
+
 `IccJpegDump` parses JPEG markers directly and has no direct libjpeg link.
 The maintainer WebAssembly workflows still build libjpeg for libtiff's JPEG
 codec, pass it to the libtiff build, and supply `libjpeg.a` to the Emscripten

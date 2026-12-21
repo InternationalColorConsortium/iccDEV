@@ -122,6 +122,32 @@ static void winTiffUnmap(thandle_t, void *, toff_t) {}
 #if defined(__linux__)
 #include <sys/syscall.h>
 #include <linux/fs.h>
+#elif defined(__EMSCRIPTEN__) && !defined(__wasm_atomics__)
+#include <emscripten/emscripten.h>
+
+// The packaged module owns its single-threaded MEMFS. No other caller can
+// create the destination between lookup and rename in this synchronous call.
+// Mounted filesystems and filesystem callbacks do not have that guarantee.
+EM_JS_DEPS(specSepPublish, "$FS,$UTF8ToString");
+EM_JS(int, icSpecSepPublishMemfs, (const char *from, const char *to, int exists, int unsupported, int ioError), {
+  try {
+    if (!FS.root || !FS.filesystems || !FS.filesystems.MEMFS || FS.trackingDelegate)
+      return unsupported;
+    const src = UTF8ToString(from);
+    const dst = UTF8ToString(to);
+    const parent = FS.lookupPath(src, {parent: true}).node;
+    if (!parent.mount || parent.mount !== FS.root.mount ||
+        parent.mount.type !== FS.filesystems.MEMFS ||
+        parent !== FS.lookupPath(dst, {parent: true}).node)
+      return unsupported;
+    if (FS.lookupPath(dst, {follow: false, follow_mount: false, noent_okay: true}).node)
+      return exists;
+    FS.rename(src, dst);
+    return 0;
+  } catch (e) {
+    return e.errno || ioError;
+  }
+});
 #endif
 #endif
 
@@ -436,6 +462,11 @@ bool CSpecSepBandDirectory::Publish()
 #elif defined(__APPLE__) && defined(RENAME_EXCL)
   if (renamex_np(m_staging.c_str(), m_requested.c_str(), RENAME_EXCL) != 0)
     error.assign(errno, std::generic_category());
+#elif defined(__EMSCRIPTEN__) && !defined(__wasm_atomics__)
+  const int result = icSpecSepPublishMemfs(m_staging.c_str(), m_requested.c_str(),
+                                           EEXIST, ENOTSUP, EIO);
+  if (result)
+    error.assign(result, std::generic_category());
 #else
   error = std::make_error_code(std::errc::operation_not_supported);
 #endif

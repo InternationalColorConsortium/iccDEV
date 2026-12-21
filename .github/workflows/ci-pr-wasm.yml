@@ -9,7 +9,7 @@
 #
 # Builds Release-only WASM, stages the npm-shaped consumer bundle
 # via Build/Cmake/wasm-package/stage.sh, and runs:
-#   * test_all.js  (16-tool usage smoke)
+#   * test_all.js  (staged module smoke, including a real RGBA split)
 #   * regression.js (Testing/CreateAllProfiles.sh ICC output parity)
 #
 # Governance: Hoyt shell prologue on every step, sanitize-sed.sh
@@ -365,7 +365,7 @@ jobs:
 
           bash Build/Cmake/wasm-package/stage.sh build-wasm wasm-stage "0.0.0-pr${PR_NUMBER:-0}"
 
-      - name: WASM smoke (test_all.js, 16 tools)
+      - name: WASM smoke (test_all.js)
         env:
           BASH_ENV: /dev/null
         run: |
