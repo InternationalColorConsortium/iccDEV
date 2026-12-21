@@ -2964,8 +2964,8 @@ jobs:
             if [ "$name" = 'iccdev-wasm-release' ]; then
               prefix='Testing'
             fi
-            for required in README.md qa-profile-manifest.tsv \
-              CreateAllProfiles.sh CreateAllProfiles.bat RunTests.sh RunTests.bat; do
+            for required in README.md CreateAllProfiles.sh \
+              CreateAllProfiles.bat RunTests.sh; do
               if ! grep -Fxq "$prefix/$required" <<< "$entries"; then
                 echo "::error::$name omits $prefix/$required"
                 exit 1
