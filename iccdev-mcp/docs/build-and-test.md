@@ -1,409 +1,81 @@
-# Build and Test Guide
+# MCP source, native, and image checks
 
-Building iccDEV from source, running the test suite, and configuring
-iccdev-mcp for development.
+Use this guide from the repository root. For user installation and transport
+setup, see [the MCP README](../README.md). For native compiler prerequisites
+and platform builds, see [the build guide](../../docs/build.md).
 
----
+`iccdev-mcp` is pure Python and supports Python 3.10+. The separate compiled
+`iccdev` bindings require a supported CPython 3.11-3.14 build. CLI tools and
+the C validation ABI are optional MCP backends; record unavailable capabilities
+as skips rather than treating package-only tests as native validation.
 
-## Prerequisites
+## Package-only source check
 
-### Ubuntu / Debian
+Create and activate an isolated environment so the `iccdev-mcp` console
+command is on `PATH`. Run the package suite from the repository root:
 
 ```bash
-sudo apt install -y clang-18 clang++-18 libclang-rt-18-dev \
-  cmake make build-essential \
-  libpng-dev libjpeg-dev libtiff-dev \
-  libxml2-dev nlohmann-json3-dev libssl-dev
+python3 -m venv /tmp/iccdev-mcp-venv
+source /tmp/iccdev-mcp-venv/bin/activate
+python -m pip install -e "./iccdev-mcp[dev,rest]"
+python -m pytest iccdev-mcp/tests -q -rs
+python .github/scripts/iccdev-mcp-package-smoke.py --source-tree
 ```
 
-### macOS
+The source smoke checks parent and child imports, stdio discovery and tool
+calls, and REST health. The package suite also tests optional-backend failure
+behavior. Review each skip reason.
+
+## Native backends
+
+Use a matching local iccDEV build with tools, a shared IccProfLib validation
+library, and a static IccProfLib library for the Python bindings. For example,
+on Linux:
 
 ```bash
-brew install libpng nlohmann-json libxml2 libtiff jpeg openssl cmake
+cmake -S Build/Cmake -B out/mcp-local -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_TOOLS=ON -DENABLE_SHARED_LIBS=ON -DENABLE_STATIC_LIBS=ON
+cmake --build out/mcp-local --parallel 8
+export ICCDEV_BUILD_DIR="$PWD/out/mcp-local"
+export ICCDEV_TOOLS_DIR="$PWD/out/mcp-local/Tools"
+export ICCDEV_VALIDATION_LIBRARY="$PWD/out/mcp-local/IccProfLib/libIccProfLib2.so"
+export ICCDEV_TESTING_DIR="$PWD/Testing"
+python -m pip install "./python[numpy]"
+python -m pytest iccdev-mcp/tests -q -rs
+python .github/scripts/iccdev-mcp-package-smoke.py --source-tree
 ```
 
-### Python (for iccdev-mcp)
+Check the imported extension and the discovered CLI paths when multiple
+builds exist. `ICCDEV_VALIDATION_LIBRARY` is an explicit path and takes
+precedence over build-directory discovery. Confirm required capabilities in
+`health_check` and run a real operation; tool inventory alone does not show
+that a backend works. Use the
+[MCP QA skill](../../.github/skills/mcp-server-qa/SKILL.md) for installed wheel
+and sdist checks.
+
+## Docker image
+
+The unified image includes the MCP package, CLI tools, bindings, and Testing
+profiles. Build and exercise the image from the checkout when Docker-facing
+files change:
 
 ```bash
-python3 -m pip install --upgrade pip
-# Python 3.10+ required
-```
-
----
-
-## Build iccDEV
-
-### Standard Build (Release)
-
-```bash
-git clone https://github.com/InternationalColorConsortium/iccDEV.git
-cd iccDEV/Build
-cmake -S Cmake -B . -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON
-make -j$(nproc)
-```
-
-### Debug + ASAN + UBSAN (Recommended for Security Research)
-
-```bash
-cd iccDEV/Build
-cmake -S Cmake -B . \
-  -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
-  -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON \
-  -DCMAKE_C_FLAGS="-g3 -O0 -fno-omit-frame-pointer -fsanitize=address,undefined -fprofile-instr-generate -fcoverage-mapping" \
-  -DCMAKE_CXX_FLAGS="-g3 -O0 -fno-omit-frame-pointer -fsanitize=address,undefined -fprofile-instr-generate -fcoverage-mapping" \
-  -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined -fprofile-instr-generate" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined -fprofile-instr-generate" \
-  -Wno-dev
-make -j$(nproc)
-```
-
-### Verify Build
-
-```bash
-# Check binaries exist
-ls Build/Tools/*/icc*
-
-# Check ASAN instrumentation
-nm Build/Tools/IccDumpProfile/iccDumpProfile | grep -c __asan
-# Must be > 0 for ASAN builds
-
-# Check shared libraries
-ls Build/IccProfLib/libIccProfLib2.so Build/IccXML/libIccXML2.so
-```
-
----
-
-## Environment Setup
-
-### Add Tools to PATH
-
-```bash
-cd iccDEV
-for d in Build/Tools/*/; do
-  [ -d "$d" ] && export PATH="$(realpath "$d"):$PATH"
-done
-export LD_LIBRARY_PATH="$(pwd)/Build/IccProfLib:$(pwd)/Build/IccXML"
-```
-
-### Verify Tools
-
-```bash
-which iccDumpProfile iccToXml iccFromXml iccRoundTrip
-iccDumpProfile 2>&1 | head -1   # Should print usage
-```
-
----
-
-## Run direct CLI CTests
-
-From the repository root on Linux, configure and build the tools used by the
-direct CLI CTests. The first test exercises issue #987; the remaining tests
-invoke one command line tool each. `ctest -V` prints each invocation and its
-output.
-
-```bash
-cmake --preset linux-gcc-ctest -S Build/Cmake
-cmake --build out/linux-gcc-ctest --parallel 8
-ctest --test-dir out/linux-gcc-ctest --no-tests=error -V
-```
-
-Use the matching platform preset on Windows or macOS. `Testing/README.md`
-describes the separate profile generation and application lanes.
-
-### Sanitizer Settings for Testing
-
-```bash
-# Suppress leak detection (false positives in test harness)
-export ASAN_OPTIONS=detect_leaks=0,halt_on_error=0
-
-# Suppress profraw files when not collecting coverage
-export LLVM_PROFILE_FILE=/dev/null
-```
-
-### Quick Smoke Test
-
-```bash
-# Inspect a tracked profile and exercise its transform round trip
-iccDumpProfile -v 1 Testing/sRGB_v4_ICC_preference.icc
-iccRoundTrip Testing/sRGB_v4_ICC_preference.icc
-```
-
----
-
-## Install iccdev-mcp
-
-Use the regression Docker image below when you want MCP tools without building
-iccDEV locally. Source installs are for development and require a local
-`ICCDEV_TOOLS_DIR` for CLI-backed tools.
-
-### From Source (Development)
-
-```bash
-cd iccdev-mcp
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev,rest]"
-```
-
-### Configure iccDEV Tools Path
-
-```bash
-export ICCDEV_TOOLS_DIR=/path/to/iccDEV/Build/Tools
-export LD_LIBRARY_PATH=/path/to/iccDEV/Build/IccProfLib:/path/to/iccDEV/Build/IccXML
-```
-
-### Configure Profile Directories
-
-```bash
-# Point to iccDEV Testing/ directory for built-in profiles
-export ICCDEV_TESTING_DIR=/path/to/iccDEV/Testing
-
-# Additional profile search directories (colon-separated)
-export ICCDEV_PROFILE_DIRS=/path/to/custom/profiles
-```
-
----
-
-## Run iccdev-mcp
-
-### Docker Runtime
-
-The unified `iccdev` image includes the Python MCP package, REST dependencies,
-CLI tools, runtime libraries, maintainer utilities, and `Testing/` profiles.
-Use it when you want the MCP server without a local CMake tool build.
-
-`ci-docker` is manual-dispatch only. When dispatched from `master`, it
-publishes `latest` and an immutable SHA tag. `ci-qa-pr-docker-testing`
-publishes its integration tag and an immutable SHA tag for pre-merge
-publication validation. `ci-publish-colourbill-ctrl` also publishes its
-reviewer-gated integration tag and an immutable SHA tag. A `v*` release also
-publishes its release tag. Other branch and workflow-run tags are not
-published.
-
-```bash
-# MCP stdio mode
-docker run --rm -i ghcr.io/internationalcolorconsortium/iccdev:latest \
-  iccdev-mcp-entrypoint mcp
-
-# REST API mode
-docker run --rm -p 127.0.0.1:8080:8080 \
-  ghcr.io/internationalcolorconsortium/iccdev:latest \
-  iccdev-mcp-entrypoint rest
-
-# Health check
-curl -fsS http://127.0.0.1:8080/api/health
-```
-
-Build the image locally from a checkout:
-
-```bash
+docker build --check -f Dockerfile .
 docker build -t iccdev:mcp-local -f Dockerfile .
-docker run --rm -p 127.0.0.1:8080:8080 \
-  iccdev:mcp-local iccdev-mcp-entrypoint rest
-curl -fsS http://127.0.0.1:8080/api/health
-curl -fsS http://127.0.0.1:8080/api/tools
+python3 .github/scripts/iccdev-container-smoke.py iccdev:mcp-local
 ```
 
-The container entrypoint accepts `mcp`/`stdio`, `rest`/`api`, `sse`, and
-`streamable-http`/`http` modes.
+The smoke checks MCP stdio and REST requests against discovered capabilities.
+The entrypoint accepts `mcp`/`stdio`, `rest`/`api`, `sse`, and
+`streamable-http`/`http`. See the [MCP README](../README.md) for runtime
+commands and the [container guide](../../docs/regression-container.md) for
+image identity and maintainer operations.
 
-### Validate Runtime Capabilities
+## Coverage and defect reproduction
 
-The static MCP inventory lists supported tools; `health_check` reports the
-tools available in a specific runtime. The full unified image should have all
-CLI tools and the Python binding, while an optional native validation ABI can
-differ. Check each required capability and derive the total from the reported
-inventories rather than hard-code a count:
-
-```bash
-docker run --rm --entrypoint python iccdev:mcp-local -c '
-from iccdev_mcp.cli_tools import TOOL_BINARIES
-from iccdev_mcp.server import health_check
-health = health_check()
-assert set(health["cli_tools"]["available"]) == set(TOOL_BINARIES)
-assert not health["cli_tools"]["missing"]
-assert health["python_api"]["available"]
-assert health["total_tools"] == (
-    len(health["python_api"]["available_tools"])
-    + len(health["cli_tools"]["available"])
-    + len(health["service_tools"])
-)
-print("validation ABI available:", health["validation_api"]["available"])
-print(health)
-'
-```
-
-For a package-only or reduced tool build, check the particular required CLI
-name in `cli_tools.available` and the corresponding native capability instead
-of requiring every tool. Run
-`python3 .github/scripts/iccdev-container-smoke.py iccdev:mcp-local` to exercise
-real MCP and REST requests in a locally built image.
-
-### MCP Mode (stdio)
-
-```bash
-iccdev-mcp
-# Or:
-python -m iccdev_mcp.server
-```
-
-### SSE Transport (for remote access)
-
-```bash
-iccdev-mcp --transport sse --port 8080
-```
-
-### REST API
-
-```bash
-python -m iccdev_mcp.rest_api --port 8080
-```
-
----
-
-## Run Tests
-
-### iccdev-mcp Tests
-
-```bash
-cd iccdev-mcp
-pytest tests/ -v
-```
-
-### CodeQL Security Analysis
-
-```bash
-cd iccdev-mcp
-
-# Install CodeQL pack dependencies
-gh codeql pack install ../.github/codeql-queries/iccdev-mcp/
-
-# Create database
-gh codeql database create /tmp/codeql-db-iccdev-mcp \
-  --language=python --source-root=. --overwrite
-
-# Run analysis (standard + custom queries)
-gh codeql database analyze /tmp/codeql-db-iccdev-mcp \
-  --format=sarif-latest --output=/tmp/codeql-results.sarif --threads=0 \
-  codeql/python-queries:codeql-suites/python-security-and-quality.qls \
-  ../.github/codeql-queries/iccdev-mcp/iccdev-mcp-security-suite.qls
-```
-
----
-
-## Coverage Instrumentation
-
-iccDEV uses clang source-based coverage (NOT gcov):
-
-```bash
-# Generate coverage data
-LLVM_PROFILE_FILE=output_%4m.profraw iccDumpProfile profile.icc ALL
-
-# Merge profraw files
-find . -maxdepth 1 -name 'output_*.profraw' -print | sort > profraw-inputs.txt
-llvm-profdata-18 merge -sparse --failure-mode=any --num-threads=1 \
-  --input-files=profraw-inputs.txt -o merged.profdata
-
-# Generate report
-llvm-cov-18 report Build/Tools/IccDumpProfile/iccDumpProfile \
-  -instr-profile=merged.profdata
-
-# Generate HTML report
-llvm-cov-18 show Build/Tools/IccDumpProfile/iccDumpProfile \
-  -instr-profile=merged.profdata -format=html -output-dir=coverage-html
-```
-
-Use `docs/code-coverage.md` and the repository matched-report helper when one
-run exercises more than one instrumented executable or shared library.
-
----
-
-## Batch Testing
-
-### Test All Profiles with a Single Tool
-
-```bash
-find Testing/ -name "*.icc" | while read f; do
-  echo "=== $f ==="
-  iccDumpProfile "$f" ALL 2>&1 | tail -1
-done
-```
-
-### Round-Trip All Profiles
-
-```bash
-find Testing/ -name "*.icc" | while read f; do
-  echo "=== $f ==="
-  iccRoundTrip "$f" 1 2>&1 | tail -3
-done
-```
-
-### XML Round-Trip Validation
-
-```bash
-for f in Testing/*.icc; do
-  base=$(basename "$f" .icc)
-  iccToXml "$f" "/tmp/${base}.xml" 2>/dev/null
-  if [ $? -eq 0 ]; then
-    iccFromXml "/tmp/${base}.xml" "/tmp/${base}_rt.icc" 2>/dev/null
-    if [ $? -eq 0 ]; then
-      echo "[OK] $base"
-    else
-      echo "[FAIL] $base (FromXml failed)"
-    fi
-  else
-    echo "[FAIL] $base (ToXml failed)"
-  fi
-done
-```
-
-### xmllint Validation
-
-```bash
-# Validate generated XML files
-find /tmp -name "*.xml" -newer /tmp/test_start | while read f; do
-  if xmllint --noout "$f" 2>/dev/null; then
-    echo "[OK] $f"
-  else
-    echo "[FAIL] $f"
-  fi
-done
-```
-
----
-
-## Troubleshooting
-
-### "Tool not found" errors
-
-Verify `ICCDEV_TOOLS_DIR` points to the correct directory:
-
-```bash
-ls "$ICCDEV_TOOLS_DIR"/*/icc*
-```
-
-Each tool is in its own subdirectory under `Build/Tools/`.
-
-### ASAN errors on profile loading
-
-Expected for malicious/fuzzed profiles. Set `halt_on_error=0` to
-continue past ASAN findings:
-
-```bash
-export ASAN_OPTIONS=detect_leaks=0,halt_on_error=0
-```
-
-### Missing shared libraries
-
-```bash
-export LD_LIBRARY_PATH=/path/to/iccDEV/Build/IccProfLib:/path/to/iccDEV/Build/IccXML
-```
-
-### Python import errors
-
-Ensure iccdev-mcp is installed in your active virtual environment:
-
-```bash
-pip install -e ".[dev,rest]"
-python -c "from iccdev_mcp import server; print('OK')"
-```
+Use [the coverage guide](../../docs/code-coverage.md) for matched Clang
+profiles, tool output, and HTML reports. Use
+[the test guide](../../docs/testing.md) for direct CLI reproductions and
+status interpretation. Preserve the tool's complete output and exit status;
+do not suppress diagnostics in a batch loop. A coverage increase establishes
+reachability, not that a historical defect remains or was detected.
