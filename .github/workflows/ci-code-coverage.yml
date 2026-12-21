@@ -213,7 +213,7 @@ jobs:
             ' "$phase_dir"/*-summary.json > "$phase_dir/aggregate.tsv"
           done
 
-          printf 'tool\tprofiles\tregions\tfunctions\tlines\tbranches\n' \
+          printf 'tool\tprofiles\tregions\tfunctions\tlines\tlines_covered\tlines_total\tbranches\n' \
             > coverage-report/combined/tools.tsv
           for tool in iccDumpProfile iccToXml iccFromXml iccToJson iccFromJson \
             iccFromCube iccApplyToLink \
@@ -221,6 +221,11 @@ jobs:
             iccRoundTrip iccProfilePlot iccApplyNamedCmm iccApplyProfiles \
             iccApplySearch iccV5DspObsToV4Dsp iccProfileVisualize; do
             binary="out/linux-clang-coverage/Tools/Icc${tool#icc}/$tool"
+            case "$tool" in
+              iccToXml | iccFromXml) source_dir="IccXML/CmdLine/Icc${tool#icc}" ;;
+              iccToJson | iccFromJson) source_dir="IccJSON/CmdLine/Icc${tool#icc}" ;;
+              *) source_dir="Tools/CmdLine/Icc${tool#icc}" ;;
+            esac
             binary_id=$(readelf -n "$binary" |
               awk '/Build ID:/ {print $3; exit}')
             if [[ -z "$binary_id" ]]; then
@@ -239,6 +244,7 @@ jobs:
               -o "coverage-report/combined/tools/$tool.profdata"
             llvm-cov-22 report "$binary" \
               -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+              "$source_dir" \
               > "coverage-report/combined/tools/$tool.txt" \
               2> "coverage-report/combined/tools/$tool-warnings.txt"
             if [[ -s "coverage-report/combined/tools/$tool-warnings.txt" ]]; then
@@ -247,17 +253,22 @@ jobs:
             fi
             llvm-cov-22 export "$binary" \
               -instr-profile="coverage-report/combined/tools/$tool.profdata" \
-              -summary-only \
+              -summary-only "$source_dir" \
               > "coverage-report/combined/tools/$tool-summary.json" \
               2> "coverage-report/combined/tools/$tool-warnings.txt"
             if [[ -s "coverage-report/combined/tools/$tool-warnings.txt" ]]; then
               cat "coverage-report/combined/tools/$tool-warnings.txt" >&2
               exit 1
             fi
+            if ! jq -e '.data[0].totals.lines.count > 0' \
+              "coverage-report/combined/tools/$tool-summary.json" > /dev/null; then
+              printf 'No tool source lines measured: %s\n' "$source_dir" >&2
+              exit 1
+            fi
             html_dir="coverage-report/html/combined/tools/$tool"
             llvm-cov-22 show "$binary" \
               -instr-profile="coverage-report/combined/tools/$tool.profdata" \
-              -format=html -output-dir="$html_dir" \
+              -format=html -output-dir="$html_dir" "$source_dir" \
               2> "coverage-report/combined/tools/$tool-html-warnings.txt"
             if [[ -s "coverage-report/combined/tools/$tool-html-warnings.txt" || ! -s "$html_dir/index.html" ]]; then
               cat "coverage-report/combined/tools/$tool-html-warnings.txt" >&2
@@ -269,6 +280,8 @@ jobs:
               '[ $name, $count, .data[0].totals.regions.percent,
                  .data[0].totals.functions.percent,
                  .data[0].totals.lines.percent,
+                 .data[0].totals.lines.covered,
+                 .data[0].totals.lines.count,
                  .data[0].totals.branches.percent ] | @tsv' \
               "coverage-report/combined/tools/$tool-summary.json" \
               >> coverage-report/combined/tools.tsv
@@ -345,9 +358,13 @@ jobs:
               f = f "**%.2f%%** | **%.2f%%** | |\n\n"
               printf f, $1,$2,$3,$4}' \
               coverage-report/combined/aggregate.tsv
-            printf '| CLI tool | Raw profiles | Regions | Functions | Lines | Branches |\n'
-            printf '|---|---:|---:|---:|---:|---:|\n'
-            awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% |\n", $1,$2,$3,$4,$5,$6}' \
+            printf 'CLI metrics include each tool source directory, excluding common compiled headers.\n\n'
+            printf '| CLI tool source | Raw profiles | Regions | Functions | Lines | Covered/total lines | Branches |\n'
+            printf '|---|---:|---:|---:|---:|---:|---:|\n'
+            awk -F '\t' 'NR > 1 {
+              printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %s/%s | %.2f%% |\n", \
+                $1,$2,$3,$4,$5,$6,$7,$8
+            }' \
               coverage-report/combined/tools.tsv
           } > coverage-report/report.md
           # Only fixed labels, a Git SHA, and numeric LLVM/JUnit values enter report.md.
@@ -367,7 +384,11 @@ jobs:
         with:
           name: iccdev-code-coverage-report
           path: |
-            coverage-report/
+            coverage-report/report.md
+            coverage-report/ctest-results.xml
+            coverage-report/ctest/
+            coverage-report/combined/
+            coverage-report/scripts/
             out/linux-clang-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: error
           retention-days: 14

@@ -12,11 +12,13 @@ The workflow also runs the named `Testing/` CLI exercises in a copied tree so
 their generated files cannot change the checkout. Its report keeps CTest-only
 and combined coverage separate. It matches raw profiles to ELF build IDs
 before merging, then reports each core library and exercised CLI tool from
-`llvm-cov`. The Actions summary and artifact contain measured percentages,
-the JUnit result, tool logs, profile maps, and text and HTML reports. Download
-the separate `iccdev-code-coverage-html` artifact and open `index.html` to
-browse annotated source coverage for each measured library and CLI tool. The
-full evidence artifact also contains `coverage-report/html/`. A script's
+`llvm-cov`. Library metrics use each library source tree; CLI metrics use each
+tool's own source directory, excluding compiled library and shared CLI headers.
+The CLI table gives covered and total lines so the denominator is explicit.
+The Actions summary and evidence artifact contain measured percentages, the
+JUnit result, tool logs, profile maps, and text reports. Download the separate
+`iccdev-code-coverage-html` artifact and open `index.html` to browse annotated
+source coverage. The evidence artifact omits the duplicate HTML tree. A script's
 exit status and coverage show execution; they do not establish tool correctness.
 Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
