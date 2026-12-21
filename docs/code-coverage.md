@@ -18,6 +18,11 @@ status and coverage show execution; they do not establish tool correctness.
 Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
 
+`RunTests.sh` also exercises `iccApplyToLink` and `iccFromCube` after profile
+creation. The report includes their source coverage and each Testing script's
+exit status. The MCS preview scripts may return a nonzero status under issue
+#2379; their logs and warning statuses remain in the artifact.
+
 ## Ubuntu 26.04 local reproduction
 
 Run these commands in the native Linux filesystem. They select the same Clang
@@ -26,7 +31,7 @@ version, shared-library preset, CTests, and `Testing/` entry points as CI.
 ```bash
 sudo apt-get update
 sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
-git clone --branch ci-qa-pr-code-coverage https://github.com/InternationalColorConsortium/iccDEV.git
+git clone https://github.com/InternationalColorConsortium/iccDEV.git
 cd iccDEV
 git branch --show-current
 git log -1 --oneline

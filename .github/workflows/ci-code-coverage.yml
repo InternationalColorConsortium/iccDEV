@@ -64,22 +64,31 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/out/coverage-install/bin:$PATH"
           export LLVM_PROFILE_FILE="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
           log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
+          printf 'script\tstatus\n' > "$log_dir/status.tsv"
           cd out/coverage-testing
           ./CreateAllProfiles.sh 2>&1 | tee "$log_dir/CreateAllProfiles.log"
+          printf 'CreateAllProfiles.sh\t0\n' >> "$log_dir/status.tsv"
           ./RunTests.sh 2>&1 | tee "$log_dir/RunTests.log"
+          printf 'RunTests.sh\t0\n' >> "$log_dir/status.tsv"
           (cd HDR && ./mkprofiles.sh) 2>&1 | tee "$log_dir/HDR-mkprofiles.log"
+          printf 'HDR/mkprofiles.sh\t0\n' >> "$log_dir/status.tsv"
           (cd Display && ./RunProtoTests.sh) 2>&1 | tee "$log_dir/Display-RunProtoTests.log"
+          printf 'Display/RunProtoTests.sh\t0\n' >> "$log_dir/status.tsv"
           (cd hybrid && ./BuildAndTest.sh) 2>&1 | tee "$log_dir/hybrid-BuildAndTest.log"
+          printf 'hybrid/BuildAndTest.sh\t0\n' >> "$log_dir/status.tsv"
           (cd CalcTest && ./checkInvalidProfiles.sh) 2>&1 | tee "$log_dir/CalcTest-checkInvalidProfiles.log"
+          printf 'CalcTest/checkInvalidProfiles.sh\t0\n' >> "$log_dir/status.tsv"
           # Issue #2379 tracks the ExtraSamples/source-profile interpretation.
           # Keep both MCS preview logs for manual review without stopping coverage.
           mcs_status=0
           (cd mcs && ./updateprev.sh) 2>&1 | tee "$log_dir/mcs-updateprev.log" || mcs_status=$?
+          printf 'mcs/updateprev.sh\t%s\n' "$mcs_status" >> "$log_dir/status.tsv"
           if [ "$mcs_status" -ne 0 ]; then
             echo "::warning title=MCS preview::updateprev.sh exited $mcs_status; see issue #2379"
           fi
           mcs_status=0
           (cd mcs && ./updateprevWithBkgd.sh) 2>&1 | tee "$log_dir/mcs-updateprevWithBkgd.log" || mcs_status=$?
+          printf 'mcs/updateprevWithBkgd.sh\t%s\n' "$mcs_status" >> "$log_dir/status.tsv"
           if [ "$mcs_status" -ne 0 ]; then
             echo "::warning title=MCS preview::updateprevWithBkgd.sh exited $mcs_status; see issue #2379"
           fi
@@ -195,6 +204,7 @@ jobs:
           printf 'tool\tprofiles\tregions\tfunctions\tlines\tbranches\n' \
             > coverage-report/combined/tools.tsv
           for tool in iccDumpProfile iccToXml iccFromXml iccToJson iccFromJson \
+            iccFromCube iccApplyToLink \
             iccPngDump iccJpegDump iccTiffDump iccPawgReport \
             iccRoundTrip iccProfilePlot iccApplyNamedCmm iccApplyProfiles \
             iccApplySearch iccV5DspObsToV4Dsp iccProfileVisualize; do
@@ -215,6 +225,14 @@ jobs:
             fi
             llvm-profdata-22 merge -sparse --input-files="$inputs" \
               -o "coverage-report/combined/tools/$tool.profdata"
+            llvm-cov-22 report "$binary" \
+              -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+              > "coverage-report/combined/tools/$tool.txt" \
+              2> "coverage-report/combined/tools/$tool-warnings.txt"
+            if [[ -s "coverage-report/combined/tools/$tool-warnings.txt" ]]; then
+              cat "coverage-report/combined/tools/$tool-warnings.txt" >&2
+              exit 1
+            fi
             llvm-cov-22 export "$binary" \
               -instr-profile="coverage-report/combined/tools/$tool.profdata" \
               -summary-only \
@@ -266,8 +284,14 @@ jobs:
               printf f, $1,$2,$3,$4}' \
               coverage-report/ctest/aggregate.tsv
             printf '### CTests and Testing CLI scripts\n\n'
-            printf 'Eight Testing scripts exited zero. Their output is preserved in the artifact; '
-            printf 'coverage records execution, not color correctness.\n\n'
+            printf 'Script exit statuses and output are preserved in the artifact. '
+            printf 'Coverage records execution, not color correctness.\n\n'
+            printf '| Testing script | Exit status | Result |\n'
+            printf '|---|---:|---|\n'
+            awk -F '\t' 'NR > 1 {result = $2 == 0 ? "completed" : "issue #2379 warning";
+              printf "| %s | %s | %s |\n", $1,$2,result}' \
+              coverage-report/scripts/status.tsv
+            printf '\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
             printf '|---|---:|---:|---:|---:|---:|---|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n",

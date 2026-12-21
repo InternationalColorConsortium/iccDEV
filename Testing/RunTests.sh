@@ -15,6 +15,8 @@ echo "====================== Entering Testing/RunTests.sh ======================
 command -v iccApplyNamedCmm
 command -v iccApplySearch
 command -v iccApplyProfiles
+command -v iccApplyToLink
+command -v iccFromCube
 command -v iccToJson
 command -v iccFromJson
 command -v iccProfileVisualize
@@ -255,5 +257,19 @@ iccApplySearch JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 40 Display/sRG
 # 125: search cli: linear interp(0)
 iccApplySearch JsonCli/cli-float.txt 3 0 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
 echo "[OK] Selected JSON CLI cases"
+
+echo "==========================================================================="
+echo "Exercise ICC to cube, DeviceLink, and cube to ICC conversions"
+CUBE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-cube-coverage.XXXXXX")" || exit 1
+trap 'rm -rf "$CUBE_DIR"' EXIT
+iccApplyToLink "$CUBE_DIR/sRGB-v4.cube" 1 17 6 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccFromCube "$CUBE_DIR/sRGB-v4.cube" "$CUBE_DIR/sRGB-v4.cube.icc"
+iccApplyToLink "$CUBE_DIR/sRGB-v4-link.icc" 0 17 0 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccApplyToLink "$CUBE_DIR/sRGB-v5-link.icc" 0 17 1 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccFromCube Cube/domain.cube "$CUBE_DIR/domain.icc"
+iccFromCube Cube/input-range.cube "$CUBE_DIR/input-range.icc"
+rm -rf "$CUBE_DIR"
+trap - EXIT
+echo "[OK] Cube and DeviceLink conversions"
 
 echo "====================== Exiting Testing/RunTests.sh =========================="
