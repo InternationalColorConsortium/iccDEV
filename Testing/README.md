@@ -165,6 +165,11 @@ iccToXml Build/projector-mluc.icc Build/projector-mluc.xml
 | `mcs/updateprev.sh`, `mcs/updateprev.bat` | `Testing/mcs` | Builds the six-channel selector and 18-channel spot MCS profiles, then renders `CMYKSS-Numbered-Overprint.tif` to `prev.tif`. |
 | `mcs/updateprevWithBkgd.sh`, `mcs/updateprevWithBkgd.bat` | `Testing/mcs` | Same MCS preview with D50-relative background XYZ values (`0.4014`, `0.2391`, `0.0272`) injected before the 18-channel profile. |
 
+The MCS TIFF has a CMYK base and two unspecified extra samples. The six-channel
+selector can be rejected by source-profile checks; see [issue #2379](https://github.com/InternationalColorConsortium/iccDEV/issues/2379).
+CI reports nonzero exits as warnings for review; the coverage job saves both
+script logs.
+
 ## Hybrid TIFF, Spectral, and V5-to-V4 Lane
 
 `hybrid/BuildAndTest.sh` and `hybrid/BuildAndTest.bat` are the most complete
