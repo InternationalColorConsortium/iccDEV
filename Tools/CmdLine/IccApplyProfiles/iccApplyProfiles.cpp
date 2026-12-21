@@ -411,6 +411,36 @@ static bool SpectralInputMatches(CIccProfile& embedded, CIccProfile& assigned)
          (embeddedNames.empty() || assignedNames.empty() || embeddedNames == assignedNames);
 }
 
+static CIccProfile* AssignedSourceProfile(CIccConnectCmm& connect)
+{
+  if (auto* search = connect.GetSearchCmm())
+    return search->GetSourceProfile();
+  CIccThreadedCmm* threaded = connect.GetThreadedCmm();
+  CIccCmm* cmm = threaded ? threaded->GetBaseCmm() : connect.GetCmm();
+  CIccXform* first = cmm ? cmm->GetFirstXform() : nullptr;
+  return first ? first->GetProfilePtr() : nullptr;
+}
+
+// An identity MID carries its input channel names in the multiplex type
+// array. Four nc channels alone could describe a different set of inks.
+static bool IsCmykProcessSelector(CIccProfile* profile)
+{
+  if (!profile || profile->m_Header.deviceClass != icSigMultiplexIdentificationClass)
+    return false;
+  auto* map = dynamic_cast<CIccTagMultiProcessElement*>(profile->FindTag(icSigAToM0Tag));
+  auto* names = dynamic_cast<CIccTagArray*>(profile->FindTag(icSigMultiplexTypeArrayTag));
+  if (!map || map->NumElements() || map->NumInputChannels() != 4 || map->NumOutputChannels() != 4 ||
+      !names || names->GetTagArrayType() != icSigUtf8TextTypeArray || names->GetSize() != 4)
+    return false;
+  static const char* const inks[] = {"Process Cyan", "Process Magenta", "Process Yellow", "Process Black"};
+  for (unsigned int i = 0; i < 4; i++) {
+    std::string name;
+    if (!icGetTagText(names->GetIndex(i), name) || name != inks[i])
+      return false;
+  }
+  return true;
+}
+
 static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
                                unsigned char* profileBytes, unsigned int profileSize,
                                bool usingEmbedded, bool sourceBase)
@@ -476,12 +506,12 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
       fprintf(stderr, "Spectral TIFF requires a source profile for its %u encoded channels.\n", encodedChannels);
       return false;
     }
+    if (channels != samples) {
+      fprintf(stderr, "Cannot preserve trailing alpha during full spectral conversion.\n");
+      return false;
+    }
     if (!usingEmbedded) {
-      CIccCmmSearch* search = connect.GetSearchCmm();
-      CIccThreadedCmm* threaded = connect.GetThreadedCmm();
-      CIccCmm* cmm = threaded ? threaded->GetBaseCmm() : connect.GetCmm();
-      CIccXform* first = cmm->GetFirstXform();
-      CIccProfile* assigned = search ? search->GetSourceProfile() : (first ? first->GetProfilePtr() : nullptr);
+      CIccProfile* assigned = AssignedSourceProfile(connect);
       if (!assigned || !SpectralInputMatches(*embedded, *assigned)) {
         fprintf(stderr, "Source profile does not match the embedded spectral encoding.\n");
         return false;
@@ -523,7 +553,12 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
   if (photo == PHOTOMETRIC_SEPARATED) {
     uint16_t inkset = INKSET_CMYK;
     TIFFGetFieldDefaulted(image.GetTiffHandle(), TIFFTAG_INKSET, &inkset);
-    return inkset == INKSET_CMYK ? baseSpace == icSigCmykData : icIsSpaceCLR(baseSpace);
+    if (inkset != INKSET_CMYK)
+      return icIsSpaceCLR(baseSpace);
+    if (baseSpace == icSigCmykData)
+      return true;
+    return !usingEmbedded && channels == 4 && icIsSpaceCLR(space) &&
+           IsCmykProcessSelector(AssignedSourceProfile(connect));
   }
   return true;
 }

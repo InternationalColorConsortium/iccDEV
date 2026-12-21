@@ -457,6 +457,11 @@ bool CSpecSepBandDirectory::Publish()
     fprintf(stderr, "Cannot publish new band directory %s: %s\n",
             icSanitizeConsoleText(m_requested.string()).c_str(),
             icSanitizeConsoleText(error.message()).c_str());
+#if !defined(_WIN32)
+    if (error == std::errc::invalid_argument || error == std::errc::function_not_supported ||
+        error == std::errc::operation_not_supported)
+      fputs("Use a filesystem supporting atomic directory rename without replacement.\n", stderr);
+#endif
     return false;
   }
   m_staging.clear();

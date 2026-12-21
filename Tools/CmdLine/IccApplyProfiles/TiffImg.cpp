@@ -601,14 +601,15 @@ bool isValidEncodedTiffStrile(TIFF *tif, uint32_t strile)
 }
 
 // TIFF Technical Note 2 requires each JPEG strip's SOF dimensions to match
-// ImageWidth and that strip's logical row count. libtiff deliberately warns
+// ImageWidth and that strip's logical row count. For compatibility, also
+// accept a final strip padded to the full strip height. libtiff warns
 // and pads when the JPEG frame is smaller, which lets a tiny malformed stream
 // expand into an attacker-selected amount of row processing. Inspect only the
 // marker headers through the TIFF handle's existing callbacks; segment payloads
 // are skipped by seek, so this adds constant memory and no decoded-size policy.
 bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
                               uint32_t expectedWidth,
-                              uint32_t expectedHeight)
+                              uint32_t expectedHeight, uint32_t rowsPerStrip)
 {
   if (!tif || !expectedWidth || !expectedHeight)
     return false;
@@ -719,7 +720,8 @@ bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
         (static_cast<uint32_t>(frame[1]) << 8) | frame[2];
       const uint32_t width =
         (static_cast<uint32_t>(frame[3]) << 8) | frame[4];
-      return finish(width == expectedWidth && height == expectedHeight);
+      return finish(width == expectedWidth &&
+                    (height == expectedHeight || height == rowsPerStrip));
     }
     if (!skip(segmentLength - 2u))
       return finish(false);
@@ -1669,7 +1671,7 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
           return false;
         }
         if (m_nCompress == COMPRESSION_JPEG &&
-            !jpegStripDimensionsMatch(m_hTif, strip, m_nWidth, rows)) {
+            !jpegStripDimensionsMatch(m_hTif, strip, m_nWidth, rows, m_nRowsPerStrip)) {
           TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
           return false;
         }
@@ -1692,7 +1694,7 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
         return false;
       }
       if (m_nCompress == COMPRESSION_JPEG &&
-          !jpegStripDimensionsMatch(m_hTif, nStrip, m_nWidth, rows)) {
+          !jpegStripDimensionsMatch(m_hTif, nStrip, m_nWidth, rows, m_nRowsPerStrip)) {
         TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
         return false;
       }
