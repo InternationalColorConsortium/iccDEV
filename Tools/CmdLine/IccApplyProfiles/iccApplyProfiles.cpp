@@ -502,12 +502,18 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
     }
     return true;
   }
-  // A hybrid overprint profile can describe every sample (e.g. CMYK + white).
-  // Its parent describes the TIFF base. Alpha was excluded as an input above.
-  const bool fullHybrid = hasUnspecified && channels == samples && embedded &&
-                          icIsSpaceCLR(space) && space == embedded->m_Header.colorSpace &&
-                          embedded->GetParentColorSpace() != icSigNoColorData;
-  const icColorSpaceSignature baseSpace = fullHybrid ? embedded->GetParentColorSpace() : space;
+  // A full-channel profile can consume unspecified extras. Validate the TIFF
+  // base against the hybrid parent or an embedded base profile. Alpha was
+  // excluded as an input above.
+  icColorSpaceSignature baseSpace = space;
+  if (hasUnspecified && channels == samples && embedded && icIsSpaceCLR(space)) {
+    if (space == embedded->m_Header.colorSpace &&
+        embedded->GetParentColorSpace() != icSigNoColorData)
+      baseSpace = embedded->GetParentColorSpace();
+    else if (!usingEmbedded &&
+             icGetSpaceSamples(embedded->m_Header.colorSpace) == samples - extras)
+      baseSpace = embedded->m_Header.colorSpace;
+  }
   if (icGetSpaceSamples(baseSpace) != samples - extras)
     return false;
   if (photo == PHOTOMETRIC_RGB)

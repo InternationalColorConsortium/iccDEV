@@ -83,20 +83,10 @@ jobs:
           printf 'hybrid/BuildAndTest.sh\t0\n' >> "$log_dir/status.tsv"
           (cd CalcTest && ./checkInvalidProfiles.sh) 2>&1 | tee "$log_dir/CalcTest-checkInvalidProfiles.log"
           printf 'CalcTest/checkInvalidProfiles.sh\t0\n' >> "$log_dir/status.tsv"
-          # Issue #2379 tracks the ExtraSamples/source-profile interpretation.
-          # Keep both MCS preview logs for manual review without stopping coverage.
-          mcs_status=0
-          (cd mcs && ./updateprev.sh) 2>&1 | tee "$log_dir/mcs-updateprev.log" || mcs_status=$?
-          printf 'mcs/updateprev.sh\t%s\n' "$mcs_status" >> "$log_dir/status.tsv"
-          if [ "$mcs_status" -ne 0 ]; then
-            echo "::warning title=MCS preview::updateprev.sh exited $mcs_status; see issue #2379"
-          fi
-          mcs_status=0
-          (cd mcs && ./updateprevWithBkgd.sh) 2>&1 | tee "$log_dir/mcs-updateprevWithBkgd.log" || mcs_status=$?
-          printf 'mcs/updateprevWithBkgd.sh\t%s\n' "$mcs_status" >> "$log_dir/status.tsv"
-          if [ "$mcs_status" -ne 0 ]; then
-            echo "::warning title=MCS preview::updateprevWithBkgd.sh exited $mcs_status; see issue #2379"
-          fi
+          (cd mcs && ./updateprev.sh) 2>&1 | tee "$log_dir/mcs-updateprev.log"
+          printf 'mcs/updateprev.sh\t0\n' >> "$log_dir/status.tsv"
+          (cd mcs && ./updateprevWithBkgd.sh) 2>&1 | tee "$log_dir/mcs-updateprevWithBkgd.log"
+          printf 'mcs/updateprevWithBkgd.sh\t0\n' >> "$log_dir/status.tsv"
 
       - name: Match raw profiles and report measured coverage
         run: |
@@ -365,7 +355,7 @@ jobs:
             printf 'Coverage records execution, not color correctness.\n\n'
             printf '| Testing script | Exit status | Result |\n'
             printf '|---|---:|---|\n'
-            awk -F '\t' 'NR > 1 {result = $2 == 0 ? "completed" : "issue #2379 warning";
+            awk -F '\t' 'NR > 1 {result = $2 == 0 ? "completed" : "failed";
               printf "| %s | %s | %s |\n", $1,$2,result}' \
               coverage-report/scripts/status.tsv
             printf '\n'

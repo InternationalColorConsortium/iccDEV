@@ -451,15 +451,8 @@ jobs:
           iccApplyNamedCmm rgbExercise8bit.txt 0 1 calcExercizeOps.icc 1
           cd ..
           cd mcs
-          # Issue #2379: keep both preview diagnostics visible for review.
-          sh updateprev.sh || {
-            rc=$?
-            echo "::warning title=MCS preview needs review::updateprev.sh exited $rc; see issue #2379"
-          }
-          sh updateprevWithBkgd.sh || {
-            rc=$?
-            echo "::warning title=MCS preview needs review::updateprevWithBkgd.sh exited $rc; see issue #2379"
-          }
+          sh updateprev.sh
+          sh updateprevWithBkgd.sh
           cd ..
           find . -iname "*.icc" | wc -l
           echo "Build complete."

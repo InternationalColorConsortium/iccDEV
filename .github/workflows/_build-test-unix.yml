@@ -166,6 +166,7 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
 
           LOGDIR="/tmp/iccdev-logs"
           mkdir -p "$LOGDIR"
@@ -227,17 +228,11 @@ jobs:
           echo ""
           echo "=== mcs/updateprev.sh ==="
           cd "${WORKSPACE_DIR}/Testing/mcs"
-          sh updateprev.sh 2>&1 | tee "$LOGDIR/mcs-updateprev.log" || {
-            rc=$?
-            echo "WARN: mcs/updateprev.sh exited $rc"
-          }
+          sh updateprev.sh 2>&1 | tee "$LOGDIR/mcs-updateprev.log"
 
           echo ""
           echo "=== mcs/updateprevWithBkgd.sh ==="
-          sh updateprevWithBkgd.sh 2>&1 | tee "$LOGDIR/mcs-updateprevWithBkgd.log" || {
-            rc=$?
-            echo "WARN: mcs/updateprevWithBkgd.sh exited $rc"
-          }
+          sh updateprevWithBkgd.sh 2>&1 | tee "$LOGDIR/mcs-updateprevWithBkgd.log"
           MCS_COUNT=$(find . -name '*.icc' | wc -l)
           echo "Generated $MCS_COUNT mcs profiles"
 

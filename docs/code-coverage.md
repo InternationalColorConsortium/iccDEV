@@ -29,8 +29,8 @@ without script code assigning a separate verdict.
 
 `RunTests.sh` also exercises `iccApplyToLink` and `iccFromCube` after profile
 creation. The report includes their source coverage and each Testing script's
-exit status. The MCS preview scripts may return a nonzero status under issue
-#2379; their logs and warning statuses remain in the artifact.
+exit status. Both MCS preview scripts must succeed; their logs remain in the
+artifact.
 
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
