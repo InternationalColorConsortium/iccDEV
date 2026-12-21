@@ -140,9 +140,12 @@ public:
   /** Open one zero-based main-chain IFD. nDirectory does not select SubIFDs.
       Metadata-only mode does not allocate a pixel decode buffer.
       bAllowRawLayout opts into byte-aligned integer/IEEE-float samples,
-      orientation metadata, and tiled volume rows in Z,Y order. */
+      orientation metadata, and tiled volume rows in Z,Y order.
+      A nonzero nRemainingTileBytes limits retained tile buffers for readers
+      sharing a budget. It defers optional depth caching until all are open. */
   bool Open(const char *szFname, bool bMetadataOnly=false, unsigned int nDirectory=0,
-            unsigned int nMaxDecodeBufferBytes=0, bool bAllowRawLayout=false);
+            unsigned int nMaxDecodeBufferBytes=0, bool bAllowRawLayout=false,
+            unsigned int nRemainingTileBytes=0);
   // Resolve the command-line default, including its strict environment opt-in.
   static bool GetDefaultDecodeBufferLimit(unsigned int &nBytes);
   bool IsTiled() const { return m_bTiled; }
@@ -153,6 +156,9 @@ public:
   // its depth group, so a budget shared by several open images must charge this
   // figure, not the single-band stride.
   unsigned int GetTileBufferBytes() const { return m_bTiled ? m_nTileBufferBytes : 0; }
+  // Before the first read, spend surplus shared bytes on a depth cache.
+  // Returns the additional bytes retained, or zero if using the original buffer.
+  unsigned int TryCacheDepthTiles(unsigned int availableBytes);
   // Rows per strip that Create() writes for a stripped image of this shape:
   // about 8 KiB per strip, never less than one row and never more than nHeight.
   // nSamplesPerRow is SamplesPerPixel for contiguous planes and 1 for separate
@@ -281,7 +287,8 @@ public:
 
 protected:
   bool CalcTileLayout(unsigned int nMaxTileBandBytes=0);
-  bool SetupTiles(unsigned int nMaxTileBandBytes=0);
+  bool SetupTiles(unsigned int nMaxTileBandBytes=0, unsigned int nRemainingTileBytes=0);
+  unsigned int DepthTileCacheBytes() const;
   bool ReadTileLine(unsigned char *pBuf);
   bool WriteTileLine(const unsigned char *pBuf);
   // Shared by GetWidthIn()/GetHeightIn(); see the comment on those.  Guards fRes as

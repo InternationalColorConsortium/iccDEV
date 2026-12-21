@@ -1337,7 +1337,8 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
 }
 
 bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirectory,
-                    unsigned int nMaxDecodeBufferBytes, bool bAllowRawLayout)
+                    unsigned int nMaxDecodeBufferBytes, bool bAllowRawLayout,
+                    unsigned int nRemainingTileBytes)
 {
   Close();
   m_bRead = true;
@@ -1352,29 +1353,32 @@ bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirec
   }
   if (nDirectory > std::numeric_limits<tdir_t>::max() ||
       (nDirectory && !TIFFSetDirectory(m_hTif, static_cast<tdir_t>(nDirectory)))) {
-    TIFFError(szFname, "Cannot select TIFF directory");
+    TIFFError(szFname, "Cannot select TIFF directory %u", nDirectory);
     Close();
     return false;
   }
   m_bTiled = TIFFIsTiled(m_hTif) != 0;
-  if (m_bTiled &&
-      (!TIFFGetField(m_hTif, TIFFTAG_TILEWIDTH, &m_nTileWidth) ||
-       !TIFFGetField(m_hTif, TIFFTAG_TILELENGTH, &m_nTileHeight))) {
+  const char *missing = nullptr;
+  if (m_bTiled && !TIFFGetField(m_hTif, TIFFTAG_TILEWIDTH, &m_nTileWidth))
+    missing = "TileWidth";
+  else if (m_bTiled && !TIFFGetField(m_hTif, TIFFTAG_TILELENGTH, &m_nTileHeight))
+    missing = "TileLength";
+  else if (!TIFFGetField(m_hTif, TIFFTAG_IMAGEWIDTH, &m_nWidth))
+    missing = "ImageWidth";
+  else if (!TIFFGetField(m_hTif, TIFFTAG_IMAGELENGTH, &m_nHeight))
+    missing = "ImageLength";
+  else if (!TIFFGetField(m_hTif, TIFFTAG_PHOTOMETRIC, &m_nPhoto))
+    missing = "PhotometricInterpretation";
+  else if (!(bMetadataOnly ? TIFFGetFieldDefaulted(m_hTif, TIFFTAG_BITSPERSAMPLE, &m_nBitsPerSample) :
+                             TIFFGetField(m_hTif, TIFFTAG_BITSPERSAMPLE, &m_nBitsPerSample)))
+    missing = "BitsPerSample";
+  if (missing) {
+    TIFFError(szFname, "Cannot read TIFF IFD %u: missing %s", nDirectory, missing);
     Close();
     return false;
   }
+
   icUInt16Number *nSampleInfo=NULL;
-
-  if (!TIFFGetField(m_hTif, TIFFTAG_IMAGEWIDTH, &m_nWidth) ||
-      !TIFFGetField(m_hTif, TIFFTAG_IMAGELENGTH, &m_nHeight) ||
-      !TIFFGetField(m_hTif, TIFFTAG_PHOTOMETRIC, &m_nPhoto) ||
-      !(bMetadataOnly ? TIFFGetFieldDefaulted(m_hTif, TIFFTAG_BITSPERSAMPLE, &m_nBitsPerSample) :
-                        TIFFGetField(m_hTif, TIFFTAG_BITSPERSAMPLE, &m_nBitsPerSample))) {
-    TIFFError(szFname, "Cannot read required TIFF image metadata");
-    Close();
-    return false;
-  }
-
   TIFFGetFieldDefaulted(m_hTif, TIFFTAG_PLANARCONFIG, &m_nPlanar);
   TIFFGetFieldDefaulted(m_hTif, TIFFTAG_SAMPLESPERPIXEL, &m_nSamples);
   // Keep the plain Get return to distinguish an absent ExtraSamples tag from
@@ -1517,7 +1521,7 @@ bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirec
   m_nCurStrip=(unsigned int)-1;
   m_nCurLine = 0;
   if (m_bTiled) {
-    if (!SetupTiles(decodeBufferLimit)) {
+    if (!SetupTiles(decodeBufferLimit, nRemainingTileBytes)) {
       TIFFError(szFname, "Invalid TIFF tile layout or tile band exceeds the configured decode-buffer limit");
       Close();
       return false;
@@ -1857,9 +1861,39 @@ bool CTiffImg::CalcTileLayout(unsigned int nMaxTileBandBytes)
   return true;
 }
 
-bool CTiffImg::SetupTiles(unsigned int nMaxTileBandBytes)
+unsigned int CTiffImg::DepthTileCacheBytes() const
+{
+  if (!m_bRead || !m_nTileBandSize || m_nImageDepth <= 1 || m_nTileDepth <= 1)
+    return 0;
+  const unsigned int tileRows = 1 + (m_nHeight - 1) / m_nTileHeight;
+  return tileRows <= m_nTileBufferLimit / m_nTileBandSize ? tileRows * m_nTileBandSize : 0;
+}
+
+unsigned int CTiffImg::TryCacheDepthTiles(unsigned int availableBytes)
+{
+  if (m_bDepthTileCache || m_nCurLine || m_nCurDepth || !m_pStripBuf)
+    return 0;
+  const unsigned int cacheBytes = DepthTileCacheBytes();
+  if (cacheBytes <= m_nTileBufferBytes || cacheBytes - m_nTileBufferBytes > availableBytes)
+    return 0;
+
+  // A failed expansion leaves the one-band reader usable.
+  auto *cache = static_cast<unsigned char*>(realloc(m_pStripBuf, cacheBytes));
+  if (!cache)
+    return 0;
+  const unsigned int added = cacheBytes - m_nTileBufferBytes;
+  memset(cache + m_nTileBufferBytes, 0, added);
+  m_pStripBuf = cache;
+  m_nTileBufferBytes = cacheBytes;
+  m_bDepthTileCache = true;
+  return added;
+}
+
+bool CTiffImg::SetupTiles(unsigned int nMaxTileBandBytes, unsigned int nRemainingTileBytes)
 {
   if (!CalcTileLayout(nMaxTileBandBytes))
+    return false;
+  if (nRemainingTileBytes && m_nTileBandSize > nRemainingTileBytes)
     return false;
   const tmsize_t tileSize = TIFFTileSize(m_hTif);
   const tmsize_t rowSize = TIFFTileRowSize(m_hTif);
@@ -1910,23 +1944,18 @@ bool CTiffImg::SetupTiles(unsigned int nMaxTileBandBytes)
       }
     }
   }
-  unsigned int bufferBytes = m_nTileBandSize;
-  m_bDepthTileCache = false;
-  if (m_bRead && m_nImageDepth > 1 && m_nTileDepth > 1) {
-    const uint64_t tileRows = m_nHeight / m_nTileHeight +
-                              (m_nHeight % m_nTileHeight != 0);
-    if (tileRows <= m_nTileBufferLimit / m_nTileBandSize) {
-      // Sequential ReadLine() visits every Y band on the first slice of a
-      // depth group. Retain all of them until the next group begins. The
-      // product cannot exceed m_nTileBufferLimit, so it fits 32 bits.
-      bufferBytes = static_cast<unsigned int>(tileRows * m_nTileBandSize);
-      m_bDepthTileCache = true;
-    }
-    else if (std::min(m_nTileDepth, m_nImageDepth) > kMaxUncachedDepthTileSlices) {
-      TIFFError("CTiffImg", "TIFF depth-tile cache exceeds the configured buffer limit");
-      return false;
-    }
+  // Open shared readers at their minimum size. Only deep tiles need the
+  // full cache up front to bound how often each tile is decoded.
+  const unsigned int cacheBytes = DepthTileCacheBytes();
+  const bool required = m_bRead &&
+    std::min(m_nTileDepth, m_nImageDepth) > kMaxUncachedDepthTileSlices;
+  if (required && (!cacheBytes || (nRemainingTileBytes && cacheBytes > nRemainingTileBytes))) {
+    TIFFError("CTiffImg", "TIFF depth-tile cache exceeds the configured buffer limit");
+    return false;
   }
+  m_bDepthTileCache = cacheBytes &&
+    (!nRemainingTileBytes || required || cacheBytes == m_nTileBandSize);
+  const unsigned int bufferBytes = m_bDepthTileCache ? cacheBytes : m_nTileBandSize;
   m_pStripBuf = static_cast<unsigned char*>(calloc(1, bufferBytes));
   if (!m_pStripBuf)
     return false;

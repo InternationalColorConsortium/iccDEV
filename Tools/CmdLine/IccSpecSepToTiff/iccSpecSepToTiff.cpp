@@ -1257,11 +1257,9 @@ int main(int argc, char* argv[]) {
       selectedSubIfdCount += subIfdCount;
     }
 
-    // The aggregate allowance applies only to decoded tile bands. Strip
-    // buffers have their own per-image decode limit, as documented, so inspect
-    // selected-IFD storage without allocating pixels and choose its budget.
-    // This also keeps zero remaining bytes from being mistaken for Open()'s
-    // "use the default" sentinel.
+    // Only retained tile buffers share a budget. Strip buffers and temporary
+    // encoded tiles keep their per-image limit. Zero means no shared limit
+    // to Open(), so reject an exhausted budget before opening another tile.
     const bool inputIsTiled = metadata.IsTiled();
     metadata.Close();
     if (inputIsTiled && !remainingInputTileBandBytes) {
@@ -1269,10 +1267,8 @@ int main(int argc, char* argv[]) {
               icSanitizeConsoleText(filename).c_str());
       return EXIT_FAILURE;
     }
-    const unsigned int inputDecodeBufferBytes =
-      inputIsTiled ? remainingInputTileBandBytes : maxInputTileBandBytes;
     if (!infile[i].Open(filename.c_str(), false, inputIfd,
-                        inputDecodeBufferBytes, explicitRgb)) {
+                        maxInputTileBandBytes, explicitRgb, remainingInputTileBandBytes)) {
       fprintf(stderr, "Cannot open input %s at main IFD %u for pixels\n",
               icSanitizeConsoleText(filename).c_str(), inputIfd);
 #ifdef ICCDEV_TELEMETRY
@@ -1280,9 +1276,7 @@ int main(int argc, char* argv[]) {
 #endif
       return EXIT_FAILURE;
     }
-    // Charge what the reader actually retains. A tiled volume with TileDepth > 1
-    // keeps one decoded band per tile row for its depth group, which is more
-    // than the single-band stride GetTileBandSize() reports.
+    // Charge one band or the required cache for a deep volume.
     const unsigned int tileBufferBytes = infile[i].GetTileBufferBytes();
     if (infile[i].IsTiled() != inputIsTiled ||
         tileBufferBytes > remainingInputTileBandBytes) {
@@ -1394,6 +1388,11 @@ int main(int argc, char* argv[]) {
   CTiffImg *f = &infile[0];
   const uint64_t totalRows = static_cast<uint64_t>(f->GetHeight()) * f->GetImageDepth();
   if (explicitRgb && f->GetImageDepth() > 1) {
+    // Every input now has its required buffers. Use only the surplus for
+    // optional depth caches so one volume cannot crowd out a later band.
+    for (auto &input : infile)
+      remainingInputTileBandBytes -= input.TryCacheDepthTiles(remainingInputTileBandBytes);
+
     // libtiff's strip indexing has no z coordinate. A volume output therefore
     // uses tiles even when the caller did not request a particular tile size.
     if (!tileWidth)
