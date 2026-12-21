@@ -19,6 +19,8 @@ command -v iccApplyToLink
 command -v iccFromCube
 command -v iccToJson
 command -v iccFromJson
+command -v iccToXml
+command -v iccFromXml
 command -v iccProfileVisualize
 
 echo "==========================================================================="
@@ -134,6 +136,50 @@ echo "==========================================================================
 echo "Exercise JSON conversion (content parity is not asserted here)"
 iccToJson sRGB_v4_ICC_preference.icc JsonCli/generated-sRGB-v4.json
 iccFromJson JsonCli/generated-sRGB-v4.json JsonCli/generated-sRGB-v4.icc
+
+echo "==========================================================================="
+echo "Exercise authored Format JSON and XML profiles"
+iccFromJson Format/acs-bookends-coverage.json Format/generated-acs-bookends-json.icc
+iccFromJson Format/compressed-text-coverage.json Format/generated-compressed-text-json.icc
+iccFromJson Format/dict-localization-coverage.json Format/generated-dict-localization-json.icc
+iccFromJson Format/format-feature-coverage.json Format/generated-format-feature-json.icc
+iccFromJson Format/metadata-numeric-coverage.json Format/generated-metadata-numeric-json.icc
+iccFromJson Format/response-curve-coverage.json Format/generated-response-curve-json.icc
+iccFromJson Format/sequence-metadata-coverage.json Format/generated-sequence-metadata-json.icc
+iccFromXml Format/acs-bookends-coverage.xml Format/generated-acs-bookends-xml.icc
+iccFromXml Format/compressed-text-coverage.xml Format/generated-compressed-text-xml.icc
+iccFromXml Format/dict-localization-coverage.xml Format/generated-dict-localization-xml.icc
+iccFromXml Format/format-feature-coverage.xml Format/generated-format-feature-xml.icc
+iccFromXml Format/metadata-numeric-coverage.xml Format/generated-metadata-numeric-xml.icc
+iccFromXml Format/response-curve-coverage.xml Format/generated-response-curve-xml.icc
+iccFromXml Format/sequence-metadata-coverage.xml Format/generated-sequence-metadata-xml.icc
+iccFromXml Format/u16fixed16-xml-precision-coverage.xml Format/generated-u16fixed16-xml-precision.icc
+iccToJson Format/generated-acs-bookends-xml.icc Format/generated-acs-bookends-from-xml.json
+iccToJson Format/generated-compressed-text-xml.icc Format/generated-compressed-text-from-xml.json
+iccToJson Format/generated-dict-localization-xml.icc Format/generated-dict-localization-from-xml.json
+iccToJson Format/generated-format-feature-xml.icc Format/generated-format-feature-from-xml.json
+iccToJson Format/generated-metadata-numeric-xml.icc Format/generated-metadata-numeric-from-xml.json
+iccToJson Format/generated-response-curve-xml.icc Format/generated-response-curve-from-xml.json
+iccToJson Format/generated-sequence-metadata-xml.icc Format/generated-sequence-metadata-from-xml.json
+iccToJson Format/generated-u16fixed16-xml-precision.icc Format/generated-u16fixed16-from-xml.json
+iccToXml Format/generated-acs-bookends-json.icc Format/generated-acs-bookends-from-json.xml
+iccToXml Format/generated-compressed-text-json.icc Format/generated-compressed-text-from-json.xml
+iccToXml Format/generated-dict-localization-json.icc Format/generated-dict-localization-from-json.xml
+iccToXml Format/generated-format-feature-json.icc Format/generated-format-feature-from-json.xml
+iccToXml Format/generated-metadata-numeric-json.icc Format/generated-metadata-numeric-from-json.xml
+iccToXml Format/generated-response-curve-json.icc Format/generated-response-curve-from-json.xml
+iccToXml Format/generated-sequence-metadata-json.icc Format/generated-sequence-metadata-from-json.xml
+
+echo "==========================================================================="
+echo "Exercise calculator, spectral, tone-map, and multichannel JSON elements"
+iccToJson Calc/srgbCalcTest.icc Format/generated-srgb-calc.json
+iccFromJson Format/generated-srgb-calc.json Format/generated-srgb-calc.icc
+iccToJson Display/SpectralObserverElements.icc Format/generated-spectral-observers.json
+iccFromJson Format/generated-spectral-observers.json Format/generated-spectral-observers.icc
+iccToJson HDR/BT2100HlgFullScene.icc Format/generated-hlg-scene.json
+iccFromJson Format/generated-hlg-scene.json Format/generated-hlg-scene.icc
+iccToJson Overprint/17ChanPart1.icc Format/generated-17chan-overprint.json
+iccFromJson Format/generated-17chan-overprint.json Format/generated-17chan-overprint.icc
 
 echo "==========================================================================="
 echo "Test iccProfileVisualize with sRGBv4_preference"
