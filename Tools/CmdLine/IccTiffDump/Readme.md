@@ -64,17 +64,23 @@ and `errorCount`. These count diagnostic emissions for the invocation, including
 directory rereads during inventory, not distinct defects or per-IFD findings.
 Zero diagnostics does not establish validity. A successful metadata-only
 inspection can still exit 0 with diagnostics; it does not check pixel data.
-The selected IFD's `ExtraSamples` count and values are a reporting exception:
-they are read from tag 338 on disk, because libtiff may repair that tag's
-working count and values in memory. The plain report names each stored value
-as unspecified (0), associated alpha (1), or unassociated alpha (2), and
-prints an unknown numeric value without guessing its meaning. If the tag is
-present but its stored values cannot be read, the report says so.
+The selected IFD's stored `ExtraSamples` count and type codes are a reporting
+exception: they are read from tag 338 on disk when possible, because libtiff
+may repair that tag's working count and values in memory. The stored count is
+the number of trailing components; each type code describes one component,
+not its pixel value.
+Code 0 means unspecified data, 1 associated alpha, and 2 unassociated alpha.
+Repeated codes are grouped in the plain report (`0 (Unspecified) x 80` means
+80 entries). Unknown codes retain their numeric value. If the stored codes
+cannot be read, the report says so.
+For an 81-sample MinIsBlack TIFF, 80 unspecified codes describe the trailing
+components. A matching 81-channel ICC profile can consume all samples, but
+the TIFF tags alone do not define that application-specific mapping.
 Presence of tag 338 is also decided from the IFD, so the obsolete Matteing tag
 (32995), which libtiff folds into ExtraSamples, is not reported as a stored
-tag 338. When tag 338 is absent but libtiff derives non-color samples, for
+tag 338. When tag 338 is absent but libtiff derives extra components, for
 example a fourth sample on an RGB image, the plain report prints
-`ExtraSamples: not stored; libtiff treats N of M samples as non-color`. When
+`ExtraSamples: not stored; libtiff treats N of M samples as extra components`. When
 the raw IFD scan cannot decide, it prints
 `tag 338 could not be read from the IFD` and the same count.
 
@@ -100,8 +106,10 @@ Listing cannot be combined with `--ifd` or an extraction destination. Extract
 each desired main-chain directory with a separate invocation and destination.
 Single-directory inspection reads the stored ExtraSamples count and values
 from the selected classic or BigTIFF IFD, not from the first directory.
-`--list-directories` currently reports libtiff's sample and photometric
-metadata; it does not list raw ExtraSamples values for each directory.
+`--list-directories` reports the sample count and libtiff's effective extra
+sample count per directory. Its JSON field is `effectiveExtraSamplesCount`
+(`null` when unavailable); it does not list raw ExtraSamples values for each
+directory.
 
 The existing `iccdev-qa-evidence/v1` extraction receipt has additive
 `directory`, `bigTiff`, `tiled`, `tileWidth`, `tileHeight`, `tileDepth`,
@@ -126,11 +134,13 @@ temporary file and atomically renamed only after the complete write succeeds.
 Existing regular files may be replaced atomically; device files, directories,
 and symbolic links are rejected as extraction destinations.
 
-The `Resolution:` line names the unit the file declares -- `pixels per/inch`,
+The `Resolution:` line names the unit libtiff reports -- `pixels per/inch`,
 `pixels per/centimeter`, or `(relative, no absolute unit)` for `RESUNIT_NONE`,
 where the resolution values fix an aspect ratio and no absolute size exists. The
 `Size:` line reports the physical size in inches, converted from centimeters when
-needed, and omits it entirely under `RESUNIT_NONE`.
+needed, and omits it under `RESUNIT_NONE` or an unrecognized unit. An
+unrecognized unit is shown numerically on the `Resolution:` line. TIFF defaults
+an absent ResolutionUnit to inches; XResolution and YResolution have no default.
 
 The no-argument form is a help/syntax path and exits successfully. `--help`
 short-circuits parsing wherever it appears. Other malformed invocations fail:

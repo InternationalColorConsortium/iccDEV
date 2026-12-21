@@ -83,7 +83,6 @@ typedef struct {
 #define UNKNOWNID 0xffffffff
 
 IdList planar_types[] = {
-  {0,  "Interleaved samples"},
   {PLANARCONFIG_CONTIG,  "Interleaved samples"},
   {PLANARCONFIG_SEPARATE, "Samples in separate planes"},
   {UNKNOWNID, "Unknown"},
@@ -120,7 +119,7 @@ IdList resolution_units[] = {
   {RESUNIT_NONE,       "(relative, no absolute unit)"},
   {RESUNIT_INCH,       "pixels per/inch"},
   {RESUNIT_CENTIMETER, "pixels per/centimeter"},
-  {UNKNOWNID,          "pixels per/unrecognized unit"},
+  {UNKNOWNID,          "unrecognized unit"},
 };
 
 IdList compression_types[] = {
@@ -651,9 +650,10 @@ static std::string TiffDumpGeometry(TIFF *tif, unsigned int directory)
 struct TiffInventoryDirectory
 {
   uint32_t width, height, tileWidth, tileHeight, imageDepth, tileDepth, blockCount;
-  uint16_t photo, bitsPerSample, samplesPerPixel, planar, sampleFormat, orientation, compression;
+  uint16_t photo, bitsPerSample, samplesPerPixel, effectiveExtraSamples, planar,
+           sampleFormat, orientation, compression;
   unsigned int profileLength;
-  bool tiled, bigTiff, codecAvailable;
+  bool tiled, bigTiff, codecAvailable, effectiveExtraSamplesKnown;
   std::vector<uint64_t> subIfdOffsets;
 };
 
@@ -687,6 +687,10 @@ static bool ReadInventoryDirectory(TIFF *tif, unsigned int directory,
   }
 
   TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &row.samplesPerPixel);
+  uint16_t *extraTypes = NULL;
+  row.effectiveExtraSamplesKnown =
+    TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES,
+                        &row.effectiveExtraSamples, &extraTypes) == 1;
   TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &row.planar);
   TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLEFORMAT, &row.sampleFormat);
   TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &row.orientation);
@@ -816,15 +820,21 @@ static bool ListDirectories(const char *path, bool evidence
              "\"tiled\":%s,\"tileWidth\":%u,\"tileHeight\":%u,\"tileDepth\":%u,"
              "\"imageDepth\":%u,\"compression\":%u,"
              "\"codecAvailable\":%s,\"iccLength\":%u,\"bitsPerSample\":%u,"
-             "\"samplesPerPixel\":%u,\"photometric\":%u,\"photometricName\":\"%s\","
-             "\"planar\":%u,\"sampleFormat\":%u,"
-             "\"orientation\":%u,\"blockCount\":%u,\"subIfdOffsets\":[",
+             "\"samplesPerPixel\":%u,\"effectiveExtraSamplesCount\":",
              i ? "," : "", i, row.width, row.height,
              row.bigTiff ? "true" : "false", row.tiled ? "true" : "false",
              row.tileWidth, row.tileHeight, row.tiled ? row.tileDepth : 0,
              row.imageDepth, row.compression,
              row.codecAvailable ? "true" : "false",
-             row.profileLength, row.bitsPerSample, row.samplesPerPixel, row.photo,
+             row.profileLength, row.bitsPerSample, row.samplesPerPixel);
+      if (row.effectiveExtraSamplesKnown)
+        printf("%u", row.effectiveExtraSamples);
+      else
+        printf("null");
+      printf(",\"photometric\":%u,\"photometricName\":\"%s\","
+             "\"planar\":%u,\"sampleFormat\":%u,"
+             "\"orientation\":%u,\"blockCount\":%u,\"subIfdOffsets\":[",
+             row.photo,
              GetId(row.photo, tiff_photo_types), row.planar,
              row.sampleFormat, row.orientation, row.blockCount);
       for (size_t s = 0; s < row.subIfdOffsets.size(); s++)
@@ -841,6 +851,11 @@ static bool ListDirectories(const char *path, bool evidence
                row.tileWidth, row.tileHeight, row.tileDepth);
       else
         printf("stripped, ");
+      printf("samples/pixel %u, ", row.samplesPerPixel);
+      if (row.effectiveExtraSamplesKnown)
+        printf("extra samples %u (libtiff), ", row.effectiveExtraSamples);
+      else
+        printf("extra samples unavailable, ");
       printf("compression %u, photometric %u (%s), ICC %u bytes "
              "(libtiff interpretation)\n",
              row.compression, row.photo, GetId(row.photo, tiff_photo_types),
@@ -1055,34 +1070,17 @@ int main(int argc, icChar* argv[])
   else
     printf("Size:              (%u x %u) pixels\n",
       SrcImg.GetWidth(), SrcImg.GetHeight());
-  printf("Planar:            %s\n", GetId(SrcImg.GetPlanar(), planar_types));
+  const char *planarName = GetId(SrcImg.GetPlanar(), planar_types);
+  if (!strcmp(planarName, "Unknown"))
+    printf("Planar:            Unknown (%u)\n", SrcImg.GetPlanar());
+  else
+    printf("Planar:            %s\n", planarName);
   printf("BitsPerSample:     %u (%s)\n", SrcImg.GetBitsPerSample(),
             GetSampleFormatDescription( SrcImg.GetSampleFormat()) );
 
   printf("SamplesPerPixel:   %u\n", SrcImg.GetSamples());
-  // Report on tag PRESENCE, not on a nonzero count.  The old test printed nothing
-  // when tag 338 was absent and nothing when it was stored as zero, and said nothing
-  // at all about a directory libtiff had repaired: the tracked 81-band
-  // Testing/hybrid/Data/smCows380_5_780.tif dumped "SamplesPerPixel: 81" and
-  // "Photometric: Min Is Black" -- one colour channel -- with the other 80 channels
-  // unmentioned, while libtiff's own warning went to stderr and named no count.
-  // GetEffectiveExtraSamples() is what libtiff repaired the layout to, so state it
-  // and say it was not stored, rather than leave the reader to reconcile the two
-  // numbers themselves (#2386).
-  //
-  // The present-and-repaired half is now covered too.  Where tag 338 IS present and
-  // libtiff repairs anyway, it overwrites the stored count in place and reports the
-  // repaired figure through every getter it has, so this line used to be libtiff's
-  // number presented as the file's: a 6-sample MinIsBlack image storing ExtraSamples
-  // [0] printed "ExtraSamples: 5", byte-identical to an honest five-extra file.  Two
-  // materially different directories were indistinguishable in the dump, which is the
-  // half of #2386 left open by #2402.
-  //
-  // CTiffImg::Open() now reads tag 338's count field straight out of the IFD, so the
-  // stored figure is available to compare -- see HasStoredExtraSamplesCount().  When
-  // the two disagree, print both and name the repair; the reader needs the stored one
-  // to know the file is malformed and the effective one to understand the layout the
-  // rest of libtiff is using.
+  // Tag 338 can be absent, present with a zero count, or repaired by libtiff.
+  // Keep the raw IFD count distinct from libtiff's effective count (#2386).
   unsigned int nExtra = SrcImg.GetExtraSamples();
   unsigned int nEffectiveExtra = SrcImg.GetEffectiveExtraSamples();
   // Tag presence is read from the IFD, not from libtiff: libtiff also exposes the
@@ -1093,33 +1091,43 @@ int main(int argc, icChar* argv[])
     // Gated on the flag, not on a nonzero count: a stored 0 is a legitimate value.
     // Within this branch a false flag means the tag is present but its count could
     // not be used (an implausible count in a malformed directory).
-    if (SrcImg.HasStoredExtraSamplesCount() &&
-        SrcImg.GetStoredExtraSamplesCount() != nExtra)
-      printf("ExtraSamples:      %u (file stores %u; libtiff repaired the layout)\n",
-        nExtra, SrcImg.GetStoredExtraSamplesCount());
+    if (SrcImg.HasStoredExtraSamplesCount()) {
+      if (SrcImg.GetStoredExtraSamplesCount() != nExtra)
+        printf("ExtraSamples:      %u entries per libtiff (tag 338 stores %u; libtiff repaired the layout)\n",
+          nExtra, SrcImg.GetStoredExtraSamplesCount());
+      else
+        printf("ExtraSamples:      %u entries (tag 338)\n", nExtra);
+    }
     else
-      printf("ExtraSamples:      %u\n", nExtra);
+      printf("ExtraSamples:      %u entries per libtiff (tag 338 count unavailable)\n", nExtra);
   }
   else if (extraTag == CTiffImg::ExtraSamplesTagUnknown)
-    printf("ExtraSamples:      tag 338 could not be read from the IFD; libtiff treats %u of %u samples as non-color\n",
+    printf("ExtraSamples:      tag 338 could not be read from the IFD; libtiff treats %u of %u samples as extra components\n",
       nEffectiveExtra, SrcImg.GetSamples());
   else if (nEffectiveExtra)
-    printf("ExtraSamples:      not stored; libtiff treats %u of %u samples as non-color\n",
+    printf("ExtraSamples:      not stored; libtiff treats %u of %u samples as extra components\n",
       nEffectiveExtra, SrcImg.GetSamples());
   if (extraTag == CTiffImg::ExtraSamplesTagPresent) {
     if (SrcImg.HasStoredExtraSamplesValues()) {
       const auto &values = SrcImg.GetStoredExtraSamplesValues();
-      printf("ExtraSamples values: ");
+      printf("ExtraSamples type codes: ");
       if (values.empty())
         printf("(none)");
-      for (size_t i = 0; i < values.size(); ++i)
+      for (size_t i = 0; i < values.size();) {
+        size_t end = i + 1;
+        while (end < values.size() && values[end] == values[i])
+          ++end;
         printf("%s%u (%s)", i ? ", " : "",
                static_cast<unsigned int>(values[i]),
                GetId(values[i], extra_sample_types));
+        if (end - i > 1)
+          printf(" x %zu", end - i);
+        i = end;
+      }
       printf("\n");
     }
     else
-      printf("ExtraSamples values: unavailable (stored tag values could not be read)\n");
+      printf("ExtraSamples type codes: unavailable (stored tag values could not be read)\n");
   }
   const unsigned int photometric = SrcImg.GetTiffPhotometric();
   const char *photometricName = GetId(photometric, tiff_photo_types);
@@ -1145,9 +1153,16 @@ int main(int argc, icChar* argv[])
   const float xResolution = SrcImg.GetXRes();
   const float yResolution = SrcImg.GetYRes();
   if (std::isfinite(xResolution) && std::isfinite(yResolution) &&
-      xResolution > 0.0f && yResolution > 0.0f)
-    printf("Resolution:        (%lf x %lf) %s\n", xResolution, yResolution,
-      GetId(SrcImg.GetResolutionUnit(), resolution_units));
+      xResolution > 0.0f && yResolution > 0.0f) {
+    if (SrcImg.GetResolutionUnit() == RESUNIT_NONE ||
+        SrcImg.GetResolutionUnit() == RESUNIT_INCH ||
+        SrcImg.GetResolutionUnit() == RESUNIT_CENTIMETER)
+      printf("Resolution:        (%lf x %lf) %s\n", xResolution, yResolution,
+        GetId(SrcImg.GetResolutionUnit(), resolution_units));
+    else
+      printf("Resolution:        (%lf x %lf) %s (%u)\n", xResolution, yResolution,
+        GetId(SrcImg.GetResolutionUnit(), resolution_units), SrcImg.GetResolutionUnit());
+  }
   else
     printf("Resolution:        unavailable (missing or non-positive X/Y resolution)\n");
   const unsigned int compression = SrcImg.GetCompress();

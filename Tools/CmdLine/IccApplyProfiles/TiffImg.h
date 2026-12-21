@@ -235,11 +235,9 @@ public:
     ExtraSamplesTagPresent
   };
   ExtraSamplesTagPresence GetExtraSamplesTagPresence() const { return m_extraSamplesTag; }
-  // The count libtiff is actually working with, including where tag 338 was absent
-  // and the plain getter therefore returned nothing.  Equal to GetExtraSamples() in
-  // every case except that one, which is exactly the case it exists for: an 81-band
-  // spectral image with no tag 338 leaves GetExtraSamples() at 0 while libtiff sizes
-  // the image as 1 colour channel plus 80 non-colour.
+  // The count libtiff is working with, including when tag 338 is absent and
+  // the plain getter returns nothing. This does not say which samples an ICC
+  // profile consumes.
   unsigned int GetEffectiveExtraSamples() const { return m_nEffectiveExtraSamples; }
   // Whether the ExtraSamples count the FILE stores could be recovered, and what it is.
   //
@@ -294,7 +292,9 @@ protected:
   // 0.0/0.0 and returned a NaN.
   double InchesFromPixels(unsigned int nPixels, float fRes)
   {
-    if (fRes <= 0.0f || m_nResolutionUnit == RESUNIT_NONE)
+    if (fRes <= 0.0f ||
+        (m_nResolutionUnit != RESUNIT_INCH &&
+         m_nResolutionUnit != RESUNIT_CENTIMETER))
       return 0.0;
 
     double dInches = (double)nPixels / (double)fRes;

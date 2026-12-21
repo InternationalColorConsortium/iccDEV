@@ -1380,12 +1380,10 @@ bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirec
 
   // The effective count is for reporting. When the photometric model and
   // ExtraSamples do not account for SamplesPerPixel, libtiff may repair it.
-  // With an absent tag, plain Get above fails while Defaulted can expose the
-  // effective repaired count. This occurs on the tracked 81-band
-  // Testing/hybrid/Data/smCows380_5_780.tif (measured on libtiff 4.5.1 and
-  // 4.7.2: plain Get fails, Defaulted returns 80). With a present tag, even
-  // plain Get may expose a repaired count. Keep the effective figure for
-  // iccTiffDump and use the raw IFD read below for the stored count.
+  // With an absent tag, plain Get above fails while Defaulted can expose a
+  // derived count. With a present tag, even plain Get may expose a repaired
+  // count. Keep the effective figure for iccTiffDump and use the raw IFD read
+  // below for the stored count.
   m_nEffectiveExtraSamples = m_nExtraSamples;
   {
     icUInt16Number nEffective = 0;
