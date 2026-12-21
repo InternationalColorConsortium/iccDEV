@@ -373,7 +373,7 @@ jobs:
               echo "[FAIL] docker is required for container policy security checks" >&2
               failures=$((failures + 1))
             else
-              hadolint_image='hadolint/hadolint@sha256:fdf19d026b54834f88c62774fdf2a61ff3b586a42632e5070674d41a796bfdf3'
+              hadolint_image='hadolint/hadolint@sha256:d2379187565f61736e5283ecf8271a90d7d03f35597fb9128a5586e17976f1c6'
               trivy_image='aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
               if [ "${#docker_files[@]}" -gt 0 ]; then
                 if ! docker run --rm \

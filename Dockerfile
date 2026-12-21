@@ -39,7 +39,7 @@ RUN for attempt in 1 2 3; do \
       if apt-get -o Acquire::Retries=3 update \
        && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     afl++=4.33c-1.1ubuntu1 \
-    apt=3.2.1ubuntu0.1 \
+    apt=3.2.2ubuntu0.1 \
     bash=5.3-2ubuntu1 \
     binutils=2.46-3ubuntu2.2 \
     build-essential=12.12ubuntu2.26.04.2 \
@@ -66,9 +66,9 @@ RUN for attempt in 1 2 3; do \
     gcovr=7.2+really-2 \
     graphviz=14.1.2-1ubuntu1 \
     grep=3.12-1 \
-    gpgv=2.4.8-4ubuntu3.1 \
+    gpgv=2.4.8-4ubuntu3.2 \
     jq=1.8.1-4ubuntu2.2 \
-    libapt-pkg7.0=3.2.1ubuntu0.1 \
+    libapt-pkg7.0=3.2.2ubuntu0.1 \
     libbrotli-dev=${BROTLI_VERSION} \
     libbrotli1=${BROTLI_VERSION} \
     libclang-rt-22-dev=1:22.1.2-1ubuntu1 \
@@ -112,7 +112,7 @@ RUN for attempt in 1 2 3; do \
     sed=4.9-2ubuntu1 \
     shellcheck=0.11.0-2 \
     strace=6.19+ds-0ubuntu5 \
-    tar=1.35+dfsg-4ubuntu0.4 \
+    tar=1.35+dfsg-4ubuntu0.5 \
     time=1.9-0.4 \
     unzip=6.0-29ubuntu1 \
     util-linux=2.41.3-3ubuntu2.4 \
@@ -187,10 +187,10 @@ COPY --chmod=0644 LICENSE.md /usr/share/doc/iccdev/copyright
 COPY --chmod=0644 Build/Cmake/Packaging/THIRD-PARTY-NOTICES.md /usr/share/doc/iccdev/THIRD-PARTY-NOTICES.md
 COPY --chown=iccdev-ci:iccdev-ci .github/ci/requirements /workspace/iccDEV/.github/ci/requirements
 
-RUN hadolint_version="2.15.1" \
+RUN hadolint_version="2.17.0" \
  && case "$TARGETARCH" in \
-      amd64) hadolint_arch="x86_64"; hadolint_sha256="c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507" ;; \
-      arm64) hadolint_arch="arm64"; hadolint_sha256="f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d" ;; \
+      amd64) hadolint_arch="x86_64"; hadolint_sha256="f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3" ;; \
+      arm64) hadolint_arch="arm64"; hadolint_sha256="10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf" ;; \
       *) echo "Unsupported Docker target architecture: $TARGETARCH" >&2; exit 2 ;; \
     esac \
  && curl -fsSLo /tmp/hadolint \
