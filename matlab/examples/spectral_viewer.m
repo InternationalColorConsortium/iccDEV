@@ -2,17 +2,20 @@
 %
 % Optional desktop example for MATLAB R2025a+ with the Hyperspectral Imaging
 % Library for Image Processing Toolbox. Open this file in desktop MATLAB and
-% press Run; the script locates its repository regardless of the working dir.
+% press Run. It finds the image in either a checkout or a release bundle.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.
 
 thisDir = fileparts(mfilename('fullpath'));
 repoRoot = fileparts(fileparts(thisDir));
-imagePath = fullfile(repoRoot, 'Testing', 'hybrid', 'Data', ...
-  'smCows380_5_780.tif');
+cowPath = fullfile('hybrid', 'Data', 'smCows380_5_780.tif');
+imagePath = fullfile(repoRoot, 'Testing', cowPath);
+if exist(imagePath, 'file') ~= 2
+  imagePath = fullfile(repoRoot, cowPath);
+end
 assert(exist(imagePath, 'file') == 2, 'iccdev:spectralImageMissing', ...
-  'The checked-in spectral cow TIFF is missing: %s', imagePath);
+  'Cannot find %s under %s or its Testing directory.', cowPath, repoRoot);
 assert(exist('imhypercube', 'file') ~= 0 && ...
   exist('hyperspectralViewer', 'file') ~= 0, ...
   'iccdev:spectralViewerUnavailable', ...

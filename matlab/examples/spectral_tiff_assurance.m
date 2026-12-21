@@ -1,6 +1,7 @@
 %SPECTRAL_TIFF_ASSURANCE Compare MATLAB pixels and ICC bytes with iccDEV TIFF tools.
-% Run from any directory with ICCDEV_BUILD_DIR set to a matching native build.
-% Requires MATLAB R2016b or later (script-local functions).
+% Set ICCDEV_BUILD_DIR to a matching native build. Leave it unset in a
+% release bundle to use the tools beside the fixtures.
+% Requires MATLAB R2016b or later with Java enabled.
 % This checks lossless transport of the bundled 81-band sample and a small
 % conformant bi-spectral ICC.2 fixture. It does not perform an ICC-managed
 % spectral-to-display transform or certify radiometry. The source MetaCow
@@ -10,11 +11,22 @@
 % BSD 3-Clause License. See LICENSE.md for details.
 
 repo_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-source_file = fullfile(repo_root, 'Testing', 'hybrid', 'Data', ...
-  'smCows380_5_780.tif');
+assert(usejava('jvm'), 'iccdev:spectralJvmUnavailable', ...
+  'Enable Java in MATLAB to run the native TIFF tools.');
+
+% Release bundles keep most fixtures at the root and a subset under Testing.
+cow_path = fullfile('hybrid', 'Data', 'smCows380_5_780.tif');
+data_root = fullfile(repo_root, 'Testing');
 build_dir = getenv('ICCDEV_BUILD_DIR');
+if exist(fullfile(data_root, cow_path), 'file') ~= 2
+  data_root = repo_root;
+  if isempty(build_dir)
+    build_dir = repo_root;
+  end
+end
+source_file = fullfile(data_root, cow_path);
 assert(exist(source_file, 'file') == 2, ...
-  'The bundled 81-band TIFF is missing.');
+  'Cannot find %s under %s or its Testing directory.', cow_path, repo_root);
 assert(~isempty(build_dir) && exist(build_dir, 'dir') == 7, ...
   'Set ICCDEV_BUILD_DIR to the matching native iccDEV build directory.');
 
@@ -27,15 +39,22 @@ else
   sep_tool = fullfile(build_dir, 'Tools', 'IccSpecSepToTiff', ...
     'iccSpecSepToTiff');
 end
+if exist(dump_tool, 'file') ~= 2 || exist(sep_tool, 'file') ~= 2
+  suffix = '';
+  if ispc()
+    suffix = '.exe';
+  end
+  dump_tool = fullfile(build_dir, ['iccTiffDump' suffix]);
+  sep_tool = fullfile(build_dir, ['iccSpecSepToTiff' suffix]);
+end
 assert(exist(dump_tool, 'file') == 2 && exist(sep_tool, 'file') == 2, ...
-  'Build iccTiffDump and iccSpecSepToTiff in ICCDEV_BUILD_DIR first.');
-[status, split_help] = system(sprintf('%s --split --help', ...
-  spectral_shell_quote(sep_tool)));
-if status ~= 0 || ~contains(split_help, '--split')
+  'Build or install iccTiffDump and iccSpecSepToTiff under %s.', build_dir);
+split_help = spectral_run_tool('iccdev:spectralHelpFailed', ...
+  {sep_tool, '--help'});
+if ~contains(split_help, '--split')
   error('iccdev:spectralToolRevisionMismatch', ...
-    ['ICCDEV_BUILD_DIR has an iccSpecSepToTiff without --split support. ' ...
-     'Build the TIFF tools from this checkout and set ICCDEV_BUILD_DIR ' ...
-     'to that matching build.']);
+    '%s lacks --split support. Set ICCDEV_BUILD_DIR to a matching build.', ...
+    sep_tool);
 end
 
 source_cube = imread(source_file);
@@ -53,13 +72,8 @@ try
   band_dir = fullfile(work_dir, 'bands');
   rebuilt_file = fullfile(work_dir, 'rebuilt.tif');
 
-  [status, dump_report] = system(sprintf('%s %s %s', ...
-    spectral_shell_quote(dump_tool), spectral_shell_quote(source_file), ...
-    spectral_shell_quote(profile_file)));
-  if status ~= 0
-    error('iccdev:spectralDumpFailed', ...
-      'iccTiffDump failed with exit %d:\n%s', status, dump_report);
-  end
+  dump_report = spectral_run_tool('iccdev:spectralDumpFailed', ...
+    {dump_tool, source_file, profile_file});
   assert(~isempty(regexp(dump_report, ...
     'Spectral PCS:\s+0x0051ChannelReflectanceData', 'once')) && ...
     ~isempty(regexp(dump_report, ...
@@ -69,13 +83,8 @@ try
   assert(isequal(source_icc(:), spectral_file_bytes(profile_file)), ...
     'iccTiffDump extraction changed the embedded ICC bytes.');
 
-  [status, tool_report] = system(sprintf('%s --split %s %s', ...
-    spectral_shell_quote(sep_tool), spectral_shell_quote(source_file), ...
-    spectral_shell_quote(band_dir)));
-  if status ~= 0
-    error('iccdev:spectralSplitFailed', ...
-      'iccSpecSepToTiff split failed with exit %d:\n%s', status, tool_report);
-  end
+  spectral_run_tool('iccdev:spectralSplitFailed', ...
+    {sep_tool, '--split', source_file, band_dir});
   for band = 1:81
     band_file = fullfile(band_dir, sprintf('band_%d', band));
     assert(exist(band_file, 'file') == 2, ...
@@ -86,13 +95,8 @@ try
   end
 
   band_prefix = fullfile(band_dir, 'band_');
-  [status, tool_report] = system(sprintf('%s %s 1 0 %s 1 81 1 %s', ...
-    spectral_shell_quote(sep_tool), spectral_shell_quote(rebuilt_file), ...
-    spectral_shell_quote(band_prefix), spectral_shell_quote(profile_file)));
-  if status ~= 0
-    error('iccdev:spectralAssemblyFailed', ...
-      'iccSpecSepToTiff assembly failed with exit %d:\n%s', status, tool_report);
-  end
+  spectral_run_tool('iccdev:spectralAssemblyFailed', ...
+    {sep_tool, rebuilt_file, '1', '0', band_prefix, '1', '81', '1', profile_file});
   rebuilt_cube = imread(rebuilt_file);
   assert(isequal(rebuilt_cube, source_cube), ...
     'Reassembled TIFF pixels differ from the source across 81 bands.');
@@ -100,9 +104,9 @@ try
     'Reassembled TIFF changed the embedded ICC profile bytes.');
 
   % The four-pixel fixture's metadata inventory was reviewed separately.
-  bs_source = fullfile(repo_root, 'Testing', 'Spectral', 'bispectral', ...
+  bs_source = fullfile(data_root, 'Spectral', 'bispectral', ...
     'gray-bs0004.tif');
-  bs_profile = fullfile(repo_root, 'Testing', 'Spectral', 'bispectral', ...
+  bs_profile = fullfile(data_root, 'Spectral', 'bispectral', ...
     'gray-bs0004.icc');
   assert(isequal(imread(bs_source), uint8([0 64; 128 255])), ...
     'The bi-spectral fixture pixels differ from their expected values.');
@@ -110,14 +114,8 @@ try
   assert(isequal(bs_icc, spectral_file_bytes(bs_profile)), ...
     'The bi-spectral TIFF ICC tag differs from its standalone profile.');
   bs_extracted = fullfile(work_dir, 'bs-extracted.icc');
-  [status, dump_report] = system(sprintf('%s %s %s', ...
-    spectral_shell_quote(dump_tool), spectral_shell_quote(bs_source), ...
-    spectral_shell_quote(bs_extracted)));
-  if status ~= 0
-    error('iccdev:bispectralDumpFailed', ...
-      'iccTiffDump failed on the bi-spectral fixture with exit %d:\n%s', ...
-      status, dump_report);
-  end
+  dump_report = spectral_run_tool('iccdev:bispectralDumpFailed', ...
+    {dump_tool, bs_source, bs_extracted});
   assert(contains(dump_report, '0x0004ChannelBiSpectralReflectanceData') && ...
     ~isempty(regexp(dump_report, ...
       '(?m)^ *Spectral Range: *start=400\.0nm, end=700\.0nm, steps=2$', ...
@@ -129,27 +127,15 @@ try
     'The embedded ICC.2 bi-spectral profile was not extracted intact.');
 
   bs_bands = fullfile(work_dir, 'bs-bands');
-  [status, tool_report] = system(sprintf('%s --split %s %s', ...
-    spectral_shell_quote(sep_tool), spectral_shell_quote(bs_source), ...
-    spectral_shell_quote(bs_bands)));
-  if status ~= 0
-    error('iccdev:bispectralSplitFailed', ...
-      'iccSpecSepToTiff bi-spectral split failed with exit %d:\n%s', ...
-      status, tool_report);
-  end
+  spectral_run_tool('iccdev:bispectralSplitFailed', ...
+    {sep_tool, '--split', bs_source, bs_bands});
   assert(isequal(imread(fullfile(bs_bands, 'band_1'), 'tiff'), ...
     uint8([0 64; 128 255])), ...
     'The bi-spectral grayscale band changed during split.');
   bs_rebuilt = fullfile(work_dir, 'bs-rebuilt.tif');
-  [status, tool_report] = system(sprintf('%s %s 0 0 %s 1 1 1 %s', ...
-    spectral_shell_quote(sep_tool), spectral_shell_quote(bs_rebuilt), ...
-    spectral_shell_quote(fullfile(bs_bands, 'band_')), ...
-    spectral_shell_quote(bs_profile)));
-  if status ~= 0
-    error('iccdev:bispectralAssemblyFailed', ...
-      'iccSpecSepToTiff bi-spectral assembly failed with exit %d:\n%s', ...
-      status, tool_report);
-  end
+  spectral_run_tool('iccdev:bispectralAssemblyFailed', ...
+    {sep_tool, bs_rebuilt, '0', '0', fullfile(bs_bands, 'band_'), ...
+     '1', '1', '1', bs_profile});
   assert(isequal(imread(bs_rebuilt), uint8([0 64; 128 255])) && ...
     isequal(spectral_icc_tag(bs_rebuilt), bs_icc), ...
     'Bi-spectral pixels or ICC profile bytes changed during reassembly.');
@@ -183,16 +169,35 @@ function bytes = spectral_file_bytes(path)
   bytes = fread(handle, Inf, '*uint8');
 end
 
-function quoted = spectral_shell_quote(path)
-  path = char(path);
-  assert(~any(path == newline) && ~any(path == char(13)), ...
-    'A TIFF tool path cannot contain a newline.');
-  if ispc()
-    assert(~any(path == '"') && ~any(path == '%'), ...
-      'A Windows TIFF tool path cannot contain a quote or percent sign.');
-    quoted = ['"' path '"'];
-  else
-    mark = char(39);
-    quoted = [mark strrep(path, mark, [mark char(92) mark mark]) mark];
+function report = spectral_run_tool(error_id, args)
+  command = javaObject('java.util.ArrayList');
+  for i = 1:numel(args)
+    command.add(javaObject('java.lang.String', args{i}));
+  end
+  builder = javaObject('java.lang.ProcessBuilder', command);
+  if ~ispc() && ~ismac()
+    original_path = path;
+    path_cleanup = onCleanup(@() path(original_path));
+    addpath(fileparts(fileparts(mfilename('fullpath'))));
+    environment = builder.environment();
+    environment.put('LD_LIBRARY_PATH', iccdev.qa.native_library_path( ...
+      getenv('LD_LIBRARY_PATH'), fileparts(args{1})));
+  end
+  builder.redirectErrorStream(true);
+  try
+    process = builder.start();
+  catch cause
+    error(error_id, 'Unable to start %s: %s', args{1}, cause.message);
+  end
+  reader = javaObject('java.util.Scanner', process.getInputStream());
+  reader_cleanup = onCleanup(@() reader.close());
+  lines = {};
+  while reader.hasNextLine()
+    lines{end+1} = char(reader.nextLine()); %#ok<AGROW>
+  end
+  status = process.waitFor();
+  report = strjoin(lines, newline);
+  if status ~= 0
+    error(error_id, '%s failed with exit %d:\n%s', args{1}, status, report);
   end
 end
