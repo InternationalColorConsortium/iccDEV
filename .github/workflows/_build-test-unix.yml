@@ -186,8 +186,8 @@ jobs:
           echo "=== CreateAllProfiles.sh ==="
           cd "${WORKSPACE_DIR}/Testing"
           sh CreateAllProfiles.sh 2>&1 | tee "$LOGDIR/CreateAllProfiles.log"
-          PROFILE_COUNT=$(find . -name '*.icc' | wc -l)
-          echo "Generated $PROFILE_COUNT profiles in Testing/"
+          PROFILE_COUNT=$(find . -path './BadTests' -prune -o -type f -name '*.icc' -print | wc -l)
+          echo "Profiles available for the broad CLI sweep: $PROFILE_COUNT"
 
       - name: Generate extended profiles (HDR, hybrid, mcs)
         if: ${{ inputs.run-full-tests }}
@@ -243,8 +243,10 @@ jobs:
 
           echo ""
           echo "=== Total profile inventory ==="
-          TOTAL_COUNT=$(find "${WORKSPACE_DIR}/Testing" -name '*.icc' | wc -l)
-          echo "Total: $TOTAL_COUNT ICC profiles in Testing/"
+          TOTAL_COUNT=$(find "${WORKSPACE_DIR}/Testing" \
+            -path "${WORKSPACE_DIR}/Testing/BadTests" -prune -o \
+            -type f -name '*.icc' -print | wc -l)
+          echo "Total: $TOTAL_COUNT ICC profiles in the broad CLI sweep"
 
       - name: Run calculator command line tools
         if: ${{ inputs.run-full-tests }}
@@ -296,16 +298,19 @@ jobs:
             logf="$LOGDIR/${base}.log"
             mkdir -p "$(dirname "$logf")"
             timeout 30 "$DUMP" "$icc" ALL > "$logf" 2>&1 && rc=0 || rc=$?
-            if [ "$rc" -ge 128 ]; then
-              FAIL=$((FAIL + 1))
-              echo "  [CRASH exit=$rc] $base"
-            elif grep -q "ERROR: AddressSanitizer" "$logf" 2>/dev/null; then
+            if grep -q "ERROR: AddressSanitizer" "$logf"; then
               FAIL=$((FAIL + 1))
               echo "  [ASAN]  $base"
+            elif [ "$rc" -ne 0 ]; then
+              FAIL=$((FAIL + 1))
+              echo "  [FAIL exit=$rc] $base"
+              cat "$logf"
             else
               PASS=$((PASS + 1))
             fi
-          done < <(find "${WORKSPACE_DIR}/Testing" -name '*.icc' -type f | sort)
+          done < <(find "${WORKSPACE_DIR}/Testing" \
+            -path "${WORKSPACE_DIR}/Testing/BadTests" -prune -o \
+            -type f -name '*.icc' -print | sort)
 
           echo ""
           echo "iccDumpProfile ALL: $TOTAL tested, $PASS pass, $FAIL fail"
@@ -339,23 +344,27 @@ jobs:
             logf="$LOGDIR/${base}.log"
             mkdir -p "$(dirname "$xmlout")" "$(dirname "$logf")"
             timeout 30 "$TOXML" "$icc" "$xmlout" > "$logf" 2>&1 && rc=0 || rc=$?
-            if [ "$rc" -ge 128 ]; then
-              FAIL=$((FAIL + 1))
-              echo "  [CRASH exit=$rc] $base"
-            elif grep -q "ERROR: AddressSanitizer" "$logf" 2>/dev/null; then
+            if grep -q "ERROR: AddressSanitizer" "$logf"; then
               FAIL=$((FAIL + 1))
               echo "  [ASAN]  $base"
-            elif grep -q "Unable to read" "$logf" 2>/dev/null; then
-              READ_FAIL=$((READ_FAIL + 1))
+            elif [ "$rc" -ne 0 ]; then
               FAIL=$((FAIL + 1))
-              echo "  [READ_FAIL] $base"
+              if grep -q "Unable to read" "$logf"; then
+                READ_FAIL=$((READ_FAIL + 1))
+                echo "  [READ_FAIL exit=$rc] $base"
+              else
+                echo "  [FAIL exit=$rc] $base"
+              fi
+              cat "$logf"
             elif [ ! -s "$xmlout" ]; then
               FAIL=$((FAIL + 1))
               echo "  [EMPTY] $base"
             else
               PASS=$((PASS + 1))
             fi
-          done < <(find "${WORKSPACE_DIR}/Testing" -name '*.icc' -type f | sort)
+          done < <(find "${WORKSPACE_DIR}/Testing" \
+            -path "${WORKSPACE_DIR}/Testing/BadTests" -prune -o \
+            -type f -name '*.icc' -print | sort)
 
           echo ""
           echo "iccToXml: $TOTAL tested, $PASS pass, $FAIL fail (READ_FAIL=$READ_FAIL)"
@@ -393,6 +402,8 @@ jobs:
             esac
           }
 
+          # CalcTest rejection fixtures and four invalid hybrid hosts have
+          # explicit expectations in their own scripts, outside this positive pass.
           PASS=0; FAIL=0; HARD_FAIL=0; TOTAL=0
           while IFS= read -r xmlf; do
             TOTAL=$((TOTAL + 1))
@@ -412,18 +423,26 @@ jobs:
               FAIL=$((FAIL + 1))
               HARD_FAIL=$((HARD_FAIL + 1))
               echo "  [SANITIZER] $base"
+            elif [ "$rc" -ne 0 ]; then
+              FAIL=$((FAIL + 1))
+              echo "  [FAIL exit=$rc] $base"
             elif [ ! -s "$iccout" ]; then
               FAIL=$((FAIL + 1))
               echo "  [EMPTY] $base"
             else
               PASS=$((PASS + 1))
             fi
-          done < <(find "$XMLDIR" -type f -name '*.xml' -size +0c | sort)
+          done < <(find "$XMLDIR" -type f -name '*.xml' -size +0c \
+            ! -path "$XMLDIR/CalcTest/*" \
+            ! -path "$XMLDIR/hybrid/ICC/MultSpectralRGB.xml" \
+            ! -path "$XMLDIR/hybrid/ICC/CMYK-S_Overprint_Profile.xml" \
+            ! -path "$XMLDIR/hybrid/ICC/CMYK-STop_Overprint_Profile.xml" \
+            ! -path "$XMLDIR/hybrid/ICC/CMYK-W_Overprint_Profile.xml" | sort)
 
           echo ""
           echo "iccFromXml RT: $TOTAL tested, $PASS reconstructed, $FAIL not reconstructed"
-          if [ "$HARD_FAIL" -gt 0 ]; then
-            echo "[FAIL] iccFromXml produced hard failures"
+          if [ "$FAIL" -gt 0 ]; then
+            echo "[FAIL] iccFromXml produced unexpected failures ($HARD_FAIL hard)"
             exit 1
           fi
 
@@ -448,12 +467,13 @@ jobs:
             local label="$1"; shift
             local logf="$LOGDIR/rt-${label}.log"
             timeout 30 "$RT" "$@" > "$logf" 2>&1 && rc=0 || rc=$?
-            if [ "$rc" -ge 128 ]; then
-              FAIL=$((FAIL + 1))
-              echo "  [CRASH exit=$rc] $label"
-            elif grep -q "ERROR: AddressSanitizer" "$logf" 2>/dev/null; then
+            if grep -q "ERROR: AddressSanitizer" "$logf"; then
               FAIL=$((FAIL + 1))
               echo "  [ASAN]  $label"
+            elif [ "$rc" -ne 0 ]; then
+              FAIL=$((FAIL + 1))
+              echo "  [FAIL exit=$rc] $label"
+              cat "$logf"
             else
               PASS=$((PASS + 1))
               echo "  [OK]    $label"
@@ -539,12 +559,6 @@ jobs:
               echo "  [FAIL] iccDumpProfile (exit $?)"
               FAIL=$((FAIL + 1))
             fi
-
-            # iccRoundTrip
-            logf="$LOGDIR/${BASE}-roundtrip.log"
-            timeout 30 iccRoundTrip "$pf" > "$logf" 2>&1 || true
-            echo "  [OK] iccRoundTrip (completed)"
-            PASS=$((PASS + 1))
 
             # iccToXml + iccFromXml round-trip
             xmlf="$LOGDIR/${BASE}.xml"
@@ -929,16 +943,19 @@ jobs:
             echo ""
 
             # Profile inventory
-            TOTAL_ICC=$(find "${WORKSPACE_DIR}/Testing" -name '*.icc' -type f 2>/dev/null | wc -l)
-            echo "**Profile inventory:** $(sanitize_line "$TOTAL_ICC") ICC profiles generated"
+            TOTAL_ICC=$(find "${WORKSPACE_DIR}/Testing" \
+              -path "${WORKSPACE_DIR}/Testing/BadTests" -prune -o \
+              -type f -name '*.icc' -print | wc -l)
+            echo "**Broad CLI inventory:** $(sanitize_line "$TOTAL_ICC") ICC profiles"
             echo ""
 
-            echo "### Phase Results"
+            echo "### Saved logs"
             echo ""
-            echo "| Phase | Description | Status |"
-            echo "|-------|-------------|--------|"
+            echo "Use the job step conclusions for pass, fail, and skip outcomes."
+            echo ""
+            echo "| Phase | Description | Evidence |"
+            echo "|-------|-------------|----------|"
 
-            # Check each log for completion
             for item in \
               "CreateAllProfiles:CreateAllProfiles.log:Profile generation" \
               "HDR:HDR-mkprofiles.log:HDR profile generation" \
@@ -949,27 +966,26 @@ jobs:
             do
               IFS=':' read -r phase logfile desc <<< "$item"
               if [ -f "$LOGDIR/$logfile" ]; then
-                echo "| $(sanitize_line "$phase") | $(sanitize_line "$desc") | Completed |"
+                echo "| $(sanitize_line "$phase") | $(sanitize_line "$desc") | Log saved |"
               else
                 echo "| $(sanitize_line "$phase") | $(sanitize_line "$desc") | Not run |"
               fi
             done
-
-            echo "| Build | iccDEV (all tools + JSON) | Completed |"
-            echo "| Python | Cython bindings build + pytest | Completed |"
-            echo "| MCP | Server module verification | Completed |"
-            echo "| Artifacts | Logs + binaries + packages | Uploaded |"
             echo ""
 
             # Tool inventory
             echo "### Tools Built"
             echo ""
             echo '```'
-            find "${WORKSPACE_DIR}/Build/Tools" -mindepth 2 -maxdepth 2 \
-              -type f -name 'icc*' 2>/dev/null | sort | while IFS= read -r line; do
-              sanitize_line "$(basename "$line")"
-              echo ""
-            done
+            if [ -d "${WORKSPACE_DIR}/Build/Tools" ]; then
+              find "${WORKSPACE_DIR}/Build/Tools" -mindepth 2 -maxdepth 2 \
+                -type f -name 'icc*' | sort | while IFS= read -r line; do
+                sanitize_line "$(basename "$line")"
+                echo ""
+              done
+            else
+              echo "Build/Tools is unavailable"
+            fi
             echo '```'
             echo ""
 

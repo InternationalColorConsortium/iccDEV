@@ -7,6 +7,9 @@ missing instrumentation and any tool failure hidden by script code or a wrapper.
 Use the tool's exit status and raw output for its verdict. Compare
 coverage only with an identical compiler, command selection, input set, and
 object set.
+Separate positive profile conversions from `Testing/BadTests` rejection
+controls. Compare each tool exit with its stated expectation, even when an
+output file exists. Use job step conclusions to report skipped phases.
 
 Do not add scripts, CTests, or other test files without explicit maintainer
 direction. Reuse the existing CI and Testing infrastructure. For RunTests.sh,

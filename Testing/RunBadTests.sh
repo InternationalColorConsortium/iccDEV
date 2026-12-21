@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
-
+#################################################################################
+# Testing/RunBadTests.sh | iccDEV Project
+# Copyright (C) 2026 The International Color Consortium.
+#                                        All rights reserved.
+#
+# Intent: Exercise expected rejection paths with direct CLI invocations.
+#################################################################################
 # Run from Testing/ after building and installing the CLI tools.
 # Each command is a direct invocation. Keep its output and exact exit status.
 set -u

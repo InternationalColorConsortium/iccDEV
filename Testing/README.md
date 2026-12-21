@@ -175,6 +175,11 @@ selector can be rejected by source-profile checks; see [issue #2379](https://git
 CI reports nonzero exits as warnings for review; the coverage job saves both
 script logs.
 
+`BadTests/` holds deliberate rejection fixtures. Run them through
+`RunBadTests.sh`; broad positive `iccToXml` and `iccDumpProfile` sweeps exclude
+that directory. `iccFromXml` may write a profile while returning a validation
+failure, so check its exit code as well as its output.
+
 ## Hybrid TIFF, Spectral, and V5-to-V4 Lane
 
 `hybrid/BuildAndTest.sh` and `hybrid/BuildAndTest.bat` are the most complete

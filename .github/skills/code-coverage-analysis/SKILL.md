@@ -13,6 +13,11 @@ code or a wrapper summary. Compare coverage only with the same
 build and command selection. A covered line is not proof that the tool detected
 a defect.
 
+Keep `Testing/BadTests` out of positive sweeps. Verify its deliberate failures
+through `Testing/RunBadTests.sh`, recording the actual tool exits separately
+from the runner's success. Count skipped phases from CI step conclusions, not
+from summary text or the existence of a log file.
+
 Do not add a script, CTest, or other test file without explicit maintainer
 direction. Reuse the existing CI and Testing inputs. A new RunTests.sh check
 must be a one-line invocation of the iccDEV CLI with literal arguments, with

@@ -20,6 +20,11 @@ on `PATH` before working inside `Testing`. Check the selected executable path
 when several builds exist. Profile generation scripts in `Testing` can prepare
 inputs, but replay the final input with the actual tool.
 
+`Testing/BadTests` contains deliberate rejection inputs. Keep them out of
+broad positive profile sweeps; use `Testing/RunBadTests.sh` for their explicit
+exit and diagnostic expectations. A written output file does not turn a
+nonzero tool exit into a successful conversion.
+
 Read `docs/testing.md` for status interpretation. Keep the commands in issue
 reports runnable from a clean checkout with only the stated build options and
 tracked inputs.

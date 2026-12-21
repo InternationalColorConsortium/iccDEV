@@ -56,7 +56,7 @@ cases. Keep expectations specific to the violated field.
 - Cython >= 3.0,<3.4 for all source builds
 - NumPy >= 1.23,<3 for array operations
 - setuptools >= 77,<85 (PEP 639 license metadata)
-- Dev extras: pytest, numpy, build, wheel, twine, cibuildwheel
+- Dev extras: pytest, numpy, build, wheel, twine, cibuildwheel, setuptools
 
 All GitHub Actions `pip install` lines for this package must use bounded
 versions. Do not introduce unbounded build tools in workflows.
