@@ -1,0 +1,37 @@
+{
+  "dataFiles": {
+    "srcType": "colorData",
+    "dstEncoding": "float"
+  },
+  "searchApply": {
+    "profileSequence": [
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 41,
+        "useBPC": true
+      },
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 41,
+        "useBPC": true
+      }
+    ],
+    "initial": {
+      "intent": 41
+    },
+    "pccWeights": []
+  },
+  "colorData": {
+    "space": "RGB ",
+    "encoding": "float",
+    "data": [
+      {
+        "values": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    ]
+  }
+}

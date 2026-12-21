@@ -1,0 +1,35 @@
+{
+  "dataFiles": {
+    "srcType": "colorData",
+    "dstEncoding": "8Bit"
+  },
+  "searchApply": {
+    "profileSequence": [
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 1
+      },
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 1
+      }
+    ],
+    "initial": {
+      "intent": 1
+    },
+    "pccWeights": []
+  },
+  "colorData": {
+    "space": "RGB ",
+    "encoding": "8Bit",
+    "data": [
+      {
+        "values": [
+          128,
+          128,
+          128
+        ]
+      }
+    ]
+  }
+}
