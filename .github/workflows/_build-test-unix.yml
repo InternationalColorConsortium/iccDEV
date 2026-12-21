@@ -397,9 +397,7 @@ jobs:
             esac
           }
 
-          # Keep the valid calculator round trips. Exclude the rejection
-          # fixtures and the four invalid hybrid hosts from this positive pass.
-          PASS=0; FAIL=0; HARD_FAIL=0; TOTAL=0
+          PASS=0; REJECTED=0; FAIL=0; HARD_FAIL=0; TOTAL=0
           while IFS= read -r xmlf; do
             TOTAL=$((TOTAL + 1))
             base="${xmlf#"$XMLDIR/"}"
@@ -410,6 +408,23 @@ jobs:
             timeout 30 "$FROMXML" "$xmlf" "$iccout" > "$logf" 2>&1 && rc=0 || rc=$?
             printf 'iccFromXml %s %s (exit %s)\n' "$xmlf" "$iccout" "$rc"
             cat "$logf"
+            # Parse failures write nothing. Validation failures save the invalid profile.
+            expected_error=
+            invalid_saved=no
+            case "$base" in
+              CalcTest/calcUnderStack_fLab)
+                expected_error='Invalid Operator "fLab"' ;;
+              CalcTest/calcUnderStack_* | \
+              CalcTest/uio-CIccCalculatorFunc-CheckUnderflowOverflow-IccMpeCalc_cpp-Line4238)
+                expected_error='Stack underflow detected while parsing Main Calculator Function' ;;
+              CalcTest/calcOverMem_*)
+                expected_error='Calculator Element: accesses illegal temporary channels.'
+                invalid_saved=yes ;;
+              hybrid/ICC/MultSpectralRGB | hybrid/ICC/CMYK-S_Overprint_Profile | \
+              hybrid/ICC/CMYK-STop_Overprint_Profile | hybrid/ICC/CMYK-W_Overprint_Profile)
+                expected_error='does not match the parent profile'
+                invalid_saved=yes ;;
+            esac
             if is_hard_exit "$rc"; then
               FAIL=$((FAIL + 1))
               HARD_FAIL=$((HARD_FAIL + 1))
@@ -418,6 +433,20 @@ jobs:
               FAIL=$((FAIL + 1))
               HARD_FAIL=$((HARD_FAIL + 1))
               echo "  [SANITIZER] $base"
+            elif [ -n "$expected_error" ]; then
+              if [ "$rc" -ne 1 ] || ! grep -Fq "$expected_error" "$logf"; then
+                FAIL=$((FAIL + 1))
+                echo "  [EXPECTED REJECTION MISSING] $base"
+              elif [[ "$invalid_saved" == yes ]] && { [[ ! -s "$iccout" ]] ||
+                   ! grep -Fxq 'Profile parsed.  Profile is invalid, but saved correctly' "$logf"; }; then
+                FAIL=$((FAIL + 1))
+                echo "  [INVALID PROFILE NOT SAVED] $base"
+              elif [[ "$invalid_saved" == no && -e "$iccout" ]]; then
+                FAIL=$((FAIL + 1))
+                echo "  [UNEXPECTED OUTPUT] $base"
+              else
+                REJECTED=$((REJECTED + 1))
+              fi
             elif [ "$rc" -ne 0 ]; then
               FAIL=$((FAIL + 1))
               echo "  [FAIL exit=$rc] $base"
@@ -427,17 +456,10 @@ jobs:
             else
               PASS=$((PASS + 1))
             fi
-          done < <(find "$XMLDIR" -type f -name '*.xml' -size +0c \
-            ! -path "$XMLDIR/CalcTest/calcOverMem_*.xml" \
-            ! -path "$XMLDIR/CalcTest/calcUnderStack_*.xml" \
-            ! -path "$XMLDIR/CalcTest/uio-CIccCalculatorFunc-CheckUnderflowOverflow-IccMpeCalc_cpp-Line4238.xml" \
-            ! -path "$XMLDIR/hybrid/ICC/MultSpectralRGB.xml" \
-            ! -path "$XMLDIR/hybrid/ICC/CMYK-S_Overprint_Profile.xml" \
-            ! -path "$XMLDIR/hybrid/ICC/CMYK-STop_Overprint_Profile.xml" \
-            ! -path "$XMLDIR/hybrid/ICC/CMYK-W_Overprint_Profile.xml" | sort)
+          done < <(find "$XMLDIR" -type f -name '*.xml' -size +0c | sort)
 
           echo ""
-          echo "iccFromXml RT: $TOTAL tested, $PASS reconstructed, $FAIL not reconstructed"
+          echo "iccFromXml RT: $TOTAL tested, $PASS reconstructed, $REJECTED expected rejections, $FAIL failed"
           if [ "$FAIL" -gt 0 ]; then
             echo "[FAIL] iccFromXml produced unexpected failures ($HARD_FAIL hard)"
             exit 1
