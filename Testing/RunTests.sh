@@ -253,6 +253,8 @@ trap 'cd "$testing_dir" && rm -rf -- "${split_dir:?}"' EXIT
 cd "$split_dir"
 iccSpecSepToTiff --split ../rgb/rgba-u8-profiled.tif rgba
 iccSpecSepToTiff --split --all-ifds ../ifd/bigtiff-multi-four-band.tif bigtiff
+iccSpecSepToTiff --split --ifd-range 1:2 ../ifd/mixed-three-ifds.tif mixed-range
+iccSpecSepToTiff --split --ifd 2 ../ifd/mixed-three-ifds.tif mixed-ifd2
 iccSpecSepToTiff --split ../volume/rgba-lzw-predictor2-z2.tif volume
 iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha ../generated-rgba-rebuilt.tif 0 0 rgba/band_ 1 4 1 ../generated-rgba.icc
 iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha --tiles 16 16 --bigtiff ../generated-volume-rebuilt.tif 1 0 volume/band_ 1 4 1
