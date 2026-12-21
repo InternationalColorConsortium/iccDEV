@@ -27,11 +27,12 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           bash .github/scripts/ci-safe-apt-update.sh
           bash .github/scripts/ci-ensure-llvm-22.sh clang-22 llvm-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
             binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev \
-            libtiff-dev libxml2-dev nlohmann-json3-dev
+            libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev
 
       - name: Build instrumented CLI tools
         run: |
@@ -56,6 +57,7 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           cmake --install out/linux-clang-coverage \
             --prefix "$GITHUB_WORKSPACE/out/coverage-install"
           cp -a Testing out/coverage-testing
@@ -65,6 +67,7 @@ jobs:
           export LLVM_PROFILE_FILE="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
           log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
           printf 'script\tstatus\n' > "$log_dir/status.tsv"
+          iccHeifDump .github/ci/test-data/heif/valid-prof.heic
           cd out/coverage-testing
           ./CreateAllProfiles.sh 2>&1 | tee "$log_dir/CreateAllProfiles.log"
           printf 'CreateAllProfiles.sh\t0\n' >> "$log_dir/status.tsv"
@@ -100,6 +103,7 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           shopt -s nullglob
           ctest_profiles=(out/linux-clang-coverage/coverage-raw/*.profraw)
           script_profiles=(out/linux-clang-coverage/coverage-raw/scripts/*.profraw)
@@ -216,14 +220,18 @@ jobs:
           printf 'tool\tprofiles\tregions\tfunctions\tlines\tlines_covered\tlines_total\tbranches\n' \
             > coverage-report/combined/tools.tsv
           for tool in iccDumpProfile iccToXml iccFromXml iccToJson iccFromJson \
-            iccFromCube iccApplyToLink \
+            iccFromCube iccApplyToLink iccBenchApply iccHeifDump \
             iccPngDump iccJpegDump iccTiffDump iccSpecSepToTiff iccPawgReport \
-            iccRoundTrip iccProfilePlot iccApplyNamedCmm iccApplyProfiles \
+            iccRoundTrip iccProfilePlot iccProfileVisualizePlot \
+            iccApplyNamedCmm iccApplyProfiles \
             iccApplySearch iccV5DspObsToV4Dsp iccProfileVisualize; do
             binary="out/linux-clang-coverage/Tools/Icc${tool#icc}/$tool"
             case "$tool" in
               iccToXml | iccFromXml) source_dir="IccXML/CmdLine/Icc${tool#icc}" ;;
               iccToJson | iccFromJson) source_dir="IccJSON/CmdLine/Icc${tool#icc}" ;;
+              iccProfileVisualizePlot)
+                binary="out/linux-clang-coverage/Tools/IccProfilePlot/$tool"
+                source_dir="Tools/CmdLine/IccProfilePlot" ;;
               *) source_dir="Tools/CmdLine/Icc${tool#icc}" ;;
             esac
             binary_id=$(readelf -n "$binary" |
@@ -287,6 +295,17 @@ jobs:
               >> coverage-report/combined/tools.tsv
           done
 
+          for binary in out/linux-clang-coverage/Tools/*/icc*; do
+            [[ -f "$binary" && -x "$binary" ]] || continue
+            tool=${binary##*/}
+            if ! awk -F '\t' -v wanted="$tool" \
+              'NR > 1 && $1 == wanted {found = 1} END {exit !found}' \
+              coverage-report/combined/tools.tsv; then
+              printf 'Built CLI omitted from coverage: %s\n' "$tool" >&2
+              exit 1
+            fi
+          done
+
           {
             printf '%s%s\n' \
               '<!doctype html><html lang="en"><head><meta charset="utf-8">' \
@@ -313,6 +332,7 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           tests=$(xmllint --xpath 'string(/testsuite/@tests)' coverage-report/ctest-results.xml)
           failures=$(xmllint --xpath 'string(/testsuite/@failures)' coverage-report/ctest-results.xml)
           skipped=$(xmllint --xpath 'string(/testsuite/@skipped)' coverage-report/ctest-results.xml)
@@ -358,8 +378,10 @@ jobs:
               f = f "**%.2f%%** | **%.2f%%** | |\n\n"
               printf f, $1,$2,$3,$4}' \
               coverage-report/combined/aggregate.tsv
-            printf 'CLI metrics include each tool source directory, excluding common compiled headers.\n\n'
-            printf '| CLI tool source | Raw profiles | Regions | Functions | Lines | Covered/total lines | Branches |\n'
+            printf 'CLI metrics cover each executable source directory. '
+            printf 'Linked libraries and shared sources outside that directory '
+            printf 'are reported separately or excluded.\n\n'
+            printf '| CLI executable | Raw profiles | Regions | Functions | Lines | Covered/total lines | Branches |\n'
             printf '|---|---:|---:|---:|---:|---:|---:|\n'
             awk -F '\t' 'NR > 1 {
               printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %s/%s | %.2f%% |\n", \

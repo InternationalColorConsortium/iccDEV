@@ -24,6 +24,8 @@ command -v iccFromXml
 command -v iccTiffDump
 command -v iccSpecSepToTiff
 command -v iccProfileVisualize
+command -v iccProfileVisualizePlot
+command -v iccBenchApply
 
 echo "==========================================================================="
 echo "Test CalcElement Operations return of zero's indicates that something bad happened"
@@ -250,6 +252,11 @@ iccSpecSepToTiff --ifd 1 Spectral/generated-subifd.tif 0 0 Spectral/ifd/gray-two
 echo "==========================================================================="
 echo "Test iccProfileVisualize with sRGBv4_preference"
 iccProfileVisualize sRGB_v4_ICC_preference.icc
+
+echo "==========================================================================="
+echo "Exercise the benchmark and independent profile plot tools"
+iccBenchApply -suite -pixels 1024 -repeats 1 -threads 1
+iccProfileVisualizePlot sRGB_v4_ICC_preference.icc
 
 echo "==========================================================================="
 echo "Exercise selected JSON and direct CLI cases"

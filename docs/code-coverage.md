@@ -11,9 +11,11 @@ registers these direct CLI invocations without adding an IDE subproject.
 The workflow also runs the named `Testing/` CLI exercises in a copied tree so
 their generated files cannot change the checkout. Its report keeps CTest-only
 and combined coverage separate. It matches raw profiles to ELF build IDs
-before merging, then reports each core library and exercised CLI tool from
+before merging, then reports each core library and built CLI executable from
 `llvm-cov`. Library metrics use each library source tree; CLI metrics use each
-tool's own source directory, excluding compiled library and shared CLI headers.
+executable's source directory. Linked libraries and shared sources outside
+that directory are reported separately or excluded. The workflow fails if a
+built command line tool has no matched profile or is missing from the CLI table.
 Clang coverage builds use atomic counters so threaded tools retain consistent
 branch totals.
 The CLI table gives covered and total lines so the denominator is explicit.
@@ -42,7 +44,7 @@ version, shared-library preset, CTests, and `Testing/` entry points as CI.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
+sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev
 git clone https://github.com/InternationalColorConsortium/iccDEV.git
 cd iccDEV
 git branch --show-current
@@ -56,6 +58,7 @@ cp -a Testing out/coverage-testing
 mkdir -p out/linux-clang-coverage/coverage-raw/scripts
 export PATH="$PWD/out/coverage-install/bin:$PATH"
 export LLVM_PROFILE_FILE="$PWD/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
+iccHeifDump .github/ci/test-data/heif/valid-prof.heic
 (cd out/coverage-testing && ./CreateAllProfiles.sh)
 (cd out/coverage-testing && ./RunTests.sh)
 (cd out/coverage-testing && ./RunBadTests.sh)
