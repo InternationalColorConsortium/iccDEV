@@ -86,7 +86,7 @@ observed with libtiff 4.7.0, and the reasons paraphrase the diagnostics.
 | `invalid/float-minwhite_1` | `iccSpecSepToTiff float-minwhite.tif 0 0 Spectral/invalid/float-minwhite_ 1 1 1` | Exit 1: floating-point MinIsWhite cannot be inverted |
 | `invalid/valid-devicelink.icc` | `iccSpecSepToTiff devicelink.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1 Spectral/invalid/valid-devicelink.icc` | Exit 1: a DeviceLink profile cannot be embedded; no output file |
 | `invalid/deflate-tile-adler-fail.tif` | `iccSpecSepToTiff --split Spectral/invalid/deflate-tile-adler-fail.tif adler-split` | Exit 1: Deflate decode error at scanline 0; no directory is published |
-| `invalid/depth-tile-later-count-oob.tif` | `iccSpecSepToTiff --split Spectral/invalid/depth-tile-later-count-oob.tif depth-split` | Exit 1: invalid encoded depth tile extent; also checked by `iccdev.tiff-separated-strips` |
+| `invalid/depth-tile-later-count-oob.tif` | `iccSpecSepToTiff --split Spectral/invalid/depth-tile-later-count-oob.tif depth-split` | Exit 1: invalid encoded depth tile extent; no output directory |
 
 ## Fixture provenance
 
@@ -183,10 +183,10 @@ input derived from the valid `volume/rgba-raw-z2.tif` control. Its first tile
 band is unchanged and decodes normally. Tile index 2, the first tile in the
 next Y band, declares a byte count of `0xfffffff0` even though its offset is
 only 8512 in the 33120-byte file. A reader must validate that later extent
-against the real file size before allocating its raw-tile buffer. The focused
-`iccdev.tiff-separated-strips` CTest applies a 1 MiB containment budget so the
-pre-fix path fails safely with the wrong budget diagnostic instead of attempting
-the multi-gigabyte allocation; the fixed path reports the invalid extent.
+against the real file size before allocating its raw-tile buffer. Run the
+direct split command above with `ICCDEV_TIFF_MAX_DECODE_MIB=1` to apply
+a 1 MiB containment budget. The fixed path reports the invalid extent before
+allocating a raw-tile buffer.
 
 Regenerate the fixture with only Python's standard library:
 
