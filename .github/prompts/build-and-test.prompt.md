@@ -3,6 +3,10 @@
 Select the examples that cover the change on the requested platforms. Reuse
 matching builds and call out skipped coverage. See `docs/testing.md`.
 
+Do not create a script, CTest, or other test file without explicit maintainer
+direction. Reuse the existing CI and Testing entry points, with direct CLI
+commands and unaltered tool output and exit status.
+
 ## Quick build and profile check on Ubuntu
 
 From the repository root, use a matching build or configure a new one.

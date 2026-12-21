@@ -5,6 +5,12 @@ input, process exit status, stdout, stderr, and sanitizer report when filing a
 defect. Judge success or failure from that tool output and status. Do not use
 script code or a wrapper summary as the verdict.
 
+Do not create another script, CTest, or other test file without explicit
+maintainer direction. The existing CI and Testing infrastructure supplies the
+entry points. Add only direct, one-line CLI calls to RunTests.sh when directed,
+and keep the tool's output and exit status visible without shell logic that
+could mask, obscure, or underreport a defect.
+
 The removed CTest helpers often exercised custom API code instead of the
 iccDEV command line path used by issue reproducers. That difference masked or
 obscured real tool defects during quality assurance. Reproduce on the unpatched

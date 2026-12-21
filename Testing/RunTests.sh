@@ -168,20 +168,12 @@ iccApplyNamedCmm -cfg JsonCli/case-001.json
 iccApplyNamedCmm -cfg JsonCli/case-003.json
 # 004: encoding=percent
 iccApplyNamedCmm -cfg JsonCli/case-004.json
-# 005: encoding=8Bit
-if iccApplyNamedCmm -cfg JsonCli/case-005.json; then echo "[FAIL] JSON CLI case 005: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 005: exit $status, expected 1" >&2; exit 1; }; fi
 # 007: encoding=16BitV2
 iccApplyNamedCmm -cfg JsonCli/case-007.json
-# 023: srcType=legacy
-if iccApplyNamedCmm -cfg JsonCli/case-023.json; then echo "[FAIL] JSON CLI case 023: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 023: exit $status, expected 1" >&2; exit 1; }; fi
-# 024: srcType=it8
-if iccApplyNamedCmm -cfg JsonCli/case-024.json; then echo "[FAIL] JSON CLI case 024: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 024: exit $status, expected 1" >&2; exit 1; }; fi
 # 025: dstFile=/tmp/output
 iccApplyNamedCmm -cfg JsonCli/case-025.json
 # 032: intent=3
 iccApplyNamedCmm -cfg JsonCli/case-032.json
-# 033: intent=41
-if iccApplyNamedCmm -cfg JsonCli/case-033.json; then echo "[FAIL] JSON CLI case 033: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 033: exit $status, expected 1" >&2; exit 1; }; fi
 # 049: iccEnvVars
 iccApplyNamedCmm -cfg JsonCli/case-049.json
 # 050: pccEnvVars
@@ -192,16 +184,8 @@ iccApplyNamedCmm -cfg JsonCli/case-052.json
 iccApplyNamedCmm -cfg JsonCli/case-054.json
 # 055: 3-profile chain mixed intents
 iccApplyNamedCmm -cfg JsonCli/case-055.json
-# 056: empty profileSequence
-if iccApplyNamedCmm -cfg JsonCli/case-056.json; then echo "[FAIL] JSON CLI case 056: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 056: exit $status, expected 1" >&2; exit 1; }; fi
 # 059: colorData.encoding=16Bit
 iccApplyNamedCmm -cfg JsonCli/case-059.json
-# 060: colorData.encoding=value
-if iccApplyNamedCmm -cfg JsonCli/case-060.json; then echo "[FAIL] JSON CLI case 060: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 060: exit $status, expected 1" >&2; exit 1; }; fi
-# 064: search: 3-profile chain
-if iccApplySearch -cfg JsonCli/case-064.json; then echo "[FAIL] JSON CLI case 064: expected exit 255" >&2; exit 1; else status=$?; [ "$status" -eq 255 ] || { echo "[FAIL] JSON CLI case 064: exit $status, expected 255" >&2; exit 1; }; fi
-# 065: search: BPC intent=41
-if iccApplySearch -cfg JsonCli/case-065.json; then echo "[FAIL] JSON CLI case 065: expected exit 255" >&2; exit 1; else status=$?; [ "$status" -eq 255 ] || { echo "[FAIL] JSON CLI case 065: exit $status, expected 255" >&2; exit 1; }; fi
 # 066: search: adjustPcsLuminance=true
 iccApplySearch -cfg JsonCli/case-066.json
 # 067: search: useV5SubProfile=true
@@ -212,14 +196,6 @@ iccApplySearch -cfg JsonCli/case-068.json
 iccApplySearch -cfg JsonCli/case-069.json
 # 070: search: 8Bit encoding
 iccApplySearch -cfg JsonCli/case-070.json
-# 071: applyProfiles: dstEnc=8Bit
-if iccApplyProfiles -cfg JsonCli/case-071.json; then echo "[FAIL] JSON CLI case 071: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 071: exit $status, expected 1" >&2; exit 1; }; fi
-# 072: applyProfiles: dstEnc=16Bit
-if iccApplyProfiles -cfg JsonCli/case-072.json; then echo "[FAIL] JSON CLI case 072: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 072: exit $status, expected 1" >&2; exit 1; }; fi
-# 077: negative intent=-1
-if iccApplyNamedCmm -cfg JsonCli/case-077.json; then echo "[FAIL] JSON CLI case 077: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 077: exit $status, expected 1" >&2; exit 1; }; fi
-# 079: invalid encoding=BOGUS
-if iccApplyNamedCmm -cfg JsonCli/case-079.json; then echo "[FAIL] JSON CLI case 079: expected exit 1" >&2; exit 1; else status=$?; [ "$status" -eq 1 ] || { echo "[FAIL] JSON CLI case 079: exit $status, expected 1" >&2; exit 1; }; fi
 # 080: numeric encoding=3
 iccApplyNamedCmm -cfg JsonCli/case-080.json
 # 081: empty data array
@@ -228,8 +204,6 @@ iccApplyNamedCmm -cfg JsonCli/case-081.json
 iccApplyNamedCmm -cfg JsonCli/case-083.json
 # 084: all booleans true
 iccApplyNamedCmm -cfg JsonCli/case-084.json
-# 086: search: mixed intents+interp+bpc
-if iccApplySearch -cfg JsonCli/case-086.json; then echo "[FAIL] JSON CLI case 086: expected exit 255" >&2; exit 1; else status=$?; [ "$status" -eq 255 ] || { echo "[FAIL] JSON CLI case 086: exit $status, expected 255" >&2; exit 1; }; fi
 # 087: srcFile=legacy external
 iccApplyNamedCmm -cfg JsonCli/case-087.json
 # 088: srcFile=json external
@@ -260,16 +234,12 @@ echo "[OK] Selected JSON CLI cases"
 
 echo "==========================================================================="
 echo "Exercise ICC to cube, DeviceLink, and cube to ICC conversions"
-CUBE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-cube-coverage.XXXXXX")" || exit 1
-trap 'rm -rf "$CUBE_DIR"' EXIT
-iccApplyToLink "$CUBE_DIR/sRGB-v4.cube" 1 17 6 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
-iccFromCube "$CUBE_DIR/sRGB-v4.cube" "$CUBE_DIR/sRGB-v4.cube.icc"
-iccApplyToLink "$CUBE_DIR/sRGB-v4-link.icc" 0 17 0 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
-iccApplyToLink "$CUBE_DIR/sRGB-v5-link.icc" 0 17 1 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
-iccFromCube Cube/domain.cube "$CUBE_DIR/domain.icc"
-iccFromCube Cube/input-range.cube "$CUBE_DIR/input-range.icc"
-rm -rf "$CUBE_DIR"
-trap - EXIT
+iccApplyToLink Cube/generated-sRGB-v4.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccFromCube Cube/generated-sRGB-v4.cube Cube/generated-sRGB-v4.cube.icc
+iccApplyToLink Cube/generated-sRGB-v4-link.icc 0 17 0 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccApplyToLink Cube/generated-sRGB-v5-link.icc 0 17 1 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccFromCube Cube/domain.cube Cube/generated-domain.icc
+iccFromCube Cube/input-range.cube Cube/generated-input-range.icc
 echo "[OK] Cube and DeviceLink conversions"
 
 echo "====================== Exiting Testing/RunTests.sh =========================="

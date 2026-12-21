@@ -7,3 +7,8 @@ missing instrumentation and any tool failure hidden by script code or a wrapper.
 Use the tool's exit status and raw output for its verdict. Compare
 coverage only with an identical compiler, command selection, input set, and
 object set.
+
+Do not add scripts, CTests, or other test files without explicit maintainer
+direction. Reuse the existing CI and Testing infrastructure. For RunTests.sh,
+use one-line direct CLI invocations with literal arguments and no shell logic
+that changes the tool's output or exit status.

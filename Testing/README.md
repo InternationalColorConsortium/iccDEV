@@ -8,6 +8,11 @@ mask defects in the command line tools. Record raw tool output and process
 status. Do not use script logic or a wrapper summary to decide whether the
 command passed.
 
+Do not add a script, CTest, or test file without explicit maintainer direction.
+Reuse this directory's inputs and runners. New RunTests.sh commands must be
+single-line direct CLI calls with literal arguments and visible tool output
+and exit status, without shell code that can mask a defect.
+
 Shell scripts use the tools on `PATH`. `CreateAllProfiles.sh` sources
 `Testing/path.sh` when it is present. Its matching batch file calls
 `path.bat` when it is present. The hybrid batch lane also accepts

@@ -14,6 +14,11 @@ The retired CTest helpers often used custom API code and could mask defects in
 the command line paths that issues actually exercised. Keep direct tool output
 visible when adding workflow coverage.
 
+Do not add a script, CTest, or other test file without explicit maintainer
+direction. Reuse the existing workflow and Testing entry points. New
+RunTests.sh checks must call the tool directly on one line with literal
+arguments and preserve its raw output and exit status.
+
 CI workflow changes should retain the exact checkout SHA, fail on a nonzero
 tool exit, and avoid stale options or targets. The user decides when to open a
 pull request; local branches and commits do not imply publication.

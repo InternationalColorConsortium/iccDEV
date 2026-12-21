@@ -29,6 +29,10 @@ for `iccApplyNamedCmm`, `iccApplyProfiles`, or `iccApplySearch`.
 
 ## Validation
 
+Reuse the existing inputs and direct CLI commands. Do not add a script,
+CTest, or other test file without explicit maintainer direction; do not wrap
+a CLI failure in shell code that can hide its output or exit status.
+
 From the repository root, inspect the unsigned 16.16 tag produced from each authored fixture.
 
 ```bash
