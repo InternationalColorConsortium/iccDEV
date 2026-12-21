@@ -34,6 +34,22 @@ write a grayscale photometric with one unspecified `ExtraSamples` entry (tag
 5, 35 and 80 entries. Tag 338 describes the TIFF layout. The source profile
 describes the encoded channels and their order.
 
+For plain `nCLR` output, `iccApplyProfiles` uses MinIsBlack with unspecified
+extras. A channel count alone cannot identify printing inks or their order.
+
+For CMYK input with extra samples, a four-channel `nCLR` source selector
+is accepted only when you explicitly assign an identity Multiplex
+Identification (MID) profile. It must name `Process Cyan`, `Process Magenta`,
+`Process Yellow` and `Process Black` in that order.
+
+When a hybrid output profile supplies an RGB parent, the first three samples
+form its RGB view. The eight-channel `MultSpectralRGB` example writes RGB
+with five unspecified extras. Its spectral transform uses all eight samples.
+
+`iccApplyProfiles` rejects associated alpha (`ExtraSamples` value 1).
+Unpremultiply the colour samples before conversion and mark any retained
+alpha as unassociated (value 2).
+
 Use the embedded source profile (`-embedded`) or one that describes the same
 encoding. For example, the SpectralEncoding ICS six-channel profile takes six
 stored values and produces 36 reflectance samples. A Gray profile cannot

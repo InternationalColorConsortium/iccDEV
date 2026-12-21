@@ -150,11 +150,10 @@ additional input band, supply one `--extra-sample` declaration in band order:
 profile must have RGB data space describing the three colour channels, not
 the extra samples. The command copies sample values without multiplying or
 unmultiplying alpha; associated-alpha input must already be premultiplied.
-Without explicit RGB, a matching RGB or CMYK profile selects RGB or Separated
-output, and other band stacks use MinIsBlack with unspecified extra samples
-beyond the first. The numbered bands must already contain R/G/B or C/M/Y/K
-device values in that order. This tool combines samples; it does not convert
-spectral measurements to device colour.
+Without explicit RGB, a matching RGB, Lab or CMYK profile selects RGB,
+ICCLab or Separated output, respectively. Other band stacks use MinIsBlack
+with unspecified extra samples beyond the first. Supply the numbered bands
+in the profile's channel order. Assembly performs no colour conversion.
 
 From the repository root, the checked-in three-band fixture can be assembled
 as an unprofiled RGB TIFF with one direct command:

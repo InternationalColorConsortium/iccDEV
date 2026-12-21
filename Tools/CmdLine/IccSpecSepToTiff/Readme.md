@@ -14,6 +14,12 @@ Choose a new destination each time. An existing file or directory, even an
 empty directory, is refused. The directory appears only after every selected
 image has been split successfully.
 
+The destination filesystem must support an atomic directory rename that
+refuses to replace an existing name. Under WSL, write the bands to your
+Linux home directory. A Windows drive mounted at `/mnt/c` can reject the
+rename even after all bands have been written. To write directly to that
+drive, use the native Windows tool.
+
 ```text
 iccSpecSepToTiff --split [--ifd N | --all-ifds | --ifd-range FIRST:LAST] INPUT NEW_DIRECTORY
 ```
@@ -80,7 +86,7 @@ Both selectors follow the main IFD chain (indices 0 through 4095). They skip
 SubIFDs and do not interpret ImageJ axes. Telemetry is available for single-IFD
 splits only in builds that enable it.
 
-### Supported inputs and assembly changes
+### Supported inputs
 
 - Split accepts MinIsBlack or RGB with 1 to 256 samples per pixel in total.
   RGB requires at least three samples and an `ExtraSamples` entry for each
@@ -92,26 +98,18 @@ splits only in builds that enable it.
   tiled BigTIFF.
 - Assembly rejects NamedColor profiles because they list colours without
   describing the samples in a raster image.
-- In versions with `--split`, successful commands return 0 and argument or
-  conversion errors return 1. The status 255 examples below describe older
-  versions.
-- The 256 MiB default described below applies to older builds. In versions
-  with `--split`, set `ICCDEV_TIFF_MAX_DECODE_MIB` to a value from 1 to 4095
-  to limit decode buffers. Without it the 32-bit buffer limit applies.
-  Other process allocations are separate.
 
 ## Usage
 
-Use `-h` or `--help` for the command syntax and `--version` for the build and
-linked libtiff runtime version. Both exit with status 0 and print to standard output. Running without
-arguments, or with an incomplete or over-long command, names the problem and
-prints the syntax to standard error, then exits with status 255. A conversion is
-the normalized `argc=8` without a profile or `argc=9` with one:
+Standalone `-h`, `--help` and `--version` print to standard output and return 0.
+Successful conversions return 0. Argument and conversion errors return 1.
+Running without arguments prints the diagnostic and syntax to standard error.
 
-Optional `--ifd N`, `--tiles WIDTH HEIGHT`, and `--bigtiff` switches are removed
-from any argument position before the positional arguments below are parsed.
-Tile dimensions must be positive
-multiples of 16. Without these switches, output stays classic stripped TIFF.
+Assembly accepts seven positional arguments and an optional profile.
+Place `--ifd N`, `--tiles WIDTH HEIGHT`, `--bigtiff`, `--photometric rgb`
+and any `--extra-sample TYPE` options before or after them. Use `--` to
+end option parsing. Tile dimensions must be positive multiples of 16.
+Two-dimensional output defaults to classic stripped TIFF.
 `--ifd` takes a zero-based main-chain index from 0 through 4095 and selects
 that same directory in every separation input; the default is 0. It may appear
 before or after the positional arguments. A duplicate, malformed, or unavailable
@@ -142,13 +140,13 @@ channel number to that prefix, so `spec_` with `start=1` opens `spec_1`, then
 sign only; whitespace, `+`, `NaN`, floats, hex, and out-of-range values are
 rejected. The channel range must be exact: repeatedly adding `incr` to `start`
 must land on `end`.
-When the optional profile argument is provided, the profile file must be
-readable, non-empty, parse as ICC, pass ICC validation without non-compliance,
-and match the output sample count:
+The optional profile must be a readable ICC file that passes validation
+without non-compliance.
 
-- The profile's A-side data colour-space sample count must equal the generated
-  TIFF `SamplesPerPixel`. Its spectral PCS describes a connection space, not
-  the TIFF samples.
+- By default, the profile's A-side data colour-space sample count must equal
+  TIFF `SamplesPerPixel`. The spectral PCS describes the connection space.
+  With `--photometric rgb`, the profile must describe
+  the three RGB channels regardless of the number of trailing extra samples.
 - DeviceLink and Abstract profiles cannot be embedded in images and are
   rejected. MultiplexLink and MultiplexVisualization profiles have no A-side
   data colour space, so they cannot match TIFF samples either.
@@ -157,9 +155,7 @@ The command fails before creating output when these checks fail. This prevents
 TIFF files from carrying mislabeled `ICC Profile` tag data or profiles that
 cannot describe the image samples. Diagnostics for every rejection go to
 standard error; the accepted-profile line and the conversion summary go to
-standard output. Most legacy conversion failures exit with status 255; mixed
-help/version requests and unknown long options now fail with status 1. Exit
-status normalization remains planned.
+standard output.
 
 ```sh
 iccSpecSepToTiff --help
@@ -208,23 +204,12 @@ The RGB projection is false colour, not an ICC colour transform. For a
 profile-managed rendering, use [iccApplyProfiles](../IccApplyProfiles/Readme.md)
 with a compatible spectral-to-display profile chain.
 
-## Input and Output Notes
+## Assembly input and output
 
-- Stripped and tiled single-channel inputs may be combined. Tiled input/output
-  supports 8-bit unsigned, 16-bit unsigned, and 32-bit float samples. Interleaved
-  and separated output preserve every spectral sample; edge-tile padding is zero.
-  All concurrently open tiled inputs share a 256 MiB tile-band budget by
-  default. For a stable input path, the next input is rejected before its tile
-  band is allocated if it would exceed the remaining budget. If a path changes
-  between metadata and pixel opens, the post-open layout check rejects the
-  changed input, but transient allocation may occur first. The output tile band
-  has a separate budget with the same default; row and stripped-input buffers are outside these
-  tile-band limits. Set `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer from 1 through
-  4095 to opt a trusted large conversion into a larger shared-input and
-  per-output budget. These are not total-process memory guarantees or limits on
-  file size, total pixels, total decoded image bytes, or embedded ICC profile
-  size. Leave headroom for row buffers, profile parsing, libtiff, and other
-  process allocations when raising the value.
+- Stripped and tiled single-channel inputs may be combined for 2D images.
+  Without `--photometric rgb`, tiled input and output support 8-bit unsigned,
+  16-bit unsigned and 32-bit float samples. Interleaved and separate planes
+  preserve every spectral sample. Edge-tile padding is zero.
 - Each input's main IFD chain is inventoried without decoding pixels, up to
   4096 directories. A malformed chain, an over-limit chain, or an input missing
   the selected `--ifd` fails before output creation. Only the selected main IFD
@@ -232,11 +217,7 @@ with a compatible spectral-to-display profile chain.
   SubIFDs are not transformed or copied into the one-IFD output. Warnings on
   standard error summarize inputs with ignored main IFDs and SubIFDs linked
   from selected directories; SubIFD offsets are not followed.
-- Tiled output preserves the existing unspecified-extra-sample policy, profile
-  checks, resolution metadata, and partial-output cleanup. It does not generate
-  pyramids or vendor-specific SVS files.
-
-- Input TIFFs must have identical dimensions, resolution, resolution unit,
+- Input TIFFs must have identical dimensions, orientation, resolution, resolution unit,
   sample format, photometric interpretation, and `BitsPerSample`. The unit is
   part of the resolution: 300 pixels/inch and 300 pixels/cm are the same two
   numbers describing images of different physical size.
@@ -249,28 +230,24 @@ with a compatible spectral-to-display profile chain.
   nor channel names. A compatible embedded spectral ICC profile can provide
   colour semantics to applications that support ICC.2, but it does not make
   filename suffixes into wavelength metadata.
-- Each input TIFF must have exactly one sample per pixel.
-- Photometric interpretation must be `MINISBLACK` or `MINISWHITE`; palette,
-  RGB, separated/ink-set images (including CMYK), and unknown photometrics are
-  rejected. Floating-point
-  `MINISWHITE` is rejected because the bytewise inversion it needs is not a
-  valid numeric conversion for IEEE floating-point samples.
+- Each input TIFF must have exactly one sample per pixel. Explicit RGB
+  requires `MINISBLACK` without an `ExtraSamples` tag. Automatic assembly
+  also accepts integer `MINISWHITE` and inverts the samples before packing.
+  The bytewise inversion cannot be applied to floating-point samples.
 - `BitsPerSample` must be byte-aligned. Uncompressed output supports any
-  byte-aligned sample size accepted by the TIFF helper. LZW compression is
-  limited to 8-, 16-, or 32-bit samples.
+  byte-aligned sample size accepted by the TIFF helper. LZW supports 8-, 16-
+  and 32-bit samples. Explicit RGB also supports 64-bit LZW.
 - A matching RGB profile writes three RGB samples, a Lab profile writes
   three ICCLab samples, and a CMYK profile writes four separated samples with
   the TIFF default CMYK ink set. Supply the bands in the profile's channel
   order. The tool packs them without a colour conversion.
-  For CMYK, larger output sample values mean more ink coverage. Integer
-  MinIsWhite inputs are inverted before packing.
+  For CMYK, larger output sample values mean more ink coverage.
 - A spectral band stack uses MinIsBlack with one unspecified `ExtraSamples`
   entry (tag 338, value 0) per band after the first. For example, six bands
   have five entries. A one-band image omits tag 338. The value 0 describes
   neither a wavelength nor transparency. Some editors display unspecified
   extras as `Alpha 1`, `Alpha 2`, and so on. High channel counts may exceed
   a viewer's limits. [TIFF 6.0, pp. 31–32](https://printtechnologies.org/standards/files/tiff-v6.pdf#page=31)
-- Embeddable profiles must match the output's data colour-space sample count.
 - TIFF can carry ICC.2 profiles, but applications that do not implement ICC.2
   may not read or apply them. Check target-application support before relying
   on embedded ICC.2 spectral metadata.
@@ -295,9 +272,8 @@ with a compatible spectral-to-display profile chain.
   can have different ownership, access control lists, or extended attributes.
 - A successful conversion reports the accepted profile, if any, followed by the
   output path, dimensions, bit depth, sample count, planar configuration,
-  compression, and embedded-profile state. Nothing is written to standard output
-  until the output TIFF is complete, so an empty standard output means nothing
-  was produced.
+  compression, and embedded-profile state. A final telemetry write can fail
+  after the TIFF has been published and before this summary is printed.
 - Paths echoed in diagnostics are escaped: control characters and every byte
   outside printable ASCII are rendered as `\xNN`, matching `iccTiffDump`. A
   non-ASCII path therefore appears escaped rather than verbatim.
@@ -310,15 +286,19 @@ with a compatible spectral-to-display profile chain.
   products are checked for `size_t` overflow before allocation.
 - Embedded ICC profile data is limited to 4,294,967,295 bytes by the ICC/TIFF
   profile-length field.
-- LZW output supports 8, 16, or 32 bits per sample.
 - All input TIFFs remain open during conversion. The operating system's
   per-process open-file limit can therefore impose a lower practical channel
   cap than the TIFF field.
 - Each input main IFD chain is limited to 4096 directories for inventory and
   selection. SubIFDs are not traversed.
-- Concurrent tiled inputs share a 256 MiB decoded tile-band budget by default.
-  A channel set that exceeds it fails before output creation unless a trusted
-  run explicitly raises `ICCDEV_TIFF_MAX_DECODE_MIB`.
+- Decode buffers default to the 32-bit interface limit (`UINT_MAX` bytes).
+  Set `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer from 1 through 4095 for a
+  smaller limit. Assembly applies it separately to each decoded input strip
+  buffer, all open input tile buffers combined and the output tile band.
+  The combined limit includes cached tile rows for volumes. Split also
+  applies the limit to the combined row buffers, band writers and strip or
+  tile tables. Leave room for other allocations, including ICC profiles
+  and libtiff's internal buffers.
 
 There is no additional tool-specific cap on image dimensions, total pixels, or
 prefix length. Allocation failures and arithmetic overflow fail the conversion

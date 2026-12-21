@@ -157,11 +157,21 @@ were validated; JSON explicitly reports `tiffValidation: "not-performed"`.
 inspection does not. SpecSep's `--all-ifds` and `--ifd-range` split modes also
 walk the main chain and publish one nested band directory per selected IFD.
 
+`iccApplyProfiles` rejects associated alpha (`ExtraSamples` value 1).
+Unpremultiply the colour samples before conversion. Plain `nCLR` output
+uses MinIsBlack with unspecified extras because the channel count alone
+cannot identify an ink set. For CMYK input with extra samples, a four-channel
+`nCLR` selector must be an explicitly assigned identity MID profile naming
+`Process Cyan`, `Process Magenta`, `Process Yellow` and `Process Black` in
+that order. For hybrid output with an RGB parent, the first three samples
+form the RGB view and the remaining samples are unspecified extras.
+
 `iccApplyProfiles` accepts tiled input and enables tiled output with paired
 `imageFiles.dstTileWidth`/`dstTileHeight` (positive multiples of 16); set
 `dstBigTiff: true` for BigTIFF output. SpecSep assembly accepts tiled grayscale
-inputs and offers `--tiles WIDTH HEIGHT` and `--bigtiff` for output. Defaults
-remain classic stripped TIFF with the existing NONE/LZW compression controls.
+inputs and offers `--tiles WIDTH HEIGHT` and `--bigtiff` for output.
+Two-dimensional output defaults to classic stripped TIFF with NONE/LZW
+compression controls.
 Both processors default to main IFD 0; `--ifd N` selects a zero-based main
 directory, and ApplyProfiles also accepts `imageFiles.srcIfd` in its JSON
 configuration. Other main IFDs and SubIFDs are not copied. A warning and

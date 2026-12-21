@@ -16,7 +16,7 @@ by these options.
 | Tool | Input choice | Pixel processing | Output |
 |---|---|---|---|
 | \ref profiles_lane "iccApplyProfiles" | Main IFD 0 by default; `--ifd N` overrides JSON `imageFiles.srcIfd` | Decode selected image, apply forward or inverse-search profile chain | One transformed TIFF IFD |
-| \ref specsep_lane "iccSpecSepToTiff" | Same `--ifd N` main-chain index in every numbered grayscale input | Decode selected input bands and combine channels | One multi-sample TIFF IFD: explicit RGB with optional typed extra samples and tiled volume output; legacy RGB or Separated with a matching profile; otherwise MinIsBlack with unspecified extras |
+| \ref specsep_lane "iccSpecSepToTiff" | Same `--ifd N` main-chain index in every numbered grayscale input | Decode selected input bands and combine channels | One multi-sample TIFF IFD. Explicit RGB supports typed extra samples and tiled volumes. Automatic assembly selects RGB, ICCLab or Separated with a matching profile and defaults to MinIsBlack with unspecified extras. |
 | \ref specsep_split "iccSpecSepToTiff --split" | One multi-sample MinIsBlack or RGB input with declared trailing extras; IFD 0 by default, `--ifd N` for one page, `--all-ifds` or inclusive `--ifd-range FIRST:LAST` for multiple main IFDs; tiled input required for `ImageDepth > 1` | Extract canonical byte-aligned integer or IEEE-float samples in stored raster order for every selected IFD | One fresh parent directory: single mode writes `band_N` directly, multi mode writes `ifd_NNNN/band_N`; volume bands remain tiled |
 | \ref tiffdump_lane "iccTiffDump" | `--ifd N` for one IFD, or `--list-directories` for main-chain inventory | Metadata only; no pixel decode | Human/JSON inspection, optional embedded ICC extraction |
 
@@ -25,9 +25,9 @@ references are present. They do not copy those directories. TiffDump lists
 SubIFD offsets without following them; its successful inspection does not
 validate the image pixels.
 
-SpecSep's RGB and CMYK outputs require numbered input bands that already hold
-R/G/B or C/M/Y/K device values in order. Split RGB output consists of three
-unprofiled grayscale R/G/B channel planes plus one plane per declared trailing
+SpecSep's RGB, ICCLab and CMYK outputs require numbered input bands that
+already hold the corresponding samples in channel order. Split RGB output
+consists of three unprofiled R/G/B planes plus one plane per declared trailing
 `ExtraSamples` value. The planes preserve numeric values and sample order;
 split also retains orientation and volume depth without rotating pixels, alpha
 multiplication, or colour conversion. A volume input must be tiled; each output
@@ -43,6 +43,11 @@ matching `--extra-sample` declaration in order. For volume bands, explicit RGB
 assembly automatically writes a tiled BigTIFF volume. SpecSep does not convert
 spectral samples to device colour spaces; ApplyProfiles performs profile-based
 transforms.
+
+For JPEG-compressed strips the frame width must match `ImageWidth` and the
+height must match the strip's row count. The reader also accepts a short
+final strip padded to exactly `RowsPerStrip`, even in a single-strip image.
+
 The shared pixel reader rejects subsampled YCbCr (including JPEG 2x2) before
 processing stripped or tiled input. Its rows require full-resolution device
 samples; it does not silently convert YCbCr to RGB. Use an image whose samples
@@ -59,9 +64,9 @@ size, pixel count, IFD metadata, or embedded
 profile size. SpecSep assembly also accounts for the bytes its concurrently open
 inputs retain (one tile band, or the cached tile rows of a depth group for a
 volume) against an aggregate budget, and split applies the same value to the
-row, writer and strip or tile table bytes it retains. For ApplyProfiles and
-assembly, tiled and BigTIFF output are explicit choices;
-otherwise output is classic stripped TIFF.
+row, writer and strip or tile table bytes it retains. Two-dimensional
+output defaults to classic stripped TIFF. Explicit RGB volume assembly
+automatically uses tiled BigTIFF.
 
 \section tiff_pipeline_receipts Version and QA evidence
 
