@@ -536,11 +536,13 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
   // base against the hybrid parent or an embedded base profile. Alpha was
   // excluded as an input above.
   icColorSpaceSignature baseSpace = space;
-  if (hasUnspecified && channels == samples && embedded && icIsSpaceCLR(space)) {
-    if (space == embedded->m_Header.colorSpace &&
-        embedded->GetParentColorSpace() != icSigNoColorData)
-      baseSpace = embedded->GetParentColorSpace();
-    else if (!usingEmbedded &&
+  if (hasUnspecified && channels == samples && icIsSpaceCLR(space)) {
+    // An unprofiled RGB stack can be assigned the same hybrid externally.
+    const CIccProfile *hybrid = profileBytes ? embedded.get() : AssignedSourceProfile(connect);
+    if (hybrid && space == hybrid->m_Header.colorSpace &&
+        hybrid->GetParentColorSpace() != icSigNoColorData)
+      baseSpace = hybrid->GetParentColorSpace();
+    else if (embedded && !usingEmbedded &&
              icGetSpaceSamples(embedded->m_Header.colorSpace) == samples - extras)
       baseSpace = embedded->m_Header.colorSpace;
   }
