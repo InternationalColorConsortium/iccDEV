@@ -240,11 +240,10 @@ with a compatible spectral-to-display profile chain.
   sample format, photometric interpretation, and `BitsPerSample`. The unit is
   part of the resolution: 300 pixels/inch and 300 pixels/cm are the same two
   numbers describing images of different physical size.
-- The output carries the inputs' `ResolutionUnit`, and their `XResolution` and
-  `YResolution` with them. Two long-standing substitutions can still make the
-  output resolution values differ from the input's, both in the unit the input
-  declared: an absent or non-positive resolution becomes 96 when the input is
-  read, and a resolution below 1 that survives that becomes 72.
+- The output preserves the input resolution unit and positive `XResolution`
+  and `YResolution` values, including fractions below 1. An absent unit uses
+  TIFF's default of inches; an absent or non-positive resolution becomes 96
+  when the input is read.
 - `start`, `end`, and `incr` select filename suffixes; they are not wavelength
   values. The TIFF container records neither wavelengths, units, bandwidths,
   nor channel names. A compatible embedded spectral ICC profile can provide
