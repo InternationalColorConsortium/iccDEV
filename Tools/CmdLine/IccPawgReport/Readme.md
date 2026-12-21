@@ -63,8 +63,8 @@ Quality checks report first and second round-trip CIEDE2000 differences, curve i
 
 The JSON Q1 item includes structured, unrounded sample count, model, first-pass
 and second-pass average and maximum CIEDE2000 metrics, and the final verdict.
-MATLAB QA compares these fields through `iccdev.qa.audit_pawg_q1`; build the
-`iccPawgReport` and `iccPawgQ1QualityContractTest` targets for that workflow.
+MATLAB QA compares these fields through `iccdev.qa.audit_pawg_q1`; build and
+run `iccPawgReport` directly to inspect its structured JSON output.
 
 ## Notes
 - ICC PAWG checklist is a guide and not an exhaustive list

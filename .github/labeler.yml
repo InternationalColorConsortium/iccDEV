@@ -117,7 +117,6 @@ Testing:
   - changed-files:
       - any-glob-to-any-file:
           - 'Testing/**'
-          - 'Build/Cmake/Testing/**'
           - '.github/workflows/ci-*-tests.yml'
           - '.github/ci/regression/**'
           - '.github/scripts/*regression-tests.sh'
@@ -168,7 +167,6 @@ JSON:
       - any-glob-to-any-file:
           - 'IccJSON/**'
           - '.github/scripts/*json*'
-          - '.github/workflows/ci-json-roundtrip.yml'
 
 Python:
   - changed-files:

@@ -25,21 +25,17 @@ Primary build file: `Build/Cmake/CMakeLists.txt`
 | Linux | `cd Build && cmake Cmake -DCMAKE_CXX_COMPILER=clang++` |
 | macOS Xcode | `cmake --preset macos-xcode -S Build/Cmake -B out/macos-xcode` |
 | Windows MSVC/vcpkg | `cmake --preset vs2022-x64 -B Build -S Build/Cmake` |
-| Emscripten/WASM | `cd Build && emcmake cmake Cmake -DENABLE_TESTS=OFF -DENABLE_SHARED_LIBS=OFF` |
+| Emscripten/WASM | `cd Build && emcmake cmake Cmake -DENABLE_SHARED_LIBS=OFF` |
 
 User-facing build details live in `docs/build.md`.
+
+`ENABLE_TESTS=ON` includes `Build/Cmake/Testing` definitions at the root;
+`ICCDEV_ENABLE_CTEST=ON` registers direct CLI CTests and requires tools. Keep
+the include at the root so Xcode and Visual Studio gain no Testing subproject.
 
 `Build/XCode/BuildAll.sh` is a macOS-only wrapper around that preset. Keep
 outputs in the build tree; do not restore the obsolete per-tool Xcode projects
 or copy binaries and TIFF sources into `Testing/` or `Tools/`.
-
-For Unix multi-config CTest, keep the `iccdev_unix_runtime` setup fixture:
-`UnixMultiConfigRuntime.cmake` maps CMake target paths into separate
-`Testing/ctest-runtime/<Config>` directories for the unchanged shell suites.
-Expose regular files, not symlinks, because existing scripts use `find -type f`;
-resolve library aliases before hard-linking or copying them into the view.
-Do not replace it with shared flat aliases that can select another
-configuration, or point `cmake --build` at the compatibility directory.
 
 Apple mobile presets build static libraries only. The dependency-free
 `apple-*-core` presets build `IccProfLib2-static`; the `apple-*-extended-core`
@@ -56,9 +52,8 @@ just successful installation or launch. Keep signing and device identifiers
 local. The UIKit and SwiftUI hosts share the Foundation smoke engine; keep
 Objective-C++ flags off Swift sources. Use
 `.github/scripts/iccdev-apple-simulator-smoke.sh` for fresh-report and
-missing-fixture controls and extended-core capability reporting, and
-`.github/scripts/iccdev-xcode-ctest-smoke.sh` for Release/Debug runtime
-discovery. See `docs/build.md` for the commands.
+missing-fixture controls and extended-core capability reporting. See
+`docs/build.md` for the commands.
 
 ## CMake Diagnostics
 
@@ -87,7 +82,6 @@ policy warning.
 | `ENABLE_PROFILING` | OFF | gprof/perf `-pg` profiling |
 | `ENABLE_MACOS_GUARD_MALLOC` | OFF | macOS GuardMalloc/libgmalloc debug configuration |
 | `ICCDEV_LIBCPP_HARDENING_MODE` | `none` | Apple libc++ mode: `none`, `fast`, `extensive`, or `debug` |
-| `ICCDEV_CTEST_PARALLEL_LEVEL` | detected logical CPUs | Maximum concurrent tests used by `check` and `check-fast` |
 
 `-fsanitize=undefined` does not catch unsigned overflow or float division by
 zero. For numeric bug hunting, use IntegerSanitizer plus
@@ -118,25 +112,25 @@ The matching direct CMake one-liners are:
 
 ```bash
 # ASan only
-cmake -S Build/Cmake -B out/linux-clang-asan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_ASAN=ON -DENABLE_TESTS=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-asan-manual --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-asan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_ASAN=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-asan-manual --parallel "$(nproc)"
 
 # TSan only
-cmake -S Build/Cmake -B out/linux-clang-tsan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TSAN=ON -DENABLE_TESTS=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-tsan-manual --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-tsan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TSAN=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-tsan-manual --parallel "$(nproc)"
 
 # MSan; bootstrap out/msan-runtime first with iccdev-build-msan-libcxx.sh
-export ICCDEV_MSAN_LIBCXX_DIR="$PWD/out/msan-runtime" && cmake -S Build/Cmake -B out/linux-clang-msan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_MSAN=ON -DENABLE_TESTS=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_IMAGE_TOOLS=OFF -DICC_USE_ZLIB=OFF -DENABLE_LTO=OFF -DCMAKE_C_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins" -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdinc++ -isystem $ICCDEV_MSAN_LIBCXX_DIR/include/c++/v1" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DLIBXML2_INCLUDE_DIR="$ICCDEV_MSAN_LIBCXX_DIR/include/libxml2" -DLIBXML2_LIBRARY="$ICCDEV_MSAN_LIBCXX_DIR/lib/libxml2.so" && cmake --build out/linux-clang-msan-manual --parallel "$(nproc)"
+export ICCDEV_MSAN_LIBCXX_DIR="$PWD/out/msan-runtime" && cmake -S Build/Cmake -B out/linux-clang-msan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_MSAN=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_IMAGE_TOOLS=OFF -DICC_USE_ZLIB=OFF -DENABLE_LTO=OFF -DCMAKE_C_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins" -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdinc++ -isystem $ICCDEV_MSAN_LIBCXX_DIR/include/c++/v1" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DLIBXML2_INCLUDE_DIR="$ICCDEV_MSAN_LIBCXX_DIR/include/libxml2" -DLIBXML2_LIBRARY="$ICCDEV_MSAN_LIBCXX_DIR/lib/libxml2.so" && cmake --build out/linux-clang-msan-manual --parallel "$(nproc)"
 
 # UBSan + IntSan + float checks, no ASan
-cmake -S Build/Cmake -B out/linux-clang-ubsan-int-float -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_TESTS=ON -DENABLE_UBSAN=ON -DENABLE_INTEGER_SANITIZER=ON -DENABLE_FLOAT_SANITIZER=ON && cmake --build out/linux-clang-ubsan-int-float --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-ubsan-int-float -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_UBSAN=ON -DENABLE_INTEGER_SANITIZER=ON -DENABLE_FLOAT_SANITIZER=ON && cmake --build out/linux-clang-ubsan-int-float --parallel "$(nproc)"
 
 # Equivalent combined security build
-cmake -S Build/Cmake -B out/linux-clang-sanitizers -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_TESTS=ON -DENABLE_SANITIZERS=ON && cmake --build out/linux-clang-sanitizers --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-sanitizers -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_SANITIZERS=ON && cmake --build out/linux-clang-sanitizers --parallel "$(nproc)"
 
 # Source coverage; keep separate from sanitizer reproduction attempts
-cmake -S Build/Cmake -B out/linux-clang-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_TESTS=ON -DENABLE_COVERAGE=ON
+cmake -S Build/Cmake -B out/linux-clang-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_COVERAGE=ON
 
 # gprof/perf profiling; keep separate from sanitizer reproduction attempts
-cmake -S Build/Cmake -B out/linux-clang-profiling -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_TESTS=ON -DENABLE_PROFILING=ON
+cmake -S Build/Cmake -B out/linux-clang-profiling -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_PROFILING=ON
 ```
 
 Use `docs/code-coverage.md` for pooled profraw naming, deterministic
@@ -161,7 +155,7 @@ Preset equivalents live in `Build/Cmake/CMakePresets.json`:
 | `linux-clang-sanitizers` | ASan + UBSan + IntSan + float checks |
 | `linux-clang-tsan` | TSan-only Debug tool build |
 | `linux-clang-msan` | MSan Debug build using `ICCDEV_MSAN_LIBCXX_DIR` for instrumented libc++, libc++abi, and libxml2 |
-| `linux-clang-valgrind` | Non-sanitized Debug tool/test build for Valgrind-family tools |
+| `linux-clang-valgrind` | Non-sanitized Debug build for direct Valgrind invocations |
 | `linux-clang-coverage` | Clang source coverage |
 | `linux-clang-profiling` | gprof/perf `-pg` profiling |
 | `macos-clang-sanitizers` | macOS ASan + UBSan + IntSan + float checks, with libc++ EXTENSIVE hardening |
@@ -199,8 +193,8 @@ offsets, interpolation weights, and per-kernel elapsed time through
 builds.
 Windows AVX2 is enabled with ClangCL. Native MSVC reports a configure-time
 skip and retains SSE2 because the measured MSVC AVX2 path was slower. Recheck
-that decision only with the interleaved
-`.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1` helper.
+that decision only with matched Release builds that run the same
+`iccBenchApply` workload and report identical checksums.
 
 On macOS, use GuardMalloc separately from sanitizer builds:
 
@@ -238,7 +232,7 @@ Public polymorphic base classes used across shared-library boundaries must have
 an exported out-of-line key function so RTTI and vtables have one library-owned
 definition. Public template specializations instantiated by IccProfLib must
 pair their explicit definitions with consumer-visible `extern template`
-declarations. Keep the macOS Release/LTO CTest lane green when changing either
+declarations. Verify the macOS Release/LTO build when changing either
 contract; do not replace a failed cross-dylib `dynamic_cast` with an unchecked
 cast or a type-signature-only workaround.
 
@@ -252,23 +246,6 @@ cast or a type-signature-only workaround.
 5. Guard GUI-only or unsupported tools with `if(EMSCRIPTEN)`.
 6. If the tool should ship in vcpkg, update the `_core_tools` list in
    `ports/iccdev/portfile.cmake` and the `ci-vcpkg-ports.yml` verification step.
-
-## CTest Integration
-
-CTest registrations live in `Build/Cmake/Testing/CMakeLists.txt`. The `check`
-target must exist on every platform and run CTest with `--no-tests=error`.
-CTest, CPack, sanitizer, release packaging, and workflow integration are
-maintainer-owned infrastructure. General contributors should not change these
-areas unless an iccDEV maintainer explicitly requests it.
-
-When adding a tool that should be covered by standard testing:
-
-1. Add its build output directory to the CTest tool path list.
-2. Add the target to the `check` dependency list when the test needs the tool.
-3. Add or update a CTest suite for the tool.
-4. Update `docs/ctest.md` and any direct label, fixture, or generated-profile
-   consumers. Discover the platform-specific CTest total; do not add a global
-   count assertion.
 
 ## vcpkg Port Integration
 

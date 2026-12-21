@@ -40,9 +40,7 @@ permissions:
       - 'examples/**'
       - '.github/codeql-queries/**'
       - '.github/codeql-config.yml'
-      - '.github/ci/qa-detection-matrix.json'
       - '.github/scripts/codeql-report.sh'
-      - '.github/scripts/qa-detection-matrix.py'
       - '.github/scripts/run-codeql-local.sh'
       - '.github/workflows/ci-codeql-security.yml'
   schedule:
@@ -113,7 +111,6 @@ jobs:
           sparse-checkout: |
             .github/scripts
             .github/codeql-queries
-            .github/ci/qa-detection-matrix.json
           fetch-depth: 1
           persist-credentials: false
 
@@ -138,7 +135,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: /tmp/codeql-bundle-linux64.tar.gz
-          key: iccdev-codeql-linux64-89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d
+          key: iccdev-codeql-linux64-3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60
 
       - name: Install CodeQL CLI
         shell: bash --noprofile --norc {0}
@@ -154,9 +151,9 @@ jobs:
           # this pin synchronized with the other workflow pins and Dockerfile:
           #   gh api repos/github/codeql-action/releases/tags/codeql-bundle-v"$CODEQL_VER" \
           #     --jq '.assets[]|select(.name=="codeql-bundle-linux64.tar.gz").digest'
-          CODEQL_VER="2.27.6"
+          CODEQL_VER="2.27.7"
           CODEQL_ARCHIVE="/tmp/codeql-bundle-linux64.tar.gz"
-          CODEQL_SHA256="89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d"
+          CODEQL_SHA256="3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60"
           CODEQL_URL="https://github.com/github/codeql-action/releases/download"
           if [[ ! -f "${CODEQL_ARCHIVE}" ]]; then
             curl -fsSL --retry 3 \
@@ -176,7 +173,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: /tmp/codeql-bundle-linux64.tar.gz
-          key: iccdev-codeql-linux64-89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d
+          key: iccdev-codeql-linux64-3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60
 
       - name: Install CodeQL pack dependencies
         shell: bash --noprofile --norc {0}
@@ -201,19 +198,10 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           source "$TRUSTED_SCRIPTS/sanitize-sed.sh"
-          # ENABLE_TESTS=OFF keeps the regression suite out of the database.
-          # `codeql database create --command=` builds the default target, so
-          # scan scope is whatever `all` compiles -- .github/codeql-config.yml
-          # is a push-trigger filter here and never reaches the CLI. Since #2480
-          # dropped EXCLUDE_FROM_ALL the suite is in `all`: its 105 test TUs
-          # entered the database and produced 29 of the 30 alerts on that scan.
-          # ENABLE_TESTS gates only ENABLE_TESTING() and the
-          # Testing subdirectory (Build/Cmake/CMakeLists.txt:2133-2136), so no
-          # product target is lost.
+          # The default build target contains the production libraries and tools.
           cmake -S Build/Cmake -B /tmp/iccdev-codeql-build \
             -DCMAKE_BUILD_TYPE=Debug \
             -DENABLE_TOOLS=ON \
-            -DENABLE_TESTS=OFF \
             -DICC_JSON_ORDERED=ON \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++
@@ -279,16 +267,6 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           source "$TRUSTED_SCRIPTS/sanitize-sed.sh"
-          if [ -f "$TRUSTED_SCRIPTS/qa-detection-matrix.py" ] &&
-             [ -f trusted/.github/ci/qa-detection-matrix.json ]; then
-            python3 "$TRUSTED_SCRIPTS/qa-detection-matrix.py" \
-              --input trusted/.github/ci/qa-detection-matrix.json \
-              --repo-root "$GITHUB_WORKSPACE" \
-              --markdown codeql-results/qa-detection-matrix.md \
-              --json codeql-results/qa-detection-matrix.json
-          else
-            echo "[SKIP] Trusted base does not yet provide the QA detection matrix."
-          fi
           "$TRUSTED_SCRIPTS/codeql-report.sh" \
             codeql-results/cpp-security-and-quality.sarif \
             codeql-results/iccdev-security.sarif \
@@ -332,12 +310,6 @@ jobs:
             fi
             echo '```'
             echo ""
-            if [ -f codeql-results/qa-detection-matrix.md ]; then
-              while IFS= read -r line; do
-                sanitize_print "$line"
-                echo ""
-              done < codeql-results/qa-detection-matrix.md
-            fi
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
       # preflight: allow-untrusted-artifact reason=sanitized-developer-report

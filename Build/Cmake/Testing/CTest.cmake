@@ -1,0 +1,24 @@
+# Common setup for direct command-line CTests included at the project root.
+get_filename_component(_iccdev_test_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(_iccdev_test_data "${_iccdev_test_root}/Testing")
+set(_iccdev_test_output "${CMAKE_BINARY_DIR}/ctest-output")
+file(MAKE_DIRECTORY "${_iccdev_test_output}")
+
+function(iccdev_add_cli_test NAME TARGET)
+  if(NOT TARGET "${TARGET}")
+    message(FATAL_ERROR "${NAME} requires the ${TARGET} command-line target")
+  endif()
+  add_test(NAME "${NAME}" COMMAND "$<TARGET_FILE:${TARGET}>" ${ARGN})
+  set_tests_properties("${NAME}" PROPERTIES
+    WORKING_DIRECTORY "${_iccdev_test_root}"
+    TIMEOUT 90)
+  if(ENABLE_COVERAGE)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/coverage-raw")
+    set_tests_properties("${NAME}" PROPERTIES
+      ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/coverage-raw/${TARGET}-%p-%m.profraw")
+  endif()
+endfunction()
+
+# Issue-specific regressions precede the reusable per-tool coverage examples.
+include("${CMAKE_CURRENT_LIST_DIR}/Issues/987.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/ToolCoverage.cmake")

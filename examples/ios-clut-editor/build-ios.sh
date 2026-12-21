@@ -217,7 +217,6 @@ if [[ "$target" == "maccatalyst" ]]; then
     -DENABLE_SHARED_LIBS=OFF \
     -DENABLE_STATIC_LIBS=ON \
     -DENABLE_TOOLS=OFF \
-    -DENABLE_TESTS=OFF \
     -DENABLE_ICCXML=OFF \
     -DENABLE_ICCJSON=OFF \
     -DICC_USE_ZLIB=OFF \

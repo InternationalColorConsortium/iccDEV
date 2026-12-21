@@ -137,8 +137,7 @@ python .github/scripts/validate-python-release-wheels.py <wheel-dir> --identifie
 The lane IDs are `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
 `windows-amd64`, and `windows-arm64`. Omitting `--lane`
 permits ad-hoc subset checks; release producers and consumers must specify it.
-These tests cover workflow and artifact contracts and do not need native
-CTest registration. CMake/CTest and CPack retain their native build, test,
+These checks cover workflow and artifact contracts. CMake and CPack retain their native build, test,
 and runtime-package responsibilities; setuptools and Cython produce wheels.
 Release-wheel testing does not establish native sanitizer coverage. Run
 separate instrumented native checks when fixing library behavior.
@@ -166,7 +165,7 @@ an isolated environment. Checksum manifests may also list native packages that
 were not selected for download; distinguish missing downloads from hash failures.
 Record metadata inspection separately from execution: a Windows AMD64 host
 cannot establish ARM64, macOS, or Linux runtime correctness. CLI-backed helpers
-also require the separately downloaded native tool bundle. CMake/CTest and
+also require the separately downloaded native tool bundle. CMake and
 CPack remain native package producers, not wheel producers.
 
 ### MCP wheel and source distribution

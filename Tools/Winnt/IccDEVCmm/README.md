@@ -19,12 +19,12 @@ not use a handle after deleting it.
 
 ## Build
 
-Configure and build the Windows CMake tree with tools and tests enabled:
+Configure and build the Windows CMake tree with tools enabled:
 
 ```powershell
 $env:VCPKG_ROOT = 'C:\path\to\vcpkg'
-cmake --preset vs2022-x64 -S Build\Cmake -B build -DENABLE_TOOLS=ON -DENABLE_TESTS=ON
-cmake --build build --config Debug --target RefIccMAX iccDEVCmmSmokeTest
+cmake --preset vs2022-x64 -S Build\Cmake -B build -DENABLE_TOOLS=ON
+cmake --build build --config Debug --target RefIccMAX
 ```
 
 The `vs2022-clangcl-x64` preset also builds this target. The unified Windows
@@ -37,39 +37,6 @@ build\bin\Debug\IccDEVCmm.dll
 The manual `ci-latest-release` workflow builds and smoke-tests the Release DLL.
 Its Windows archive places `IccDEVCmm.dll` at the bundle root for runtime
 loading and under `IccDEVCmm/` with this README.
-
-## Local smoke test
-
-Run the direct DLL smoke test without registering the CMM globally:
-
-```powershell
-Tools\Winnt\IccDEVCmm\tests\Run-IccDEVCmmSmoke.ps1 `
-  -RepoRoot (Get-Location).Path -BuildDirectory build -Configuration Debug
-```
-
-`-BuildDirectory` accepts an absolute path or a path relative to `-RepoRoot`.
-The helper also accepts `-DllPath` for a copied DLL. Its default build directory
-is `msvc` for existing callers. It finds the CMake-built smoke executable and
-the vcpkg runtime directory recorded in the build cache; an older MSVC build
-without the CMake test target can still compile the standalone smoke executable.
-
-The test loads `IccDEVCmm.dll`, verifies required exports, checks the `ICCD`
-identity, validates `Testing\sRGB_v4_ICC_preference.icc`, creates RGB
-transforms, translates colors and bitmaps, and deletes the transforms. It also
-checks explicit profile-intent order, invalid intent arguments, stale-handle
-rejection, distinct handles from simultaneous creation, and callback reentry
-with deletion during an in-flight bitmap translation. The legacy
-`CMCreateTransformExt` A/W exports are exercised with an ICC profile buffer.
-The smoke also rejects a device-link profile after a valid transform profile
-and cross-translates two independent transforms from simultaneous progress
-callbacks. When the named-color fixture is present, it checks name/index
-conversion and bounds.
-
-The same coverage is registered with CTest as:
-
-```powershell
-ctest --test-dir build -C Debug -R "^iccdev\.windows-iccdevcmm-smoke$" --output-on-failure --no-tests=error
-```
 
 ## CMake runtime install and uninstall
 
@@ -87,23 +54,8 @@ runtime DLLs, this README, and `share\doc\RefIccMAX\TOOL-CATALOG.md`. For a
 shared Windows vcpkg triplet, the CMM install selects the matching `z.dll`
 (`zd.dll` for Debug) and includes its license at
 `share\doc\RefIccMAX\licenses\zlib.txt`, even when IIS tools are disabled.
-The focused runtime-install CTest follows a relative `CMAKE_INSTALL_BINDIR`,
-including custom values such as `tools`; the commands here use the default
-`bin` directory.
+The commands here use the default `bin` install directory.
 
-To smoke the installed DLLs without registering the CMM, temporarily put the
-built test executable beside them:
-
-```powershell
-$smoke = Join-Path $prefix 'bin\iccDEVCmmSmokeTest.exe'
-Copy-Item -LiteralPath 'build\bin\Release\iccDEVCmmSmokeTest.exe' -Destination $smoke
-Tools\Winnt\IccDEVCmm\tests\Run-IccDEVCmmSmoke.ps1 `
-  -RepoRoot (Get-Location).Path -BuildDirectory build -Configuration Release `
-  -DllPath (Join-Path $prefix 'bin\IccDEVCmm.dll')
-Remove-Item -LiteralPath $smoke
-```
-
-The smoke executable is a test artifact and is not part of the runtime install.
 Before uninstalling, reinstall to the same prefix to refresh
 `build\install_manifest_runtime.txt`. CPack or another install can replace that
 build-tree manifest. Check that every manifest path is within the intended
@@ -131,36 +83,12 @@ direct loading or registration so its dependencies are beside it. A separate
 `IccDEVCmm/` folder contains another copy of the CMM DLL and this README; that
 copy needs the same dependencies on the process DLL search path.
 
-For an isolated local smoke test, stage the release DLLs with the CMake-built
-test executable, then pass the staged CMM path:
-
-```powershell
-$bundle = 'C:\path\to\expanded\iccdev-windows-msvc'
-$stage = Join-Path $env:TEMP 'iccdev-cmm-file-stage'
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
-Copy-Item -Path (Join-Path $bundle '*.dll') -Destination $stage
-Copy-Item -LiteralPath 'build\bin\Release\iccDEVCmmSmokeTest.exe' -Destination $stage
-Tools\Winnt\IccDEVCmm\tests\Run-IccDEVCmmSmoke.ps1 `
-  -RepoRoot (Get-Location).Path -BuildDirectory build -Configuration Release `
-  -DllPath (Join-Path $stage 'IccDEVCmm.dll')
-```
-
-The smoke executable must be beside the staged DLL to keep the test's runtime
-search confined to the stage and the normal Windows DLL directories. Remove the
-files you staged after testing:
-
-```powershell
-Get-ChildItem -LiteralPath $stage -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
-Remove-Item -LiteralPath $stage
-```
-
-This checks direct `LoadLibraryW` use of the CMM. System registration and ICM
-host dispatch require the separate check below.
+For direct loading or registration, keep the archive-root DLLs together
+so the CMM can resolve its runtime dependencies.
 
 ## Optional Windows registration and host selection
 
-Most development and CI testing should use the direct smoke test above. To test
-Windows ICM dispatch explicitly, first copy the archive-root DLLs together to
+To exercise Windows ICM dispatch, first copy the archive-root DLLs together to
 a stable directory and keep them there until after unregistering. The process
 calling `RegisterCMMW` and every later ICM host process must be able to resolve
 `IccProfLib2.dll`, `z.dll`, and other runtime dependencies. CMake install and
@@ -202,5 +130,4 @@ The process loading `IccDEVCmm.dll` must be able to find `IccProfLib2.dll`
 (or `IccProfLib2d.dll` for Debug), its vcpkg runtime DLLs, the matching MSVC
 runtime, and Windows `mscms.dll`. Debug builds also require the MSVC Debug CRT.
 
-CTest configures the required `PATH` entries automatically through
-`Build\Cmake\Testing\WindowsRuntimePaths.cmake`.
+Put the required runtime directories on `PATH` for the host process.

@@ -581,8 +581,9 @@ endif()
 # ----------------------------------------------------------------------
 # Defined before dependency discovery so optional components can avoid
 # requiring packages they do not build.
-option(ENABLE_TESTS               "Build tests (requires static libs)"                  ON)
+option(ENABLE_TESTS               "Include the Testing CMake directory"                  ON)
 option(ENABLE_TOOLS               "Build tools (command-line + GUI)"                    ON)
+option(ICCDEV_ENABLE_CTEST         "Register direct command-line coverage tests"         OFF)
 option(ENABLE_WXWIDGETS           "Build wxProfileDump GUI tool (requires wxWidgets)"   ON)
 option(ENABLE_SHARED_LIBS         "Build dynamic link libraries"                        ON)
 option(ENABLE_STATIC_LIBS         "Build static libraries"                              ON)
@@ -978,6 +979,17 @@ set(ICCDEV_RUNTIME_COMPONENT runtime)
 set(ICCDEV_DEVELOPMENT_COMPONENT dev)
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "${ICCDEV_RUNTIME_COMPONENT}")
 
+# Installed Linux tools and shared libraries must find the iccDEV libraries
+# within the same prefix, including when the prefix is relocated.
+if(UNIX AND NOT APPLE AND ENABLE_SHARED_LIBS)
+  if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+    list(PREPEND CMAKE_INSTALL_RPATH "$ORIGIN" "${CMAKE_INSTALL_LIBDIR}")
+  else()
+    list(PREPEND CMAKE_INSTALL_RPATH "$ORIGIN" "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+  endif()
+  list(REMOVE_DUPLICATES CMAKE_INSTALL_RPATH)
+endif()
+
 # ----------------------------------------------------------------------
 # Build Feature Toggles
 # ----------------------------------------------------------------------
@@ -1036,6 +1048,7 @@ endif()
 # ----------------------------------------------------------------------
 message(STATUS "ENABLE_TESTS               = ${ENABLE_TESTS}")
 message(STATUS "ENABLE_TOOLS               = ${ENABLE_TOOLS}")
+message(STATUS "ICCDEV_ENABLE_CTEST         = ${ICCDEV_ENABLE_CTEST}")
 message(STATUS "ENABLE_WXWIDGETS           = ${ENABLE_WXWIDGETS}")
 message(STATUS "ENABLE_SHARED_LIBS         = ${ENABLE_SHARED_LIBS}")
 message(STATUS "ENABLE_STATIC_LIBS         = ${ENABLE_STATIC_LIBS}")
@@ -1707,8 +1720,8 @@ elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
 
   # Strict warning tier: requires GCC 15+ or Clang 14+ so all contributors and
   # CI see the same diagnostics. Older toolchains still build; they get the
-  # base set above plus reduced analysis. GCC 15+ maintainer builds and the
-  # iccDEV Tool Tests workflow (clang-18) both meet the floor.
+  # base set above plus reduced analysis. GCC 15+ and supported Clang tool
+  # builds meet the floor.
   set(_iccdev_strict_capable FALSE)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT CMAKE_CXX_COMPILER_VERSION VERSION_LESS "15.0")
     set(_iccdev_strict_capable TRUE)
@@ -2008,43 +2021,8 @@ function(iccdev_fixup_msvc_compile_pdb TARGET_NAME)
   endif()
 endfunction()
 
-# The one declaration of the iccviz visualization engine (#1975, follow-on to
-# #1754).  IccVizModel is the data-first API (iccviz::Enumerate / RenderGraph /
-# RenderRaster) that Tools/CmdLine/IccProfilePlot exposes to consumers outside
-# the tool: both IccProfilePlot executables drive it and the iccviz regression
-# tests link it from their own translation units.  Each of those three restated
-# the source path and the include directory by hand, so adding a file to the
-# engine meant editing several unrelated CMakeLists -- the same hand-maintained
-# duplication that let the UBSAN silence list drift in #2034.  The fuzz harness
-# on the CFL branch (see the ENABLE_FUZZING notice above) is a fourth consumer
-# of the same shape, which is what makes these sources belong to a target
-# rather than to any one tool.
-#
-# Declared here rather than in Tools/IccProfilePlot because that subdirectory is
-# inside IF(ENABLE_TOOLS) below while Testing is added after ENDIF().  A target
-# declared there would vanish from an ENABLE_TOOLS=OFF build and take the iccviz
-# regression tests with it.
-#
-# INTERFACE rather than OBJECT or STATIC, for two reasons -- note that neither
-# is "so each consumer gets its own sanitizer flags": ENABLE_SANITIZERS folds
-# its flags into CMAKE_C/CXX_FLAGS globally (see FINAL_SAN_FLAGS above), so a
-# shared object library would be instrumented exactly like everything else.
-#
-#  * INTERFACE_SOURCES compile into each consumer, which keeps the compile graph
-#    identical to what the hand-written lists produced -- same objects in the
-#    same targets.  This is a de-duplication of the declarations, not a change
-#    to how anything is built; consolidating the three compiles into one shared
-#    object library is a separate decision, deliberately not taken here.
-#  * Per-target flags do reach the engine this way, and that is the model this
-#    build already uses for fuzzing: ENABLE_FUZZING deliberately does NOT apply
-#    its flags globally, handing them to fuzz targets through
-#    target_compile_options instead.  Options set that way on a consumer reach
-#    an INTERFACE source, because it compiles as part of that consumer; they
-#    would not reach an object library compiled once on its own.
-#
-# IccVizEngineHeaders is split out for consumers that need only the headers --
-# IccVizMath.hpp is header-only, so the degeneracy test compiles no engine
-# source at all and must not be handed IccVizModel.cpp.
+# Share IccVizModel sources and headers between the command line tools and
+# external consumers. The interface source inherits each consumer's flags.
 get_filename_component(ICCDEV_ICCVIZ_DIR
   "${CMAKE_CURRENT_SOURCE_DIR}/../../Tools/CmdLine/IccProfilePlot" ABSOLUTE)
 
@@ -2261,10 +2239,20 @@ IF(ENABLE_TOOLS)
 
 ENDIF(ENABLE_TOOLS)
 
-IF( ENABLE_TESTS )
-  ENABLE_TESTING()
-  ADD_SUBDIRECTORY( Testing )
-ENDIF( ENABLE_TESTS )
+# Include Testing definitions under the existing option. Including them at the
+# root avoids a Testing subproject in Xcode and Visual Studio.
+if(ICCDEV_ENABLE_CTEST)
+  if(NOT ENABLE_TESTS)
+    message(FATAL_ERROR "ICCDEV_ENABLE_CTEST requires ENABLE_TESTS=ON")
+  endif()
+  if(NOT ENABLE_TOOLS)
+    message(FATAL_ERROR "ICCDEV_ENABLE_CTEST requires ENABLE_TOOLS=ON")
+  endif()
+  enable_testing()
+endif()
+if(ENABLE_TESTS)
+  include("${CMAKE_CURRENT_LIST_DIR}/Testing/CMakeLists.txt")
+endif()
 
 CONFIGURE_FILE(
     "${CMAKE_CURRENT_SOURCE_DIR}/${PROJECT_NAME}Uninstall.cmake.in"
@@ -2284,54 +2272,7 @@ IF( CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "64" )
 ELSE()
   SET( ARCH 32 )
 ENDIF()
-IF( NOT CMAKE_SYSTEM_NAME MATCHES Darwin )
-  SET( GNUTAR_OPTS "--owner user:1000 --group group:500" )
-ENDIF()
 MESSAGE( "Configured ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION_FULL}" )
-
-ADD_CUSTOM_TARGET( dist-bin
-    COMMAND test -d bin-temp && rm -rv bin-temp || echo "start fresh"
-    COMMAND mkdir bin-temp && cd bin-temp && cmake -DENABLE_STATIC_LIBS=ON -DENABLE_SHARED_LIBS=OFF ${CMAKE_SOURCE_DIR} && make -j8 && make dist-bin2
-    COMMAND ls -l bin-temp/${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing
-    COMMAND echo "Dependencies for iccTiffDump:"
-    COMMAND test ${CMAKE_SYSTEM_NAME} = Linux && ldd bin-temp/${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/iccTiffDump || echo ""
-    COMMAND test ${CMAKE_SYSTEM_NAME} = Darwin && otool -L bin-temp/${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/iccTiffDump || echo ""
-    COMMAND rm -r bin-temp
-    COMMAND tar tzvf ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}.tar.gz
-    COMMAND echo "We are in:"
-    COMMAND pwd
-    COMMAND ls -l ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}.tar.gz
-    COMMENT Make a ${PROJECT_NAME} binary package
-    VERBATIM
-    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    )
-
-ADD_CUSTOM_TARGET( dist-bin2
-    DEPENDS check
-    COMMAND mkdir -p ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccApplyNamedCmm ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccApplyProfiles ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccApplySearch ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccApplyToLink ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccDumpProfile ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccDumpProfileGui ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/ || echo ""
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccFromXML ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccFromCube ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccToXml ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccRoundTrip ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccSpecSepToTiff ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccTiffDump ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccPngDump ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccV5DspObsToV4Dsp ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/iccProfileVisualize ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/CreateAllProfiles.sh ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND cp -av ${CMAKE_SOURCE_DIR}/../../Testing/RunTests.sh ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/Testing/
-    COMMAND echo tar cf - ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/ --owner user:1000 --group group:500 | gzip -9 > ../${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}.tar.gz
-    COMMAND tar cf - ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}/ ${GNUTAR_OPTS} | gzip -9 > ../${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION}.tar.gz
-                COMMENT Helper for making a ${PROJECT_NAME} binary package
-                VERBATIM
-                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-                )
 
 #
 # Misc.

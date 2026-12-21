@@ -101,9 +101,9 @@ For EVERY `run:` step in the workflow, verify:
 ### 11. Comprehensive Matrix Coverage
 - [ ] The comprehensive matrix calls MSVC, ClangCL, and MinGW UCRT64 Windows
       coverage.
-- [ ] One Unix and one Windows lane run complete CTest with
-      `--no-tests=error`; documented `known-red` tests are explicitly excluded.
-- [ ] The Windows full CTest lane treats compiler warnings as errors.
+- [ ] Unix and Windows tool lanes show the exact iccDEV commands, raw output,
+      sanitizer diagnostics, and process exit status.
+- [ ] Windows tool builds treat compiler warnings as errors.
 - [ ] PowerShell expected-failure probes explicitly `exit 0` after validating
       the expected native failure so stale `$LASTEXITCODE` cannot fail the step.
 

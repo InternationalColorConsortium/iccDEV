@@ -78,7 +78,8 @@ make -j$(nproc)
 
 # Verify installed-package metadata and its consumer contract
 grep -F 'set(PACKAGE_VERSION "NEW_VERSION")' RefIccMAXConfigVersion.cmake
-ctest -R '^iccdev.installed-package-consumer$' --output-on-failure
+cmake -S ../examples/hello-iccdev -B ../out/version-consumer -DICCDEV_BUILD_DIR="$PWD"
+cmake --build ../out/version-consumer
 ```
 
 The installed consumer must resolve the exact four-part version with

@@ -537,8 +537,7 @@ static void RunLeaf(const char *szProfilePath)
 // tracked profile in the table, ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc,
 // is never first -- so without the corpus generator the suite measures zero
 // cases, every time. Tolerating that made the exit status say "pass" for a run
-// that did nothing. Zero measured is now a failure, and the CTests that drive
-// the suite are registered only where a profile-generating target exists. An
+// that did nothing. Zero measured is now a failure. An
 // explicit chain on the command line is held to a stricter standard still, and
 // fails loudly on the first profile it cannot open.
 static int RunSuite()
@@ -1040,6 +1039,6 @@ int main(int argc, const char *argv[])
     RunLeaf(sFirstProfile.c_str());
 
   // A checksum that moved with the thread count is a correctness failure, so it
-  // has to reach the exit code -- the CTest registration asserts on nothing else.
+  // has to reach the exit code for command line callers.
   return bSweepOk ? 0 : 1;
 }

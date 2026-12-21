@@ -96,8 +96,8 @@ cmake --build build --config Release -- /m
 # Generate test profiles from XML definitions
 cd Testing && ./CreateAllProfiles.sh
 
-# Run the full test suite
-./RunTests.sh
+# Run a selected command line tool on a tracked profile
+../Build/Tools/IccDumpProfile/iccDumpProfile -v 1 sRGB_v4_ICC_preference.icc
 
 # Quick validation of a single profile
 LD_LIBRARY_PATH=../Build/IccProfLib:../Build/IccXML \
@@ -141,7 +141,7 @@ that define complex color transforms. Each `CIccMultiProcessElement` has
 
 1. **Fork and branch**: `git checkout -b feature/my-change`
 2. **Build**: `cd Build && cmake Cmake ... && make -j"$(nproc)"`
-3. **Test**: `cd Testing && ./CreateAllProfiles.sh && ./RunTests.sh`
+3. **Test**: build the affected tool and invoke it directly on a tracked input
 4. **Sanitizer check**: rebuild with `-DENABLE_SANITIZERS=ON`, re-run tests
 5. **Push and PR**: target `master`, clear description, reference any issues
 6. **CI gates**: all required PR checks must pass

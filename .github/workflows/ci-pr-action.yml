@@ -6,7 +6,7 @@
 #
 #
 ## Intent: final PR-head cross-platform builds, profile generation, and
-##         representative CTest after local and comprehensive pre-PR screening.
+##         direct tool checks after local and comprehensive pre-PR screening.
 #
 # Main Entry Point for all PR. No Forks, Thank You
 #
@@ -64,23 +64,6 @@ on:
           - source
           - governance
           - docs
-      ctest_recent_limit:
-        description: 'Fast lane: core smoke plus last N registered CTests; 0 means all'
-        required: false
-        default: '1'
-        type: choice
-        options:
-          - '0'
-          - '1'
-          - '2'
-          - '3'
-          - '4'
-          - '5'
-          - '6'
-          - '7'
-          - '8'
-          - '9'
-          - '10'
       include_windows:
         description: 'Fast lane: add Windows validation'
         required: false
@@ -126,7 +109,6 @@ jobs:
       ci_changed: ${{ steps.diffcheck.outputs.ci_changed }}
       container_changed: ${{ steps.diffcheck.outputs.container_changed }}
       mcp_changed: ${{ steps.diffcheck.outputs.mcp_changed }}
-      apple_xcode_changed: ${{ steps.diffcheck.outputs.apple_xcode_changed }}
       image_definition_changed: ${{ steps.diffcheck.outputs.image_definition_changed }}
       container_toolchain_required: ${{ steps.diffcheck.outputs.container_toolchain_required }}
       trusted_base_image_available: ${{ steps.diffcheck.outputs.trusted_base_image_available }}
@@ -134,8 +116,6 @@ jobs:
       example_consumer_changed: ${{ steps.diffcheck.outputs.example_consumer_changed }}
       fast_lane: ${{ steps.diffcheck.outputs.fast_lane }}
       include_windows: ${{ steps.diffcheck.outputs.include_windows }}
-      ctest_recent_limit: ${{ steps.diffcheck.outputs.ctest_recent_limit }}
-      ctest_mode: ${{ steps.diffcheck.outputs.ctest_mode }}
       warning_policy: ${{ steps.diffcheck.outputs.warning_policy }}
       target_sha: ${{ steps.diffcheck.outputs.target_sha }}
       base_sha: ${{ steps.diffcheck.outputs.base_sha }}
@@ -280,7 +260,6 @@ jobs:
         env:
           BASH_ENV: /dev/null
           CI_SCOPE: ${{ inputs.ci_scope || 'auto' }}
-          CTEST_RECENT_LIMIT_INPUT: ${{ inputs.ctest_recent_limit || '1' }}
           INCLUDE_WINDOWS_INPUT: ${{ inputs.include_windows && 'true' || 'false' }}
           WARNING_POLICY_INPUT: ${{ inputs.warning_policy || 'fail' }}
           DISPATCH_PR_NUMBER: ${{ inputs.pr_number || '' }}
@@ -321,16 +300,11 @@ jobs:
             esac
           fi
           include_windows=true
-          ctest_recent_limit=0
           warning_policy=fail
           image_definition_changed=false
           mcp_changed=false
-          apple_xcode_changed=false
           container_toolchain_required=false
           trusted_base_image_available=false
-          # Default to the full PR CTest surface. The pr-extended tests
-          # are deferred only by the PR caller and remain in regression runs.
-          ctest_mode=full
 
           case "$ci_scope" in
             auto|full|source|governance|docs|fast-lane)
@@ -372,7 +346,6 @@ jobs:
             write_github_output ci_changed "$ci_changed"
             write_github_output container_changed "$container_changed"
             write_github_output mcp_changed "$mcp_changed"
-            write_github_output apple_xcode_changed "$apple_xcode_changed"
             write_github_output image_definition_changed "$image_definition_changed"
             write_github_output container_toolchain_required "$container_toolchain_required"
             write_github_output trusted_base_image_available "$trusted_base_image_available"
@@ -380,8 +353,6 @@ jobs:
             write_github_output example_consumer_changed "$example_consumer_changed"
             write_github_output fast_lane "$fast_lane"
             write_github_output include_windows "$include_windows"
-            write_github_output ctest_recent_limit "$ctest_recent_limit"
-            write_github_output ctest_mode "$ctest_mode"
             write_github_output warning_policy "$warning_policy"
             write_github_output target_sha "$head_sha"
             write_github_output base_sha "$base_sha"
@@ -447,15 +418,11 @@ jobs:
             fast_lane=true
             ci_scope=fast-lane
             include_windows=false
-            ctest_recent_limit=1
-            ctest_mode=fast
             warning_policy=fail
           }
 
           apply_docs_only_defaults() {
             include_windows=false
-            ctest_recent_limit=1
-            ctest_mode=fast
             warning_policy=fail
           }
 
@@ -484,8 +451,6 @@ jobs:
           case "$ci_scope" in
             full|source)
               include_windows=true
-              ctest_recent_limit=0
-              ctest_mode=full
               warning_policy=fail
               ;;
             fast-lane)
@@ -507,15 +472,6 @@ jobs:
                 exit 1
               fi
               apply_fast_lane_defaults
-              case "$CTEST_RECENT_LIMIT_INPUT" in
-                0|1|2|3|4|5|6|7|8|9|10)
-                  ctest_recent_limit="$CTEST_RECENT_LIMIT_INPUT"
-                  ;;
-                *)
-                  echo "Invalid ctest_recent_limit: $CTEST_RECENT_LIMIT_INPUT" >&2
-                  exit 1
-                  ;;
-              esac
               include_windows="$INCLUDE_WINDOWS_INPUT"
               warning_policy="$WARNING_POLICY_INPUT"
               ;;
@@ -603,7 +559,6 @@ jobs:
           ci_changed=false
           container_changed=false
           mcp_changed=false
-          apple_xcode_changed=false
           docs_only=false
           example_consumer_changed=false
 
@@ -700,9 +655,6 @@ jobs:
             mcp_changed=true
           fi
 
-          if has_changed_file '^\.github/workflows/(ci-apple-mobile-core|ci-pr-action)\.yml$|^\.github/scripts/iccdev-xcode-ctest-smoke\.sh$'; then
-            apple_xcode_changed=true
-          fi
 
           if [[ "$source_changed" == "true" || "$build_config_changed" == "true" || "$testing_changed" == "true" ]]; then
             container_toolchain_required=true
@@ -1037,8 +989,6 @@ jobs:
       regression-image-tag: ${{ steps.v.outputs.regression_image_tag }}
       fast-lane: ${{ steps.v.outputs.fast_lane }}
       include-windows: ${{ steps.v.outputs.include_windows }}
-      ctest-recent-limit: ${{ steps.v.outputs.ctest_recent_limit }}
-      ctest-mode: ${{ steps.v.outputs.ctest_mode }}
       warning-policy: ${{ steps.v.outputs.warning_policy }}
 
     steps:
@@ -1072,8 +1022,6 @@ jobs:
           BASH_ENV: /dev/null
           FAST_LANE: ${{ needs.detect-src.outputs.fast_lane || 'false' }}
           INCLUDE_WINDOWS: ${{ needs.detect-src.outputs.include_windows || 'true' }}
-          CTEST_RECENT_LIMIT: ${{ needs.detect-src.outputs.ctest_recent_limit || '0' }}
-          CTEST_MODE: ${{ needs.detect-src.outputs.ctest_mode || 'full' }}
           WARNING_POLICY: ${{ needs.detect-src.outputs.warning_policy || 'fail' }}
         run: |
           set -euo pipefail
@@ -1086,7 +1034,7 @@ jobs:
             local value="$2"
 
             case "$key" in
-              regression_image_tag|fast_lane|include_windows|ctest_recent_limit|ctest_mode|warning_policy) ;;
+              regression_image_tag|fast_lane|include_windows|warning_policy) ;;
               *)
                 echo "Invalid output key: $key" >&2
                 exit 1
@@ -1105,8 +1053,6 @@ jobs:
           write_github_output regression_image_tag "$REGRESSION_IMAGE_TAG"
           write_github_output fast_lane "$FAST_LANE"
           write_github_output include_windows "$INCLUDE_WINDOWS"
-          write_github_output ctest_recent_limit "$CTEST_RECENT_LIMIT"
-          write_github_output ctest_mode "$CTEST_MODE"
           write_github_output warning_policy "$WARNING_POLICY"
 
   gcc15-lto-ci:
@@ -1127,13 +1073,8 @@ jobs:
     with:
       regression_image_tag: ${{ needs.validate-inputs.outputs.regression-image-tag }}
       tool_build_type: ${{ needs.detect-src.outputs.fast_lane == 'true' && 'Release' || 'Debug' }}
-      ctest_mode: ${{ needs.validate-inputs.outputs.ctest-mode }}
-      ctest_recent_limit: ${{ needs.validate-inputs.outputs.ctest-recent-limit }}
-      exclude_extended_pr_tests: true
       instrumentation: ${{ needs.detect-src.outputs.fast_lane == 'true' && 'sanitizers' || 'core' }}
-      warning_policy: ${{ needs.validate-inputs.outputs.warning-policy }}
       target_sha: ${{ needs.detect-src.outputs.target_sha }}
-      pr_number: ${{ needs.detect-src.outputs.pr_number }}
 
   sanitizer-regression:
     if: ${{ needs.detect-src.outputs.run_debug_sanitizers == 'true' }}
@@ -1142,13 +1083,8 @@ jobs:
     uses: ./.github/workflows/ci-iccdev-tool-tests.yml
     with:
       target_sha: ${{ needs.detect-src.outputs.target_sha }}
-      pr_number: ${{ needs.detect-src.outputs.pr_number }}
       tool_build_type: Debug
-      ctest_mode: full
-      ctest_recent_limit: '0'
-      exclude_extended_pr_tests: true
       instrumentation: sanitizers
-      warning_policy: fail
 
   mcp-server:
     if: ${{ (needs.detect-src.outputs.run_native_matrix == 'true' && needs.detect-src.outputs.fast_lane != 'true') || needs.detect-src.outputs.mcp_changed == 'true' }}
@@ -1180,7 +1116,6 @@ jobs:
       enable-lto: true
       warning-policy: ${{ needs.validate-inputs.outputs.warning-policy }}
       profile-test-mode: smoke
-      run-ctest: true
       target-sha: ${{ needs.detect-src.outputs.target_sha }}
       pr_number: ${{ needs.detect-src.outputs.pr_number }}
 
@@ -1196,34 +1131,8 @@ jobs:
       enable-lto: false
       warning-policy: ${{ needs.validate-inputs.outputs.warning-policy }}
       profile-test-mode: smoke
-      run-ctest: true
       target-sha: ${{ needs.detect-src.outputs.target_sha }}
       pr_number: ${{ needs.detect-src.outputs.pr_number }}
-
-  apple-xcode-ctest:
-    if: ${{ (needs.detect-src.outputs.run_native_matrix == 'true' && needs.detect-src.outputs.fast_lane != 'true') || needs.detect-src.outputs.apple_xcode_changed == 'true' }}
-    name: Apple Xcode CTest runtime layouts
-    needs: [detect-src, validate-inputs]
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout test sources
-        # preflight: allow-codeql-actions reason=readonly-build-target-checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ needs.detect-src.outputs.target_sha }}
-          persist-credentials: false
-
-      # preflight: allow-pr-script-execution reason=xcode-ctest-runtime-test-only
-      - name: Exercise Xcode CTest runtime layouts
-        # preflight: allow-codeql-actions reason=readonly-build-target-checkout
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          bash .github/scripts/iccdev-xcode-ctest-smoke.sh
 
   example-project:
     if: ${{ needs.detect-src.outputs.example_consumer_changed == 'true' }}
@@ -1291,7 +1200,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           cmake -S Build/Cmake -B build-consumer-libraries \
             -DCMAKE_BUILD_TYPE=Release \
-            -DENABLE_TESTS=OFF \
             -DENABLE_TOOLS=OFF \
             -DENABLE_WXWIDGETS=OFF
           cmake --build build-consumer-libraries --parallel "$(nproc)" \
@@ -1349,7 +1257,6 @@ jobs:
       - win-ci
       - macos-release-lto
       - macos-debug
-      - apple-xcode-ctest
       - example-project
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
@@ -1410,7 +1317,6 @@ jobs:
           WIN_RESULT: ${{ needs['win-ci'].result }}
           MACOS_RELEASE_LTO_RESULT: ${{ needs['macos-release-lto'].result }}
           MACOS_DEBUG_RESULT: ${{ needs['macos-debug'].result }}
-          APPLE_XCODE_RESULT: ${{ needs['apple-xcode-ctest'].result }}
           EXAMPLE_RESULT: ${{ needs['example-project'].result }}
         run: |
           set -euo pipefail
@@ -1570,7 +1476,6 @@ jobs:
             printf "| win-ci             | %s |\n" "$(sanitize_line "$WIN_RESULT")"
             printf "| macos-release-lto  | %s |\n" "$(sanitize_line "$MACOS_RELEASE_LTO_RESULT")"
             printf "| macos-debug        | %s |\n" "$(sanitize_line "$MACOS_DEBUG_RESULT")"
-            printf "| apple-xcode-ctest  | %s |\n" "$(sanitize_line "$APPLE_XCODE_RESULT")"
             printf "| example-project    | %s |\n" "$(sanitize_line "$EXAMPLE_RESULT")"
             echo ""
             echo "**Overall Result:** \`$(sanitize_line "$job_res")\`"

@@ -11,15 +11,15 @@ Use the agent scope and review rule in
    tools to build, run focused and full relevant tests, preflight, scanners,
    and dynamic checks. Record the image digest and source revision when an
    image supplies the tooling.
-2. Push the prepared pre-PR branch and screen its exact head with `ci-qa-pr`
-   (`ctest-mode=full`, `ctest-recent-limit=0`) and `ci-codeql-security`.
+2. Push the prepared pre-PR branch and screen its exact head with the applicable
+   build workflows and `ci-codeql-security`.
    Wait for terminal results and record the run IDs, head SHA, failures, and
    skips. Repair failures on the branch and repeat affected checks on its
    new head before requesting review.
 3. Open the PR only after the applicable checks pass and the user explicitly
    authorizes PR creation. A push or workflow dispatch does not authorize it.
 4. On the PR head, use `ci-pr-action` with `ci_scope=full` for final
-   cross-platform builds, profile checks, and representative CTest coverage.
+   cross-platform builds, profile checks, and direct command line tool runs.
    This final PR gate does not replace the local checks or comprehensive
    pre-PR screening. An iterative push or rebase on an open same-repository
    PR targeting `master` starts the bounded fast lane automatically; the
@@ -35,9 +35,8 @@ Use the agent scope and review rule in
    For maintainer branch grooming, apply the repository-local Git defaults in
    `linear-stack-workflow.md` so pulls rebase, non-fast-forward merges fail, and
    repository hooks are active.
-2. Build and run the nearest deterministic tests from `docs/build.md` and
-   `docs/ctest.md`. Do not run broad CTest suites for a MATLAB-only change;
-   build the MATLAB dependencies and run the focused MATLAB QA instead.
+2. Build the changed tools and run them directly on tracked inputs. For a
+   MATLAB-only change, build the dependencies and run focused MATLAB QA.
 3. Run SAST appropriate to the change:
    - workflow edits: `audit-workflow-governance.prompt.md`, YAML parse,
      `jactionlint`, full-workflow preflight canaries, trusted-base helper review,
@@ -48,14 +47,14 @@ Use the agent scope and review rule in
    - C/C++ or CMake edits: `.github/scripts/run-codeql-local.sh`, or the
      hosted `ci-codeql-security` workflow when local CodeQL is not practical;
    - Dockerfile or container edits: `hadolint`, Trivy config, image
-     vulnerability/secret scan, and runtime or healthcheck smoke validation;
+     vulnerability/secret scan, and direct runtime validation;
    - security-sensitive code paths: `code-review-hunting.prompt.md`;
    - MATLAB MEX or wrapper edits:
      `.github/instructions/matlab-code-review.instructions.md` and the
      focused MATLAB checks in `docs/matlab-bindings.md`.
 4. Run dynamic or sanitizer checks for the changed surface:
    - ASAN/UBSAN/IntSan builds for parser, profile, or tool changes;
-   - CTest profile gates for generated profile behavior;
+   - direct tool calls for generated profile behavior;
    - release, Docker runtime/image-scan, WASM, or vcpkg smoke tests for
      packaging changes.
 5. Fix confirmed issues within the requested scope and rerun the affected checks.
@@ -94,7 +93,7 @@ expensive local CodeQL databases and query-resolution pass:
 The MATLAB fast lane limits changed-file discovery to `ci-matlab.yml` and the
 preflight script itself. It still runs YAML parsing, available workflow
 linters, cache and security canaries, injection/trust checks, ShellCheck when
-needed, and the permission audit. It does not run CTest. Pair it with only the
+     needed, and the permission audit. Pair it with only the
 focused MATLAB dynamic tests in `docs/matlab-bindings.md`. Use plain
 `--fast-lane` for changed-only checks across other workflow/script surfaces.
 
@@ -114,7 +113,7 @@ container scanners because no single tool covers the full CI threat model.
 
 DAST in this repository usually means exercising built binaries and packaged
 artifacts with hostile or representative profiles, not a web scanner. Use
-sanitizer runs, CTest, CLI smoke tests, Docker runtime checks, WASM parity, and
+sanitizer runs, direct CLI checks, Docker runtime checks, WASM parity, and
 release-asset validation as the dynamic phase.
 
 ## Minimal Evidence
@@ -126,13 +125,11 @@ Record only evidence that changes the merge decision:
 - key sentinel count, artifact name, checksum, or alert status;
 - known skip, suppression, or post-merge follow-up.
 
-Avoid long logs, copied stack traces, or generated file listings unless they are
-the defect or the proof.
+Preserve complete tool output and sanitizer stacks for defect reproductions.
 
 ## References
 
 - `build.md`
-- `ctest.md`
 - `codeql.md`
 - `linear-stack-workflow.md`
 - `workflow-security-trust-boundaries.md`

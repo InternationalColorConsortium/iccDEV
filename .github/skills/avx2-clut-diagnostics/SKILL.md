@@ -46,18 +46,21 @@ Record offsets, weights, vector outputs, masked outputs, and elapsed time.
 Reconfigure with `ICC_AVX2_CLUT_DEBUG=OFF` before measuring. Preserve CPUID,
 XGETBV, scalar/SSE fallback behavior, and bit-exact per-lane output.
 
-Use the interleaved native benchmark for the performance decision:
+Run the same `iccBenchApply` workload from matched baseline and AVX2 Release
+builds for the performance decision:
 
 ```powershell
-.github\scripts\iccdev-windows-clut-avx2-benchmark.ps1 `
-  -BaselineBuildDir C:\path\to\baseline-build `
-  -Avx2BuildDir C:\path\to\avx2-build `
-  -Iterations 20000000 -Repetitions 11
+C:\path\to\baseline-build\bin\Release\iccFromXml.exe `
+  Testing\CLUT\avx2-3d-15-output.xml out\avx2-3d-15-output.icc
+C:\path\to\baseline-build\bin\Release\iccBenchApply.exe `
+  -repeats 11 1 out\avx2-3d-15-output.icc 0
+C:\path\to\avx2-build\bin\Release\iccBenchApply.exe `
+  -repeats 11 1 out\avx2-3d-15-output.icc 0
 ```
 
-Measure output counts 8 through 16. Windows AVX2 measurements use ClangCL;
-native MSVC remains on SSE2 because its AVX2 implementation regressed.
-Require `output_vector_match=True` for every result row.
+Repeat for every tracked `Testing/CLUT` fixture. Windows AVX2 measurements use
+ClangCL; native MSVC remains on SSE2 because its AVX2 implementation regressed.
+Require identical checksums from both builds.
 
 Do not enable `ICC_AVX2_CLUT_DEBUG` or coverage while comparing cycle counts.
 Keep instrumented timings separate from the ordinary throughput baseline.

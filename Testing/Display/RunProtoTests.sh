@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 ##
 ## Copyright (c) 2025 International Color Consortium. All rights reserved.
 

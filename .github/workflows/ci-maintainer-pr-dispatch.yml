@@ -28,8 +28,7 @@ jobs:
   dispatch:
     if: >-
       github.event.action == 'labeled' &&
-      (contains(fromJSON('["ci:run-auto","ci:full","ci:fast-lane","ci:no-windows","ci:warnings-fail","ci:skip"]'), github.event.label.name) ||
-       startsWith(github.event.label.name, 'ci:ctest-last-'))
+      contains(fromJSON('["ci:run-auto","ci:full","ci:fast-lane","ci:no-windows","ci:warnings-fail","ci:skip"]'), github.event.label.name)
     name: Dispatch maintainer-selected PR validation
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -80,13 +79,6 @@ jobs:
             ci:full) scope=full ;;
             ci:skip) scope=skip ;;
             ci:fast-lane|ci:no-windows|ci:warnings-fail)
-              scope=fast-lane
-              ;;
-            ci:ctest-last-*)
-              if [[ ! "$EVENT_LABEL" =~ ^ci:ctest-last-([1-9]|10)$ ]]; then
-                echo "Invalid CTest label" >&2
-                exit 1
-              fi
               scope=fast-lane
               ;;
             *)
@@ -156,26 +148,11 @@ jobs:
           fi
 
           if [[ "$scope" == fast-lane ]]; then
-            mapfile -t ctest_labels < <(jq -r \
-              '.labels[].name | select(test("^ci:ctest-last-([1-9]|10)$"))' \
-              <<< "$pr_json")
-            if (( ${#ctest_labels[@]} > 1 )); then
-              echo "Choose only one ci:ctest-last-N label" >&2
-              exit 1
-            fi
-            ctest_limit=1
-            if (( ${#ctest_labels[@]} == 1 )); then
-              ctest_limit="${ctest_labels[0]##*-}"
-            fi
-            if [[ "$EVENT_LABEL" == ci:ctest-last-* ]]; then
-              ctest_limit="${EVENT_LABEL##*-}"
-            fi
-
             gh workflow run ci-pr-action.yml --repo "$GH_REPOSITORY" \
               --ref master -f pr_number="$PR_NUMBER" \
               -f expected_head_sha="$EVENT_HEAD_SHA" \
               -f request_status_id="$request_status_id" \
-              -f ci_scope=fast-lane -f ctest_recent_limit="$ctest_limit" \
+              -f ci_scope=fast-lane \
               -f include_windows=false -f warning_policy=fail
           else
             gh workflow run ci-pr-action.yml --repo "$GH_REPOSITORY" \

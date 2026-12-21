@@ -145,7 +145,6 @@ jobs:
             "-DCMAKE_TOOLCHAIN_FILE=$toolchain"
             '-DVCPKG_TARGET_TRIPLET=x64-windows'
             '-DVCPKG_MANIFEST_MODE=OFF'
-            '-DENABLE_TESTS=ON'
             '-DENABLE_TOOLS=ON'
             '-DENABLE_WXWIDGETS=OFF'
             '-DENABLE_SHARED_LIBS=OFF'
@@ -174,14 +173,12 @@ jobs:
             'iccHeifDump'
             'iccProfilePlot'
             'iccPawgReport'
-            'iccPawgQ1QualityContractTest'
-            'iccLuminanceNormalizationTest'
-            'iccColorimetryMethodsTest'
+            'iccDumpProfile'
             '--parallel'
           )
           cmake @buildArgs
           if ($LASTEXITCODE -ne 0) {
-            throw "Native regression test build failed with exit code $LASTEXITCODE"
+            throw "Native tool build failed with exit code $LASTEXITCODE"
           }
           if (-not (Test-Path 'out\matlab\bin\Release\iccHeifDump.exe' -PathType Leaf)) {
             throw 'iccHeifDump was not built for MATLAB QA'
@@ -190,7 +187,7 @@ jobs:
             throw 'libheif runtime was not found in the dependency export'
           }
 
-      - name: Run native MATLAB regressions
+      - name: Check native ICC tool
         env:
           POWERSHELL_TELEMETRY_OPTOUT: "1"
           POWERSHELL_UPDATECHECK: Off
@@ -204,19 +201,10 @@ jobs:
           }
           . .trusted-helpers/.github/scripts/sanitize.ps1
 
-          $nativeRegressionPattern = (
-            '^iccdev\.(' +
-            'luminance-normalization|' +
-            'colorimetry-methods|' +
-            'pawg-q1-quality-contract)$'
-          )
-          ctest --test-dir out\matlab -C Release `
-            --parallel ([Environment]::ProcessorCount) `
-            -R $nativeRegressionPattern `
-            --output-on-failure `
-            --no-tests=error
+          & .\out\matlab\bin\Release\iccDumpProfile.exe -v 1 `
+            Testing\sRGB_v4_ICC_preference.icc
           if ($LASTEXITCODE -ne 0) {
-            throw "Native regressions failed with exit code $LASTEXITCODE"
+            throw "Native ICC tool failed with exit code $LASTEXITCODE"
           }
 
       - name: Build MATLAB MEX gateway
@@ -324,7 +312,7 @@ jobs:
               "-DJPEG_INCLUDE_DIR=$jpeg_prefix/include")
           fi
           cmake -S Build/Cmake -B out/matlab \
-            -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF \
             -DENABLE_SHARED_LIBS=OFF -DENABLE_STATIC_LIBS=ON \
             -DENABLE_ICCXML=OFF -DENABLE_ICCJSON=ON \

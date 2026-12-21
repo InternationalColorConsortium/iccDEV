@@ -28,10 +28,9 @@ Set source breakpoints in `IccTraceAvx2ClutDispatch()` and
 5. Do not treat the default `ci-regression-checks` result as AVX2 execution:
    it does not enable `ICCDEV_ENABLE_AVX2`. The Windows PR ClangCL lane does;
    use an explicit diagnostics build when trace evidence is required.
-6. Compare all output counts from 8 through 16 with
-   `.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1`.
-   Require `output_vector_match=True` for every row; aggregate checksums are
-   not sufficient to prove per-lane parity.
+6. Run the same `iccBenchApply` workload on every tracked `Testing/CLUT`
+   fixture in matched baseline and AVX2 Release builds. Require identical
+   checksums; `iccBenchApply` hashes raw float bit patterns.
 7. Treat native MSVC as SSE-only unless new measurements demonstrate a
    repeatable improvement; the supported Windows AVX2 measurement compiler is
    ClangCL.

@@ -1,14 +1,16 @@
-# Testing Script and Batch File Guide
+# Testing inputs and direct CLI checks
 
-This directory contains portable, manually runnable ICC profile-generation and
-application lanes. Run a script from the directory that contains it unless its
-command line below says otherwise. The normal automated entry point is CTest;
-these files are also useful for focused developer and quality-assurance work.
+This directory contains tracked ICC inputs and profile-generation aids. Run a
+script from its own directory only when it is needed to prepare an input. For
+defect verification, run the affected iccDEV command line executable directly
+on a durable input. The removed CTest helpers used custom API paths and could
+mask defects in the command line tools. Record raw tool output and process
+status. Do not use script logic or a wrapper summary to decide whether the
+command passed.
 
-Shell scripts use the tools on `PATH`. `CreateAllProfiles.sh` and
-`RunTests.sh` source `Testing/path.sh` when it is present. Their matching batch
-files call `path.bat` when it is present. The CTest Windows wrapper supplies
-the build-tree tool and runtime paths itself. The hybrid batch lane also accepts
+Shell scripts use the tools on `PATH`. `CreateAllProfiles.sh` sources
+`Testing/path.sh` when it is present. Its matching batch file calls
+`path.bat` when it is present. The hybrid batch lane also accepts
 tools one directory above its working directory through `TOOLDIR`.
 
 ## Command-Line Conventions
@@ -59,51 +61,27 @@ Calculator fixtures in `CalcTest`. The V2 fixtures exercise `mft1`, `mft2`,
 matrix/TRC, gray-TRC, and the legacy Lab/XYZ PCS paths. No other positional
 argument is supported by the shell form.
 
-### `RunTests.sh` and `RunTests.bat`
+### Calculator validation and execution
 
-Run after profile generation from `Testing/`:
+Run from `Testing/CalcTest/` after generating profiles:
 
 ```sh
-./RunTests.sh
+./checkInvalidProfiles.sh
+./runtests.sh
 ```
 
 ```cmd
-RunTests.bat
+checkInvalidProfiles.bat
+runtests.bat
 ```
 
-This is the broad `iccApplyNamedCmm` suite. It covers Calculator MPEs,
-NamedColor, display links with ambient luminance, fluorescent colors,
-six-channel reflectance, and two spectral-reflectance-to-XYZ applications. The
-NamedColor baseline explicitly applies the D50 Lab PCC before the v4 sRGB
-destination; this now matches on Unix and Windows. The spectral variants select
-named D50, D65, D93, Illuminant A, and observer profiles using `-pcc`.
-
-The final section performs an optional JSON round trip and invokes
-`iccProfileVisualize`. Missing JSON tools are a skip unless
-`ICCDEV_REQUIRE_JSON_ROUNDTRIP=1` in the shell lane. A failed command produces
-a failing script status: the shell stops at the failed command, while the batch
-lane records failures and completes the remaining independent cases. The shell
-lane copies the visualization input into a temporary directory and removes its
-generated TIFF/PDF artifacts before returning, so CTest does not dirty the
-source `Testing/` tree.
-
-### `RunJsonTests.sh`
-
-Run from any directory with an optional build or tools directory:
-
-```sh
-./Testing/RunJsonTests.sh
-./Testing/RunJsonTests.sh build-qa
-./Testing/RunJsonTests.sh build-qa/Tools
-```
-
-This Bash-only exhaustive JSON parity lane finds every `Testing/**/*.icc`,
-writes JSON and ICC round-trip files in a private per-invocation temporary
-directory, and compares their byte sizes. Concurrent invocations therefore do
-not remove or replace one another's outputs.
-Known malformed Calculator under-stack fixtures are reported as expected
-failures. A profile rejected by either JSON tool is a skip; size differences
-outside `CalcTest` fail the script.
+The first command invokes `iccDumpProfile -v` on all 77 tracked invalid
+calculator profiles. It prints each tool result and requires the critical-error
+exit status: 255 on Unix and -1 on Windows. `runtests` repeats that check,
+then converts the two valid calculator XML fixtures and runs both through
+`iccApplyNamedCmm -debugcalc`. These commands show their output directly and
+stop if a required tool fails. Run them manually when investigating calculator
+behavior; their verbose output is excluded from automated CI lanes.
 
 ## Authored XML and JSON Fixtures
 
@@ -181,8 +159,6 @@ iccToXml Build/projector-mluc.icc Build/projector-mluc.xml
 
 | Scripts | Working directory | Purpose |
 | --- | --- | --- |
-| `CalcTest/checkInvalidProfiles.sh`, `CalcTest/checkInvalidProfiles.bat` | `Testing/CalcTest` | `iccDumpProfile -v` must reject each Calculator stack-overflow and stack-underflow fixture. Both preflight the tool so a missing executable cannot be mistaken for correct rejection. |
-| `CalcTest/runtests.sh`, `CalcTest/runtests.bat` | `Testing/CalcTest` | Run the invalid-profile check, build `calcCheckInit.icc` and `calcExercizeOps.icc`, then exercise the two valid Calculator MPE execution cases with `-debugcalc`. |
 | `Display/RunProtoTests.sh`, `Display/RunProtoTests.bat` | `Testing/Display` | Applies Rec. 2020 colorimetric and spectral display profiles to the RGB data. The four `-pcc` calls select D65 age-dependent observers (20, 40, 60, and 80 years). |
 | `HDR/mkprofiles.sh`, `HDR/mkprofiles.bat` | `Testing/HDR` | Builds HLG and PQ BT.2100 scene and display profiles plus their scene-to-display links. |
 | `Overprint/RunTests.sh`, `Overprint/RunTests.bat` | `Testing/Overprint` | Applies the 17-channel overprint profile to its 17-channel data. |
@@ -270,51 +246,21 @@ scripts check for the inputs it produces.
 - [`SpecRef`](SpecRef) contains profiles that convert and manipulate spectral
   reflectance, including six-channel abridged spectral encodings.
 
-## CI Round-Trip Classification
+## CI Round-Trip Output
 
-The Linux CI sweep separates clean reconstruction from expected negative
-fixtures during `iccFromXml` XML-to-ICC round-trip testing.
-
-- Clean profiles must reconstruct and save without validation errors.
-- Known invalid fixtures are listed in `expected-invalid-fromxml.tsv`.
-- New parse failures, sanitizer findings, or unclassified validation
-  diagnostics fail CI until fixed or classified.
-
-`qa-profile-manifest.tsv` records the expected validation verdict for every
-profile:
-
-| Suite | Expected status | Rule |
-| --- | --- | --- |
-| `positive` | `valid` | Must validate clean; any new diagnostic is a regression. |
-| `compatibility` | `warning` | A known diagnostic is baselined; escalation fails. |
-| `negative` | `critical` | Rejection is expected; acceptance is a failure. |
-
-A sanitizer finding or fatal signal fails every suite, including negative
-fixtures. Stable SHA-256 values are recorded only for tracked profiles because
-generated profiles can contain time-dependent creation data and profile IDs.
-`expected_status` and `expected_exit` remain separate because noncompliant
-profiles can still return exit status zero.
-
-Check the manifest with `.github/scripts/iccdev-qa-profile-manifest.sh check`.
-To deliberately re-baseline it after an intended verdict change, run:
-
-```sh
-.github/scripts/iccdev-qa-profile-manifest.sh generate
-```
-
-Review the resulting diff; it is the list of profiles whose validation outcome
-changed.
+The Linux CLI sweep prints the exact `iccFromXml` input, output, exit status,
+and raw tool log for each profile. Sanitizer findings fail the job.
 
 ## Exit Status and Safe Use
 
-Check the summary for skipped steps even when a script exits zero. For example,
-`RunTests.sh` can skip JSON tests when the converters are unavailable. Setting
-`ICCDEV_REQUIRE_JSON_ROUNDTRIP=1` makes that omission a failure in the
-shell script. Some specialized scripts return only
-the last command's status. See [Interpreting results](../docs/testing.md#interpreting-results).
+Check the summary for skipped steps even when a script exits zero. The primary
+generation and application lanes listed above now
+propagate CLI failures, apart from the explicitly expected invalid profiles in
+CalcTest and the hybrid sample. See
+[Interpreting results](../docs/testing.md#interpreting-results) for other
+specialized scripts.
 
 All paths are relative to the stated working directory. Before using an
-application lane, generate the profiles required by that lane or use the CTest
-fixture that runs `CreateAllProfiles`. Do not pass unrecognized positional
+application lane, generate the profiles required by that lane. Do not pass unrecognized positional
 arguments to the profile-generation scripts, and do not substitute a profile
 where an integer encoding, interpolation, or rendering intent is required.

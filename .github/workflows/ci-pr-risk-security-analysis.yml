@@ -2015,13 +2015,20 @@ jobs:
 
           def allowlisted(raw):
               lines = raw.splitlines()
+              found_upload = False
               for index, line in enumerate(lines):
                   if "uses:" not in line or "actions/upload-artifact@" not in line:
                       continue
+                  found_upload = True
                   context = "\n".join(lines[max(0, index - 8):index])
-                  if re.search(r"preflight:\s*allow-untrusted-artifact\s+reason=\S+", context):
-                      return True
-              return False
+                  reviewed = re.search(r"preflight:\s*allow-untrusted-artifact\s+reason=\S+", context)
+                  manual_only = re.search(
+                      r"(?m)^\s+if:\s*always\(\)\s*&&\s*github\.event_name\s*==\s*['\"]workflow_dispatch['\"]\s*$",
+                      context,
+                  )
+                  if not (reviewed or manual_only):
+                      return False
+              return found_upload
 
           workflows = {}
           for path in sorted(Path(".github/workflows").glob("*.yml")) + sorted(Path(".github/workflows").glob("*.yaml")):
@@ -3841,13 +3848,20 @@ jobs:
 
           def allowlisted(raw):
               lines = raw.splitlines()
+              found_upload = False
               for index, line in enumerate(lines):
                   if "uses:" not in line or "actions/upload-artifact@" not in line:
                       continue
+                  found_upload = True
                   context = "\n".join(lines[max(0, index - 8):index])
-                  if re.search(r"preflight:\s*allow-untrusted-artifact\s+reason=\S+", context):
-                      return True
-              return False
+                  reviewed = re.search(r"preflight:\s*allow-untrusted-artifact\s+reason=\S+", context)
+                  manual_only = re.search(
+                      r"(?m)^\s+if:\s*always\(\)\s*&&\s*github\.event_name\s*==\s*['\"]workflow_dispatch['\"]\s*$",
+                      context,
+                  )
+                  if not (reviewed or manual_only):
+                      return False
+              return found_upload
 
           workflows = {}
           for path in sorted(Path(".github/workflows").glob("*.yml")) + sorted(Path(".github/workflows").glob("*.yaml")):

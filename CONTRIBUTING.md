@@ -117,7 +117,7 @@ It's an older codebase, it isn't perfect, but let's at least **try** to keep thi
 | **Use of `std` namespace** | Minimize pollution.   | 
 | **Commenting style**       | There is no consistent style. Try to match nearby code.   | 
 | **Const correctness**      | Make inputs const when possible, class functions const when appropriate, and variables const as needed. |
-| **Compiler Warnings** | Should be zero on the strict tier (GCC 15+ / Clang 14+). PRs must build clean against the ci-regression-checks ASAN+UBSAN CTest gate and the current maintainer compiler envelope. |
+| **Compiler Warnings** | Should be zero on the strict tier (GCC 15+ / Clang 14+). PRs must build clean with the current maintainer compiler settings. |
 | **Static Analysis Warnings** | Should be zero (or as close as we can get across all platforms). |
 | **Templates / Generics**   | Currently minimal.  Make sure new templates are readable. | 
 | **Exceptions**             | Most of the code uses manual return values for error handling. |
@@ -137,14 +137,14 @@ Maintainer-owned areas include:
 - `.github/**`, including workflows, actions policy, CodeQL configuration,
   sanitizer helpers, prompts, and repository instructions.
 - `Dockerfile*` and container publishing workflows.
-- CTest registration and CI gate logic under `Build/Cmake/Testing/`.
+- CI build and direct tool checks under `.github/workflows/`.
 - CPack, release packaging, installer, and artifact publishing logic.
 - vcpkg port maintenance and release verification.
 - Security policy, vulnerability reporting, and disclosure process files.
 
 If a contribution needs new CI coverage or a workflow behavior change, describe
 the needed coverage in the issue or pull request. A maintainer can decide
-whether to update workflows, CTest, CPack, sanitizer policy, or other protected
+whether to update workflows, CPack, sanitizer policy, or other protected
 infrastructure in a separate maintainer-owned change.
 
 ## Build Requirements
@@ -189,9 +189,8 @@ The development cycle for a code change should follow this protocol:
 2. Make changes, compile, and test thoroughly. Code style should match existing
 style and conventions, and changes should be focused on the topic the pull
 request will be addressing. Make unrelated changes in a separate topic branch
-with a separate pull request. For tool and profile changes, use the documented
-CTest flow in `docs/ctest.md`; discovery and execution should use
-`--no-tests=error`.
+with a separate pull request. For tool and profile changes, run the real
+command line tool on a durable input and record its exact output and exit code.
 
 3. Push commits to your fork.
 

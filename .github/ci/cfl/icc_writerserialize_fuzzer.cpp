@@ -45,13 +45,7 @@
 
     == Why this harness does not validate the raster geometry ==
 
-    The regression CTest for the same seam (.github/ci/regression/
-    iccviz-writer-serialization.cpp) checks that width/height/channels/
-    bitsPerChannel are in range and that samples.size() matches, and fails the
-    test when they are not.  That is right for a test: it pins the contract that
-    the *producer* is supposed to hold.
-
-    A fuzzer must do the opposite.  WriteTIFF narrows the caller's geometry into
+    WriteTIFF narrows the caller's geometry into
     uint32_t file offsets with no returning check, and the values come from a
     profile-supplied CLUT by way of iccviz::buildClutRaster.  The entire
     question this harness exists to answer is whether some profile can drive
@@ -178,8 +172,7 @@ static constexpr size_t kMaxVerts = 4096;
 // buffer is deliberately passed by non-const pointer into the writer: WriteTIFF
 // re-biases a* and b* in place for CIELAB rasters (shiftTIFFLAB), and since the
 // RasterResult is discarded at the end of the iteration there is nothing to
-// protect from that mutation.  The CTest copies the buffer per call only
-// because it calls the writer twice and compares the bytes.
+// protect from that mutation.
 static size_t serializeRaster(iccviz::RasterResult &result)
 {
   size_t observations = result.error.size() + result.diagnostics.size();

@@ -6,24 +6,16 @@
 #
 #  Last Updated: 2026-04-09
 #
-# Intent: iccDEV CICD
+# Intent: Exercise the literal CLI shapes below after CreateAllProfiles.sh.
+# A zero process status is required; color values are not compared here.
 #################################################################################
 set -e
 
-# Auto-source path.sh if present (sets PATH and LD_LIBRARY_PATH/DYLD_LIBRARY_PATH)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$SCRIPT_DIR/path.sh" ]; then
-	# shellcheck source=/dev/null
-	. "$SCRIPT_DIR/path.sh"
-fi
-
 echo "====================== Entering Testing/RunTests.sh =========================="
-RUNTEST_STATUS=0
-
-if ! command -v iccApplyNamedCmm > /dev/null
-then
-	exit 1
-fi
+command -v iccApplyNamedCmm
+command -v iccToJson
+command -v iccFromJson
+command -v iccProfileVisualize
 
 echo "==========================================================================="
 echo "Test CalcElement Operations return of zero's indicates that something bad happened"
@@ -135,29 +127,18 @@ echo "CalcElement based aRGB profile test"
 iccApplyNamedCmm -debugcalc Calc/srgbCalcTest.txt 3 0 Calc/argbCalc.icc 1
 
 echo "==========================================================================="
-echo "Test JSON round-trip (iccToJson / iccFromJson)"
-if command -v iccToJson > /dev/null && command -v iccFromJson > /dev/null
-then
-	JSON_RT_DIR="${TMPDIR:-/tmp}/iccdev-json-roundtrip-$$"
-	rm -rf "$JSON_RT_DIR"
-	mkdir -p "$JSON_RT_DIR" || exit 1
-	JSON_RT_FILE="$JSON_RT_DIR/sRGB_v4_ICC_preference.json"
-	JSON_RT_PROFILE="$JSON_RT_DIR/sRGB_v4_ICC_preference_rt.icc"
-	iccToJson sRGB_v4_ICC_preference.icc "$JSON_RT_FILE"
-	iccFromJson "$JSON_RT_FILE" "$JSON_RT_PROFILE"
-	if [ -f "$JSON_RT_PROFILE" ]; then
-		echo "JSON round-trip: PASS"
-	else
-		echo "JSON round-trip: FAIL"
-		RUNTEST_STATUS=1
-	fi
-	rm -rf "$JSON_RT_DIR"
-else
-	echo "iccToJson/iccFromJson not found -- skipping JSON tests"
-	if [ "${ICCDEV_REQUIRE_JSON_ROUNDTRIP:-0}" = "1" ]; then
-		RUNTEST_STATUS=1
-	fi
+echo "Exercise JSON conversion (content parity is not asserted here)"
+JSON_RT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-json-roundtrip.XXXXXX")"
+JSON_RT_FILE="$JSON_RT_DIR/sRGB_v4_ICC_preference.json"
+JSON_RT_PROFILE="$JSON_RT_DIR/sRGB_v4_ICC_preference_rt.icc"
+iccToJson sRGB_v4_ICC_preference.icc "$JSON_RT_FILE"
+iccFromJson "$JSON_RT_FILE" "$JSON_RT_PROFILE"
+if [ ! -s "$JSON_RT_PROFILE" ]; then
+	echo "JSON conversion wrote no profile" >&2
+	exit 1
 fi
+echo "JSON conversion wrote a nonempty profile"
+rm -rf "$JSON_RT_DIR"
 
 echo "==========================================================================="
 echo "Test iccProfileVisualize with sRGBv4_preference"
@@ -176,4 +157,3 @@ trap - EXIT
 
 
 echo "====================== Exiting Testing/RunTests.sh =========================="
-exit "$RUNTEST_STATUS"

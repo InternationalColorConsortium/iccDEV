@@ -23,7 +23,7 @@ Use it for branch updates such as:
    stacked commit, `git cherry-pick -X theirs <commit>` makes `theirs` mean the
    commit being picked.
 6. Review the rewritten stack with `git range-diff`.
-7. Build and run CTest locally.
+7. Build locally and run the relevant command line tool on a tracked input.
 8. Push with an exact `--force-with-lease`; never use plain `--force`.
 
 ## Recommended Local Git Configuration
@@ -160,11 +160,11 @@ Use a fresh build directory:
 rm -rf "$build_dir"
 cmake -S Build/Cmake -B "$build_dir" -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON
 cmake --build "$build_dir" -j"$(nproc)"
-ctest --test-dir "$build_dir" --output-on-failure
+"$build_dir/Tools/IccDumpProfile/iccDumpProfile" -v 1 Testing/sRGB_v4_ICC_preference.icc
 ```
 
-If CTest regenerates tracked profile files, restore only those generated
-artifacts after tests pass:
+If profile generation rewrites tracked files, restore only those generated
+artifacts after checking the tool output:
 
 ```bash
 git status --short
@@ -196,4 +196,4 @@ stack changed.
 | Rebase creates a merge commit | `git pull` or merge was used | Abort, reset the disposable clone, and use `git rebase origin/master` |
 | `-X theirs` keeps the wrong side | The command was not a cherry-pick | Remember: in cherry-pick, `theirs` is the picked commit; in other operations, inspect before assuming |
 | CMake sees stale generated headers | Reused build directory | Delete the build directory and configure again |
-| CTest changes tracked `.icc` files | Profile generation rewrote committed examples | Restore generated artifacts after tests pass |
+| Profile generation changes tracked `.icc` files | The script rewrote committed examples | Restore generated artifacts after review |

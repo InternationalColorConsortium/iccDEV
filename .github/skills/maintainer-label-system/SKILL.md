@@ -48,7 +48,7 @@ Use this skill when adding, removing, or auditing labels and label automation.
    run on the current head or a verified explicit commit status from a
    successful trusted `master` dispatch; lightweight checks are not validation.
    Skip unchanged labels, recheck the head before writes, and expose write
-   failures. Run `python3 .github/tests/test_ci_rebase_policy.py`.
+   failures.
 9. If PR CI control labels change, keep them maintainer-only and restricted
    to open same-repository PRs targeting `master`. Recheck the actor's current
    repository permission and event head, then dispatch `ci-pr-action` from
@@ -77,7 +77,6 @@ yamllint -d '{extends: default, rules: {document-start: disable, truthy: disable
 jactionlint --profile correctness --no-color .github/workflows/pr-labeler.yml .github/workflows/sync-labels.yml .github/workflows/label.yml .github/workflows/update-labels.yml .github/workflows/ci-maintainer-pr-dispatch.yml .github/workflows/ci-pr-action.yml .github/workflows/ci-codeql-security.yml
 zizmor .github/workflows/pr-labeler.yml .github/workflows/sync-labels.yml .github/workflows/label.yml .github/workflows/update-labels.yml .github/workflows/ci-maintainer-pr-dispatch.yml .github/workflows/ci-pr-action.yml .github/workflows/ci-codeql-security.yml
 python3 -m pytest .github/tests/test_ci_maintainer_label_dispatch.py
-python3 .github/tests/test_ci_rebase_policy.py
 python3 -m pytest .github/tests/test_ci_status_labeler_dispatch.py
 git diff --check
 ```

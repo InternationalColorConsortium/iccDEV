@@ -37,7 +37,6 @@ def test_maintainer_label_dispatch_is_trusted_and_one_shot():
 
     dispatch = workflow["jobs"]["dispatch"]
     assert "ci:run-auto" in dispatch["if"]
-    assert "ci:ctest-last-" in dispatch["if"]
     assert dispatch["permissions"] == {
         "actions": "write",
         "pull-requests": "write",
@@ -117,18 +116,16 @@ gh() {
 
 
 @pytest.mark.parametrize(
-    ("label", "scope", "ctest_limit"),
+    ("label", "scope", "fast_lane"),
     [
-        ("ci:run-auto", "auto", None),
-        ("ci:full", "full", None),
-        ("ci:fast-lane", "fast-lane", "1"),
-        ("ci:ctest-last-3", "fast-lane", "3"),
-        ("ci:ctest-last-10", "fast-lane", "10"),
-        ("ci:no-windows", "fast-lane", "1"),
-        ("ci:warnings-fail", "fast-lane", "1"),
+        ("ci:run-auto", "auto", False),
+        ("ci:full", "full", False),
+        ("ci:fast-lane", "fast-lane", True),
+        ("ci:no-windows", "fast-lane", True),
+        ("ci:warnings-fail", "fast-lane", True),
     ],
 )
-def test_each_ci_control_label_dispatches_exact_head(label, scope, ctest_limit):
+def test_each_ci_control_label_dispatches_exact_head(label, scope, fast_lane):
     result, calls = run_label_dispatch(label)
     assert result.returncode == 0, result.stdout + result.stderr
     summary = next(call for call in calls if "context=PR Summary" in call)
@@ -143,19 +140,10 @@ def test_each_ci_control_label_dispatches_exact_head(label, scope, ctest_limit):
     assert f"-f expected_head_sha={SHA}" in validation
     assert "-f request_status_id=555" in validation
     assert f"-f ci_scope={scope}" in validation
-    if ctest_limit is not None:
-        assert f"-f ctest_recent_limit={ctest_limit}" in validation
+    if fast_lane:
         assert "-f include_windows=false" in validation
         assert "-f warning_policy=fail" in validation
     assert calls[-1].endswith("--remove-label " + label)
-
-
-def test_fast_lane_uses_single_existing_ctest_modifier():
-    result, calls = run_label_dispatch(
-        "ci:fast-lane", labels=["ci:fast-lane", "ci:ctest-last-4"])
-    assert result.returncode == 0, result.stdout + result.stderr
-    validation = next(call for call in calls if "workflow run ci-pr-action.yml" in call)
-    assert "-f ctest_recent_limit=4" in validation
 
 
 def test_skip_records_pending_without_success_or_dispatch():

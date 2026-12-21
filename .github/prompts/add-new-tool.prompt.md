@@ -111,23 +111,20 @@ cmake --build out/new-tool --target iccNewTool --parallel
 out/new-tool/Tools/IccNewTool/iccNewTool Testing/sRGB_v4_ICC_preference.icc
 ```
 
-## Step 6: Add to Testing
+## Step 6: Validate with the Tool
 
-Prefer a focused CTest registration in
-`Build/Cmake/Testing/CMakeLists.txt`, add the target to the relevant build-test
-dependency list, and document the selector in `docs/ctest.md`. CTest and
-workflow changes are maintainer-owned, so coordinate those edits with an
-iccDEV maintainer.
+Run the new executable directly on a durable profile. Keep its full output,
+sanitizer diagnostics, and process status visible. Coordinate any workflow
+changes with an iccDEV maintainer.
 
-If the tool also belongs in the legacy profile sweep, add equivalent validation
-to both `Testing/RunTests.sh` and `Testing/RunTests.bat`:
-```bash
-echo "==========================================================================="
-echo "Test NewTool with sRGB"
-iccNewTool Display/sRGB_D65_MAT.icc
+Add a direct CLI invocation with a tracked input to the relevant CTest
+configuration:
+```cmake
+iccdev_add_cli_test(iccdev.tool-new-tool iccNewTool
+  "${_iccdev_test_data}/Display/sRGB_D65_MAT.icc")
 ```
 
-Add the same to `Testing/RunTests.bat` for Windows.
+Keep the exact executable path, arguments, and output visible during review.
 
 ## Step 7: Update Documentation
 
@@ -154,7 +151,7 @@ Add the same to `Testing/RunTests.bat` for Windows.
 - [ ] Emscripten `if(EMSCRIPTEN)` guard for WASM
 - [ ] Builds clean with `clang++ -Wall -Wextra`
 - [ ] 0 ASan/UBSan findings on test profiles
-- [ ] Added to focused CTest coverage and, if applicable, both legacy RunTests scripts
+- [ ] Direct tool command and durable input documented
 - [ ] Tool `Readme.md`, `docs/tools-cli-reference.md`, and `docs/index.md` updated
 - [ ] If core tool: added to `_core_tools` in `ports/iccdev/portfile.cmake`
 - [ ] If core tool: added to verify step in `.github/workflows/ci-vcpkg-ports.yml`

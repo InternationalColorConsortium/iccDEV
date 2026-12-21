@@ -334,7 +334,7 @@ NSString *IccDevRunCoreSmoke(void)
     Note(notes, @"IccConnect", @"not built", @"Requires IccJSON in the Apple core archive.");
 #endif
     Note(notes, @"Command-line tools", @"not run on device",
-         @"Desktop CLI tools remain covered by macOS-host CTest; the mobile sandbox app exercises their library-backed capabilities.");
+         @"Run desktop CLI tools directly on the host; the mobile sandbox app exercises their library-backed capabilities.");
     Note(notes, @"Image-dependent tools", @"not built",
          @"PNG, JPEG, and TIFF command-line tools need cross-compiled image dependencies before mobile packaging.");
     TestClut(results);

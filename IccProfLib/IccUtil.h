@@ -198,9 +198,6 @@ ICCPROFLIB_API icUInt8Number icGetStorageTypeBytes(icUInt16Number nStorageType);
 // kept separate from ICCPROFLIB_API so it does not disturb that arrangement;
 // linking IccProfLib2 is now all a consumer has to do, and the Windows-only
 // static-link workarounds tools and tests used to carry are gone (#2154).
-// The literals are pinned by
-// .github/ci/regression/proflib-exported-data-linkage.cpp -- update it if these
-// strings change.
 ICCPROFLIB_DATA_API extern const char *icMsgValidateWarning;
 ICCPROFLIB_DATA_API extern const char *icMsgValidateNonCompliant;
 ICCPROFLIB_DATA_API extern const char *icMsgValidateCriticalError;

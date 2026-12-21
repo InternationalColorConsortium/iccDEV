@@ -393,7 +393,7 @@ cd iccdev-mcp
 pip install -e ".[dev,rest]"
 
 # Run tests
-pytest tests/ -v
+pytest tests/ -q -rs
 
 # Run server (stdio)
 python -m iccdev_mcp.server

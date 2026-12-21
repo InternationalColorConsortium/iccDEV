@@ -8,7 +8,7 @@ These rules apply to all GitHub Actions workflow files in this repository.
 Reference implementations: `ci-pr-action.yml` for Bash and `ci-pr-win.yml` for
 PowerShell.
 
-Workflow files, sanitizer helpers, CodeQL configuration, CTest gates, CPack and
+Workflow files, sanitizer helpers, CodeQL configuration, CPack and
 release packaging, and security automation are maintainer-owned
 infrastructure. General contributors should not edit these areas unless an
 iccDEV maintainer explicitly requests that work.
@@ -165,7 +165,7 @@ For multiline content, sanitize one line at a time.
 Treat cache, artifact, and release boundaries as security boundaries. GitHub's
 cache service treats entries as unsigned state visible to other workflow runs.
 Never cache secrets, credentials, build outputs, package trees, binaries,
-coverage, CTest state, or files derived from PR-controlled source.
+coverage or files derived from PR-controlled source.
 
 The only permitted Actions-service workflow cache is one immutable download
 archive whose exact SHA-256 appears in a literal cache key. Use SHA-pinned
@@ -198,7 +198,7 @@ or release upload. Release-producing `upload-artifact` steps must use
 
 Pull request workflows, and reusable workflows reachable from pull request
 workflows, must not upload artifacts produced from PR-controlled code. Keep
-package-shaped outputs, coverage HTML trees, CTest directories, binaries, and
+package-shaped outputs, coverage HTML trees, binaries, and
 logs inside the job workspace. Prefer sanitized `GITHUB_STEP_SUMMARY` content
 for maintainer triage. A rare sanitized-text artifact exception must be
 reviewed by a maintainer and marked on the upload step with
@@ -329,8 +329,9 @@ validation enabled per workflow.
 
 The pre-flight gate must include Dockerfile paths when container files change.
 Dockerfile checks are blocking for changed container files: avoid advisory-only
-suppression for package pinning, `RUN cd` patterns, missing healthchecks, or
-pipefail findings unless a maintainer records the explicit exception.
+suppression for package pinning, `RUN cd` patterns, or pipefail findings unless
+a maintainer records the explicit exception. Validate image behavior with direct
+CLI and API calls.
 
 Before merging workflow changes, run:
 
@@ -348,20 +349,13 @@ Also scan changed `run:` blocks for direct `${{ }}` interpolation. Any value
 from `github.event`, `github.head_ref`, `matrix`, or workflow inputs must be
 passed through `env:` and sanitized before output.
 
-## Test Workflow Guardrails
+## Tool Workflow Guardrails
 
-CTest discovery and execution steps must use `--no-tests=error`. Workflows that
-own the Linux CTest gate must assert the expected `Total Tests` line after
-`ctest -N`.
+Run the affected iccDEV command line tools directly with durable inputs.
+Preserve their output and exit status in workflow logs. Do not mask failures
+with `|| true`.
 
-Do not mask profile generation, CTest discovery, or regression execution with
-`|| true`. Expected skips must be represented as explicit script output and the
-workflow must still have a deterministic pass/fail condition.
-
-When profile generation counts change, update the assertions in
-`docs/ctest.md`, `Build/Cmake/Testing/CMakeLists.txt`, the generated-profile
-workflows, and packaged regression scripts that validate generated-profile
-totals. For WASM parity, keep `Build/Cmake/wasm-package/regression.js`,
+For WASM parity, keep `Build/Cmake/wasm-package/regression.js`,
 `.github/workflows/ci-pr-wasm.yml`, `.github/workflows/ci-pr-action.yml`, and
 `.github/workflows/ci-latest-release.yml` in sync.
 

@@ -4,7 +4,7 @@
 # including IccProfLib, IccXML, IccJSON/IccLibJSON, IccConnect/IccLibConnect,
 # command-line tools such as IccPawgReport and IccProfileVisualize, Winnt tools
 # such as IccIisIsapi and its OpenAPI contract, the hello-iccdev example app
-# source, and maintainer documentation. CTest, test harnesses, fixtures, and
+# source, and maintainer documentation. Test harnesses, fixtures, and
 # build/test infrastructure are not part of this documentation package.
 # Visual aids include interactive SVG call/caller graphs, class hierarchy,
 # collaboration diagrams, include graphs, directory graphs, treeview navigation,
@@ -57,7 +57,6 @@ EXCLUDE                = docs/generated \
                          docs/libraries.md \
                          docs/tools.md \
                          docs/testing.md \
-                         docs/ctest.md \
                          docs/Testing \
                          docs/superpowers \
                          docs/governance/incidents \
@@ -73,7 +72,6 @@ EXCLUDE_PATTERNS       = */Build/* \
                          */CMakeFiles/* \
                          */Testing/* \
                          */tests/* \
-                         */CTest* \
                          */CMakeLists.txt \
                          */.git/*
 # Hide duplicated iccPngDump file-local helper declarations from the public API

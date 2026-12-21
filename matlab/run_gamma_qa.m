@@ -5,8 +5,7 @@ function results = run_gamma_qa()
 % through IccProfLib, so the arithmetic is an independent second opinion rather
 % than a restatement of the library. The reconstruction is modelled in single
 % precision because that is what IccProfLib stores; see the note at the bound
-% below and issue #2044. The native iccdev.curve-gamma-u8fixed8 CTest is
-% authoritative for what the compiled library actually prints and emits.
+% below and issue #2044. Use the built JSON tools to observe compiled output.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.

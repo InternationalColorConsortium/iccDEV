@@ -16,7 +16,7 @@ instructions remain requirements even when they are not automated.
 ## Ground Rules
 
 - Check `git --no-pager status --short --branch` before edits.
-- Prefer focused changes with exact repros and regression coverage.
+- Prefer focused changes with exact direct CLI repros.
 - Keep documentation links Doxygen-safe: use relative Markdown links for
   generated Markdown pages and `\ref` for generated source files. Use absolute
   GitHub HTML anchors for repo-only resources; relative HTML anchors can break
@@ -26,26 +26,24 @@ instructions remain requirements even when they are not automated.
   `docs/documentation-maintenance.md` and require an empty
   `docs/generated/doxygen-warnings.log`. Time is valuable: reserve full graph
   generation for release packaging or graph changes, not routine prose edits.
-  Keep `HAVE_DOT=YES` for checked-in diagrams; leave CTest implementation and
-  fixtures outside the generated package. Do not add generated output to Git.
+  Keep `HAVE_DOT=YES` for checked-in diagrams. Do not add generated output to Git.
 - Use 2-space C++ indentation, K&R braces, `m_` members, and return-value errors.
 - Interpret process status alongside the tool verdict. See `docs/testing.md`.
 - Use sanitizer builds for bug hunting; see `.github/instructions/build-system.instructions.md`.
-- Prefer extending an existing regression over adding a CTest. CTest changes
-  must add measured code coverage and cover CVSS 4.5-10 or ASAN scariness 25+.
-  Prefer CodeQL for suitable known defects identified through bisected commits.
-- For legacy packed intent decoding and named-color overprint behavior, keep
-  `iccApplyNamedCmm` and `iccApplySearch` coverage aligned with
-  `.github/scripts/iccdev-applynamedcmm-cli-args-regression.sh`,
-  `.github/scripts/iccdev-applysearch-cli-args-regression.sh`, and
-  `.github/scripts/iccdev-namedcolor-overprint-regression-tests.sh`.
+- Reproduce tool defects with durable inputs and the unpatched command line
+  tools. Record the exact command, exit status, and complete output. Judge the
+  tool's status and raw output directly; script code and wrapper summaries are
+  not defect verdicts. Prefer CodeQL for suitable known defects identified
+  through bisected commits.
+- For legacy packed intent decoding and named-color overprint behavior, run
+  `iccApplyNamedCmm` and `iccApplySearch` directly on the relevant profiles.
 - For maintainer pre-PR validation, use the current maintainer image and local
   tools for applicable builds, preflight, scanners, and dynamic checks. On the
-  pushed pre-PR branch, run `ci-qa-pr` with `ctest-mode=full` and
-  `ctest-recent-limit=0` plus `ci-codeql-security` on the same head. Record
+  pushed pre-PR branch, run the applicable build and `ci-codeql-security` on
+  the same head. Record
   terminal results before opening an explicitly authorized PR. Run
   `ci-pr-action` on the PR head for final cross-platform builds, profile
-  checks, and representative CTest coverage; it does not replace the local
+  checks, and direct command line tool coverage; it does not replace the local
   or pre-PR screening.
 - An open same-repository PR targeting `master` runs `ci-pr-action` fast lane
   on each push or rebase. The trusted status labeler refreshes after validation
@@ -127,9 +125,8 @@ instructions remain requirements even when they are not automated.
 | Code-review bug hunting | `.github/prompts/code-review-hunting.prompt.md` |
 | Regression bisect workflow | `.github/prompts/bisect-regression.prompt.md` |
 | Unified maintainer container | `docs/regression-container.md` |
-| Memcheck, Helgrind, DRD, Massif, and Callgrind | `docs/valgrind-analysis.md`, `.github/skills/valgrind-analysis/SKILL.md` |
+| Memcheck and Helgrind commands | `.github/ci/valgrind/README.md`, `docs/build.md` |
 | Regression container prompt | `.github/prompts/regression-container-maintainer.prompt.md` |
-| Maintainer CTest selection and CI budget | `.github/skills/maintainer-ci-ctest/SKILL.md` |
 | Source coverage and build-configuration timing | `docs/code-coverage.md`, `.github/skills/code-coverage-analysis/SKILL.md` |
 | New CLI tool onboarding | `.github/prompts/add-new-tool.prompt.md` |
 | Manual iOS examples | `.github/prompts/ios-manual-examples.prompt.md` |
@@ -227,8 +224,7 @@ debugging session. It enables `ICC_AVX2_CLUT_DEBUG`, which traces runtime
 dispatch and kernel inputs through `IccSignatureUtils.h`. Do not use the
 diagnostic preset for throughput comparisons; use the matching
 `vs2022-clangcl-x64-avx2-qa-flags` build for measurements.
-Use `.github/scripts/iccdev-windows-clut-avx2-benchmark.ps1` for interleaved
-Release comparisons across 8-16 outputs. Windows AVX2 is a ClangCL path;
-native MSVC intentionally retains SSE2 after measured AVX2 regressions.
-Runtime AVX2 dispatch is limited to 15 outputs. Require
-`output_vector_match=True` for every benchmark row.
+Compare it with the matching ClangCL baseline build on the tracked
+`Testing/CLUT` fixtures and require identical `iccBenchApply` checksums.
+Windows AVX2 is a ClangCL path; native MSVC intentionally retains SSE2 after
+measured AVX2 regressions. Runtime AVX2 dispatch is limited to 15 outputs.

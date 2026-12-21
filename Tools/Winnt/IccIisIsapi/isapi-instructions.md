@@ -103,7 +103,6 @@ cmake -S Build\Cmake -B out\iis-shared-vcpkg-toolchain `
   "-DCMAKE_TOOLCHAIN_FILE=$toolchain" `
   "-DCMAKE_INSTALL_PREFIX=$prefix" `
   -DVCPKG_TARGET_TRIPLET=x64-windows `
-  -DENABLE_TESTS=OFF `
   -DENABLE_TOOLS=ON `
   -DENABLE_WXWIDGETS=OFF `
   -DENABLE_SHARED_LIBS=ON `

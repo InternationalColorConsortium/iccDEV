@@ -28,7 +28,7 @@ Use this prompt when adding or updating local build helpers for
   regression can pass simulator-only QA silently.
 - Do not commit signing files, generated Xcode output, device identifiers, or
   build output.
-- Do not add workflow or CTest coverage unless a maintainer requests it.
+- Do not add workflow coverage unless a maintainer requests it.
 
 ## Validation
 

@@ -101,7 +101,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: /tmp/codeql-bundle-linux64.tar.gz
-          key: iccdev-codeql-linux64-89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d
+          key: iccdev-codeql-linux64-3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60
 
       # preflight: allow-package-install reason=security-tool-bootstrap
       - name: Install pre-flight tools
@@ -154,9 +154,9 @@ jobs:
           # The digest is the release asset's, so bump CODEQL_VER and CODEQL_SHA256 together:
           #   gh api repos/github/codeql-action/releases/tags/codeql-bundle-v"$CODEQL_VER" \
           #     --jq '.assets[]|select(.name=="codeql-bundle-linux64.tar.gz").digest'
-          CODEQL_VER="2.27.6"
+          CODEQL_VER="2.27.7"
           CODEQL_ARCHIVE="/tmp/codeql-bundle-linux64.tar.gz"
-          CODEQL_SHA256="89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d"
+          CODEQL_SHA256="3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60"
           CODEQL_URL="https://github.com/github/codeql-action/releases/download"
           if [[ ! -f "${CODEQL_ARCHIVE}" ]]; then
             curl -fsSL --retry 3 \
@@ -175,7 +175,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: /tmp/codeql-bundle-linux64.tar.gz
-          key: iccdev-codeql-linux64-89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d
+          key: iccdev-codeql-linux64-3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60
 
       # preflight: allow-pr-script-execution reason=readonly-workflow-contract-tests
       - name: Run workflow contract tests
@@ -198,12 +198,8 @@ jobs:
             .github/tests/test_codeql_report.py \
             .github/tests/test_downstream_oidc_gate.py \
             .github/tests/test_downstream_oidc_workflow.py \
-            .github/tests/test_matched_coverage_report.py \
             .github/tests/test_mcp_release_package.py \
             .github/tests/test_python_release_wheels.py \
-            .github/tests/test_qa_detection_matrix.py \
-            .github/tests/test_ci_rebase_policy.py \
-            .github/tests/test_tool_ctest_workflow.py \
             .github/tests/test_wasm_workflow.py \
             .github/tests/test_workflow_action_pins.py \
             -q

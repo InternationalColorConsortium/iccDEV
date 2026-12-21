@@ -268,7 +268,6 @@ cmake -S "$repo_root/Build/Cmake" -B "$build_dir" \
   -DCMAKE_C_FLAGS="$cmake_c_flags" \
   -DCMAKE_CXX_FLAGS="$cmake_cxx_flags" \
   "${cmake_feature_args[@]}" \
-  -DENABLE_TESTS=OFF \
   -DENABLE_WXWIDGETS=OFF \
   -DENABLE_SHARED_LIBS=OFF \
   -DENABLE_STATIC_LIBS=ON \

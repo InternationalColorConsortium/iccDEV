@@ -35,6 +35,9 @@ CUSTOM_ONLY=0
 JSONLIB_ONLY=0
 SKIP_BUILD=0
 JOBS="$(nproc 2>/dev/null || echo 4)"
+if [ "$JOBS" -gt 8 ]; then
+    JOBS=8
+fi
 
 usage() {
     cat <<EOF
@@ -49,7 +52,7 @@ Options:
   --skip-build    Skip database creation (reuse existing at $DB_DIR)
   --db-dir DIR    Use custom database directory (default: $DB_DIR)
   --build-dir DIR Use custom CMake build directory (default: $BUILD_DIR)
-  --jobs N        Parallel build jobs (default: $JOBS)
+  --jobs N        Parallel build and query jobs (default: $JOBS)
   --help          Show this help
 
 Output:
@@ -62,10 +65,7 @@ Build configuration:
   The CodeQL database is built out-of-tree with ICC_JSON_ORDERED=ON so CI and
   local analysis use deterministic JSON key ordering.
 
-  Scope is the product build only: ENABLE_TESTS=OFF, matching
-  ci-codeql-security.yml. The regression suite under .github/ci/regression is
-  NOT in the database, so an alert reported there will not reproduce here --
-  that is expected, not evidence the alert is fixed.
+  Scope is the product build, matching ci-codeql-security.yml.
 
 Examples:
   # Full analysis from scratch
@@ -133,7 +133,7 @@ fi
 # Install pack dependencies
 echo ""
 echo "=== Installing CodeQL pack dependencies ==="
-"${CODEQL[@]}" pack install .github/codeql-queries/
+"${CODEQL[@]}" pack install --mode=no-lock .github/codeql-queries/
 
 # Build database
 if [ "$SKIP_BUILD" -eq 0 ]; then
@@ -142,13 +142,9 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
 
     rm -rf "$BUILD_DIR"
     mkdir -p "$BUILD_DIR"
-    # ENABLE_TESTS=OFF to match ci-codeql-security.yml: the database covers
-    # whatever `all` builds, so without it a local scan sees the regression
-    # suite and reports alerts CI would not.
     cmake -S "$REPO_ROOT/Build/Cmake" -B "$BUILD_DIR" \
         -DCMAKE_BUILD_TYPE=Debug \
         -DENABLE_TOOLS=ON \
-        -DENABLE_TESTS=OFF \
         -DICC_JSON_ORDERED=ON \
         -DCMAKE_C_COMPILER=clang \
         -DCMAKE_CXX_COMPILER=clang++
@@ -181,7 +177,7 @@ if [ "$CUSTOM_ONLY" -eq 0 ] && [ "$JSONLIB_ONLY" -eq 0 ]; then
     "${CODEQL[@]}" database analyze "$DB_DIR" \
         --format=sarif-latest \
         --output="$RESULTS_DIR/cpp-security-and-quality.sarif" \
-        --threads=0 \
+        --threads="$JOBS" \
         .github/codeql-queries/iccdev-cpp-security-and-quality.qls
     SARIF_FILES+=("$RESULTS_DIR/cpp-security-and-quality.sarif")
     echo "[OK] Standard suite complete"
@@ -194,7 +190,7 @@ if [ "$STANDARD_ONLY" -eq 0 ] && [ "$JSONLIB_ONLY" -eq 0 ]; then
     "${CODEQL[@]}" database analyze "$DB_DIR" \
         --format=sarif-latest \
         --output="$RESULTS_DIR/iccdev-security.sarif" \
-        --threads=0 \
+        --threads="$JOBS" \
         .github/codeql-queries/iccdev-security-suite.qls
     SARIF_FILES+=("$RESULTS_DIR/iccdev-security.sarif")
     echo "[OK] Custom suite complete"
@@ -207,7 +203,7 @@ if [ "$STANDARD_ONLY" -eq 0 ] && [ "$CUSTOM_ONLY" -eq 0 ]; then
     "${CODEQL[@]}" database analyze "$DB_DIR" \
         --format=sarif-latest \
         --output="$RESULTS_DIR/iccdev-jsonlib-security.sarif" \
-        --threads=0 \
+        --threads="$JOBS" \
         .github/codeql-queries/iccdev-jsonlib-suite.qls
     SARIF_FILES+=("$RESULTS_DIR/iccdev-jsonlib-security.sarif")
     echo "[OK] IccJSON/IccConnect suite complete"

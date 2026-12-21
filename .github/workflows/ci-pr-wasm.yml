@@ -287,7 +287,6 @@ jobs:
             -DENABLE_TOOLS=ON \
             -DENABLE_STATIC_LIBS=ON \
             -DENABLE_SHARED_LIBS=OFF \
-            -DENABLE_TESTS=OFF \
             -DLIBXML2_INCLUDE_DIR="$THIRD_PARTY/libxml2/out/include/libxml2" \
             -DLIBXML2_LIBRARY="$THIRD_PARTY/libxml2/out/lib/libxml2.a" \
             -DTIFF_INCLUDE_DIR="$THIRD_PARTY/libtiff/out/include" \

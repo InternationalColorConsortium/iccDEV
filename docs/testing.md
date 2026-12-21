@@ -1,30 +1,27 @@
-# Testing and CTest
+# Testing
 
-Choose checks that answer the question for the current revision, inputs and
-platform. QA guides, prompts, skills and examples reflect previous work.
-Use `git log -p -- <path>` to see what changed. Reuse a prior result when the
-relevant code, build options, environment and inputs still match. Expand
-coverage when the change crosses those boundaries. Identify skipped checks
-and any remaining uncertainty.
+Use the built iccDEV command line tools directly. Preserve the exact command,
+input, process exit status, stdout, stderr, and sanitizer report when filing a
+defect. Judge success or failure from that tool output and status. Do not use
+script code or a wrapper summary as the verdict.
 
-## Interpreting results
+The removed CTest helpers often exercised custom API code instead of the
+iccDEV command line path used by issue reproducers. That difference masked or
+obscured real tool defects during quality assurance. Reproduce on the unpatched
+tool first and keep its output visible.
 
-Read the tool's diagnostic, output and process status together. For example,
-`iccDumpProfile -v` can report a warning or specification violation and still
-exit 0. Check both the expected verdict and the expected exit code in
-`Testing/qa-profile-manifest.tsv`. For a conversion, also check whether
-the expected file was written.
+From the repository root after a local build:
 
-An exit number alone cannot establish a crash. On POSIX a program returning
-`-1` can appear as 255 in the shell. Check the process report for a signal
-and the runner for a timeout. A script may also succeed after skipping an
-optional step.
+```bash
+Build/Tools/IccDumpProfile/iccDumpProfile -v 1 Testing/sRGB_v4_ICC_preference.icc
+Build/Tools/IccToXml/iccToXml Testing/sRGB_v4_ICC_preference.icc /tmp/srgb.xml
+Build/Tools/IccFromXml/iccFromXml /tmp/srgb.xml /tmp/srgb-roundtrip.icc
+```
 
-## Related guides
+`iccDumpProfile -v` can report a profile violation and exit zero. Read the
+verdict and exit status together. When a conversion writes a file, inspect that
+file and record whether it was produced. A shell status of 255 can be a normal
+program return; use the sanitizer and process report to identify a signal.
 
-- [CTest tool suites](ctest.md)
-- [Code coverage and timing analysis](code-coverage.md)
-- [AFL++ smoke fuzzing](afl-fuzzing.md)
-- [MATLAB bindings and QA](matlab-bindings.md)
-- [Python packaging release](python-packaging-release.md)
-- [AVX2 CLUT diagnostics](avx2-clut-diagnostics.md)
+`Testing/CreateAllProfiles.sh` remains a profile generation aid. It does not
+replace an exact command line reproduction.

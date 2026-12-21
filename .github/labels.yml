@@ -59,36 +59,6 @@
 - name: ci:fast-lane
   color: 1d76db
   description: Run exact GCC 15.2 Release LTO and ASAN+UBSAN Release tool validation
-- name: ci:ctest-last-1
-  color: 1d76db
-  description: Fast lane runs only the most recent registered CTest
-- name: ci:ctest-last-2
-  color: 1d76db
-  description: Fast lane runs only the two most recent registered CTests
-- name: ci:ctest-last-3
-  color: 1d76db
-  description: Fast lane runs only the three most recent registered CTests
-- name: ci:ctest-last-4
-  color: 1d76db
-  description: Fast lane runs only the four most recent registered CTests
-- name: ci:ctest-last-5
-  color: 1d76db
-  description: Fast lane runs only the five most recent registered CTests
-- name: ci:ctest-last-6
-  color: 1d76db
-  description: Fast lane runs only the six most recent registered CTests
-- name: ci:ctest-last-7
-  color: 1d76db
-  description: Fast lane runs only the seven most recent registered CTests
-- name: ci:ctest-last-8
-  color: 1d76db
-  description: Fast lane runs only the eight most recent registered CTests
-- name: ci:ctest-last-9
-  color: 1d76db
-  description: Fast lane runs only the nine most recent registered CTests
-- name: ci:ctest-last-10
-  color: 1d76db
-  description: Fast lane runs only the ten most recent registered CTests
 - name: ci:no-windows
   color: c5def5
   description: Keep Windows excluded from the PR fast lane
@@ -133,7 +103,7 @@
   description: Build system, CMake, compiler, or packaging
 - name: Testing
   color: c2e0c6
-  description: CTest, regression, or test coverage
+  description: Tool checks, regression inputs, or coverage
 - name: Profiles
   color: bfdadc
   description: ICC profile, XML, JSON, or generated profile test data

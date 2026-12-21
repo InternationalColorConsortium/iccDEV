@@ -24,7 +24,7 @@ flowchart LR
 | PR code | Build/test with read-only credentials and `persist-credentials: false`. |
 | Helpers | Source `.github/scripts` and sanitizers from `${{ github.event.pull_request.base.sha || github.sha }}`, not the PR checkout. |
 | Privileged automation | `pull_request_target`, releases, package pruning, and labelers must not execute PR-head content before mutation. |
-| Fork PRs | `ci-pr-action` and `ci-json-roundtrip` run only for same-repository heads. Fork automation and agent-policy changes are handled by the trusted-base `Fork Automation Gate`. |
+| Fork PRs | `ci-pr-action` runs only for same-repository heads. Fork automation and agent-policy changes are handled by the trusted-base `Fork Automation Gate`. |
 | Exceptions | Mark reviewed exceptions with `preflight: allow-* reason=<short-reason>` so maintainers see them in logs and summaries. |
 
 ## Fork Automation Boundary

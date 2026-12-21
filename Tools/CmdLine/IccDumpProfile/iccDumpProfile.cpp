@@ -655,10 +655,8 @@ int main(int argc, char* argv[])
       // across Testing/, `<file> ALL` grows about 6x in total bytes; the worst
       // single profile, Testing/hybrid/ICC/CMYK_Hybrid_Profile.icc, goes from 133
       // lines / 0.02 s to 517455 lines / 0.53 s. That is the documented behaviour
-      // rather than a regression, but the callers that pipe `ALL` through a
-      // per-profile `timeout` -- _build-test-unix.yml and iccdev-fuzz-triage.sh,
-      // at 30 s and 20 s -- lost roughly an order of magnitude of headroom, so a
-      // future profile larger than that one is where this would first bite.
+      // rather than a regression. A future, larger profile may need more
+      // time when a caller chooses the `ALL` mode.
       verbosity = 100;
     }
 
@@ -1036,16 +1034,9 @@ int main(int argc, char* argv[])
     // successful dump, even though the "Unable to parse" branch above had already
     // recorded icValidateCriticalError.  Report that failure.
     //
-    // 1, NOT -1.  A -1 return becomes shell status 255, and two in-repo
-    // harnesses read >= 128 as "died on a signal": iccdev-fuzz-triage.sh's
-    // classify_log() and the sweep in _build-test-unix.yml.  The fuzz triage
-    // replays AFL findings as
-    // `<tool> <input> ALL` on this exact path, and those inputs are unparseable
-    // by construction, so -1 would reclassify every one of them from "clean" to
-    // a fabricated "signal" and redden the lane -- a crash report for a tool
-    // that exited cleanly.  1 lands in the graceful-fail / FAIL bucket, which
-    // neither harness counts as a failure, and it matches what this tool's own
-    // --evidence-json writer already returns for the identical !pIcc condition.
+    // Return 1, not -1: shell status 255 obscures the parse failure and can
+    // be mistaken for a signal. Keep the command line failure explicit.
+    // The --evidence-json writer also returns 1 for !pIcc.
     //
     // Deliberately keyed off the parse failure rather than off nStatus, because
     // nStatus is not left at icValidateOK on this path: the duplicate-tag-

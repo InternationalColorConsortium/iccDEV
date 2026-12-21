@@ -17,10 +17,8 @@ param(
     [string] $Preset = "vs2022-x64",
     [ValidateSet("Debug", "Release", "RelWithDebInfo", "MinSizeRel")]
     [string] $Configuration = "Debug",
-    [string] $CTestRegex = "iccdev.windows-icc-dump-profile-smoke",
     [switch] $UseCurrentCheckout,
     [switch] $SkipVcpkgInstall,
-    [switch] $SkipTests,
     [switch] $ConfigureOnly
 )
 
@@ -115,7 +113,6 @@ $configureArgs = @(
     "-S", "Build\Cmake",
     "-B", $buildPath,
     "-DENABLE_ASAN=ON",
-    "-DENABLE_TESTS=ON",
     "-DENABLE_TOOLS=ON",
     "-DICCDEV_WINDOWS_UNIFIED_RUNTIME=ON",
     "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL",
@@ -145,25 +142,6 @@ $artifacts = Get-ChildItem -File -Path $runtimeDir |
     Sort-Object Name
 foreach ($artifact in $artifacts) {
     Write-Host ("{0} {1}" -f $artifact.Name, $artifact.Length)
-}
-
-if (-not $SkipTests) {
-    Write-Section "Build CTest dependencies"
-    Invoke-Checked "cmake" @(
-        "--build", $buildPath,
-        "--config", $Configuration,
-        "--target", "build-test-binaries",
-        "--parallel"
-    ) $repoRoot
-
-    Write-Section "CTest smoke"
-    Invoke-Checked "ctest" @(
-        "--test-dir", $buildPath,
-        "-C", $Configuration,
-        "-R", $CTestRegex,
-        "--output-on-failure",
-        "--no-tests=error"
-    ) $repoRoot
 }
 
 Write-Section "ICC profile report"

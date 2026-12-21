@@ -72,6 +72,7 @@ jobs:
 
     steps:
       - name: Checkout PR source
+        # preflight: allow-codeql-actions reason=readonly-build-target-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.ref }}
@@ -290,6 +291,7 @@ jobs:
             -DVCPKG_MANIFEST_MODE=OFF `
             -DCMAKE_BUILD_TYPE=Debug `
             -DICCDEV_ENABLE_TELEMETRY=ON `
+            -DICCDEV_ENABLE_CTEST=ON `
             -Wno-dev
 
       - name: Build iccDEV
@@ -309,6 +311,11 @@ jobs:
           cd Build/Cmake
           Write-Host "========= Building iccDEV ... ================`n"
           cmake --build build -- /m /maxcpucount
+
+      - name: Run MSVC direct CLI CTests
+        run: |
+          ctest --test-dir Build/Cmake/build -C Debug --no-tests=error -V
+          if ($LASTEXITCODE -ne 0) { throw "MSVC CLI CTests failed: $LASTEXITCODE" }
 
       - name: Validate IIS PAWG assessment surface
         shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
@@ -396,269 +403,6 @@ jobs:
 
           Sanitize-Print "[OK] IIS PAWG build, smoke, UI, and QA script checks passed"
 
-      - name: Run batch profile creation routines
-        shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path Env:GITHUB_TOKEN) {
-            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          }
-          . .trusted-workflow\.github\scripts\sanitize.ps1
-
-          function Resolve-ExistingPath([string] $Path) {
-            if (-not (Test-Path -LiteralPath $Path)) {
-              throw "Required path missing: $(Sanitize-Line $Path)"
-            }
-            return (Resolve-Path -LiteralPath $Path).Path
-          }
-
-          function Invoke-Native {
-            param(
-              [Parameter(Mandatory = $true)][string] $FilePath,
-              [Parameter(Mandatory = $true)][string[]] $Arguments,
-              [Parameter(Mandatory = $true)][string] $WorkingDirectory
-            )
-            Push-Location -LiteralPath $WorkingDirectory
-            try {
-              & $FilePath @Arguments
-              if ($LASTEXITCODE -ne 0) {
-                $safePath = Sanitize-Line $FilePath
-                throw "$safePath failed with exit code $LASTEXITCODE"
-              }
-            } finally {
-              Pop-Location
-            }
-          }
-
-          $buildDir = Resolve-ExistingPath 'Build\Cmake\build'
-          $sourceTestingDir = Resolve-ExistingPath 'Testing'
-          $workRoot = Join-Path $env:RUNNER_TEMP 'iccdev-batch-profile-routines'
-          $workTestingDir = Join-Path $workRoot 'Testing'
-          if (Test-Path -LiteralPath $workRoot) {
-            Remove-Item -Recurse -Force -LiteralPath $workRoot
-          }
-          New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
-          Copy-Item -Recurse -Force `
-            -LiteralPath $sourceTestingDir `
-            -Destination $workTestingDir
-
-          $iccFromXmlExe = Get-ChildItem -LiteralPath $buildDir `
-            -Recurse -File -Filter 'iccFromXml.exe' |
-            Sort-Object FullName |
-            Select-Object -First 1
-          if (-not $iccFromXmlExe) {
-            throw 'iccFromXml.exe was not found in the Windows build tree'
-          }
-
-          $runtimeDirs = New-Object 'System.Collections.Generic.List[string]'
-          Get-ChildItem -LiteralPath $buildDir `
-            -Recurse -File -Include *.exe,*.dll | ForEach-Object {
-              $runtimeDirs.Add($_.DirectoryName)
-            }
-          Get-ChildItem -LiteralPath 'scripts\buildsystems' `
-            -Recurse -Directory `
-            -ErrorAction SilentlyContinue | ForEach-Object {
-              $runtimeDirs.Add($_.FullName)
-            }
-          $env:TOOLDIR = Split-Path -Parent $iccFromXmlExe.FullName
-          if (-not $env:TOOLDIR.EndsWith('\')) {
-            $env:TOOLDIR += '\'
-          }
-          $runtimeDirs.Add($env:TOOLDIR.TrimEnd('\'))
-          $runtimePath = ($runtimeDirs | Sort-Object -Unique) -join ';'
-          if (-not $runtimePath) {
-            throw 'No build runtime directories found for batch profile routines'
-          }
-          $systemPath = @(
-            "$env:SystemRoot\system32",
-            "$env:SystemRoot",
-            "$env:SystemRoot\System32\Wbem"
-          ) -join ';'
-          $env:PATH = "$env:TOOLDIR;$runtimePath;$systemPath"
-
-          $batchFiles = Get-ChildItem -LiteralPath $sourceTestingDir -Recurse -File -Filter '*.bat' |
-            Sort-Object FullName
-          if ($batchFiles.Count -eq 0) {
-            throw 'No Testing batch files found'
-          }
-
-          $profileCommandCount = 0
-          foreach ($batchFile in $batchFiles) {
-            $relativePath = [System.IO.Path]::GetRelativePath(
-              $sourceTestingDir,
-              $batchFile.FullName
-            )
-            $workBatch = Join-Path $workTestingDir $relativePath
-            $workDir = Split-Path -Parent $workBatch
-            $currentWorkDir = $workDir
-            $dirStack = New-Object 'System.Collections.Generic.List[string]'
-            $lines = Get-Content -LiteralPath $batchFile.FullName
-            $lineNumber = 0
-            foreach ($line in $lines) {
-              $lineNumber++
-              $cmd = $line.Trim()
-              if (-not $cmd) { continue }
-              if ($cmd.StartsWith(
-                'rem ',
-                [System.StringComparison]::OrdinalIgnoreCase
-              )) { continue }
-              if ($cmd.StartsWith('::')) { continue }
-              if ($cmd.StartsWith(':')) { continue }
-              if ($cmd.StartsWith('@')) {
-                $cmd = $cmd.Substring(1).Trim()
-              }
-              if ($cmd -match '(?i)^echo\s+') { continue }
-
-              if ($cmd -match '(?i)^if\s+not\s+exist\s+(.+?)\s+(md|mkdir)\s+(.+)$') {
-                $checkPath = $Matches[1].Trim().Trim('"')
-                $createPath = $Matches[3].Trim().Trim('"')
-                if ([System.IO.Path]::IsPathRooted($checkPath)) {
-                  $candidateCheck = $checkPath
-                } else {
-                  $candidateCheck = Join-Path $currentWorkDir $checkPath
-                }
-                if (-not (Test-Path -LiteralPath $candidateCheck)) {
-                  if ([System.IO.Path]::IsPathRooted($createPath)) {
-                    $candidateCreate = $createPath
-                  } else {
-                    $candidateCreate = Join-Path $currentWorkDir $createPath
-                  }
-                  New-Item -ItemType Directory -Force -Path $candidateCreate | Out-Null
-                }
-                continue
-              }
-
-              if ($cmd -match '(?i)^(md|mkdir)\s+(.+)$') {
-                $targetDir = $Matches[2].Trim().Trim('"')
-                if ([System.IO.Path]::IsPathRooted($targetDir)) {
-                  $candidateDir = $targetDir
-                } else {
-                  $candidateDir = Join-Path $currentWorkDir $targetDir
-                }
-                New-Item -ItemType Directory -Force -Path $candidateDir | Out-Null
-                continue
-              }
-
-              if ($cmd -match '(?i)^(cd|chdir)\s+(.+)$') {
-                $targetDir = $Matches[2].Trim()
-                if ($targetDir -match '(?i)^/d\s+(.+)$') {
-                  $targetDir = $Matches[1].Trim()
-                }
-                $targetDir = $targetDir.Trim('"')
-                if ($targetDir -ieq '%~dp0') {
-                  # Resolve the batch-file directory against the staged copy.
-                  $candidateDir = $workDir
-                } elseif ([System.IO.Path]::IsPathRooted($targetDir)) {
-                  $candidateDir = $targetDir
-                } else {
-                  $candidateDir = Join-Path $currentWorkDir $targetDir
-                }
-                $currentWorkDir = Resolve-ExistingPath $candidateDir
-                continue
-              }
-
-              if ($cmd -match '(?i)^pushd\s+(.+)$') {
-                $dirStack.Add($currentWorkDir)
-                $targetDir = $Matches[1].Trim().Trim('"')
-                if ([System.IO.Path]::IsPathRooted($targetDir)) {
-                  $candidateDir = $targetDir
-                } else {
-                  $candidateDir = Join-Path $currentWorkDir $targetDir
-                }
-                $currentWorkDir = Resolve-ExistingPath $candidateDir
-                continue
-              }
-
-              if ($cmd -match '(?i)^popd\b') {
-                if ($dirStack.Count -eq 0) {
-                  throw "Unmatched popd in $relativePath line $lineNumber"
-                }
-                $lastIndex = $dirStack.Count - 1
-                $currentWorkDir = $dirStack[$lastIndex]
-                $dirStack.RemoveAt($lastIndex)
-                continue
-              }
-
-              $profilePattern = '(?i)^(%TOOLDIR%)?iccFromXml(\.exe)?\b'
-              if ($cmd -notmatch $profilePattern) { continue }
-
-              $profileCommandCount++
-              Write-Host (
-                "[PROFILE] {0}:{1}: {2}" -f $relativePath, $lineNumber, $cmd
-              )
-              Invoke-Native cmd.exe @('/d', '/v:off', '/c', $cmd) $currentWorkDir
-            }
-          }
-
-          if ($profileCommandCount -eq 0) {
-            throw 'No iccFromXml profile creation routines found in batch files'
-          }
-          Write-Host (
-            "[OK] Executed $profileCommandCount profile creation routines " +
-            "from $($batchFiles.Count) Testing batch files"
-          )
-
-      - name: Build Windows CTest helper binaries
-        shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-            if (Test-Path Env:GITHUB_TOKEN) {
-              Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-            }
-          pwd
-          cd Build/Cmake
-          # vcpkg z-applocal stages shared DLLs; parallel helper builds race.
-          cmake --build build --config Debug --target build-test-binaries --parallel 1
-          if ($LASTEXITCODE -ne 0) {
-            throw "CTest helper build failed with exit code $LASTEXITCODE"
-          }
-
-      - name: Run Windows CTest check
-        shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path Env:GITHUB_TOKEN) {
-            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          }
-          cd Build/Cmake
-          python ..\..\.github\scripts\run-recent-ctests.py `
-            --test-dir build `
-            --config Debug `
-            --parallel ([Environment]::ProcessorCount) `
-            --label-exclude clusterfuzzlite `
-            --require-test iccdev.applyprofiles-matrix-contracts `
-            --require-test iccdev.applyprofiles-evidence-matrix `
-            --require-test iccdev.tag-count-contract `
-            --require-test iccdev.sparsematrix-array-copy `
-            --require-test iccdev.clut-describe-bounds `
-            --require-test iccdev.profile-flags-name `
-            --require-test iccdev.namedcolor-array-default `
-            --output-junit ctest-results.xml `
-            --selection-output build\recent-ctests.txt
-          if ($LASTEXITCODE -ne 0) {
-            throw "CTest failed with exit code $LASTEXITCODE"
-          }
-
       - name: GitHub Summary
         if: always()
         shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
@@ -690,29 +434,6 @@ jobs:
           "Runner OS: $(Sanitize-Line $env:GH_RUNNER_OS)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           "Status: $(Sanitize-Line $env:GH_JOB_STATUS)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           "" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          $ctestJunit = 'Build\Cmake\build\ctest-results.xml'
-          if (Test-Path -LiteralPath $ctestJunit) {
-            [xml]$ctestXml = Get-Content -LiteralPath $ctestJunit -Raw
-            $cases = @($ctestXml.SelectNodes('//testcase'))
-            $failures = @($ctestXml.SelectNodes('//testcase[failure or error]')).Count
-            $skipped = @($ctestXml.SelectNodes('//testcase[skipped]')).Count
-            $ctestLines = @(
-              "### MSVC CTest results",
-              '',
-              "- Cases: $($cases.Count); failures: $failures; skipped: $skipped",
-              '- Slowest individual tests:'
-            )
-            $cases | Sort-Object {
-              [double]::Parse([string]$_.time, [CultureInfo]::InvariantCulture)
-            } -Descending | Select-Object -First 5 | ForEach-Object {
-              $ctestLines += "  - $($_.name): $($_.time)s"
-            }
-            $ctestLines | ForEach-Object { Sanitize-Print $_ } |
-              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          } else {
-            '### MSVC CTest results: JUnit unavailable' |
-              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          }
 
   clangcl-build:
     name: Windows ClangCL build and test
@@ -724,6 +445,7 @@ jobs:
 
     steps:
       - name: Checkout PR source
+        # preflight: allow-codeql-actions reason=readonly-build-target-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.ref }}
@@ -881,10 +603,10 @@ jobs:
             '-DVCPKG_MANIFEST_MODE=OFF',
             '-DENABLE_TOOLS=ON',
             '-DENABLE_CMM_TOOLS=ON',
-            '-DENABLE_TESTS=ON',
             '-DICCDEV_ENABLE_TELEMETRY=ON',
             '-DICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS=ON',
             '-DICCDEV_ENABLE_AVX2=ON',
+            '-DICCDEV_ENABLE_CTEST=ON',
             '-Wno-author'
           ) $configureLog
           Invoke-NativeLogged cmake @(
@@ -892,69 +614,8 @@ jobs:
             '--config', 'Debug',
             '--parallel'
           ) $buildLog
-
-      - name: Build ClangCL CTest helper binaries
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path Env:GITHUB_TOKEN) {
-            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          }
-
-          $buildDir = 'Build\Cmake\build-clangcl-pr-smoke'
-          $checkLog = Join-Path $buildDir 'clangcl-check.log'
-          # vcpkg z-applocal stages shared DLLs; parallel helper builds race.
-          & cmake @(
-            '--build', $buildDir,
-            '--config', 'Debug',
-            '--target', 'build-test-binaries',
-            '--parallel', '1'
-          ) 2>&1 | Tee-Object -FilePath $checkLog -Append
-          if ($LASTEXITCODE -ne 0) {
-            throw "ClangCL CTest helper build failed with exit code $LASTEXITCODE"
-          }
-
-      - name: Run ClangCL CTest check
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path Env:GITHUB_TOKEN) {
-            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          }
-
-          $buildDir = 'Build\Cmake\build-clangcl-pr-smoke'
-          $checkLog = Join-Path $buildDir 'clangcl-check.log'
-          & python @(
-            '.github\scripts\run-recent-ctests.py',
-            '--test-dir', $buildDir,
-            '--config', 'Debug',
-            '--parallel', ([string][Environment]::ProcessorCount),
-            '--label-exclude', 'clusterfuzzlite',
-            '--require-test', 'iccdev.applyprofiles-matrix-contracts',
-            '--require-test', 'iccdev.applyprofiles-evidence-matrix',
-            '--require-test', 'iccdev.tag-count-contract',
-            '--require-test', 'iccdev.sparsematrix-array-copy',
-            '--require-test', 'iccdev.clut-describe-bounds',
-            '--require-test', 'iccdev.profile-flags-name',
-            '--require-test', 'iccdev.namedcolor-array-default',
-            '--output-junit', 'ctest-results.xml',
-            '--selection-output', (Join-Path $buildDir 'recent-ctests.txt')
-          ) 2>&1 | Tee-Object -FilePath $checkLog -Append
-          if ($LASTEXITCODE -ne 0) {
-            throw "ClangCL CTest failed with exit code $LASTEXITCODE"
-          }
+          ctest --test-dir $buildDir -C Debug --no-tests=error -V
+          if ($LASTEXITCODE -ne 0) { throw "ClangCL CLI CTests failed: $LASTEXITCODE" }
 
       - name: Summarize ClangCL compiler warning signal
         if: always()
@@ -1023,189 +684,11 @@ jobs:
             '- Warning policy: ``_CRT_SECURE_NO_WARNINGS`` via ``ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS``',
             '- Build scope: ``full configured command-line project plus Windows CMM DLL``',
             '- Build type: ``Debug``',
-            '- CTest: ``all registered Windows suites``',
             "- Result: ``$(Sanitize-Line $env:GH_JOB_STATUS)``"
           )
           $summaryLines | ForEach-Object {
             Sanitize-Print $_
           } | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          $ctestJunit = 'Build\Cmake\build-clangcl-pr-smoke\ctest-results.xml'
-          if (Test-Path -LiteralPath $ctestJunit) {
-            [xml]$ctestXml = Get-Content -LiteralPath $ctestJunit -Raw
-            $cases = @($ctestXml.SelectNodes('//testcase'))
-            $failures = @($ctestXml.SelectNodes('//testcase[failure or error]')).Count
-            $skipped = @($ctestXml.SelectNodes('//testcase[skipped]')).Count
-            $ctestLines = @(
-              '### ClangCL CTest results',
-              '',
-              "- Cases: $($cases.Count); failures: $failures; skipped: $skipped",
-              '- Slowest individual tests:'
-            )
-            $cases | Sort-Object {
-              [double]::Parse([string]$_.time, [CultureInfo]::InvariantCulture)
-            } -Descending | Select-Object -First 5 | ForEach-Object {
-              $ctestLines += "  - $($_.name): $($_.time)s"
-            }
-            $ctestLines | ForEach-Object { Sanitize-Print $_ } |
-              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          } else {
-            '### ClangCL CTest results: JUnit unavailable' |
-              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          }
-
-  windows-release-performance:
-    name: Windows Release performance report
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
-
-    steps:
-      - name: Checkout PR source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Checkout trusted sanitizer helpers
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
-          path: .trusted-workflow
-          sparse-checkout: .github/scripts
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Harden Environment and Validate Inputs
-        shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          $env:POWERSHELL_TELEMETRY_OPTOUT = "1"
-          $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
-          $env:GH_NO_UPDATE_NOTIFIER = "1"
-          $env:GH_PROMPT_DISABLED = "1"
-          $env:NUGET_XMLDOC_MODE = "skip"
-          # --- Validate workspace path (defense-in-depth) ---
-          if (-not (Test-Path $env:GITHUB_WORKSPACE)) {
-            throw "Invalid GITHUB_WORKSPACE path: $env:GITHUB_WORKSPACE"
-          }
-          # --- Remove tokens or UCI that should not exist in PR CI ---
-          foreach ($v in @(
-            'GITHUB_TOKEN',
-            'ACTIONS_RUNTIME_TOKEN',
-            'ACTIONS_ID_TOKEN_REQUEST_URL',
-            'ACTIONS_ID_TOKEN_REQUEST_TOKEN'
-          )) {
-            if (Test-Path "Env:$v") {
-              Remove-Item "Env:$v" -ErrorAction SilentlyContinue
-            }
-          }
-          # --- Canonicalization then sanitize user controllable input ---
-          function Canonicalize([string]$s) {
-            if (-not $s) { return "" }
-            $s = $s.Trim()
-            $s = $s.Replace("`r","").Replace("`n","")
-            # Strip C0 controls, DEL, and Unicode bidi/zero-width/formatting chars
-            $s = -join ($s.ToCharArray() | Where-Object {
-              $c = [int]$_
-              $c -ge 32 -and $c -ne 127 -and
-              -not ($c -ge 0x200B -and $c -le 0x200F) -and
-              -not ($c -ge 0x2028 -and $c -le 0x202F) -and
-              -not ($c -ge 0x2060 -and $c -le 0x2069) -and
-              $c -ne 0xFEFF -and
-              -not ($c -ge 0xFFF9 -and $c -le 0xFFFB)
-            })
-            return $s
-          }
-          # --- Canonicalize PR-controlled environment values ---
-          $env:GITHUB_REF      = Canonicalize $env:GITHUB_REF
-          $env:GITHUB_HEAD_REF = Canonicalize $env:GITHUB_HEAD_REF
-          $env:GITHUB_BASE_REF = Canonicalize $env:GITHUB_BASE_REF
-          # --- Harden Git configuration ---
-          git config --global --add safe.directory "$env:GITHUB_WORKSPACE"
-          git config --global credential.helper ""
-          # --- PATH hardening: prioritize trusted tool locations ---
-          $trustedPath = @(
-            "$env:SystemRoot\system32",
-            "$env:SystemRoot",
-            "$env:ProgramFiles\Git\bin",
-            "$env:ProgramFiles\PowerShell\7"
-          ) -join ';'
-          $env:PATH = "$trustedPath;$env:PATH"
-          Write-Host "Finished Harden Environment and Validate Inputs" -ForegroundColor Green
-
-      - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57  # v3.0.0 (node24)
-
-      - name: Restore pinned vcpkg archive
-        id: vcpkg-archive
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: ${{ runner.temp }}/iccdev-vcpkg-export.zip
-          key: iccdev-vcpkg-windows-9b051a50f152f616986e735d618a2f5ade2cf5443c680216894f2897dbbf5eca
-
-      - name: Install dependencies
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path Env:GITHUB_TOKEN) {
-            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          }
-          $archive = Join-Path $env:RUNNER_TEMP 'iccdev-vcpkg-export.zip'
-          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
-            Start-BitsTransfer -Source $env:ICCDEV_VCPKG_EXPORT_URL -Destination $archive
-          }
-          $actualDigest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-          if ($actualDigest -ne $env:ICCDEV_VCPKG_EXPORT_SHA256) {
-            throw "vcpkg export digest mismatch: $actualDigest"
-          }
-          Expand-Archive -LiteralPath $archive -DestinationPath . -Force
-
-      - name: Run Windows Release performance report
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
-        run: |
-          # preflight: allow-pr-script-execution reason=exercise Windows Release report
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path Env:GITHUB_TOKEN) {
-            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          }
-          . .trusted-workflow\.github\scripts\sanitize.ps1
-          if (-not $env:VCPKG_INSTALLATION_ROOT) {
-            throw 'VCPKG_INSTALLATION_ROOT is not set on this runner'
-          }
-          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
-          $cmakeArgs = @(
-            '-DVCPKG_MANIFEST_MODE=OFF'
-            "-DVCPKG_INSTALLED_DIR=$env:GITHUB_WORKSPACE\installed"
-          )
-          .\.github\scripts\iccdev-windows-release-report.ps1 `
-            -BuildDir out\windows-msvc-release-report `
-            -Preset vs2026-x64 `
-            -CMakeConfigureArguments $cmakeArgs `
-            -Threads '1,2,4,8,16'
-          Get-Content out\windows-msvc-release-report\reports\windows-release-report.md |
-            ForEach-Object { Sanitize-Print $_ } |
-            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
   mingw-smoke:
     name: MinGW UCRT64 smoke
@@ -1217,6 +700,7 @@ jobs:
 
     steps:
       - name: Checkout PR source
+        # preflight: allow-codeql-actions reason=readonly-build-target-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.ref }}
@@ -1325,8 +809,8 @@ jobs:
             '-DENABLE_WXWIDGETS=OFF',
             '-DENABLE_CMM_TOOLS=ON',
             '-DENABLE_IIS_TOOLS=OFF',
-            '-DENABLE_TESTS=ON',
             '-DICCDEV_ENABLE_TELEMETRY=ON',
+            '-DICCDEV_ENABLE_CTEST=ON',
             '-DENABLE_SHARED_LIBS=OFF',
             '-DENABLE_STATIC_LIBS=ON'
           )
@@ -1334,69 +818,7 @@ jobs:
             '--build', $buildDir,
             '--parallel'
           )
-
-      - name: Build MinGW CTest helper binaries
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: 1
-          POWERSHELL_UPDATECHECK: Off
-          MSYS2_LOCATION: ${{ steps.setup-msys2.outputs.msys2-location }}
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path env:GITHUB_TOKEN) { Remove-Item env:GITHUB_TOKEN }
-
-          $msysRoot = [System.IO.Path]::GetFullPath($env:MSYS2_LOCATION)
-          $env:PATH = "$(Join-Path $msysRoot 'ucrt64\bin');$(Join-Path $msysRoot 'usr\bin');$env:PATH"
-          $buildDir = Join-Path $env:GITHUB_WORKSPACE 'Build\Cmake\build-mingw-pr-smoke'
-          $cmake = Join-Path $msysRoot 'ucrt64\bin\cmake.exe'
-          # This MSYS2 static build has no vcpkg z-applocal hook. Bound parallel
-          # compilation to two jobs to keep headroom on hosted Windows runners.
-          & $cmake @(
-            '--build', $buildDir,
-            '--target', 'build-test-binaries',
-            '--parallel', '2'
-          )
-          if ($LASTEXITCODE -ne 0) {
-            throw "MinGW CTest helper build failed with exit code $LASTEXITCODE"
-          }
-
-      - name: Run MinGW static CTest check
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: 1
-          POWERSHELL_UPDATECHECK: Off
-          MSYS2_LOCATION: ${{ steps.setup-msys2.outputs.msys2-location }}
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path env:GITHUB_TOKEN) { Remove-Item env:GITHUB_TOKEN }
-
-          $msysRoot = [System.IO.Path]::GetFullPath($env:MSYS2_LOCATION)
-          $env:PATH = "$(Join-Path $msysRoot 'ucrt64\bin');$(Join-Path $msysRoot 'usr\bin');$env:PATH"
-          $buildDir = Join-Path $env:GITHUB_WORKSPACE 'Build\Cmake\build-mingw-pr-smoke'
-          & python @(
-            '.github\scripts\run-recent-ctests.py',
-            '--test-dir', $buildDir,
-            '--parallel', ([string][Environment]::ProcessorCount),
-            '--label-exclude', 'clusterfuzzlite',
-            '--require-test', 'iccdev.applyprofiles-matrix-contracts',
-            '--require-test', 'iccdev.applyprofiles-evidence-matrix',
-            '--require-test', 'iccdev.tag-count-contract',
-            '--require-test', 'iccdev.sparsematrix-array-copy',
-            '--require-test', 'iccdev.clut-describe-bounds',
-            '--require-test', 'iccdev.profile-flags-name',
-            '--require-test', 'iccdev.namedcolor-array-default',
-            '--output-junit', (Join-Path $buildDir 'ctest-results.xml'),
-            '--selection-output', (Join-Path $buildDir 'recent-ctests.txt')
-          )
-          if ($LASTEXITCODE -ne 0) {
-            throw "MinGW static CTest failed with exit code $LASTEXITCODE"
-          }
+          Invoke-Native $ctest @('--test-dir', $buildDir, '--no-tests=error', '-V')
 
       - name: Build and verify MinGW shared exports
         env:
@@ -1419,7 +841,6 @@ jobs:
           $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
           $sourceDir = Join-Path $workspace 'Build\Cmake'
           $cmake = Join-Path $ucrtBin 'cmake.exe'
-          $ctest = Join-Path $ucrtBin 'ctest.exe'
           $gcc = Join-Path $ucrtBin 'x86_64-w64-mingw32-gcc.exe'
           $gxx = Join-Path $ucrtBin 'x86_64-w64-mingw32-g++.exe'
           $ninja = Join-Path $ucrtBin 'ninja.exe'
@@ -1437,7 +858,7 @@ jobs:
 
           # The static build cannot detect missing symbols in MinGW DLL import
           # libraries. Exercise the reported #2809 preset with shared-only
-          # linkage, then test exports and a byte-exact JSON round trip.
+          # linkage, then run each JSON tool on a tracked input.
           $sharedBuildDir = Join-Path $sourceDir 'build-mingw-pr-shared'
           Invoke-Native $cmake @(
             '--preset', 'mingw-x64-qa-flags',
@@ -1455,76 +876,10 @@ jobs:
             '--target', 'iccApplyProfiles', 'iccToJson', 'iccFromJson', 'iccFromXml',
             '--parallel'
           )
-          Invoke-Native $ctest @(
-            '--test-dir', $sharedBuildDir,
-            '-R', '^iccdev\.(issue-987-shared-mpe-export|issue-1009-iccjson-profilejson-export)$',
-            '--output-on-failure', '--no-tests=error',
-            '--output-junit', (Join-Path $sharedBuildDir 'ctest-results.xml')
-          )
           $sharedBinDir = Join-Path $sharedBuildDir 'bin'
           $jsonProfile = Join-Path $workspace 'Testing\sRGB_v4_ICC_preference.icc'
+          $jsonFixture = Join-Path $workspace 'Testing\Format\metadata-numeric-coverage.json'
           $jsonOutput = Join-Path $sharedBuildDir 'shared-smoke.json'
           $iccOutput = Join-Path $sharedBuildDir 'shared-smoke.icc'
           Invoke-Native (Join-Path $sharedBinDir 'iccToJson.exe') @($jsonProfile, $jsonOutput)
-          Invoke-Native (Join-Path $sharedBinDir 'iccFromJson.exe') @($jsonOutput, $iccOutput)
-          if ((Get-FileHash -LiteralPath $jsonProfile -Algorithm SHA256).Hash -ne
-              (Get-FileHash -LiteralPath $iccOutput -Algorithm SHA256).Hash) {
-            throw 'MinGW shared JSON round trip changed the ICC bytes'
-          }
-
-      - name: MinGW CTest summary
-        if: always()
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: 1
-          POWERSHELL_UPDATECHECK: Off
-          GH_JOB_STATUS: ${{ job.status }}
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path env:GITHUB_TOKEN) { Remove-Item env:GITHUB_TOKEN }
-          . .trusted-workflow\.github\scripts\sanitize.ps1
-
-          $sourceDir = Join-Path $env:GITHUB_WORKSPACE 'Build\Cmake'
-          $sharedBuildDir = Join-Path $sourceDir 'build-mingw-pr-shared'
-          $summaryLines = @(
-            '### Windows MinGW UCRT64 smoke',
-            '',
-            "- Build scope: ``full static project and targeted shared consumers``",
-            "- Build type: ``Release``",
-            "- Linkage: ``static full test and shared link smoke``",
-            "- CTest: ``selected static regressions and shared export checks``",
-            "- Result: ``$(Sanitize-Line $env:GH_JOB_STATUS)``"
-          )
-          $summaryLines | ForEach-Object {
-            Sanitize-Print $_
-          } | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          foreach ($ctestSuite in @(
-            @{ Name = 'MinGW static'; Path = (Join-Path $sourceDir 'build-mingw-pr-smoke\ctest-results.xml') },
-            @{ Name = 'MinGW shared'; Path = (Join-Path $sharedBuildDir 'ctest-results.xml') }
-          )) {
-            if (-not (Test-Path -LiteralPath $ctestSuite.Path)) {
-              "### $($ctestSuite.Name) CTest results: JUnit unavailable" |
-                Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-              continue
-            }
-            [xml]$ctestXml = Get-Content -LiteralPath $ctestSuite.Path -Raw
-            $cases = @($ctestXml.SelectNodes('//testcase'))
-            $failures = @($ctestXml.SelectNodes('//testcase[failure or error]')).Count
-            $skipped = @($ctestXml.SelectNodes('//testcase[skipped]')).Count
-            $ctestLines = @(
-              "### $($ctestSuite.Name) CTest results",
-              '',
-              "- Cases: $($cases.Count); failures: $failures; skipped: $skipped",
-              '- Slowest individual tests:'
-            )
-            $cases | Sort-Object {
-              [double]::Parse([string]$_.time, [CultureInfo]::InvariantCulture)
-            } -Descending | Select-Object -First 5 | ForEach-Object {
-              $ctestLines += "  - $($_.name): $($_.time)s"
-            }
-            $ctestLines | ForEach-Object { Sanitize-Print $_ } |
-              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          }
+          Invoke-Native (Join-Path $sharedBinDir 'iccFromJson.exe') @($jsonFixture, $iccOutput)

@@ -132,24 +132,23 @@ Signal:
 Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR)
 ```
 
-Cause: `iccdev.installed-package-consumer` disables manifest mode for its
-nested projects. If the driver does not also forward the parent build's
-`VCPKG_INSTALLED_DIR`, the vcpkg toolchain searches its global classic tree
-instead of the manifest tree already populated for the parent build.
+Cause: if a standalone consumer does not receive the parent build's
+`VCPKG_INSTALLED_DIR`, the vcpkg toolchain may search its global classic tree
+instead of the installed tree already populated for the parent build.
 
-Fix contract: pass the parent installed tree into the CTest driver and forward
-it to each nested configure together with `CMAKE_TOOLCHAIN_FILE`,
-`VCPKG_MANIFEST_MODE=OFF`, and `VCPKG_TARGET_TRIPLET`. Keep
-`build-test-binaries` dependent on every shared and static library artifact the
-test stages.
+Pass the parent installed tree to the consumer configure with
+`CMAKE_TOOLCHAIN_FILE`, `VCPKG_MANIFEST_MODE=OFF`, and
+`VCPKG_TARGET_TRIPLET`.
 
 Focused Windows validation:
 
 ```powershell
-cmake --build out\vs2022-x64 --config Release --target build-test-binaries
-ctest --test-dir out\vs2022-x64 -C Release `
-  -R '^iccdev\.installed-package-consumer$' --output-on-failure --no-tests=error
+cmake --build out\vs2022-x64 --config Release
 ```
+
+Configure `examples/hello-iccdev` separately with the same vcpkg toolchain,
+triplet, installed tree, and `ICCDEV_BUILD_DIR` pointing to that build; then
+build its executable and run it directly.
 
 ### Source Uninstall Breaks on CMake Path Spaces
 

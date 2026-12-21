@@ -17,7 +17,7 @@ allowed-tools:
 Use this skill when changing `examples/ios-clut-editor/**`, its documentation,
 or its local build helper.
 Follow `../../../AGENTS.md` for scope and review limits. Do not add workflow or
-CTest registration unless a maintainer explicitly requests it.
+workflow registration unless a maintainer explicitly requests it.
 
 ## Before Editing
 
@@ -32,7 +32,7 @@ CTest registration unless a maintainer explicitly requests it.
 - `IccClutEditorPOC`, `ICCDEV_CLUTEDITOR_BUNDLE_IDENTIFIER`, README commands,
   and `build-ios.sh` must refer to the same app and bundle ID.
 - The app consumes matching iOS or Mac Catalyst static core builds; it must not
-  depend on desktop tools, CTest executables, libtiff, wxWidgets, signing files,
+  depend on desktop tools, libtiff, wxWidgets, signing files,
   or generated Xcode output.
 - Keep `CMAKE_OSX_DEPLOYMENT_TARGET`, CMake Xcode attributes, helper defaults,
   and README examples aligned.

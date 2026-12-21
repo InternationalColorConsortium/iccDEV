@@ -321,9 +321,9 @@ _test_profile = None
 if HAS_ICCDEV:
     testing = _find_testing_dir()
     if testing:
-        candidates = list(testing.rglob("*.icc"))
-        if candidates:
-            _test_profile = str(candidates[0])
+        profile = testing / "sRGB_v4_ICC_preference.icc"
+        if profile.is_file():
+            _test_profile = str(profile)
 
 
 @pytest.mark.skipif(not HAS_ICCDEV, reason="iccdev not installed")
@@ -443,14 +443,14 @@ def _has_cli_tool(name: str) -> bool:
     return _find_tool(name) is not None
 
 
-@pytest.mark.skipif(
-    not _has_cli_tool("iccDumpProfile") if HAS_ICCDEV else True,
-    reason="iccDumpProfile not available",
-)
 @pytest.mark.skipif(not _test_profile, reason="No test profiles found")
 class TestSubprocessTools:
     """Tests for subprocess-backed MCP tools."""
 
+    @pytest.mark.skipif(
+        not _has_cli_tool("iccDumpProfile"),
+        reason="iccDumpProfile not available",
+    )
     def test_dump_profile(self):
         from iccdev_mcp.server import dump_profile
         result = dump_profile(_test_profile)
@@ -485,8 +485,8 @@ class TestSubprocessTools:
     def test_round_trip_test(self):
         from iccdev_mcp.server import round_trip_test
         result = round_trip_test(_test_profile)
-        assert "returncode" in result
-        assert "stdout" in result
+        assert result["returncode"] == 0, result
+        assert result["stdout"]
 
     @pytest.mark.skipif(
         not _has_cli_tool("iccPawgReport"),
@@ -495,8 +495,8 @@ class TestSubprocessTools:
     def test_pawg_report(self):
         from iccdev_mcp.server import pawg_report
         result = pawg_report(_test_profile)
-        assert "returncode" in result
-        assert "stdout" in result
+        assert result["returncode"] == 0, result
+        assert result["stdout"]
 
     @pytest.mark.skipif(
         not _has_cli_tool("iccHeifDump"),

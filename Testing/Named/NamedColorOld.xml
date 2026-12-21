@@ -4,7 +4,7 @@
   (4f24d93ac) rewrote it for V5 named colours over black/gray; the two differed
   only in trailing whitespace.  Nothing reads it: it is in neither
   CreateAllProfiles.sh nor CreateAllProfiles.bat, not in
-  Testing/qa-profile-manifest.tsv, and no test, doc or script references it.
+  any active validation path, and no tool command references it.
 
   It is deliberately NOT converted by #2562.  It keeps the pre-#2562 spellings,
   tag signature 'ncl2' with an <ArraySignature> of 'nmcl', because converting

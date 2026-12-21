@@ -9,5 +9,4 @@ tabs.
 - [Documentation and Reports](documentation.md)
 - [Libraries](libraries.md)
 - [Tools](tools.md)
-- [Testing and CTest](testing.md)
-- [Valgrind-Family Analysis](valgrind-analysis.md)
+- [Testing](testing.md)

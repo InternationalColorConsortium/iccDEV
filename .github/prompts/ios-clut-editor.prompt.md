@@ -12,8 +12,8 @@ review limits.
 - Reuse the existing iOS example visual shell and ICC assets where possible,
   but keep labels, bundle IDs, report names, and generated assets specific to
   the CLUT editor.
-- Keep it manual-review only unless a maintainer explicitly asks for CTest or
-  workflow integration.
+- Keep it manual-review only unless a maintainer explicitly asks for workflow
+  integration.
 
 ## Implementation Checks
 

@@ -62,6 +62,12 @@ cmake --preset linux-clang -S Build/Cmake -B out/linux-clang
 cmake --build out/linux-clang -j"$(nproc)"
 ```
 
+`ENABLE_TESTS=ON` includes the Testing CMake definitions at the project root.
+`ICCDEV_ENABLE_CTEST=ON` registers the direct CLI CTests and requires both
+`ENABLE_TESTS=ON` and `ENABLE_TOOLS=ON`. The include does not add a Testing
+subproject to Xcode or Visual Studio solutions. With the default
+`ICCDEV_ENABLE_CTEST=OFF`, no CTest target is added.
+
 ## Maintainer static analysis
 
 The reusable `ci-pr-lint` workflow uses cppcheck for broad diagnostics and
@@ -85,7 +91,6 @@ cmake -S Build/Cmake -B "$LINT_BUILD" \
   -DCMAKE_C_COMPILER=clang \
   -DCMAKE_CXX_COMPILER=clang++ \
   -DENABLE_TOOLS=ON \
-  -DENABLE_TESTS=ON \
   -DENABLE_WXWIDGETS=OFF \
   -DICC_USE_ZLIB=ON \
   -DICCDEV_ENABLE_QA_FLAGS=ON \
@@ -129,13 +134,10 @@ cppcheck `error` diagnostics and high-signal clang analyzer families unless an
 exact source-line fingerprint is documented in
 `.github/ci/lint-reviewed-findings.json`. Every reviewed entry must retain a
 rationale; a stale fingerprint also fails so the baseline cannot silently
-outlive its source. Render the recent-issue detector matrix and apply the audit
+outlive its source. Apply the audit
 locally with:
 
 ```bash
-python3 .github/scripts/qa-detection-matrix.py \
-  --input .github/ci/qa-detection-matrix.json --repo-root . \
-  --markdown "$LINT_REPORTS/qa-detection-matrix.md"
 python3 .github/scripts/audit-lint-findings.py \
   --cppcheck "$LINT_REPORTS/cppcheck.txt" \
   --clang-tidy "$LINT_REPORTS/clang_tidy.txt" --repo-root . \
@@ -186,11 +188,8 @@ ICCDEV_XCODE_CONFIG=Debug Build/XCode/BuildAll.sh -DENABLE_WXWIDGETS=OFF
 This wrapper builds macOS, not iOS; use the mobile core presets and the
 device smoke app below for an iPhone or iPad.
 
-Xcode places CLI executables in `Tools/<tool>/<configuration>/`. Use
-`ctest --test-dir out/macos-xcode -C Release` to select that configuration.
-CTest automatically prepares a configuration-specific compatibility directory
-for the shell-backed suites; no executable copies or manual path overrides
-are needed. See <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/docs/ctest.md">CTest Tool Suites</a> for the build and test commands.
+Xcode places CLI executables in `Tools/<tool>/<configuration>/`. Run the
+selected executable directly on a tracked input.
 
 For GuardMalloc/libgmalloc crash reproduction, use a non-sanitizer Debug build
 and verify that the built Mach-O tools contain `LC_UUID`. Apple's dynamic loader
@@ -220,7 +219,7 @@ iOS, tvOS, watchOS, and visionOS builds provide two static-library tiers. The
 `apple-*-core` presets remain dependency-free and build `IccProfLib2-static`
 only. The `apple-*-extended-core` presets add zlib-backed text tags, IccXML,
 IccJSON, and IccConnect when the Apple SDK and host headers are available.
-They still intentionally exclude command-line tools, CTest executables, image
+They still intentionally exclude command-line tools, image
 libraries, and wxWidgets. Integrate the resulting archives into an app or
 package matching device and simulator archives as an XCFramework.
 
@@ -247,23 +246,19 @@ Equivalent `apple-tvos-*-core`, `apple-watchos-*-core`,
 corresponding device or simulator SDK. Set the app's minimum deployment target through
 `CMAKE_OSX_DEPLOYMENT_TARGET`; iccDEV does not choose one on behalf of an app.
 App code must use only sandbox-authorized file locations or streams. Native
-Apple test hosts are the appropriate test mechanism for these targets; the
-repository's command-line CTest suites remain macOS-host tools. The mobile app
+Apple test hosts are the appropriate test mechanism for these targets. The mobile app
 reports this as a non-failing gap while exercising the library-backed
 capabilities those tools depend on.
 
 The `Apple mobile core libraries` workflow discovers installed Apple SDKs,
 builds every matching minimal and extended mobile-core preset, and validates
-the resulting archive and bounded Xcode CTest runtime layouts on standalone
-manual dispatches.
+the resulting archive on standalone manual dispatches.
 Manual runs upload the static libraries, generated version headers, and build manifest as
 `iccdev-apple-mobile-core`. The workflow also remains callable by trusted
-workflow orchestration without uploading PR-controlled artifacts. Normal PR CI
-runs the bounded Xcode CTest runtime-layout gate directly in the central PR
-workflow. Hosted workflows do not run the long simulator matrix; use the
+workflow orchestration without uploading PR-controlled artifacts. Hosted
+workflows do not run the long simulator matrix; use the
 explicit local simulator commands below when that evidence is needed. Dispatch
-`.github/workflows/ci-apple-mobile-core.yml` for a standalone archive build and
-Xcode runtime-layout check.
+`.github/workflows/ci-apple-mobile-core.yml` for a standalone archive build.
 
 The manual `ci-latest-release` workflow builds the Apple mobile-core artifact
 without rerunning simulator or Xcode smoke tests. For an approved release, it
@@ -275,7 +270,7 @@ from the hosted runner are recorded as skips in the archive manifest.
 
 `Build/AppleMobile` is a standalone Xcode consumer of the core's exported
 CMake package. UIKit (iOS/iPadOS) and SwiftUI (watchOS) hosts share
-Foundation-based tests; neither enables desktop tools or CTest on the device.
+Foundation-based tests; neither enables desktop tools on the device.
 The app exercises the bundled RGB profile, memory and sandbox-file
 serialization, truncated-header rejection, single/batch RGB transforms,
 invalid-file rejection without accepting a platform/default RGB substitute,
@@ -380,7 +375,6 @@ bash .github/scripts/iccdev-apple-simulator-smoke.sh ios
 bash .github/scripts/iccdev-apple-simulator-smoke.sh ipad
 bash .github/scripts/iccdev-apple-simulator-smoke.sh tvos
 bash .github/scripts/iccdev-apple-simulator-smoke.sh watchos
-bash .github/scripts/iccdev-xcode-ctest-smoke.sh
 ```
 
 Each simulator command builds a matching core/app pair and creates a disposable
@@ -393,15 +387,10 @@ runtime fails with an installation command; set
 The simulator helper uses `ICCDEV_APPLE_CORE_FLAVOR=extended` by default; set
 `ICCDEV_APPLE_CORE_FLAVOR=minimal` to exercise the dependency-free core.
 
-The Xcode command builds dependency-free Release and Debug test targets in
-`out/xcode-ctest-smoke`, exercises the configuration-specific CTest runtime
-layout, and requires freshly generated CLI output to catch skipped execution.
-See <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/docs/ctest.md">CTest tool suites</a> for broader desktop coverage.
-
 ### Manual iOS example apps
 
 The `examples/ios-*` apps are standalone manual-review Xcode consumers of the
-exported Apple static-core package. They are not CTest targets and are not part
+exported Apple static-core package. They are not part
 of the Apple workflow gates unless a maintainer explicitly adds that coverage.
 Keep their app CMake, helper script, README commands, bundle-ID override,
 deployment target, asset labels, persisted report path, and simulator, device,
@@ -465,130 +454,7 @@ Windows presets place iccDEV `.exe` and `.dll` runtime artifacts together under
 example `out\vs2022-x64\bin\Release\iccToXml.exe`; no manual PATH update is
 required for iccDEV project DLLs.
 
-For a reproducible Release build and `iccBenchApply` performance report, run:
-
-```powershell
-.\.github\scripts\iccdev-windows-release-report.ps1 `
-  -BuildDir out\windows-msvc-release-report `
-  -Threads '1,2,4,8,16'
-```
-
-The script records host and Visual Studio details, configure and build timing,
-compiler warnings, project artifact counts and size, profile-generation time,
-and the `iccBenchApply` suite's median/minimum/maximum throughput and scaling.
-It writes JSON, Markdown, raw benchmark CSV, and command logs under the build
-directory's `reports` folder. Use an otherwise idle machine for comparisons;
-the report records results but does not assert a performance threshold.
-If application-control policy blocks locally built unsigned executables or
-dependencies, run the report on an approved Windows build host or CI runner;
-do not disable the machine policy. `-ProfileRoot` can reuse a Testing tree
-generated elsewhere, but it cannot bypass executable-signing policy.
-
-Windows filesystems are case-insensitive by default, while the repository has
-legacy paths that differ only by case. For a genuinely clean Git checkout, use
-WSL2 storage rather than `/mnt/c` or `/mnt/e`, and preserve LF line endings:
-
-```bash
-git config --global core.autocrlf false
-git clone https://github.com/InternationalColorConsortium/iccDEV.git
-```
-
-Keep Windows build output on a native Windows volume when measuring MSVC or
-ClangCL; the WSL2 checkout recommendation is for collision-free Git and Unix
-script work, not for benchmarking through a network-mounted source tree.
-
-## Windows ClangCL
-
-Use the Visual Studio LLVM toolset with the same vcpkg-managed dependencies as
-the MSVC build:
-
-```cmd
-git clone https://github.com/InternationalColorConsortium/iccDEV.git iccdev
-cd iccdev
-cmake --preset vs2022-clangcl-x64 -S Build/Cmake -B out/vs2022-clangcl-x64
-cmake --build out/vs2022-clangcl-x64 --config Release -- /m /maxcpucount
-```
-
-The ClangCL preset uses the same `out\vs2022-clangcl-x64\bin\Release` runtime
-layout as the MSVC preset.
-
-## Windows MSVC 2026
-
-The `vs2026-x64` preset targets the Visual Studio 18 2026 generator and v145
-toolset while preserving the VS 2022 preset's vcpkg and runtime layout. CMake
-3.23 or newer is required for the preset schema. Set `VCPKG_ROOT` to the
-Visual Studio 2026 vcpkg installation before configuring:
-
-```cmd
-git clone https://github.com/InternationalColorConsortium/iccDEV.git iccdev
-cd iccdev
-set "VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2026\Community\VC\vcpkg"
-cmake --preset vs2026-x64 -S Build/Cmake -B out/vs2026-x64
-cmake --build out/vs2026-x64 --config Release -- /m /maxcpucount
-```
-
-## Windows MinGW UCRT64
-
-Install MSYS2 UCRT64 packages for the selected feature set. A core command-line
-tool build with `ENABLE_ICCJSON=OFF` uses GCC, CMake, Ninja, and libxml2:
-
-`cmd.exe`:
-
-```cmd
-pacman -S --needed ^
-  mingw-w64-ucrt-x86_64-gcc ^
-  mingw-w64-ucrt-x86_64-cmake ^
-  mingw-w64-ucrt-x86_64-ninja ^
-  mingw-w64-ucrt-x86_64-make ^
-  mingw-w64-ucrt-x86_64-libxml2
-
-set PATH=C:\msys64\ucrt64\bin;C:\msys64\usr\bin;%PATH%
-cmake --preset mingw-x64 -S Build/Cmake -B out/mingw-x64 ^
-  -DCMAKE_BUILD_TYPE=Release ^
-  -DENABLE_TOOLS=ON ^
-  -DENABLE_ICCXML=ON ^
-  -DENABLE_ICCJSON=OFF ^
-  -DENABLE_IMAGE_TOOLS=OFF ^
-  -DENABLE_WXWIDGETS=OFF ^
-  -DENABLE_CMM_TOOLS=OFF ^
-  -DENABLE_IIS_TOOLS=OFF
-cmake --build out/mingw-x64 --target iccDumpProfile --parallel
-```
-
-The MinGW preset writes runnable tools to `out\mingw-x64\bin`, for example
-`out\mingw-x64\bin\iccDumpProfile.exe`.
-
-PowerShell:
-
-```powershell
-pacman -S --needed `
-  mingw-w64-ucrt-x86_64-gcc `
-  mingw-w64-ucrt-x86_64-cmake `
-  mingw-w64-ucrt-x86_64-ninja `
-  mingw-w64-ucrt-x86_64-make `
-  mingw-w64-ucrt-x86_64-libxml2
-
-$env:PATH = 'C:\msys64\ucrt64\bin;C:\msys64\usr\bin;' + $env:PATH
-cmake --preset mingw-x64 -S Build/Cmake -B out/mingw-x64 `
-  -DCMAKE_BUILD_TYPE=Release `
-  -DENABLE_TOOLS=ON `
-  -DENABLE_ICCXML=ON `
-  -DENABLE_ICCJSON=OFF `
-  -DENABLE_IMAGE_TOOLS=OFF `
-  -DENABLE_WXWIDGETS=OFF `
-  -DENABLE_CMM_TOOLS=OFF `
-  -DENABLE_IIS_TOOLS=OFF
-cmake --build out/mingw-x64 --target iccDumpProfile --parallel
-```
-
-Install `mingw-w64-ucrt-x86_64-nlohmann-json` and set
-`-DENABLE_ICCJSON=ON` when building `IccJSON2`, `IccConnect2`,
-`iccToJson` / `iccFromJson`, or the JSON runtime-configuration tools
-(`iccApplyNamedCmm`, `iccApplyProfiles`, and `iccApplySearch`).
-
-For a dependency-light local compiler sanity check, use the static core preset.
-It disables XML and image tools, but still builds the core library, JSON library,
-IccConnect, JSON CLI tools, and the IccConnect threaded CMM regression target:
+IccConnect and JSON CLI tools:
 
 `cmd.exe`:
 
@@ -596,7 +462,6 @@ IccConnect, JSON CLI tools, and the IccConnect threaded CMM regression target:
 set PATH=C:\msys64\ucrt64\bin;C:\msys64\usr\bin;%PATH%
 cmake --preset mingw-core-x64 -S Build/Cmake -B out/mingw-core-x64
 cmake --build out/mingw-core-x64 --parallel
-ctest --test-dir out/mingw-core-x64 -R "iccconnect|icc-dump-profile-smoke" --output-on-failure --no-tests=error
 ```
 
 PowerShell:
@@ -605,43 +470,15 @@ PowerShell:
 $env:PATH = 'C:\msys64\ucrt64\bin;C:\msys64\usr\bin;' + $env:PATH
 cmake --preset mingw-core-x64 -S Build/Cmake -B out/mingw-core-x64
 cmake --build out/mingw-core-x64 --parallel
-ctest --test-dir out/mingw-core-x64 -R "iccconnect|icc-dump-profile-smoke" --output-on-failure --no-tests=error
 ```
 
-## CTest Tool Suites
+## Direct tool replay
 
-Enable both tools and tests to expose the script-backed tool suites through
-CTest:
+Run a built tool against a tracked input and keep its complete output and exit status:
 
 ```bash
-cmake -S Build/Cmake -B build \
-  -DENABLE_TOOLS=ON \
-  -DENABLE_TESTS=ON \
-  -DENABLE_WXWIDGETS=OFF
-cmake --build build --parallel "$(nproc)"
-ctest --test-dir build -N --no-tests=error
-ctest --test-dir build --output-on-failure --no-tests=error
+Build/Tools/IccDumpProfile/iccDumpProfile -v 1 Testing/sRGB_v4_ICC_preference.icc
 ```
-
-Regression-only CTest helper binaries are intentionally excluded from the
-default `all` product build. Build the `build-test-binaries` target before a
-direct CTest run. The `check` target builds tool and test dependencies before
-running the same suite:
-
-```bash
-cmake --build build --target check
-```
-
-For Visual Studio builds, pass the configuration to CTest:
-
-```cmd
-ctest --test-dir out/vs2022-x64 -C Release -N --no-tests=error
-ctest --test-dir out/vs2022-x64 -C Release --output-on-failure --no-tests=error
-cmake --build out/vs2022-x64 --config Release --target check
-```
-
-See <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/docs/ctest.md">CTest tool suites</a> for the registered tests, fixtures, logs, and
-add-test process.
 
 QA flag evidence builds are enabled by `ICCDEV_ENABLE_QA_FLAGS=ON`. Convenience
 presets turn on tests, tools, zlib-backed compressed tag support
@@ -681,18 +518,6 @@ host installation.
 The helper defaults to user-space samples, DWARF call graphs, a higher sample
 frequency, and a minimum sample threshold so short or kernel-heavy captures do
 not produce misleading SVGs with large `unknown` blocks.
-
-The reusable `ci-regression-checks` workflow can also run opt-in all-tool
-profiling. Dispatch it with `run_tool_flamegraphs=true`; optionally set
-`flamegraph_repeat` and `flamegraph_timeout` for the capture envelope. On a
-successful run, download `iccdev-developer-report-<BuildType>` and open its root
-`index.html`: it embeds the FlameGraph dashboard when profiling was requested.
-Each manifest row records status, sample count, unknown folded-frame count, SVG
-availability, and a skip or failure reason. A runner without usable `perf`
-truthfully produces `SKIP` or `PERF_FAIL` rows and no SVGs; it is not a visual
-capture. The artifact also contains CTest outputs,
-optional hybrid timing data, and all FlameGraph capture data. The artifact
-upload uses the reviewed sanitized developer-report governance exception.
 
 ```cmd
 set VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg
@@ -775,7 +600,6 @@ cmake --preset vs2022-clangcl-x64-clut-baseline-qa-flags -S Build/Cmake -B out/v
 cmake --preset vs2022-clangcl-x64-avx2-qa-flags -S Build/Cmake -B out/vs2022-clangcl-x64-avx2-qa-flags
 cmake --build out/vs2022-clangcl-x64-clut-baseline-qa-flags --config Release --target IccProfLib2 -- /m /maxcpucount
 cmake --build out/vs2022-clangcl-x64-avx2-qa-flags --config Release -- /m /maxcpucount
-ctest --test-dir out/vs2022-clangcl-x64-avx2-qa-flags -C Release --output-on-failure --no-tests=error
 ```
 
 The Visual Studio presets run vcpkg manifest installation during
@@ -793,21 +617,22 @@ RGB-to-FCLR ICC v5 fixtures span eight, nine, eleven, fourteen, and fifteen
 outputs. On an AVX2-capable x86-64 host, the fifteen-output fixture enters
 the AVX2 helper; the lower output counts use the SSE2 fallback.
 
-For an interleaved Release comparison across every supported output count:
+For a Release comparison, run the same `iccBenchApply` workload from both
+ClangCL QA builds on every tracked `Testing/CLUT` fixture:
 
 ```powershell
-.github\scripts\iccdev-windows-clut-avx2-benchmark.ps1 `
-  -BaselineBuildDir out\vs2022-clangcl-x64-clut-baseline-qa-flags `
-  -Avx2BuildDir out\vs2022-clangcl-x64-avx2-qa-flags `
-  -Iterations 20000000 -Repetitions 11 `
-  -AffinityCpu 30 `
-  -OutputPath out\clut-avx2-benchmark.tsv
+out\vs2022-clangcl-x64-clut-baseline-qa-flags\bin\Release\iccFromXml.exe `
+  Testing\CLUT\avx2-3d-15-output.xml out\avx2-3d-15-output.icc
+out\vs2022-clangcl-x64-clut-baseline-qa-flags\bin\Release\iccBenchApply.exe `
+  -repeats 11 1 out\avx2-3d-15-output.icc 0
+out\vs2022-clangcl-x64-avx2-qa-flags\bin\Release\iccBenchApply.exe `
+  -repeats 11 1 out\avx2-3d-15-output.icc 0
 ```
 
-Every result row must report `output_vector_match=True`. The helper compares
-the raw float bits for each output lane; a rounded aggregate checksum is not a
-sufficient correctness check. Keep both benchmark builds on ClangCL; comparing
-native MSVC against ClangCL also measures a compiler change.
+Both builds must report the same checksum. `iccBenchApply` hashes the raw
+float bits of every output, so a rounded aggregate cannot hide a lane
+difference. Keep both benchmark builds on ClangCL; comparing native MSVC
+against ClangCL also measures a compiler change.
 
 For a Windows debugging session, use the dedicated diagnostics preset:
 
@@ -831,7 +656,6 @@ are enabled by the operating system.
 ```cmd
 cmake --preset vs2022-clangcl-x64-avx512-qa-flags -S Build/Cmake -B out/vs2022-clangcl-x64-avx512-qa-flags
 cmake --build out/vs2022-clangcl-x64-avx512-qa-flags --config Release -- /m /maxcpucount
-ctest --test-dir out/vs2022-clangcl-x64-avx512-qa-flags -C Release --output-on-failure --no-tests=error
 ```
 
 `ICCDEV_ENABLE_AVX512=ON` is independently opt-in and defaults to `OFF`.
@@ -840,14 +664,22 @@ intermediate fallback when AVX-512 is unavailable.
 
 ## Runtime packaging
 
-Top-level CMake builds can also emit runtime packages with CPack without changing
-the legacy `dist-bin` archive flow:
+Top-level CMake builds emit runtime packages with CPack:
 
 ```bash
 cmake -S Build/Cmake -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON -DENABLE_SHARED_LIBS=ON
 cmake --build build --parallel "$(nproc)"
 cmake --build build --target package-sha256
 ```
+
+For a binary tarball of the current build, use
+`cmake --build build --target dist-bin`. This target builds the configured
+runtime executables and shared iccDEV libraries, then packages files selected
+by the `runtime` install component. It creates a `.tar.gz` beside the other
+packages. Configure with `-DENABLE_SHARED_LIBS=OFF -DENABLE_STATIC_LIBS=ON`
+to link the RefIccMAX libraries statically into the tools.
+MinGW archives require the matching MSYS2 UCRT64 runtime DLLs on `PATH`.
+Run `package-sha256` last if another packaging target rewrites an archive.
 
 The `runtime` install component includes command-line tools, shared runtime
 libraries, package notes, the project license, a version manifest, and a generated
@@ -859,7 +691,7 @@ smoke and uploads the `reficcmax-runtime-packages-linux` artifact.
 
 Its Windows release bundle includes the tested `IccDEVCmm.dll` and usage guide
 under `IccDEVCmm/` as well as the DLL at the bundle root for runtime loading.
-The Windows job runs `iccdev.windows-iccdevcmm-smoke` before upload. The manual
+The manual
 `windows_vcpkg_source` input defaults to manifest installation; the
 `pinned-release-bundle` choice uses the immutable
 <a href="https://github.com/InternationalColorConsortium/iccDEV/releases/tag/vcpkg-win-23241-libheif-deps">vcpkg-win-23241-libheif-deps release</a>
@@ -910,9 +742,6 @@ carry are gone (#2154):
 - **Tools** -- `iccDumpProfile`, `iccProfilePlot` and `wxProfileDump` linked
   `IccProfLib2-static` on Windows shared builds; all three now link
   `${TARGET_LIB_ICCPROFLIB}` on every platform.
-- **Regression executables** -- the `${ICCDEV_TEST_LIB_ICCPROFLIB}` indirection
-  that applied the same fallback is retired; tests link
-  `${TARGET_LIB_ICCPROFLIB}` directly.
 - **Consumers that also link `IccXML`/`IccJson`** could never use that fallback
   anyway, since those libraries link `IccProfLib` `PUBLIC` and a static copy
   would load the library twice in one process. That constraint is moot now.
@@ -926,29 +755,9 @@ explicitly for the same reason -- but a consumer that constructs its own
 shared target only. Without it the macro compiles empty and Windows is back to
 `LNK2019`.
 
-Two CTests hold the fix in place, and they fail differently on purpose. An
-in-tree target that cannot link takes the whole Windows build down rather than
-turning one test red, so `iccdev.proflib-exported-data-linkage` (in-tree, all
-platforms) pins the linkage and the literal values, while
-`iccdev.proflib-exported-data-dll-linkage` configures and compiles a consumer
-**out of tree** at test time and reports a lost annotation as a single failing
-test with the `LNK2019` in its log.
-
-A third test, `iccdev.installed-package-consumer`, covers the same annotation
-one step further out -- on the *installed* package rather than the build tree.
-It stages an install into a temporary prefix and then builds and runs three
-consumers against it: `find_package(RefIccMAX CONFIG)`, `find_package(RefIccMAX
-MODULE)` through `FindRefIccMAX.cmake`, and `examples/hello-iccdev` itself. A
-fourth arm repeats MODULE mode with a target-less `RefIccMAXConfig.cmake`
-planted earlier on `CMAKE_PREFIX_PATH`, the shape every install before #712 has.
-Each
-arm pins the library it resolved back to the staged prefix, so a machine with
-iccDEV installed system-wide cannot quietly satisfy the test with that copy
-instead. The MODULE arm additionally asserts the imported target still carries
-`ICCPROFLIBDLL_DATA_IMPORTS`, which no compile or link step would notice off
-Windows because `IccProfLibConf.h`'s non-PC branch never reads the macro. The
-arms are skipped, with a logged reason, on sanitizer builds (the out-of-tree
-consumers are not instrumented) and the MODULE arms on static-only builds.
+To check the export contract manually, install to an isolated prefix and
+configure `examples/hello-iccdev` against that exact prefix. Build and run the
+consumer executable, and inspect the compiler and linker output directly.
 
 `IccUtil.h` also declared `icInfo` until #1897, but that one had no definition
 anywhere in the tree and so failed to link on every platform -- a dangling
@@ -961,7 +770,7 @@ Windows.
 install a custom solver: they are functions, and they do not depend on the
 caller writing through an imported pointer.
 
-See `.github/ci/regression/README.md` for the test-side rules.
+See `docs/testing.md` for direct command line validation.
 
 ## Namespace wrapping (known defect)
 
@@ -974,7 +783,7 @@ supported at configure time.
 
 ```bash
 cmake -S Build/Cmake -B build-ns -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
-  -DENABLE_USEICCDEVNAMESPACE=ON -DENABLE_TOOLS=OFF -DENABLE_TESTS=OFF \
+  -DENABLE_USEICCDEVNAMESPACE=ON -DENABLE_TOOLS=OFF \
   -DENABLE_WXWIDGETS=OFF -DENABLE_SHARED_LIBS=ON -DENABLE_STATIC_LIBS=OFF
 cmake --build build-ns -j4
 # Clang 18.1.3: 70 errors, first at IccProfLib/IccCAM.cpp:81:
@@ -1082,27 +891,26 @@ These direct CMake equivalents are also independent copy/paste one-liners:
 
 ```bash
 # ASan only
-cmake -S Build/Cmake -B out/linux-clang-asan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_ASAN=ON -DENABLE_TESTS=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-asan-manual --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-asan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_ASAN=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-asan-manual --parallel "$(nproc)"
 
 # TSan only
-cmake -S Build/Cmake -B out/linux-clang-tsan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TSAN=ON -DENABLE_TESTS=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-tsan-manual --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-tsan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TSAN=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF && cmake --build out/linux-clang-tsan-manual --parallel "$(nproc)"
 
 # MSan; bootstrap out/msan-runtime first with iccdev-build-msan-libcxx.sh
-export ICCDEV_MSAN_LIBCXX_DIR="$PWD/out/msan-runtime" && cmake -S Build/Cmake -B out/linux-clang-msan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_MSAN=ON -DENABLE_TESTS=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_IMAGE_TOOLS=OFF -DICC_USE_ZLIB=OFF -DENABLE_LTO=OFF -DCMAKE_C_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins" -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdinc++ -isystem $ICCDEV_MSAN_LIBCXX_DIR/include/c++/v1" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DLIBXML2_INCLUDE_DIR="$ICCDEV_MSAN_LIBCXX_DIR/include/libxml2" -DLIBXML2_LIBRARY="$ICCDEV_MSAN_LIBCXX_DIR/lib/libxml2.so" && cmake --build out/linux-clang-msan-manual --parallel "$(nproc)"
+export ICCDEV_MSAN_LIBCXX_DIR="$PWD/out/msan-runtime" && cmake -S Build/Cmake -B out/linux-clang-msan-manual -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_MSAN=ON -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_IMAGE_TOOLS=OFF -DICC_USE_ZLIB=OFF -DENABLE_LTO=OFF -DCMAKE_C_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins" -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdinc++ -isystem $ICCDEV_MSAN_LIBCXX_DIR/include/c++/v1" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdlib++ -L$ICCDEV_MSAN_LIBCXX_DIR/lib -Wl,-rpath,$ICCDEV_MSAN_LIBCXX_DIR/lib -lc++ -lc++abi" -DLIBXML2_INCLUDE_DIR="$ICCDEV_MSAN_LIBCXX_DIR/include/libxml2" -DLIBXML2_LIBRARY="$ICCDEV_MSAN_LIBCXX_DIR/lib/libxml2.so" && cmake --build out/linux-clang-msan-manual --parallel "$(nproc)"
 ```
 
 For the combined security configuration, use a separate tree:
 
 ```bash
-cmake -S Build/Cmake -B out/linux-clang-sanitizers -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_TESTS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF -DENABLE_ASAN=ON -DENABLE_UBSAN=ON -DENABLE_INTEGER_SANITIZER=ON -DENABLE_FLOAT_SANITIZER=ON && cmake --build out/linux-clang-sanitizers --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-sanitizers -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_LTO=OFF -DENABLE_ASAN=ON -DENABLE_UBSAN=ON -DENABLE_INTEGER_SANITIZER=ON -DENABLE_FLOAT_SANITIZER=ON && cmake --build out/linux-clang-sanitizers --parallel "$(nproc)"
 
 # Coverage build; keep separate from sanitizer reproductions
-cmake -S Build/Cmake -B out/linux-clang-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_TESTS=ON -DENABLE_COVERAGE=ON && cmake --build out/linux-clang-coverage --parallel "$(nproc)"
+cmake -S Build/Cmake -B out/linux-clang-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_COVERAGE=ON && cmake --build out/linux-clang-coverage --parallel "$(nproc)"
 
 # Profiling build
-CC=clang CXX=clang++ cmake -S Build/Cmake -B out/linux-profiling -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON -DENABLE_TESTS=ON -DENABLE_PROFILING=ON
+CC=clang CXX=clang++ cmake -S Build/Cmake -B out/linux-profiling -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON -DENABLE_PROFILING=ON
 cmake --build out/linux-profiling --target iccDumpProfile --parallel "$(nproc)"
-ctest --test-dir out/linux-profiling -R '^iccdev\.profiling-smoke$' --output-on-failure --no-tests=error
 ```
 
 Use the focused MSan QA helper so distribution libc++, libc++abi, and libxml2
@@ -1137,6 +945,17 @@ rather than silently selecting distribution libraries. The Valgrind preset
 intentionally enables no compiler sanitizer; never run Valgrind against an
 ASan, MSan, TSan, or UBSan build.
 
+In the unified maintainer container, invoke Valgrind and the built ICC tools
+directly. Their diagnostics remain visible in the terminal. Analyzer findings
+make the command fail through `--error-exitcode=86`.
+
+```bash
+cmake -S /workspace/iccDEV/Build/Cmake -B /workspace/valgrind/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF -DENABLE_SANITIZERS=OFF -DENABLE_COVERAGE=OFF -DENABLE_STATIC_LIBS=OFF -DENABLE_SHARED_LIBS=ON
+cmake --build /workspace/valgrind/build --parallel 4 --target iccDumpProfile iccBenchApply
+valgrind --tool=memcheck --error-exitcode=86 --leak-check=full --show-leak-kinds=all /workspace/valgrind/build/Tools/IccDumpProfile/iccDumpProfile -v 1 /workspace/iccDEV/Testing/sRGB_v4_ICC_preference.icc
+valgrind --tool=helgrind --error-exitcode=86 /workspace/valgrind/build/Tools/IccBenchApply/iccBenchApply -pixels 512 -repeats 1 -threads 1,2 1 /workspace/iccDEV/Testing/sRGB_v4_ICC_preference.icc 140
+```
+
 The `macos-clang-sanitizers` preset also selects libc++ `EXTENSIVE` hardening.
 This adds standard-library precondition and bounds checks to the QA build while
 leaving normal and Release presets at the SDK default. To test another Apple
@@ -1155,7 +974,7 @@ The canonical `ci-docker` workflow is manual-dispatch only.
 
 | File | Maintainer purpose | Publish/validation path |
 |------|--------------------|-------------------------|
-| `Dockerfile` | Pinned Ubuntu unified image for runtime, MCP, and maintainer checks, with Clang/LLVM 22 defaults, a Clang 21 pair for the packaged AFL++ LLVM plugin, GCC 15.2+, sanitizer, debugger, fuzzing, git, curl, and GitHub CLI tooling. Published tags are native `linux/amd64` and `linux/arm64` manifests; Docker Desktop on Apple Silicon selects `linux/arm64`. | Follow the container maintainer preflight in \ref md_docs_2regression-container "the regression container guide" before publishing; AFL wrapper changes also need the `docs/afl-fuzzing.md` container bootstrap probe. Consumer workflows select `latest`, `ci-qa-pr-docker-testing`, `ci-publish-colourbill-ctrl`, an immutable SHA, or a release tag. |
+| `Dockerfile` | Pinned Ubuntu unified image for runtime, MCP, and maintainer checks, with Clang/LLVM 22 defaults, a Clang 21 pair for the packaged AFL++ LLVM plugin, GCC 15.2+, sanitizer, debugger, fuzzing, git, curl, and GitHub CLI tooling. Published tags are native `linux/amd64` and `linux/arm64` manifests; Docker Desktop on Apple Silicon selects `linux/arm64`. | Follow the container maintainer preflight in \ref md_docs_2regression-container "the regression container guide" before publishing. Consumer workflows select `latest`, `ci-qa-pr-docker-testing`, `ci-publish-colourbill-ctrl`, an immutable SHA, or a release tag. |
 
 Local development builds may use Docker's build cache to shorten edit and test
 cycles. Run the final pre-push container preflight with `--no-cache` so the
@@ -1168,7 +987,7 @@ baseline and a release tag for a released image.
 ## Python Wheel Validation
 
 The comprehensive `_build-matrix.yml` caller uses Python 3.14 for its standard
-Ubuntu/macOS builds and full Windows CTest build. This extends routine build
+Ubuntu/macOS builds and full Windows build. This extends routine build
 and test coverage to the newest supported CPython, alongside the reflectance
 CLUT ownership and CI-analysis work tracked in issue #2941. Both reusable
 build workflows pass that explicit input to `actions/setup-python`; their
@@ -1204,7 +1023,7 @@ Every wheel target
 requires binary NumPy wheels for those tests. Primary CI retains native parity and isolated
 sdist tests, fails on empty test collection, and disables wheel artifact
 upload for the shared matrix. Release CI enables explicitly named artifacts and validates every
-expected wheel before release upload. CMake/CTest and CPack still own
+expected wheel before release upload. CMake and CPack still own
 the native tool and runtime packages; the Python wheels bundle the portable
 core and do not depend on those package generators.
 For interim GitHub wheels, Python packaging PR gates, merge criteria, and production PyPI release

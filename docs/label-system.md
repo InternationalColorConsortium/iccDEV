@@ -29,7 +29,7 @@ readiness.
 | Issue triage | `needs-triage`, `needs-repro`, `requires:more-information` | Maintainers |
 | Issue kind | `bug`, `feature`, `question`, `security` | Maintainers |
 | PR status | `passed`, `failed`, `pending`, `Merge Ready` | CI |
-| PR CI control | `ci:run-auto`, `ci:full`, `ci:fast-lane`, `ci:ctest-last-1` through `ci:ctest-last-10`, `ci:no-windows`, `ci:warnings-fail`, `ci:skip`, `ci:codeql`, `codeql-ready` | Maintainers |
+| PR CI control | `ci:run-auto`, `ci:full`, `ci:fast-lane`, `ci:no-windows`, `ci:warnings-fail`, `ci:skip`, `ci:codeql`, `codeql-ready` | Maintainers |
 | Dependency maintenance | `bump-sha-pins` | Maintainers |
 | Scope | `Source`, `Documentation`, `Configuration`, `CI`, `Build`, `Testing`, `Tools`, `JSON`, `Python`, `WASM`, `vcpkg`, and related area labels | Path labeler and maintainers |
 | Governance | `Governance`, `Labels`, `security`, `SAST`, `CodeQL`, `Sanitizers`, `Release` | Maintainers |
@@ -170,7 +170,7 @@ without publishing success for the new head.
 |---------------|--------|
 | `ci:run-auto` | Dispatch path-scoped `ci-pr-action` validation. |
 | `ci:full` | Dispatch the long-cycle `ci-pr-action` matrix. |
-| `ci:fast-lane`, `ci:ctest-last-1` through `ci:ctest-last-10`, `ci:no-windows`, `ci:warnings-fail` | Dispatch bounded fast-lane validation with the selected settings. |
+| `ci:fast-lane`, `ci:no-windows`, `ci:warnings-fail` | Dispatch bounded fast-lane validation with the selected settings. |
 | `ci:skip` | Record a pending `PR Summary` and dispatch no validation. It never satisfies the required success context or `Merge Ready`. |
 | `ci:codeql`, `codeql-ready` | Trigger the separate full CodeQL workflow on the open PR under the maintainer label guard. Keep the applied label until its current-head check succeeds or the maintainer removes the request. |
 
@@ -191,13 +191,11 @@ Container-only changes use workflow-security gates and local container
 validation.
 
 Shared HEIF carriers under `.github/ci/test-data/heif/` select the native
-testing surface. The table-driven contract is
-`.github/tests/test-ci-pr-path-classifier.sh`.
+testing surface.
 Dispatch `ci_scope=full` explicitly for a long-cycle matrix. For the shortest
 same-repository PR lane, provide an open `pr_number`, choose
-`ci_scope=fast-lane`, and set `ctest_recent_limit`, `include_windows`,
-and `warning_policy` on that dispatch. Fast lane defaults to the latest
-registered CTest and strict warning failure. Windows is opt-in. The PR
+`ci_scope=fast-lane`, and set `include_windows` and `warning_policy` on that
+dispatch. Fast lane uses strict warning failure. Windows is opt-in. The PR
 orchestrator does not run a Docker verification job.
 
 An opened same-repository PR targeting `master` uses path-scoped `auto`.
@@ -340,7 +338,6 @@ zizmor .github/workflows/pr-labeler.yml .github/workflows/sync-labels.yml \
   .github/workflows/ci-maintainer-pr-dispatch.yml .github/workflows/ci-pr-action.yml \
   .github/workflows/ci-codeql-security.yml
 python3 -m pytest .github/tests/test_ci_maintainer_label_dispatch.py
-python3 .github/tests/test_ci_rebase_policy.py
 python3 -m pytest .github/tests/test_ci_status_labeler_dispatch.py
 git diff --check
 ```

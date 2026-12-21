@@ -36,7 +36,7 @@ through 16, and an over-16 count. The elapsed totals
 sum call durations; when calls overlap across threads, they are not wall time.
 `threaded_elapsed_ns` measures the wall duration inside the worker-pool Apply
 calls and includes synchronization. Each process appends one report block.
-The focused `iccdev.clut-perf-counters` test is registered only for a
+Capture these counters by running the affected iccDEV tool directly in a
 perf-enabled build.
 For lower profiling cost, set `ICC_PERF_CLUT_TIMING_STRIDE` to a power of two
 from 2 through 1024. Call and output-channel counts remain exact. The elapsed
@@ -87,20 +87,19 @@ measurements failed to show a repeatable AVX2 benefit.
 3. Keep the AVX2 compiler flag scoped to `IccTagLutAvx2.cpp`.
 4. Preserve the CPUID and XGETBV runtime checks in `CIccCLUT::Interp3d()`.
 5. Compare output values against the scalar/SSE fallback before accepting any optimization.
-6. Run the interleaved native benchmark across all output counts from 8 to 16.
-7. Require bit-exact output-vector parity for every lane; a rounded aggregate
-   checksum can hide lane swaps and canceling errors.
+6. Run the same `iccBenchApply` workload on every tracked `Testing/CLUT`
+   fixture in matched baseline and AVX2 Release builds.
+7. Require identical checksums. `iccBenchApply` hashes raw float bit patterns,
+   so a rounded aggregate cannot hide lane swaps or canceling errors.
 
 ```powershell
-.github\scripts\iccdev-windows-clut-avx2-benchmark.ps1 `
-  -BaselineBuildDir C:\path\to\baseline-build `
-  -Avx2BuildDir C:\path\to\avx2-build `
-  -Iterations 20000000 -Repetitions 11 `
-  -AffinityCpu 30 `
-  -OutputPath out\clut-avx2-benchmark.tsv
+out\clut-baseline\bin\Release\iccFromXml.exe `
+  Testing\CLUT\avx2-3d-15-output.xml out\avx2-3d-15-output.icc
+out\clut-baseline\bin\Release\iccBenchApply.exe `
+  -repeats 11 1 out\avx2-3d-15-output.icc 0
+out\clut-avx2\bin\Release\iccBenchApply.exe `
+  -repeats 11 1 out\avx2-3d-15-output.icc 0
 ```
-
-Every result row must report `output_vector_match=True`.
 
 Configure the Windows comparison with the same ClangCL QA preset family so
 the optional AVX2 implementation is the only intentional build difference:
@@ -112,9 +111,9 @@ cmake --preset vs2022-clangcl-x64-clut-baseline-qa-flags `
 cmake --preset vs2022-clangcl-x64-avx2-qa-flags `
   -S Build\Cmake -B out\clut-avx2
 cmake --build out\clut-baseline --config Release `
-  --target IccProfLib2 -- /m /maxcpucount
+  --target iccFromXml iccBenchApply -- /m /maxcpucount
 cmake --build out\clut-avx2 --config Release `
-  --target IccProfLib2 -- /m /maxcpucount
+  --target iccBenchApply -- /m /maxcpucount
 ```
 
 The Visual Studio presets run vcpkg manifest installation during CMake
