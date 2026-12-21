@@ -65,6 +65,12 @@ The lists require no CTest collection.
 Coverage percentages must be measured with instrumented binaries and
 tool-specific profile pools; see `docs/code-coverage.md`.
 
+The checked-in 81-band cow TIFF has no stored `ExtraSamples` tag, so libtiff
+infers 80 extra samples. When this fixture is regenerated, declare 80
+unspecified (type 0) extra samples for its MinIsBlack photometric data and
+retain a matching 81-channel ICC.2 profile. Keep tag-only revisions to this
+large fixture out of the repository until a regenerated fixture is needed.
+
 ## Manual rejection controls
 
 These fixtures exist to be rejected, so they stay out of the exit-0 coverage
