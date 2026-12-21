@@ -60,7 +60,8 @@ jobs:
           source .github/scripts/sanitize-sed.sh
           cmake --install out/linux-clang-coverage \
             --prefix "$GITHUB_WORKSPACE/out/coverage-install"
-          cp -a Testing out/coverage-testing
+          testing_dir=$(mktemp -d "$GITHUB_WORKSPACE/out/coverage-testing.XXXXXXXX")
+          cp -a Testing/. "$testing_dir/"
           mkdir -p out/linux-clang-coverage/coverage-raw/scripts \
             coverage-report/scripts
           export PATH="$GITHUB_WORKSPACE/out/coverage-install/bin:$PATH"
@@ -68,25 +69,29 @@ jobs:
           log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
           printf 'script\tstatus\n' > "$log_dir/status.tsv"
           iccHeifDump .github/ci/test-data/heif/valid-prof.heic
-          cd out/coverage-testing
-          ./CreateAllProfiles.sh 2>&1 | tee "$log_dir/CreateAllProfiles.log"
-          printf 'CreateAllProfiles.sh\t0\n' >> "$log_dir/status.tsv"
-          ./RunTests.sh 2>&1 | tee "$log_dir/RunTests.log"
-          printf 'RunTests.sh\t0\n' >> "$log_dir/status.tsv"
-          ./RunBadTests.sh 2>&1 | tee "$log_dir/RunBadTests.log"
-          printf 'RunBadTests.sh\t0\n' >> "$log_dir/status.tsv"
-          (cd HDR && ./mkprofiles.sh) 2>&1 | tee "$log_dir/HDR-mkprofiles.log"
-          printf 'HDR/mkprofiles.sh\t0\n' >> "$log_dir/status.tsv"
-          (cd Display && ./RunProtoTests.sh) 2>&1 | tee "$log_dir/Display-RunProtoTests.log"
-          printf 'Display/RunProtoTests.sh\t0\n' >> "$log_dir/status.tsv"
-          (cd hybrid && ./BuildAndTest.sh) 2>&1 | tee "$log_dir/hybrid-BuildAndTest.log"
-          printf 'hybrid/BuildAndTest.sh\t0\n' >> "$log_dir/status.tsv"
-          (cd CalcTest && ./checkInvalidProfiles.sh) 2>&1 | tee "$log_dir/CalcTest-checkInvalidProfiles.log"
-          printf 'CalcTest/checkInvalidProfiles.sh\t0\n' >> "$log_dir/status.tsv"
-          (cd mcs && ./updateprev.sh) 2>&1 | tee "$log_dir/mcs-updateprev.log"
-          printf 'mcs/updateprev.sh\t0\n' >> "$log_dir/status.tsv"
-          (cd mcs && ./updateprevWithBkgd.sh) 2>&1 | tee "$log_dir/mcs-updateprevWithBkgd.log"
-          printf 'mcs/updateprevWithBkgd.sh\t0\n' >> "$log_dir/status.tsv"
+          for script in CreateAllProfiles.sh RunTests.sh RunBadTests.sh \
+            HDR/mkprofiles.sh Display/RunProtoTests.sh hybrid/BuildAndTest.sh \
+            CalcTest/checkInvalidProfiles.sh mcs/updateprev.sh mcs/updateprevWithBkgd.sh; do
+            log_name=${script%.sh}
+            (
+              cd "$testing_dir/$(dirname "$script")" || exit 1
+              status=0
+              "./${script##*/}" || status=$?
+              printf '%s\t%d\n' "$script" "$status" >> "$log_dir/status.tsv"
+              if ((status != 0)); then
+                printf 'Testing script %s failed with exit status %d.\n' \
+                  "$script" "$status" >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
+              fi
+              exit "$status"
+            ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
+            if [[ "$script" == RunBadTests.sh ]]; then
+              # A missing input also exits 1. Require the profile read failure.
+              grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
+                echo "Missing named-color profile read diagnostic" >&2
+                exit 1
+              }
+            fi
+          done
 
       - name: Match raw profiles and report measured coverage
         run: |
@@ -353,10 +358,9 @@ jobs:
             printf '### CTests and Testing CLI scripts\n\n'
             printf 'Script exit statuses and output are preserved in the artifact. '
             printf 'Coverage records execution, not color correctness.\n\n'
-            printf '| Testing script | Exit status | Result |\n'
-            printf '|---|---:|---|\n'
-            awk -F '\t' 'NR > 1 {result = $2 == 0 ? "completed" : "failed";
-              printf "| %s | %s | %s |\n", $1,$2,result}' \
+            printf '| Testing script | Exit status |\n'
+            printf '|---|---:|\n'
+            awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \
               coverage-report/scripts/status.tsv
             printf '\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'

@@ -397,8 +397,8 @@ jobs:
             esac
           }
 
-          # CalcTest rejection fixtures and four invalid hybrid hosts have
-          # explicit expectations in their own scripts, outside this positive pass.
+          # Keep the valid calculator round trips. Exclude the rejection
+          # fixtures and the four invalid hybrid hosts from this positive pass.
           PASS=0; FAIL=0; HARD_FAIL=0; TOTAL=0
           while IFS= read -r xmlf; do
             TOTAL=$((TOTAL + 1))
@@ -428,7 +428,9 @@ jobs:
               PASS=$((PASS + 1))
             fi
           done < <(find "$XMLDIR" -type f -name '*.xml' -size +0c \
-            ! -path "$XMLDIR/CalcTest/*" \
+            ! -path "$XMLDIR/CalcTest/calcOverMem_*.xml" \
+            ! -path "$XMLDIR/CalcTest/calcUnderStack_*.xml" \
+            ! -path "$XMLDIR/CalcTest/uio-CIccCalculatorFunc-CheckUnderflowOverflow-IccMpeCalc_cpp-Line4238.xml" \
             ! -path "$XMLDIR/hybrid/ICC/MultSpectralRGB.xml" \
             ! -path "$XMLDIR/hybrid/ICC/CMYK-S_Overprint_Profile.xml" \
             ! -path "$XMLDIR/hybrid/ICC/CMYK-STop_Overprint_Profile.xml" \

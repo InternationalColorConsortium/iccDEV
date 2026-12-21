@@ -28,60 +28,56 @@ Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
 
 `RunTests.sh` also exercises `iccApplyToLink` and `iccFromCube` after profile
-creation. The report includes their source coverage and each Testing script's
-exit status. Both MCS preview scripts must succeed; their logs remain in the
-artifact.
+creation. Each Testing script, including both MCS preview scripts, must
+succeed. On failure the job stops and the evidence artifact retains the log
+and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
-stops if a status changes. Its log and measured coverage are included in the
-combined report.
+stops if a status changes. The workflow also checks that `iccToXml` rejected
+the malformed named-color profile while reading it. A missing file produces
+the same exit status.
 
 ## Ubuntu 26.04 local reproduction
 
-Run these commands in the native Linux filesystem. They select the same Clang
-version, shared-library preset, CTests, and `Testing/` entry points as CI.
+Use a fresh checkout on the native Linux filesystem for each measurement
+to keep earlier raw profiles and reports separate. Select the revision to
+measure before configuring CMake.
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev
-git clone https://github.com/InternationalColorConsortium/iccDEV.git
-cd iccDEV
+checkout=$(mktemp -d "$HOME/iccdev-coverage.XXXXXXXX")
+git clone https://github.com/InternationalColorConsortium/iccDEV.git "$checkout"
+cd "$checkout"
 git branch --show-current
 git log -1 --oneline
 cmake --preset linux-clang-coverage -S Build/Cmake -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
 cmake --build out/linux-clang-coverage --parallel 32
 mkdir -p coverage-report
 ctest --test-dir out/linux-clang-coverage --no-tests=error -V --output-junit "$PWD/coverage-report/ctest-results.xml"
-cmake --install out/linux-clang-coverage --prefix "$PWD/out/coverage-install"
-cp -a Testing out/coverage-testing
-mkdir -p out/linux-clang-coverage/coverage-raw/scripts
-export PATH="$PWD/out/coverage-install/bin:$PATH"
-export LLVM_PROFILE_FILE="$PWD/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
-iccHeifDump .github/ci/test-data/heif/valid-prof.heic
-(cd out/coverage-testing && ./CreateAllProfiles.sh)
-(cd out/coverage-testing && ./RunTests.sh)
-(cd out/coverage-testing && ./RunBadTests.sh)
-(cd out/coverage-testing/HDR && ./mkprofiles.sh)
-(cd out/coverage-testing/Display && ./RunProtoTests.sh)
-(cd out/coverage-testing/hybrid && ./BuildAndTest.sh)
-(cd out/coverage-testing/CalcTest && ./checkInvalidProfiles.sh)
-(cd out/coverage-testing/mcs && ./updateprev.sh)
-(cd out/coverage-testing/mcs && ./updateprevWithBkgd.sh)
-```
-
-The workflow's **Match raw profiles and report measured coverage** and
-**Publish measured coverage summary** steps contain the direct report commands.
-Run those blocks from the repository root to generate `coverage-report/report.md`.
-Before copying them to a local shell, set the two output paths below. The first
-keeps the workflow's credential setting in a scratch Git config; the second
-holds the local copy of the Actions summary. Ubuntu's `debuginfod` lookup is
-disabled for the local report because this build already contains its symbols.
-
-```bash
+export GITHUB_WORKSPACE="$PWD"
 export GIT_CONFIG_GLOBAL="$PWD/coverage-report/local.gitconfig"
 export GITHUB_STEP_SUMMARY="$PWD/coverage-report/local-summary.md"
 export DEBUGINFOD_URLS=
+```
+
+From the repository root, execute the `run:` blocks of these steps from
+`.github/workflows/ci-code-coverage.yml` in order in the same Bash session.
+The environment above keeps the workflow's Git settings and Actions summary
+local to this checkout.
+
+1. **Exercise Testing CLI scripts for coverage** installs the tools, runs
+   the scripts in a fresh copy of `Testing/` and writes `scripts/status.tsv`
+   under `coverage-report/`.
+2. **Match raw profiles and report measured coverage** builds the profile
+   lists and annotated HTML reports.
+3. **Publish measured coverage summary** reads the script statuses and
+   writes `coverage-report/report.md`.
+
+These commands reproduce the IccProfLib measurement and print the report.
+
+```bash
 llvm-profdata-22 merge -sparse --input-files=coverage-report/combined/IccProfLib2-inputs.txt -o coverage-report/combined/IccProfLib2.profdata
 llvm-cov-22 report out/linux-clang-coverage/IccProfLib/libIccProfLib2d.so -instr-profile=coverage-report/combined/IccProfLib2.profdata IccProfLib
 cat coverage-report/report.md

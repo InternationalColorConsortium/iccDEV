@@ -323,7 +323,7 @@ $BuildArgs = @(
   '--build', $Build
   '--config', 'Release'
   '--target', 'IccProfLib2-static', 'IccJSON2-static', 'iccToJson',
-    'iccFromJson', 'iccProfilePlot', 'iccPawgReport'
+    'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport'
   '--', '/m'
 )
 & $CmakeExe @BuildArgs
