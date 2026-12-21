@@ -39,6 +39,9 @@ echo "==========================================================================
 echo "Test NamedColor"
 iccApplyNamedCmm Named/NamedColorTest.txt 2 0 Named/NamedColor.icc 3 -pcc PCC/Lab_float-D50_2deg.icc sRGB_v4_ICC_preference.icc 1
 
+# Exercise namedColor2 XML serialization using the generated v4 profile.
+iccToXml Named/NamedColorV4.icc Named/generated-NamedColorV4.xml
+
 echo "==========================================================================="
 echo "Test NamedColor with D93 2degree"
 iccApplyNamedCmm Named/NamedColorTest.txt 3 0 Named/NamedColor.icc 3 -pcc PCC/Spec400_10_700-D93_2deg-Abs.icc PCC/Lab_float-D50_2deg.icc 3

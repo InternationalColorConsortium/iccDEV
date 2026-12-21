@@ -140,4 +140,16 @@ status=$?
 printf 'iccToXml sparse-matrix exit status: %s (expected 1)\n' "$status"
 if [ "$status" -ne 1 ]; then exit 1; fi
 
+# This tag declares 21 named colours but encodes only 20 entries.
+iccToXml BadTests/namedcolor2-count21.icc BadTests/out.xml
+status=$?
+printf 'iccToXml named-color count exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# The profile ID is valid; PAWG C1 rejects its six-byte UTF-8 sequence.
+iccPawgReport BadTests/utf8-six-byte-invalid.icc
+status=$?
+printf 'iccPawgReport UTF-8 sequence exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
 printf '[OK] Negative CLI coverage commands returned their measured statuses.\n'
