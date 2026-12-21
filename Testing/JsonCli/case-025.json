@@ -1,7 +1,7 @@
 {
   "dataFiles": {
     "srcType": "colorData",
-    "dstFile": "/tmp/json-test-output.txt",
+    "dstFile": "JsonCli/generated-test-output.txt",
     "dstEncoding": "float"
   },
   "profileSequence": [

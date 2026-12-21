@@ -1,7 +1,7 @@
 {
   "imageFiles": {
-    "srcImageFile": "JsonCli/nonexistent.tif",
-    "dstImageFile": "/tmp/out.tif",
+    "srcImageFile": "JsonCli/rgb-4x4-16bit.tif",
+    "dstImageFile": "JsonCli/generated-16bit.tif",
     "dstEncoding": "16Bit",
     "dstCompression": false,
     "dstPlanar": false,

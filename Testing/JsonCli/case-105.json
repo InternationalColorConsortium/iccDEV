@@ -1,7 +1,7 @@
 {
   "imageFiles": {
     "srcImageFile": "JsonCli/rgb-8x8-8bit.tif",
-    "dstImageFile": "/tmp/json-tiff-chain.tif",
+    "dstImageFile": "JsonCli/generated-tiff-chain.tif",
     "dstEncoding": "8Bit",
     "dstCompression": false,
     "dstPlanar": false,

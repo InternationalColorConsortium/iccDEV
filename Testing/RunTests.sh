@@ -6,7 +6,7 @@
 #
 #  Last Updated: 2026-04-09
 #
-# Intent: Exercise the literal CLI shapes below after CreateAllProfiles.sh.
+# Run from Testing/ after CreateAllProfiles.sh.
 # A zero process status is required; color values are not compared here.
 #################################################################################
 set -e
@@ -234,6 +234,8 @@ iccApplyNamedCmm hybrid/Data/cmykGrays.txt 3 0 V2/v2CmykLut16.icc 1
 
 echo "==========================================================================="
 echo "Exercise positive Spectral TIFF inspection and separation paths"
+# The four-channel MCS selector uses just the CMYK base of the six-sample TIFF.
+iccApplyProfiles -threads 0 mcs/CMYKSS-Numbered-Overprint.tif mcs/generated-cmyk-preview.tif 1 0 1 0 1 mcs/Flexo-CMYKOGP/4ChanSelect-MID.icc 0 mcs/18ChanWithSpots-MVIS.icc 0 sRGB_v4_ICC_preference.icc 1
 iccTiffDump --evidence-json --list-directories Spectral/ifd/gray-subifd.tif
 iccTiffDump Spectral/numeric/rgba-f16.tif
 iccTiffDump Spectral/volume/rgba-lzw-predictor2-z2.tif
@@ -244,11 +246,17 @@ iccTiffDump Spectral/layout/rgba-separate.tif
 iccTiffDump Spectral/orientation/rgba-o6.tif
 iccTiffDump Spectral/bispectral/gray-bs0004.tif Spectral/generated-gray-bs0004.icc
 iccTiffDump Spectral/rgb/rgba-u8-profiled.tif Spectral/generated-rgba.icc
-# Split destinations are new in the copied Testing tree used by ci-code-coverage.
-iccSpecSepToTiff --split Spectral/rgb/rgba-u8-profiled.tif Spectral/generated-rgba-split
-iccSpecSepToTiff --split --all-ifds Spectral/ifd/bigtiff-multi-four-band.tif Spectral/generated-bigtiff-split
-iccSpecSepToTiff --split Spectral/volume/rgba-lzw-predictor2-z2.tif Spectral/generated-volume-split
-iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha Spectral/generated-rgba-rebuilt.tif 0 0 Spectral/generated-rgba-split/band_ 1 4 1 Spectral/generated-rgba.icc
+# Split requires new destinations, even when retrying after a partial run.
+testing_dir=$PWD
+split_dir=$(mktemp -d "$testing_dir/Spectral/split.XXXXXXXX")
+trap 'cd "$testing_dir" && rm -rf -- "${split_dir:?}"' EXIT
+cd "$split_dir"
+iccSpecSepToTiff --split ../rgb/rgba-u8-profiled.tif rgba
+iccSpecSepToTiff --split --all-ifds ../ifd/bigtiff-multi-four-band.tif bigtiff
+iccSpecSepToTiff --split ../volume/rgba-lzw-predictor2-z2.tif volume
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha ../generated-rgba-rebuilt.tif 0 0 rgba/band_ 1 4 1 ../generated-rgba.icc
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha --tiles 16 16 --bigtiff ../generated-volume-rebuilt.tif 1 0 volume/band_ 1 4 1
+cd "$testing_dir"
 iccSpecSepToTiff --tiles 32 16 --bigtiff Spectral/generated-minwhite-big.tif 1 0 Spectral/gray/minwhite_ 1 1 1
 iccSpecSepToTiff --ifd 1 Spectral/generated-subifd.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1
 
@@ -272,7 +280,7 @@ iccApplyNamedCmm -cfg JsonCli/case-003.json
 iccApplyNamedCmm -cfg JsonCli/case-004.json
 # 007: encoding=16BitV2
 iccApplyNamedCmm -cfg JsonCli/case-007.json
-# 025: dstFile=/tmp/output
+# 025: write color data to a file
 iccApplyNamedCmm -cfg JsonCli/case-025.json
 # 032: intent=3
 iccApplyNamedCmm -cfg JsonCli/case-032.json
@@ -298,6 +306,9 @@ iccApplySearch -cfg JsonCli/case-068.json
 iccApplySearch -cfg JsonCli/case-069.json
 # 070: search: 8Bit encoding
 iccApplySearch -cfg JsonCli/case-070.json
+# 071 and 072: TIFF output encoding from JSON
+iccApplyProfiles -cfg JsonCli/case-071.json
+iccApplyProfiles -cfg JsonCli/case-072.json
 # 080: numeric encoding=3
 iccApplyNamedCmm -cfg JsonCli/case-080.json
 # 081: empty data array
@@ -317,13 +328,13 @@ iccApplySearch -debugcalc JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 1 D
 # 105: applyProfiles: 2-profile chain real TIFF
 iccApplyProfiles -cfg JsonCli/case-105.json
 # 108: profiles cli: basic same-enc
-iccApplyProfiles JsonCli/rgb-4x4-8bit.tif /tmp/cli-tiff-basic.tif 0 0 0 0 1 Display/sRGB_D65_MAT.icc 1
+iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-basic.tif 0 0 0 0 1 Display/sRGB_D65_MAT.icc 1
 # 110: profiles cli: 16-bit enc(2)
-iccApplyProfiles JsonCli/rgb-4x4-8bit.tif /tmp/cli-tiff-16bit.tif 2 0 0 0 1 Display/sRGB_D65_MAT.icc 1
+iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-8to16.tif 2 0 0 0 1 Display/sRGB_D65_MAT.icc 1
 # 112: profiles cli: LZW(1)+embed(1)
-iccApplyProfiles JsonCli/rgb-4x4-8bit.tif /tmp/cli-tiff-lzw-embed.tif 1 1 0 1 1 Display/sRGB_D65_MAT.icc 1
+iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-lzw-embed.tif 1 1 0 1 1 Display/sRGB_D65_MAT.icc 1
 # 114: profiles cli: 16src->float+embed
-iccApplyProfiles JsonCli/rgb-4x4-16bit.tif /tmp/cli-tiff-16to-float.tif 3 0 0 1 1 Display/sRGB_D65_MAT.icc 1
+iccApplyProfiles JsonCli/rgb-4x4-16bit.tif JsonCli/generated-16to-float.tif 3 0 0 1 1 Display/sRGB_D65_MAT.icc 1
 # 119: cli named: float enc(3) prec(10)
 iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 Display/sRGB_D65_MAT.icc 1
 # 120: cli named: BPC intent(40)
