@@ -8,10 +8,5 @@ Use the tool's exit status and raw output for its verdict. Compare
 coverage only with an identical compiler, command selection, input set, and
 object set.
 Separate positive profile conversions from `Testing/BadTests` rejection
-controls. Compare each tool exit with its stated expectation, even when an
-output file exists. Use job step conclusions to report skipped phases.
-
-Do not add scripts, CTests, or other test files without explicit maintainer
-direction. Reuse the existing CI and Testing infrastructure. For RunTests.sh,
-use one-line direct CLI invocations with literal arguments and no shell logic
-that changes the tool's output or exit status.
+controls, and use job step conclusions to report skipped phases. For a new
+CTest, follow `.github/skills/code-coverage-analysis/SKILL.md`.

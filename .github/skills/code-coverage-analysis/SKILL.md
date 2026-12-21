@@ -18,8 +18,6 @@ through `Testing/RunBadTests.sh`, recording the actual tool exits separately
 from the runner's success. Count skipped phases from CI step conclusions, not
 from summary text or the existence of a log file.
 
-Do not add a script, CTest, or other test file without explicit maintainer
-direction. Reuse the existing CI and Testing inputs. A new RunTests.sh check
-must be a one-line invocation of the iccDEV CLI with literal arguments, with
-its raw output and exit status visible; reject shell logic that can mask or
-underreport a failure.
+Follow `.github/instructions/testing.instructions.md` before adding a script,
+CTest, or test file. Measure a directed CTest's net coverage gain as
+`docs/code-coverage.md` describes, and remove it if it adds none.

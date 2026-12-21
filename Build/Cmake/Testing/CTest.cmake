@@ -21,4 +21,5 @@ endfunction()
 
 # Issue-specific regressions precede the reusable per-tool coverage examples.
 include("${CMAKE_CURRENT_LIST_DIR}/Issues/987.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/Issues/2385.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ToolCoverage.cmake")
