@@ -985,7 +985,7 @@ def make_tiff(path, w, h, bps):
     data_offset = ifd_offset + ifd_size
     bps_offset = data_offset; xres_offset = bps_offset + 6; yres_offset = xres_offset + 8
     strip_offset = yres_offset + 8
-    header = struct.pack('<2sIH', b'II', 42, ifd_offset)
+    header = struct.pack('<2sHI', b'II', 42, ifd_offset)
     def e(tag, typ, cnt, val): return struct.pack('<HHII', tag, typ, cnt, val)
     ifd = struct.pack('<H', num_entries)
     ifd += e(256,3,1,w) + e(257,3,1,h) + e(258,3,3,bps_offset)
@@ -1108,7 +1108,7 @@ else FAIL=$((FAIL+1)); echo "[FAIL] #$TOTAL profiles cli: 16bit (exit=$rc)"; fi
 
 # 24d: Float output
 TOTAL=$((TOTAL+1))
-output=$("$PROFILES" "$TEST_DATA_DIR/rgb-4x4-8bit.tif" "/tmp/cli-tiff-float.tif" 4 0 0 0 1 "Testing/Display/sRGB_D65_MAT.icc" 1 2>&1)
+output=$("$PROFILES" "$TEST_DATA_DIR/rgb-4x4-8bit.tif" "/tmp/cli-tiff-float.tif" 3 0 0 0 1 "Testing/Display/sRGB_D65_MAT.icc" 1 2>&1)
 rc=$?
 asan_hit=$(echo "$output" | grep -c 'AddressSanitizer\|runtime error:' || true)
 if [ "$asan_hit" -gt 0 ]; then ASAN=$((ASAN+1)); echo "[ASAN] #$TOTAL profiles cli: float (exit=$rc)"
@@ -1135,7 +1135,7 @@ else FAIL=$((FAIL+1)); echo "[FAIL] #$TOTAL profiles cli: lin+abs (exit=$rc)"; f
 
 # 24g: 16-bit source TIFF -> float output
 TOTAL=$((TOTAL+1))
-output=$("$PROFILES" "$TEST_DATA_DIR/rgb-4x4-16bit.tif" "/tmp/cli-tiff-16to-float.tif" 4 0 0 1 1 "Testing/Display/sRGB_D65_MAT.icc" 1 2>&1)
+output=$("$PROFILES" "$TEST_DATA_DIR/rgb-4x4-16bit.tif" "/tmp/cli-tiff-16to-float.tif" 3 0 0 1 1 "Testing/Display/sRGB_D65_MAT.icc" 1 2>&1)
 rc=$?
 asan_hit=$(echo "$output" | grep -c 'AddressSanitizer\|runtime error:' || true)
 if [ "$asan_hit" -gt 0 ]; then ASAN=$((ASAN+1)); echo "[ASAN] #$TOTAL profiles cli: 16->float (exit=$rc)"
