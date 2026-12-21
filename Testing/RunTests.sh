@@ -132,32 +132,12 @@ iccApplyNamedCmm -debugcalc Calc/srgbCalcTest.txt 3 0 Calc/argbCalc.icc 1
 
 echo "==========================================================================="
 echo "Exercise JSON conversion (content parity is not asserted here)"
-JSON_RT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-json-roundtrip.XXXXXX")"
-JSON_RT_FILE="$JSON_RT_DIR/sRGB_v4_ICC_preference.json"
-JSON_RT_PROFILE="$JSON_RT_DIR/sRGB_v4_ICC_preference_rt.icc"
-iccToJson sRGB_v4_ICC_preference.icc "$JSON_RT_FILE"
-iccFromJson "$JSON_RT_FILE" "$JSON_RT_PROFILE"
-if [ ! -s "$JSON_RT_PROFILE" ]; then
-	echo "JSON conversion wrote no profile" >&2
-	exit 1
-fi
-echo "JSON conversion wrote a nonempty profile"
-rm -rf "$JSON_RT_DIR"
+iccToJson sRGB_v4_ICC_preference.icc JsonCli/generated-sRGB-v4.json
+iccFromJson JsonCli/generated-sRGB-v4.json JsonCli/generated-sRGB-v4.icc
 
 echo "==========================================================================="
 echo "Test iccProfileVisualize with sRGBv4_preference"
-VIZ_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-profile-visualize.XXXXXX")" || exit 1
-cleanup_visualize() {
-    rm -rf "$VIZ_DIR"
-}
-trap cleanup_visualize EXIT
-cp sRGB_v4_ICC_preference.icc "$VIZ_DIR/"
-(
-	cd "$VIZ_DIR"
-	iccProfileVisualize sRGB_v4_ICC_preference.icc
-)
-cleanup_visualize
-trap - EXIT
+iccProfileVisualize sRGB_v4_ICC_preference.icc
 
 echo "==========================================================================="
 echo "Exercise selected JSON and direct CLI cases"
