@@ -13,8 +13,10 @@ their generated files cannot change the checkout. Its report keeps CTest-only
 and combined coverage separate. It matches raw profiles to ELF build IDs
 before merging, then reports each core library and exercised CLI tool from
 `llvm-cov`. The Actions summary and artifact contain measured percentages,
-the JUnit result, tool logs, profile maps, and text reports. A script's exit
-status and coverage show execution; they do not establish tool correctness.
+the JUnit result, tool logs, profile maps, and text and HTML reports. Download
+the coverage artifact and open `coverage-report/html/index.html` to browse
+annotated source coverage for each measured library and CLI tool. A script's
+exit status and coverage show execution; they do not establish tool correctness.
 Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
 

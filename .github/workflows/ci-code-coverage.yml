@@ -182,6 +182,16 @@ jobs:
                 cat "$phase_dir/$name-warnings.txt" >&2
                 exit 1
               fi
+              html_dir="coverage-report/html/$phase/libraries/$name"
+              llvm-cov-22 show "$library" \
+                -instr-profile="$phase_dir/$name.profdata" \
+                -format=html -output-dir="$html_dir" "$source_dir" \
+                2> "$phase_dir/$name-html-warnings.txt"
+              if [[ -s "$phase_dir/$name-html-warnings.txt" || ! -s "$html_dir/index.html" ]]; then
+                cat "$phase_dir/$name-html-warnings.txt" >&2
+                printf 'Missing or incomplete HTML report: %s\n' "$html_dir" >&2
+                exit 1
+              fi
               jq -r --arg name "$name" \
                 --arg count "$(wc -l < "$inputs")" \
                 '[ $name, $count, .data[0].totals.regions.percent,
@@ -242,6 +252,16 @@ jobs:
               cat "coverage-report/combined/tools/$tool-warnings.txt" >&2
               exit 1
             fi
+            html_dir="coverage-report/html/combined/tools/$tool"
+            llvm-cov-22 show "$binary" \
+              -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+              -format=html -output-dir="$html_dir" \
+              2> "coverage-report/combined/tools/$tool-html-warnings.txt"
+            if [[ -s "coverage-report/combined/tools/$tool-html-warnings.txt" || ! -s "$html_dir/index.html" ]]; then
+              cat "coverage-report/combined/tools/$tool-html-warnings.txt" >&2
+              printf 'Missing or incomplete HTML report: %s\n' "$html_dir" >&2
+              exit 1
+            fi
             jq -r --arg name "$tool" \
               --arg count "$(wc -l < "$inputs")" \
               '[ $name, $count, .data[0].totals.regions.percent,
@@ -251,6 +271,25 @@ jobs:
               "coverage-report/combined/tools/$tool-summary.json" \
               >> coverage-report/combined/tools.tsv
           done
+
+          {
+            printf '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>iccDEV code coverage</title></head><body>\n'
+            printf '<h1>iccDEV code coverage</h1><p>Open a report to inspect annotated source lines.</p>\n'
+            for phase in combined ctest; do
+              printf '<h2>%s libraries</h2><ul>\n' "$phase"
+              # shellcheck disable=SC2016
+              awk -F '\t' -v phase="$phase" 'NR > 1 && $7 == "measured" {
+                printf "<li><a href=\"%s/libraries/%s/index.html\">%s</a></li>\n", phase,$1,$1
+              }' "coverage-report/$phase/libraries.tsv"
+              printf '</ul>\n'
+            done
+            printf '<h2>Combined CLI tools</h2><ul>\n'
+            # shellcheck disable=SC2016
+            awk -F '\t' 'NR > 1 {
+              printf "<li><a href=\"combined/tools/%s/index.html\">%s</a></li>\n", $1,$1
+            }' coverage-report/combined/tools.tsv
+            printf '</ul></body></html>\n'
+          } > coverage-report/html/index.html
 
       - name: Publish measured coverage summary
         run: |
@@ -270,6 +309,7 @@ jobs:
             printf 'Commit: '
             git rev-parse HEAD
             printf '\n'
+            printf 'Download the coverage artifact and open coverage-report/html/index.html for annotated source coverage.\n\n'
             printf '### Direct CLI CTests\n\n'
             printf '%s tests; %s failures; %s skipped. Metrics use only CTest profiles.\n\n' \
               "$tests" "$failures" "$skipped"
