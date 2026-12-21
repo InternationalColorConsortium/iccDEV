@@ -21,6 +21,8 @@ command -v iccToJson
 command -v iccFromJson
 command -v iccToXml
 command -v iccFromXml
+command -v iccTiffDump
+command -v iccSpecSepToTiff
 command -v iccProfileVisualize
 
 echo "==========================================================================="
@@ -180,6 +182,70 @@ iccToJson HDR/BT2100HlgFullScene.icc Format/generated-hlg-scene.json
 iccFromJson Format/generated-hlg-scene.json Format/generated-hlg-scene.icc
 iccToJson Overprint/17ChanPart1.icc Format/generated-17chan-overprint.json
 iccFromJson Format/generated-17chan-overprint.json Format/generated-17chan-overprint.icc
+
+echo "==========================================================================="
+echo "Exercise standalone XML and JSON profiles missing from the coverage scripts"
+iccFromXml CLUT/avx2-3d-8-output.xml CLUT/generated-avx2-3d-8.icc
+iccFromXml CLUT/avx2-3d-9-output.xml CLUT/generated-avx2-3d-9.icc
+iccFromXml CLUT/avx2-3d-11-output.xml CLUT/generated-avx2-3d-11.icc
+iccFromXml CLUT/avx2-3d-14-output.xml CLUT/generated-avx2-3d-14.icc
+iccFromXml CLUT/avx2-3d-15-output.xml CLUT/generated-avx2-3d-15.icc
+iccFromXml Display/Rec2100HlgFullCC.xml Display/Rec2100HlgFullCC.icc
+iccFromXml Display/Rec2100HlgFullNC.xml Display/Rec2100HlgFullNC.icc
+iccFromXml PCC/CustomLab_int-D65_2deg.xml PCC/CustomLab_int-D65_2deg.icc
+iccFromXml PCC/CustomObserverLab_int-D65_2deg.xml PCC/CustomObserverLab_int-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat1Lab-D50_2deg.xml PCC/CustomObservers/Cat1Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat1Lab-D65_2deg.xml PCC/CustomObservers/Cat1Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat2Lab-D50_2deg.xml PCC/CustomObservers/Cat2Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat2Lab-D65_2deg.xml PCC/CustomObservers/Cat2Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat3Lab-D50_2deg.xml PCC/CustomObservers/Cat3Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat3Lab-D65_2deg.xml PCC/CustomObservers/Cat3Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat4Lab-D50_2deg.xml PCC/CustomObservers/Cat4Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat4Lab-D65_2deg.xml PCC/CustomObservers/Cat4Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat5Lab-D50_2deg.xml PCC/CustomObservers/Cat5Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat5Lab-D65_2deg.xml PCC/CustomObservers/Cat5Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat6Lab-D50_2deg.xml PCC/CustomObservers/Cat6Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat6Lab-D65_2deg.xml PCC/CustomObservers/Cat6Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat7Lab-D50_2deg.xml PCC/CustomObservers/Cat7Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat7Lab-D65_2deg.xml PCC/CustomObservers/Cat7Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat8Lab-D50_2deg.xml PCC/CustomObservers/Cat8Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat8Lab-D65_2deg.xml PCC/CustomObservers/Cat8Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat9Lab-D50_2deg.xml PCC/CustomObservers/Cat9Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat9Lab-D65_2deg.xml PCC/CustomObservers/Cat9Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat10Lab-D50_2deg.xml PCC/CustomObservers/Cat10Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat10Lab-D65_2deg.xml PCC/CustomObservers/Cat10Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Lab2015-D50_2deg.xml PCC/CustomObservers/Lab2015-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Lab2015-D65_2deg.xml PCC/CustomObservers/Lab2015-D65_2deg.icc
+iccFromXml Spectral/bispectral/gray-bs0004.xml Spectral/bispectral/generated-gray-bs0004.icc
+iccFromJson sRGB_v4_ICC_preference.json JsonCli/generated-sRGB-authored.icc
+
+echo "==========================================================================="
+echo "Apply generated ICC v2 profiles through their legacy transform paths"
+iccApplyNamedCmm Display/GrayTest.txt 3 0 V2/v2GrayTRC.icc 1
+iccApplyNamedCmm Display/GrayTest.txt 3 0 V2/v2GrayTRCLab.icc 1
+iccApplyNamedCmm JsonCli/cli-float.txt 3 0 V2/v2RgbLut8.icc 1
+iccApplyNamedCmm JsonCli/cli-float.txt 3 0 V2/v2RgbMatrixTRC.icc 1
+iccApplyNamedCmm hybrid/Data/cmykGrays.txt 3 0 V2/v2CmykLut16.icc 1
+
+echo "==========================================================================="
+echo "Exercise positive Spectral TIFF inspection and separation paths"
+iccTiffDump --evidence-json --list-directories Spectral/ifd/gray-subifd.tif
+iccTiffDump Spectral/numeric/rgba-f16.tif
+iccTiffDump Spectral/volume/rgba-lzw-predictor2-z2.tif
+iccTiffDump Spectral/metadata/ycbcr-jpeg.tif
+iccTiffDump --list-directories Spectral/ifd/bigtiff-multi-four-band.tif
+iccTiffDump Spectral/layout/rgba-be.tif
+iccTiffDump Spectral/layout/rgba-separate.tif
+iccTiffDump Spectral/orientation/rgba-o6.tif
+iccTiffDump Spectral/bispectral/gray-bs0004.tif Spectral/generated-gray-bs0004.icc
+iccTiffDump Spectral/rgb/rgba-u8-profiled.tif Spectral/generated-rgba.icc
+# Split destinations are new in the copied Testing tree used by ci-code-coverage.
+iccSpecSepToTiff --split Spectral/rgb/rgba-u8-profiled.tif Spectral/generated-rgba-split
+iccSpecSepToTiff --split --all-ifds Spectral/ifd/bigtiff-multi-four-band.tif Spectral/generated-bigtiff-split
+iccSpecSepToTiff --split Spectral/volume/rgba-lzw-predictor2-z2.tif Spectral/generated-volume-split
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha Spectral/generated-rgba-rebuilt.tif 0 0 Spectral/generated-rgba-split/band_ 1 4 1 Spectral/generated-rgba.icc
+iccSpecSepToTiff --tiles 32 16 --bigtiff Spectral/generated-minwhite-big.tif 1 0 Spectral/gray/minwhite_ 1 1 1
+iccSpecSepToTiff --ifd 1 Spectral/generated-subifd.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1
 
 echo "==========================================================================="
 echo "Test iccProfileVisualize with sRGBv4_preference"

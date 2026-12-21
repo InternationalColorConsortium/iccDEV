@@ -215,7 +215,7 @@ jobs:
             > coverage-report/combined/tools.tsv
           for tool in iccDumpProfile iccToXml iccFromXml iccToJson iccFromJson \
             iccFromCube iccApplyToLink \
-            iccPngDump iccJpegDump iccTiffDump iccPawgReport \
+            iccPngDump iccJpegDump iccTiffDump iccSpecSepToTiff iccPawgReport \
             iccRoundTrip iccProfilePlot iccApplyNamedCmm iccApplyProfiles \
             iccApplySearch iccV5DspObsToV4Dsp iccProfileVisualize; do
             binary="out/linux-clang-coverage/Tools/Icc${tool#icc}/$tool"
