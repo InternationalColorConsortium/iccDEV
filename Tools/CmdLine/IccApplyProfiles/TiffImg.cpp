@@ -609,7 +609,7 @@ bool isValidEncodedTiffStrile(TIFF *tif, uint32_t strile)
 // are skipped by seek, so this adds constant memory and no decoded-size policy.
 bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
                               uint32_t expectedWidth,
-                              uint32_t expectedHeight, uint32_t rowsPerStrip)
+                              uint32_t expectedHeight)
 {
   if (!tif || !expectedWidth || !expectedHeight)
     return false;
@@ -720,8 +720,15 @@ bool jpegStripDimensionsMatch(TIFF *tif, uint32_t strip,
         (static_cast<uint32_t>(frame[1]) << 8) | frame[2];
       const uint32_t width =
         (static_cast<uint32_t>(frame[3]) << 8) | frame[4];
-      return finish(width == expectedWidth &&
-                    (height == expectedHeight || height == rowsPerStrip));
+      if (width != expectedWidth || height < expectedHeight)
+        return finish(false);
+      if (height == expectedHeight)
+        return finish(true);
+      // Open() clamps the buffer's row count to ImageLength. Consult the
+      // declared value here so a single padded strip works as well.
+      uint32_t rowsPerStrip = 0;
+      return finish(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip) &&
+                    height == rowsPerStrip);
     }
     if (!skip(segmentLength - 2u))
       return finish(false);
@@ -1671,7 +1678,7 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
           return false;
         }
         if (m_nCompress == COMPRESSION_JPEG &&
-            !jpegStripDimensionsMatch(m_hTif, strip, m_nWidth, rows, m_nRowsPerStrip)) {
+            !jpegStripDimensionsMatch(m_hTif, strip, m_nWidth, rows)) {
           TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
           return false;
         }
@@ -1694,7 +1701,7 @@ bool CTiffImg::ReadLine(unsigned char *pBuf)
         return false;
       }
       if (m_nCompress == COMPRESSION_JPEG &&
-          !jpegStripDimensionsMatch(m_hTif, nStrip, m_nWidth, rows, m_nRowsPerStrip)) {
+          !jpegStripDimensionsMatch(m_hTif, nStrip, m_nWidth, rows)) {
         TIFFError("CTiffImg", "JPEG strip dimensions do not match TIFF layout");
         return false;
       }
