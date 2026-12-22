@@ -365,6 +365,8 @@ iccApplyNamedCmm -cfg JsonCli/case-087.json
 iccApplyNamedCmm -cfg JsonCli/case-088.json
 # Signed Lab, zero precision and declared widths narrower than the data.
 iccApplyNamedCmm ApplyDataFiles/labValue.txt 3:2:1 0 Display/sRGB_D65_MAT.icc 1
+# Relative sRGB to Lab differs by one 16-bit code in a* and b* (#3225, #3227).
+iccApplyNamedCmm --table JsonCli/cli-16bit.txt 5:0:0 0 sRGB_v4_ICC_preference.icc 1
 iccApplyNamedCmm --table JsonCli/cli-16bit.txt 5:0:0 1 sRGB_v4_ICC_preference.icc 1
 # A calculator followed by a non-spectral three-channel profile.
 iccApplyNamedCmm --table -debugcalc JsonCli/cli-16bit.txt 3 0 Calc/argbCalc.icc 1 PCC/Lab_float-D93_2deg-MAT.icc 3

@@ -85,7 +85,9 @@ jobs:
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
             if [[ "$script" == RunTests.sh ]]; then
-              mkdir -p "$log_dir/CLUT"
+              mkdir -p "$log_dir/CLUT" "$log_dir/JsonCli"
+              cp "$testing_dir/JsonCli/cli-16bit.txt" "$log_dir/JsonCli/"
+              cp "$testing_dir/sRGB_v4_ICC_preference.icc" "$log_dir/"
               cp "$testing_dir"/CLUT/nonlinear15{.txt,.icc,-json.icc} "$log_dir/CLUT/"
               cp "$testing_dir/CLUT/generated-pairwise.icc" "$testing_dir/ApplyDataFiles/rgbFloat.txt" "$log_dir/CLUT/"
               (

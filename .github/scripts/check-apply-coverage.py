@@ -152,11 +152,20 @@ print(f"- All {6*(len(points)+len(edges))} pairwise results matched exactly acro
 display = "Display/sRGB_D65_MAT.icc"
 lab = rows(f"iccApplyNamedCmm ApplyDataFiles/labValue.txt 3:2:1 0 {display} 1", "RGB", 3, 2, "Lab")
 require(lab[0][1] == ["1.00"] * 3 and lab[1][0][-1] == "-12.00", "Incorrect Lab white or signed input")
-check_table("iccApplyNamedCmm --table JsonCli/cli-16bit.txt 5:0:0 1 sRGB_v4_ICC_preference.icc 1",
-            [(["32768"] * 3, ["35675", "32897", "32896"])], "Lab",
-            ["Profile 1  sRGB_v4_ICC_preference.icc", "Requested intent: relative",
-             "Requested interpolation: tetrahedral (1)"], "'Lab '",
-            src_encoding="16Bit", dst_encoding="16Bit", width=5)
+
+srgb = "sRGB_v4_ICC_preference.icc"
+print("\n#### 16-bit sRGB to Lab (#3225, #3227)\n")
+print(f"Relative intent, RGB (32768, 32768, 32768), `{srgb}`.\n")
+print("| Interpolation | L | a | b |\n|---|---:|---:|---:|")
+for mode, name, expected in ((0, "linear", ["35675", "32896", "32897"]),
+                             (1, "tetrahedral", ["35675", "32897", "32896"])):
+    cmd = f"iccApplyNamedCmm --table JsonCli/cli-16bit.txt 5:0:0 {mode} {srgb} 1"
+    require(cmd in runs, f"Missing 16-bit sRGB run: {cmd}")
+    check_table(cmd, [(["32768"] * 3, expected)], "Lab",
+                [f"Profile 1  {srgb}", "Requested intent: relative",
+                 f"Requested interpolation: {name} ({mode})"], "'Lab '",
+                src_encoding="16Bit", dst_encoding="16Bit", width=5)
+    print(f"| {name} ({mode}) | {' | '.join(expected)} |")
 
 debug = runs["iccApplyNamedCmm --table -debugcalc JsonCli/cli-16bit.txt 3 0 Calc/argbCalc.icc 1 "
              "PCC/Lab_float-D93_2deg-MAT.icc 3"]
@@ -292,7 +301,7 @@ delta = max(abs(Decimal(pct) - 100 * Decimal(value))
 require(delta <= Decimal("0.01"), f"CMYK round-trip error of {delta} percentage points")
 
 print("\n#### Apply output (#3227)\n")
-print("Checked table columns, mixed profiles, Search replay, 16-bit RGB to Lab, signed Lab, "
+print("Checked table columns, mixed profiles, Search replay, signed Lab, "
       "named colors, calculator output, reversed bands and all external samples.")
 print(f"All 72 hybrid reflectances and 36 shared Silver wavelengths matched at four decimals. "
       f"Maximum CMYK round-trip error was {delta:.4f} percentage points.")
