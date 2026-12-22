@@ -101,7 +101,14 @@ struct CIccApplyTelemetry {
 
   ~CIccApplyTelemetry()
   {
-    if (m_file && m_startedEvent && !m_terminalEvent) {
+    // Once a receipt is armed, every exit leaves exactly one terminal record:
+    // a failure between sidecar creation and run_started (profile, connect,
+    // or source setup) must not leave an empty JSONL file.
+    if (m_humanReceipt && !m_humanTerminal) {
+      fprintf(stderr, "[%s] iccApplyProfiles: failed status=tool_failure reason=early_exit\n",
+              TimestampUtc().c_str());
+    }
+    if (m_file && !m_terminalEvent) {
       try {
         Emit("run_failed", {
           {"status", "tool_failure"},
@@ -191,6 +198,8 @@ struct CIccApplyTelemetry {
   unsigned long long m_sequence;
   bool m_startedEvent;
   bool m_terminalEvent;
+  bool m_humanReceipt = false;
+  bool m_humanTerminal = false;
   std::chrono::steady_clock::time_point m_started = std::chrono::steady_clock::now();
 };
 #endif
@@ -588,7 +597,9 @@ void Usage(FILE* stream)
 #ifdef ICC_APPLY_BATCH_TIMING
   fprintf(stream, "  This build also logs batch start, completion, and elapsed time with --debug.\n");
 #endif
-  fprintf(stream, "  --telemetry=jsonl requires --telemetry-file and writes JSONL sidecar events.\n");
+  fprintf(stream, "  --telemetry=off|human|jsonl (or --telemetry MODE) selects receipts; off is the default.\n");
+  fprintf(stream, "  --telemetry=human writes UTC receipt and progress lines to stderr.\n");
+  fprintf(stream, "  --telemetry=jsonl requires --telemetry-file FILE, a new JSONL sidecar path.\n");
   fprintf(stream, "  --telemetry-interval-ms N sets the minimum progress interval (default 1000 ms).\n");
   fprintf(stream, "  --evidence-file writes the final immutable JSON receipt after output close.\n");
   fprintf(stream, "  Legacy --evidence-json remains accepted as an alias for --evidence-file.\n\n");
@@ -715,6 +726,7 @@ int main(int argc, const char** argv)
   bool bVerbose = false;
   bool bDebug = false;
   icTelemetryMode telemetryMode = icTelemetryOff;
+  bool telemetryModeSpecified = false;
   std::string telemetryFile;
   std::string evidenceFile;
   unsigned long telemetryIntervalMs = 1000;
@@ -759,6 +771,10 @@ int main(int argc, const char** argv)
 #endif
     else if (!strcmp(argv[1], "--quiet")) {
       bQuiet = true;
+    }
+    else if (!strcmp(argv[1], "--version")) {
+      fprintf(stderr, "--version must be the only argument\n");
+      return EXIT_FAILURE;
     }
     else if (!strcmp(argv[1], "--source-base")) {
       sourceBase = true;
@@ -805,19 +821,38 @@ int main(int argc, const char** argv)
       continue;
     }
 #ifdef ICCDEV_TELEMETRY
-    else if (!strcmp(argv[1], "--telemetry=off")) {
-      telemetryMode = icTelemetryOff;
-    }
-    else if (!strcmp(argv[1], "--telemetry=human")) {
-      telemetryMode = icTelemetryHuman;
-      bVerbose = true;
-    }
-    else if (!strcmp(argv[1], "--telemetry=jsonl")) {
-      telemetryMode = icTelemetryJsonl;
+    else if (!strcmp(argv[1], "--telemetry") ||
+             !strncmp(argv[1], "--telemetry=", 12)) {
+      const bool separateMode = !strcmp(argv[1], "--telemetry");
+      if (telemetryModeSpecified) {
+        fprintf(stderr, "Duplicate --telemetry option\n");
+        return EXIT_FAILURE;
+      }
+      if (separateMode && argc < 3) {
+        fprintf(stderr, "Missing mode for --telemetry\n");
+        return EXIT_FAILURE;
+      }
+      const char* mode = separateMode ? argv[2] : argv[1] + 12;
+      if (!strcmp(mode, "off"))
+        telemetryMode = icTelemetryOff;
+      else if (!strcmp(mode, "human"))
+        telemetryMode = icTelemetryHuman;
+      else if (!strcmp(mode, "jsonl"))
+        telemetryMode = icTelemetryJsonl;
+      else {
+        fprintf(stderr, "Invalid --telemetry mode: expected off, human, or jsonl\n");
+        return EXIT_FAILURE;
+      }
+      telemetryModeSpecified = true;
+      const int consumed = separateMode ? 2 : 1;
+      argv += consumed;
+      argc -= consumed;
+      continue;
     }
     else if (!strcmp(argv[1], "--telemetry-file")) {
-      if (argc < 3) {
-        fprintf(stderr, "Missing path for --telemetry-file\n");
+      if (!telemetryFile.empty() || argc < 3 || !argv[2][0] ||
+          !strncmp(argv[2], "--", 2)) {
+        fprintf(stderr, "Duplicate or missing --telemetry-file path\n");
         return EXIT_FAILURE;
       }
       telemetryFile = argv[2];
@@ -836,8 +871,9 @@ int main(int argc, const char** argv)
     }
     else if (!strcmp(argv[1], "--evidence-file") ||
              !strcmp(argv[1], "--evidence-json")) {
-      if (argc < 3) {
-        fprintf(stderr, "Missing path for --evidence-file\n");
+      if (!evidenceFile.empty() || argc < 3 || !argv[2][0] ||
+          !strncmp(argv[2], "--", 2)) {
+        fprintf(stderr, "Duplicate or missing --evidence-file path\n");
         return EXIT_FAILURE;
       }
       evidenceFile = argv[2];
@@ -854,6 +890,9 @@ int main(int argc, const char** argv)
   }
 
 #ifdef ICCDEV_TELEMETRY
+  // Resolve after parsing so a later --telemetry cannot leave human receipts on.
+  if (telemetryMode == icTelemetryHuman)
+    bVerbose = true;
   if (telemetryMode == icTelemetryJsonl && telemetryFile.empty()) {
     fprintf(stderr, "--telemetry=jsonl requires --telemetry-file\n");
     return EXIT_FAILURE;
@@ -1110,6 +1149,7 @@ int main(int argc, const char** argv)
 
   CIccApplyTelemetry telemetry;
   telemetry.m_mode = telemetryMode;
+  telemetry.m_humanReceipt = bVerbose && !bQuiet;
   if (telemetryMode == icTelemetryJsonl &&
       icOutputPathsAlias(telemetryFile.c_str(), cfgApply.m_dstImgFile.c_str())) {
     fprintf(stderr, "Telemetry file aliases transform output\n");
@@ -2037,6 +2077,7 @@ int main(int argc, const char** argv)
             (unsigned long long)inputWidth * inputHeight,
             cfgConnect.m_nThreads, effectiveThreads,
             bUseRowApply ? "threaded-row-batch" : "single-pixel");
+    telemetry.m_humanTerminal = true;
   }
 #endif
 

@@ -271,10 +271,14 @@ iccApplyProfiles --telemetry=jsonl --telemetry-file run.jsonl \
   --evidence-file receipt.json --quiet --cfg convert.json
 ```
 
-`--version` writes only the tool and linked-library versions. `--verbose`
-writes a concise start and completion receipt to stderr. `--debug` adds
+`--version` writes only the tool and linked-library versions and must be the
+only argument. `--verbose` writes a concise start and completion receipt to
+stderr; a run that fails after the receipt is armed ends with a `failed` line
+instead. `--debug` adds
 rate-limited row and pixel progress to stderr. Human receipt lines use UTC
-timestamps. Progress includes percentage, elapsed time, measured pixel rate,
+timestamps. `--telemetry MODE` is equivalent to `--telemetry=MODE`; an
+unknown mode, a repeated `--telemetry`, `--telemetry-file`, or
+`--evidence-file`, or a path beginning with `--` is rejected. Progress includes percentage, elapsed time, measured pixel rate,
 estimated remaining and total time, and requested/effective thread context.
 `--telemetry-interval-ms N` sets the minimum interval between progress updates;
 the default is 1000 ms. Updates occur after a batch completes, so this interval
@@ -308,7 +312,9 @@ CLUT call. Keep instrumented and ordinary Release timings separate.
 input, output, profile, PCC, or configuration path. It uses owner-only POSIX
 permissions and does not copy raw argv. It records
 `run_started`, `transform_ready`, rate-limited `progress`, `output_closed`,
-and exactly one normal terminal event. A process killed by a signal can leave
+and exactly one normal terminal event. A failure after the sidecar is created
+but before the transform is ready (for example, an unreadable profile) records
+only `run_failed`, so the sidecar is never left empty. A process killed by a signal can leave
 a partial sidecar and no terminal event; the outer QA runner remains
 authoritative for timeout, signal, and sanitizer classification.
 `--evidence-file FILE` writes the final JSON receipt after output flush, close,

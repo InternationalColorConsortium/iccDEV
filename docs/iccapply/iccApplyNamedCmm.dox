@@ -13,8 +13,10 @@ This tool applies a named-color CMM to legacy, JSON, or IT8 color data.
 | Direct | `iccApplyNamedCmm [telemetry options] [-exportcfg file|-exportcfganddata file] [-debugcalc] data encoding interpolation profile intent ...` |
 
 The tool first removes leading `--evidence-json` and, in telemetry-enabled
-builds, `--telemetry=off|human|jsonl`, `--telemetry-file FILE`, and
-`--evidence-file FILE`. The JSON lane then accepts exactly three remaining
+builds, `--telemetry=off|human|jsonl` (or `--telemetry MODE`),
+`--telemetry-file FILE`, and `--evidence-file FILE`. Each may appear once; an
+unknown mode or a path beginning with `--` is rejected. A human run that fails
+after its `started` line ends with a `failed` line on stderr. The JSON lane then accepts exactly three remaining
 tokens. The direct lane removes the executable token, then consumes export and
 debugging prefixes before `CIccCfgDataApply::fromArgs()` owns the data group.
 `CIccCfgProfileSequence::fromArgs()` owns the transform group. Its consumed
