@@ -55,6 +55,47 @@ beside the executables. Individual CLI targets skip that step. For a targeted
 x64 Release build, add the build's `vcpkg_installed\x64-windows\bin` to the
 session PATH. Debug uses `vcpkg_installed\x64-windows\debug\bin`.
 
+## Build presets and target architectures
+
+Run `cmake --list-presets=all` in `Build/Cmake`. Each public configure preset
+has a build preset with the same name. Both use `out/<preset-name>` under
+the repository root. If you override the output directory with `-B`, pass
+that directory to `cmake --build` and `ctest --test-dir`.
+
+```bash
+cd Build/Cmake
+cmake --preset linux-clang-ctest
+cmake --build --preset linux-clang-ctest --parallel
+ctest --preset linux-clang-ctest
+```
+
+Test presets also exist for Linux GCC, Clang coverage, VS2022 MSVC and
+ClangCL, MinGW, macOS Clang and Xcode. Visual Studio and Xcode test presets
+select Release. The VS2026 generator requires CMake 4.2 or newer.
+
+| Configure and build preset | Target |
+|---|---|
+| `linux-gcc-release`, `linux-clang-release` | Native Linux CLI tools. On x86-64, typical compiler triples are `x86_64-linux-gnu` and `x86_64-pc-linux-gnu`. |
+| `vs2022-clangcl-x64`, `vs2026-clangcl-x64` | `x86_64-pc-windows-msvc` with the Visual Studio ClangCL toolset |
+| `mingw-x64` | `x86_64-w64-mingw32` with MSYS2 UCRT64 |
+| `linux-aarch64-gnu-core` | `aarch64-linux-gnu` static core with the GNU cross compiler |
+| `windows-clangcl-arm64-core` | `aarch64-pc-windows-msvc` static core with ClangCL and Ninja |
+| `wasm32-emscripten-release` | `wasm32-unknown-emscripten` CLI modules on a Linux host |
+
+The two ARM64 core presets build `IccProfLib2-static` without external
+dependencies. For Linux, put `aarch64-linux-gnu-gcc` and
+`aarch64-linux-gnu-g++` on PATH. Supply `-DCMAKE_SYSROOT=/path/to/sysroot`
+if the toolchain needs a separate target root. The Raspberry Pi presets
+use the host GCC. Apple mobile presets select the target through the Apple
+SDK and architecture. For Windows ARM64, use a Visual Studio developer shell
+with the Windows SDK headers and `clang-cl`, `llvm-lib` and `ninja` on PATH.
+Linking an application also requires the ARM64 runtime libraries.
+
+For WebAssembly, activate the Emscripten SDK and set `ICCDEV_WASM_DEPS`
+to the absolute path of the populated `third_party` directory from
+<a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/.github/workflows/ci-pr-wasm.yml">ci-pr-wasm</a>.
+The preset appears when both `EMSDK` and `ICCDEV_WASM_DEPS` are set.
+
 ## Pinned nlohmann/json revision
 
 Set `ICCDEV_NLOHMANN_JSON_SHA` to a full commit SHA to fetch that revision

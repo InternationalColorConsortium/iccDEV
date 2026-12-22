@@ -2337,12 +2337,12 @@ ADD_CUSTOM_TARGET( uninstall-runtime
   "-DICCDEV_UNINSTALL_MANIFEST=${CMAKE_CURRENT_BINARY_DIR}/install_manifest_${ICCDEV_RUNTIME_COMPONENT}.txt"
   -P "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Uninstall.cmake")
 
-IF( CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "64" )
-  SET( ARCH 64 )
-ELSE()
-  SET( ARCH 32 )
-ENDIF()
-MESSAGE( "Configured ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${ARCH}-${${PROJECT_UP_NAME}_VERSION_FULL}" )
+# Report the target ABI even when configuring on a host of a different width.
+set(_iccdev_target_bits "")
+if(CMAKE_SIZEOF_VOID_P)
+  math(EXPR _iccdev_target_bits "${CMAKE_SIZEOF_VOID_P} * 8")
+endif()
+message("Configured ${PROJECT_NAME}-${CMAKE_SYSTEM_NAME}${_iccdev_target_bits}-${${PROJECT_UP_NAME}_VERSION_FULL}")
 
 #
 # Misc.

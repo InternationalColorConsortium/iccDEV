@@ -10,6 +10,7 @@
       "name": "default-base",
       "hidden": true,
       "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
@@ -25,6 +26,24 @@
       }
     },
     {
+      "name": "static-core-base",
+      "hidden": true,
+      "inherits": "default-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENABLE_SHARED_LIBS": "OFF",
+        "ENABLE_STATIC_LIBS": "ON",
+        "ENABLE_TOOLS": "OFF",
+        "ENABLE_ICCXML": "OFF",
+        "ENABLE_ICCJSON": "OFF",
+        "ICC_USE_ZLIB": "OFF",
+        "ENABLE_IMAGE_TOOLS": "OFF",
+        "ENABLE_WXWIDGETS": "OFF",
+        "ENABLE_CMM_TOOLS": "OFF",
+        "ENABLE_IIS_TOOLS": "OFF"
+      }
+    },
+    {
       "name": "qa-flags-base",
       "hidden": true,
       "cacheVariables": {
@@ -36,7 +55,6 @@
     {
       "name": "telemetry-base",
       "hidden": true,
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_TOOLS": "ON",
         "ICCDEV_ENABLE_TELEMETRY": "ON"
@@ -87,7 +105,6 @@
       "name": "vs2022-x64-ctest",
       "inherits": "vs2022-x64",
       "displayName": "Windows MSVC direct CLI CTests",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ICCDEV_ENABLE_CTEST": "ON",
         "ENABLE_WXWIDGETS": "OFF"
@@ -97,7 +114,6 @@
       "name": "vs2022-clangcl-x64-ctest",
       "inherits": "vs2022-clangcl-x64",
       "displayName": "Windows ClangCL direct CLI CTests",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ICCDEV_ENABLE_CTEST": "ON",
         "ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS": "ON",
@@ -131,6 +147,30 @@
       "displayName": "Windows MSVC (VS2026)",
       "description": "Builds with the Visual Studio 2026 generator and v145 toolset for machines that have the VS2026 build tools but not the VS2022 v143 component.",
       "generator": "Visual Studio 18 2026"
+    },
+    {
+      "name": "vs2026-clangcl-x64",
+      "inherits": "vs2026-x64",
+      "displayName": "Windows ClangCL (VS2026)",
+      "description": "Requires the Visual Studio 18 2026 generator (CMake 4.2 or newer) and ClangCL.",
+      "toolset": "ClangCL"
+    },
+    {
+      "name": "windows-clangcl-arm64-core",
+      "inherits": "static-core-base",
+      "displayName": "Windows ARM64 static core (ClangCL and Ninja)",
+      "description": "Run in a Visual Studio developer shell with clang-cl and llvm-lib on PATH.",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "Windows",
+        "CMAKE_SYSTEM_PROCESSOR": "ARM64",
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "CMAKE_C_COMPILER_TARGET": "aarch64-pc-windows-msvc",
+        "CMAKE_CXX_COMPILER_TARGET": "aarch64-pc-windows-msvc",
+        "CMAKE_AR": "llvm-lib",
+        "CMAKE_TRY_COMPILE_TARGET_TYPE": "STATIC_LIBRARY"
+      }
     },
     {
       "name": "vs2026-x64-qa-flags",
@@ -205,7 +245,6 @@
       "name": "mingw-x64-ctest",
       "inherits": "mingw-x64",
       "displayName": "Windows MinGW direct CLI CTests",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ICCDEV_ENABLE_CTEST": "ON"
       }
@@ -255,7 +294,6 @@
       "name": "linux-gcc-ctest",
       "inherits": "linux-gcc",
       "displayName": "Linux GCC direct CLI CTests",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ICCDEV_ENABLE_CTEST": "ON",
@@ -274,6 +312,47 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "linux-gcc-release",
+      "inherits": "linux-gcc",
+      "displayName": "Linux GCC Release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
+      "name": "linux-clang-release",
+      "inherits": "linux-clang",
+      "displayName": "Linux Clang Release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
+      "name": "linux-clang-ctest",
+      "inherits": "linux-clang",
+      "displayName": "Linux Clang direct CLI CTests",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ICCDEV_ENABLE_CTEST": "ON",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
+      "name": "linux-aarch64-gnu-core",
+      "inherits": "static-core-base",
+      "displayName": "Linux ARM64 static core (GNU)",
+      "description": "Cross-compile IccProfLib with the aarch64-linux-gnu compiler and its target runtime.",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "Linux",
+        "CMAKE_SYSTEM_PROCESSOR": "aarch64",
+        "CMAKE_C_COMPILER": "aarch64-linux-gnu-gcc",
+        "CMAKE_CXX_COMPILER": "aarch64-linux-gnu-g++"
       }
     },
     {
@@ -347,7 +426,6 @@
       "inherits": "linux-gcc",
       "displayName": "Linux GCC with AddressSanitizer",
       "description": "Standalone AddressSanitizer Debug build with GCC.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_ASAN": "ON",
         "ENABLE_TOOLS": "ON",
@@ -361,7 +439,6 @@
       "inherits": "linux-clang",
       "displayName": "Linux Clang with AddressSanitizer",
       "description": "Standalone AddressSanitizer Debug build. Do not combine with TSan, MSan, LSan, or Valgrind.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_ASAN": "ON",
         "ENABLE_TOOLS": "ON",
@@ -375,7 +452,6 @@
       "inherits": "linux-clang",
       "displayName": "Linux Clang with ASan, UBSan, IntSan, and float sanitizers",
       "description": "Combined sanitizer Debug build. Keep TSan, MSan, LSan, Valgrind, coverage, and profiling in separate trees.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_SANITIZERS": "ON",
         "ENABLE_TOOLS": "ON",
@@ -394,7 +470,6 @@
       "inherits": "linux-clang",
       "displayName": "Linux Clang with UBSan, IntSan, and float sanitizers",
       "description": "Undefined, integer, and float sanitizer Debug build without ASan.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_UBSAN": "ON",
         "ENABLE_INTEGER_SANITIZER": "ON",
@@ -410,7 +485,6 @@
       "inherits": "linux-clang",
       "displayName": "Linux Clang with ThreadSanitizer",
       "description": "Standalone ThreadSanitizer Debug build. Do not combine with ASan, MSan, LSan, or Valgrind.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_TSAN": "ON",
         "ENABLE_TOOLS": "ON",
@@ -424,11 +498,12 @@
       "inherits": "linux-clang",
       "displayName": "Linux Clang with instrumented MSan runtime",
       "description": "Requires ICCDEV_MSAN_LIBCXX_DIR from iccdev-build-msan-libcxx.sh; uses instrumented libc++, libc++abi, and libxml2. Image tools stay off because their TIFF, PNG, and HEIF dependencies are not instrumented.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "condition": {
-        "type": "notEquals",
-        "lhs": "$env{ICCDEV_MSAN_LIBCXX_DIR}",
-        "rhs": ""
+        "type": "allOf",
+        "conditions": [
+          {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+          {"type": "notEquals", "lhs": "$env{ICCDEV_MSAN_LIBCXX_DIR}", "rhs": ""}
+        ]
       },
       "cacheVariables": {
         "ENABLE_MSAN": "ON",
@@ -451,7 +526,6 @@
       "inherits": "linux-clang",
       "displayName": "Linux Clang Debug for Valgrind",
       "description": "Non-sanitized Debug build for direct Valgrind invocations.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ENABLE_TOOLS": "ON",
@@ -475,7 +549,6 @@
       "inherits": "linux-clang",
       "displayName": "Linux Clang with UBSanitizer",
       "description": "Standalone UndefinedBehaviorSanitizer Debug build without ASan or IntegerSanitizer.",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_UBSAN": "ON",
         "ENABLE_TOOLS": "ON",
@@ -488,7 +561,6 @@
       "name": "linux-clang-coverage",
       "inherits": "linux-clang",
       "displayName": "Linux Clang with source coverage",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ENABLE_COVERAGE": "ON",
         "ENABLE_TOOLS": "ON",
@@ -537,10 +609,42 @@
       }
     },
     {
+      "name": "wasm32-emscripten-release",
+      "inherits": "default-base",
+      "displayName": "WebAssembly CLI modules (Emscripten)",
+      "description": "Targets wasm32-unknown-emscripten with the active emsdk and the staged dependencies from ci-pr-wasm.",
+      "condition": {
+        "type": "allOf",
+        "conditions": [
+          {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+          {"type": "notEquals", "lhs": "$env{EMSDK}", "rhs": ""},
+          {"type": "notEquals", "lhs": "$env{ICCDEV_WASM_DEPS}", "rhs": ""}
+        ]
+      },
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENABLE_TOOLS": "ON",
+        "ENABLE_STATIC_LIBS": "ON",
+        "ENABLE_SHARED_LIBS": "OFF",
+        "ENABLE_WXWIDGETS": "OFF",
+        "LIBXML2_INCLUDE_DIR": "$env{ICCDEV_WASM_DEPS}/libxml2/out/include/libxml2",
+        "LIBXML2_LIBRARY": "$env{ICCDEV_WASM_DEPS}/libxml2/out/lib/libxml2.a",
+        "TIFF_INCLUDE_DIR": "$env{ICCDEV_WASM_DEPS}/libtiff/out/include",
+        "TIFF_LIBRARY": "$env{ICCDEV_WASM_DEPS}/libtiff/out/lib/libtiff.a",
+        "PNG_PNG_INCLUDE_DIR": "$env{ICCDEV_WASM_DEPS}/libpng/out/include",
+        "PNG_LIBRARY": "$env{ICCDEV_WASM_DEPS}/libpng/out/lib/libpng16.a",
+        "ZLIB_INCLUDE_DIR": "$env{ICCDEV_WASM_DEPS}/zlib",
+        "ZLIB_LIBRARY": "$env{ICCDEV_WASM_DEPS}/zlib/out/lib/libz.a",
+        "nlohmann_json_DIR": "$env{ICCDEV_WASM_DEPS}/nlohmann-json/out/share/cmake/nlohmann_json",
+        "CMAKE_CXX_FLAGS": "-I\"$env{ICCDEV_WASM_DEPS}/libjpeg/out/include\"",
+        "CMAKE_EXE_LINKER_FLAGS": "\"$env{ICCDEV_WASM_DEPS}/libjpeg/out/lib/libjpeg.a\" \"$env{ICCDEV_WASM_DEPS}/libpng/out/lib/libpng16.a\" \"$env{ICCDEV_WASM_DEPS}/zlib/out/lib/libz.a\" -sINITIAL_MEMORY=128MB -sALLOW_MEMORY_GROWTH=1 -sFORCE_FILESYSTEM=1 -sMODULARIZE=1 -sEXPORT_NAME=createModule -sEXPORTED_RUNTIME_METHODS=FS,callMain -sEXIT_RUNTIME=0"
+      }
+    },
+    {
       "name": "macos-clang",
       "inherits": "default-base",
       "displayName": "macOS Clang",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
@@ -557,7 +661,6 @@
       "name": "macos-clang-ctest",
       "inherits": "macos-clang",
       "displayName": "macOS Clang direct CLI CTests",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ICCDEV_ENABLE_CTEST": "ON",
         "ENABLE_WXWIDGETS": "OFF"
@@ -600,7 +703,6 @@
       "inherits": "default-base",
       "displayName": "macOS (Xcode)",
       "generator": "Xcode",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
@@ -614,7 +716,6 @@
       "name": "macos-xcode-ctest",
       "inherits": "macos-xcode",
       "displayName": "macOS Xcode direct CLI CTests",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "ICCDEV_ENABLE_CTEST": "ON",
         "ENABLE_WXWIDGETS": "OFF"
@@ -633,25 +734,8 @@
     {
       "name": "apple-mobile-core-base",
       "hidden": true,
-      "inherits": "default-base",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "ENABLE_SHARED_LIBS": "OFF",
-        "ENABLE_STATIC_LIBS": "ON",
-        "ENABLE_TOOLS": "OFF",
-        "ENABLE_ICCXML": "OFF",
-        "ENABLE_ICCJSON": "OFF",
-        "ICC_USE_ZLIB": "OFF",
-        "ENABLE_IMAGE_TOOLS": "OFF",
-        "ENABLE_WXWIDGETS": "OFF",
-        "ENABLE_CMM_TOOLS": "OFF",
-        "ENABLE_IIS_TOOLS": "OFF"
-      }
+      "inherits": "static-core-base",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"}
     },
     {
       "name": "apple-mobile-extended-core-base",
@@ -667,7 +751,6 @@
       "name": "apple-ios-device-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "iOS device core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "iphoneos",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -677,7 +760,6 @@
       "name": "apple-ios-device-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "iOS device extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "iphoneos",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -687,7 +769,6 @@
       "name": "apple-ios-simulator-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "iOS simulator core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "iphonesimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -697,7 +778,6 @@
       "name": "apple-ios-simulator-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "iOS simulator extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "iphonesimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -707,7 +787,6 @@
       "name": "apple-tvos-device-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "tvOS device core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "appletvos",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -717,7 +796,6 @@
       "name": "apple-tvos-device-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "tvOS device extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "appletvos",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -727,7 +805,6 @@
       "name": "apple-tvos-simulator-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "tvOS simulator core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "appletvsimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -737,7 +814,6 @@
       "name": "apple-tvos-simulator-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "tvOS simulator extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "appletvsimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -747,7 +823,6 @@
       "name": "apple-watchos-device-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "watchOS device core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "watchos",
         "CMAKE_OSX_ARCHITECTURES": "arm64_32"
@@ -757,7 +832,6 @@
       "name": "apple-watchos-device-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "watchOS device extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "watchos",
         "CMAKE_OSX_ARCHITECTURES": "arm64_32"
@@ -767,7 +841,6 @@
       "name": "apple-watchos-simulator-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "watchOS simulator core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "watchsimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -777,7 +850,6 @@
       "name": "apple-watchos-simulator-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "watchOS simulator extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "watchsimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -787,7 +859,6 @@
       "name": "apple-visionos-device-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "visionOS device core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "xros",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -797,7 +868,6 @@
       "name": "apple-visionos-device-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "visionOS device extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "xros",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -807,7 +877,6 @@
       "name": "apple-visionos-simulator-core",
       "inherits": "apple-mobile-core-base",
       "displayName": "visionOS simulator core library",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "xrsimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -817,7 +886,6 @@
       "name": "apple-visionos-simulator-extended-core",
       "inherits": "apple-mobile-extended-core-base",
       "displayName": "visionOS simulator extended core libraries",
-      "binaryDir": "${sourceDir}/../../out/${presetName}",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "xrsimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
@@ -858,23 +926,245 @@
       "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"}
     },
     {
+      "name": "windows-build-base",
+      "hidden": true,
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "linux-build-base",
+      "hidden": true,
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
+    },
+    {
+      "name": "darwin-build-base",
+      "hidden": true,
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"}
+    },
+    {
+      "name": "vs2022-x64",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-clangcl-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-x64-ctest",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-x64-ctest",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64-ctest",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-clangcl-x64-ctest",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-x64-qa-flags",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-x64-qa-flags",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64-qa-flags",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-clangcl-x64-qa-flags",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2026-x64",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2026-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2026-clangcl-x64",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2026-clangcl-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-clangcl-arm64-core",
+      "inherits": "windows-build-base",
+      "configurePreset": "windows-clangcl-arm64-core",
+      "targets": ["IccProfLib2-static"]
+    },
+    {
+      "name": "vs2026-x64-qa-flags",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2026-x64-qa-flags",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64-clut-baseline-qa-flags",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-clangcl-x64-clut-baseline-qa-flags",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64-avx2-qa-flags",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-clangcl-x64-avx2-qa-flags",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64-avx2-diagnostics",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-clangcl-x64-avx2-diagnostics",
+      "configuration": "Debug"
+    },
+    {
+      "name": "vs2022-clangcl-x64-avx512-qa-flags",
+      "inherits": "windows-build-base",
+      "configurePreset": "vs2022-clangcl-x64-avx512-qa-flags",
+      "configuration": "Release"
+    },
+    {
+      "name": "mingw-x64",
+      "inherits": "windows-build-base",
+      "configurePreset": "mingw-x64"
+    },
+    {
+      "name": "mingw-x64-ctest",
+      "inherits": "windows-build-base",
+      "configurePreset": "mingw-x64-ctest"
+    },
+    {
+      "name": "mingw-x64-qa-flags",
+      "inherits": "windows-build-base",
+      "configurePreset": "mingw-x64-qa-flags"
+    },
+    {
+      "name": "mingw-core-x64",
+      "inherits": "windows-build-base",
+      "configurePreset": "mingw-core-x64"
+    },
+    {
+      "name": "linux-gcc",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-gcc"
+    },
+    {
+      "name": "linux-gcc-ctest",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-gcc-ctest"
+    },
+    {
+      "name": "linux-clang",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang"
+    },
+    {
+      "name": "linux-gcc-release",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-gcc-release"
+    },
+    {
+      "name": "linux-clang-release",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-release"
+    },
+    {
+      "name": "linux-clang-ctest",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-ctest"
+    },
+    {
+      "name": "linux-aarch64-gnu-core",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-aarch64-gnu-core",
+      "targets": ["IccProfLib2-static"]
+    },
+    {
+      "name": "linux-clang-qa-flags",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-qa-flags"
+    },
+    {
+      "name": "linux-clang-clut-baseline-qa-flags",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-clut-baseline-qa-flags"
+    },
+    {
+      "name": "linux-clang-clut-avx2-qa-flags",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-clut-avx2-qa-flags"
+    },
+    {
+      "name": "linux-clang-clut-avx512-qa-flags",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-clut-avx512-qa-flags"
+    },
+    {
+      "name": "linux-clang-coverage",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-coverage"
+    },
+    {
+      "name": "linux-clang-profiling",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-clang-profiling"
+    },
+    {
+      "name": "linux-raspi",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-raspi"
+    },
+    {
+      "name": "linux-raspi-debug",
+      "inherits": "linux-build-base",
+      "configurePreset": "linux-raspi-debug"
+    },
+    {
+      "name": "wasm32-emscripten-release",
+      "condition": {
+        "type": "allOf",
+        "conditions": [
+          {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+          {"type": "notEquals", "lhs": "$env{EMSDK}", "rhs": ""},
+          {"type": "notEquals", "lhs": "$env{ICCDEV_WASM_DEPS}", "rhs": ""}
+        ]
+      },
+      "configurePreset": "wasm32-emscripten-release"
+    },
+    {
+      "name": "macos-clang-ctest",
+      "inherits": "darwin-build-base",
+      "configurePreset": "macos-clang-ctest"
+    },
+    {
+      "name": "macos-xcode-ctest",
+      "inherits": "darwin-build-base",
+      "configurePreset": "macos-xcode-ctest",
+      "configuration": "Release"
+    },
+    {
       "name": "linux-clang-tiff-telemetry-qa",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-tiff-telemetry-qa",
       "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles"]
     },
     {
       "name": "vs2022-clangcl-x64-tiff-telemetry-qa",
+      "inherits": "windows-build-base",
       "configurePreset": "vs2022-clangcl-x64-tiff-telemetry-qa",
       "configuration": "Release",
       "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles"]
     },
     {
       "name": "vs2022-x64-telemetry",
+      "inherits": "windows-build-base",
       "configurePreset": "vs2022-x64-telemetry",
       "configuration": "Release"
     },
     {
       "name": "vs2022-clangcl-x64-telemetry",
+      "inherits": "windows-build-base",
       "configurePreset": "vs2022-clangcl-x64-telemetry",
       "configuration": "Release"
     },
@@ -885,144 +1175,184 @@
     },
     {
       "name": "mingw-x64-telemetry",
+      "inherits": "windows-build-base",
       "configurePreset": "mingw-x64-telemetry"
     },
     {
       "name": "linux-gcc-telemetry",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-gcc-telemetry"
     },
     {
       "name": "linux-clang-telemetry",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-telemetry"
     },
     {
       "name": "macos-clang-telemetry",
+      "inherits": "darwin-build-base",
       "configurePreset": "macos-clang-telemetry",
       "configuration": "Release"
     },
     {
       "name": "macos-xcode-telemetry",
+      "inherits": "darwin-build-base",
       "configurePreset": "macos-xcode-telemetry",
       "configuration": "Release"
     },
     {
       "name": "linux-gcc-asan",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-gcc-asan"
     },
     {
       "name": "linux-clang-asan",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-asan"
     },
     {
       "name": "linux-clang-sanitizers",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-sanitizers"
     },
     {
       "name": "linux-clang-qa-sanitizers",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-qa-sanitizers"
     },
     {
       "name": "linux-clang-ubsan-int-float",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-ubsan-int-float"
     },
     {
       "name": "linux-clang-ubsan",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-ubsan"
     },
     {
       "name": "linux-clang-tsan",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-tsan"
     },
     {
       "name": "linux-clang-msan",
+      "condition": {
+        "type": "allOf",
+        "conditions": [
+          {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+          {"type": "notEquals", "lhs": "$env{ICCDEV_MSAN_LIBCXX_DIR}", "rhs": ""}
+        ]
+      },
       "configurePreset": "linux-clang-msan"
     },
     {
       "name": "linux-clang-valgrind",
+      "inherits": "linux-build-base",
       "configurePreset": "linux-clang-valgrind"
     },
     {
       "name": "macos-clang",
+      "inherits": "darwin-build-base",
       "configurePreset": "macos-clang",
       "configuration": "Release"
     },
     {
       "name": "macos-clang-guard-malloc",
+      "inherits": "darwin-build-base",
       "configurePreset": "macos-clang-guard-malloc",
       "configuration": "Debug"
     },
     {
       "name": "macos-clang-sanitizers",
+      "inherits": "darwin-build-base",
       "configurePreset": "macos-clang-sanitizers",
       "configuration": "Debug"
     },
     {
       "name": "macos-xcode",
+      "inherits": "darwin-build-base",
       "configurePreset": "macos-xcode",
       "configuration": "Release"
     },
     {
       "name": "apple-ios-device-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-ios-device-core"
     },
     {
       "name": "apple-ios-device-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-ios-device-extended-core"
     },
     {
       "name": "apple-ios-simulator-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-ios-simulator-core"
     },
     {
       "name": "apple-ios-simulator-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-ios-simulator-extended-core"
     },
     {
       "name": "apple-tvos-device-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-tvos-device-core"
     },
     {
       "name": "apple-tvos-device-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-tvos-device-extended-core"
     },
     {
       "name": "apple-tvos-simulator-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-tvos-simulator-core"
     },
     {
       "name": "apple-tvos-simulator-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-tvos-simulator-extended-core"
     },
     {
       "name": "apple-watchos-device-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-watchos-device-core"
     },
     {
       "name": "apple-watchos-device-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-watchos-device-extended-core"
     },
     {
       "name": "apple-watchos-simulator-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-watchos-simulator-core"
     },
     {
       "name": "apple-watchos-simulator-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-watchos-simulator-extended-core"
     },
     {
       "name": "apple-visionos-device-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-visionos-device-core"
     },
     {
       "name": "apple-visionos-device-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-visionos-device-extended-core"
     },
     {
       "name": "apple-visionos-simulator-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-visionos-simulator-core"
     },
     {
       "name": "apple-visionos-simulator-extended-core",
+      "inherits": "darwin-build-base",
       "configurePreset": "apple-visionos-simulator-extended-core"
     }
   ],
@@ -1045,6 +1375,13 @@
     {
       "name": "linux-gcc-ctest",
       "configurePreset": "linux-gcc-ctest",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+      "output": {"verbosity": "verbose"},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "linux-clang-ctest",
+      "configurePreset": "linux-clang-ctest",
       "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
       "output": {"verbosity": "verbose"},
       "execution": {"noTestsAction": "error"}
