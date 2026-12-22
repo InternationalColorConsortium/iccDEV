@@ -13,6 +13,10 @@ Contributors are anyone who submits content to the project, Committers
 review and approve such submissions, and the ICC provides general project
 oversight.
 
+Repository documentation, including build and test guides, prompts and agent
+instructions, is reference material drawn from prior work. Maintainers make the
+final decisions on scope, process and acceptance.
+
 We require all participants to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 

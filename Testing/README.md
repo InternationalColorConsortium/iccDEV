@@ -8,6 +8,9 @@ mask defects in the command line tools. Record raw tool output and process
 status. Do not use script logic or a wrapper summary to decide whether the
 command passed.
 
+Add a script, CTest, or test file only as `docs/testing.md` allows. New
+RunTests.sh commands are single-line direct CLI calls with literal arguments.
+
 Shell scripts use the tools on `PATH`. `CreateAllProfiles.sh` sources
 `Testing/path.sh` when it is present. Its matching batch file calls
 `path.bat` when it is present. The hybrid batch lane also accepts
@@ -164,6 +167,15 @@ iccToXml Build/projector-mluc.icc Build/projector-mluc.xml
 | `Overprint/RunTests.sh`, `Overprint/RunTests.bat` | `Testing/Overprint` | Applies the 17-channel overprint profile to its 17-channel data. |
 | `mcs/updateprev.sh`, `mcs/updateprev.bat` | `Testing/mcs` | Builds the six-channel selector and 18-channel spot MCS profiles, then renders `CMYKSS-Numbered-Overprint.tif` to `prev.tif`. |
 | `mcs/updateprevWithBkgd.sh`, `mcs/updateprevWithBkgd.bat` | `Testing/mcs` | Same MCS preview with D50-relative background XYZ values (`0.4014`, `0.2391`, `0.0272`) injected before the 18-channel profile. |
+
+The MCS TIFF has a CMYK base and two unspecified extra samples. The explicit
+six-channel selector consumes all six samples. Both previews must succeed in
+CI; the coverage job saves their logs.
+
+`BadTests/` holds deliberate rejection fixtures. Run them through
+`RunBadTests.sh`; broad positive `iccToXml` and `iccDumpProfile` sweeps exclude
+that directory. `iccFromXml` may write a profile while returning a validation
+failure, so check its exit code as well as its output.
 
 ## Hybrid TIFF, Spectral, and V5-to-V4 Lane
 

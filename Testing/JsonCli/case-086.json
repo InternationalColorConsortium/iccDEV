@@ -1,0 +1,56 @@
+{
+  "dataFiles": {
+    "srcType": "colorData",
+    "dstEncoding": "float"
+  },
+  "searchApply": {
+    "profileSequence": [
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 1,
+        "interpolation": "linear",
+        "useBPC": true
+      },
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 3,
+        "interpolation": "tetrahedral",
+        "useBPC": false
+      }
+    ],
+    "initial": {
+      "intent": 41,
+      "adjustPcsLuminance": false,
+      "useV5SubProfile": false,
+      "interpolation": "tetrahedral"
+    },
+    "pccWeights": []
+  },
+  "colorData": {
+    "space": "RGB ",
+    "encoding": "8Bit",
+    "data": [
+      {
+        "values": [
+          128,
+          64,
+          192
+        ]
+      },
+      {
+        "values": [
+          255,
+          0,
+          0
+        ]
+      },
+      {
+        "values": [
+          0,
+          255,
+          0
+        ]
+      }
+    ]
+  }
+}

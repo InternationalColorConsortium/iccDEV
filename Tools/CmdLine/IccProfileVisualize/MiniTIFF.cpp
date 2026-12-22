@@ -191,6 +191,16 @@ bool putIFDLong( uint16_t tag, uint16_t type, uint32_t count, uint32_t value, FI
   return false;
 }
 
+static
+bool putIFDShorts( uint16_t tag, uint32_t count, uint16_t first, uint16_t second, FILE *out )
+{
+  // TIFF stores up to two SHORT values in the four-byte IFD value field.
+  const uint32_t value = bigEndian ?
+    (uint32_t(first) << 16) | (count == 2 ? second : 0) :
+    uint32_t(first) | (count == 2 ? uint32_t(second) << 16 : 0);
+  return putIFDLong( tag, TIFF_SHORT, count, value, out );
+}
+
 /******************************************************************************/
 
 /// Write the image buffer to a TIFF (.tif) file
@@ -237,7 +247,7 @@ bool WriteTIFF( const std::string &name, float dpi, int color_model, uint8_t *bu
   // IFD
   // number of entries
 // TODO: make a data structure to store IFD entries, sort, then write values and offsets
-  uint16_t tagCount = 15;
+  uint16_t tagCount = 14;
   writeFailed |= putShort( tagCount, outfile );
   
 
@@ -253,18 +263,19 @@ bool WriteTIFF( const std::string &name, float dpi, int color_model, uint8_t *bu
   uint32_t start_data = ifd_end + align_bytes;   // align to 4 byte boundary
 
   uint32_t bits_offset = start_data;
-  uint32_t xres_offset = bits_offset + (uint32_t)channels*2;
+  uint32_t sampleFormat_offset = bits_offset + (uint32_t)channels*2;
+  uint32_t xres_offset = sampleFormat_offset + (uint32_t)channels*2;
   uint32_t yres_offset = xres_offset + 8;
 
   // some readers break if the bitsPerSample is not a short value
   if (channels == 1)
-    writeFailed |= putIFDLong( TIFF_BITSPERSAMPLE, TIFF_LONG, 1, bits, outfile );
+    writeFailed |= putIFDShorts( TIFF_BITSPERSAMPLE, 1, bits, 0, outfile );
   else if (channels == 2)
-    writeFailed |= putIFDLong( TIFF_BITSPERSAMPLE, TIFF_SHORT, (uint32_t)channels, ((uint32_t)bits << 16) | bits, outfile );
+    writeFailed |= putIFDShorts( TIFF_BITSPERSAMPLE, 2, bits, bits, outfile );
   else
     writeFailed |= putIFDLong( TIFF_BITSPERSAMPLE, TIFF_SHORT, (uint32_t)channels, bits_offset, outfile );
 
-  writeFailed |= putIFDLong( TIFF_COMPRESSION, TIFF_LONG, 1, TIFF_COMPRESS_NONE, outfile );
+  writeFailed |= putIFDShorts( TIFF_COMPRESSION, 1, TIFF_COMPRESS_NONE, 0, outfile );
 
   size_t nrowBytes = ( (size_t)channels * (size_t)width * (size_t)depth + 7) / 8;
   assert( nrowBytes > 0 );
@@ -283,7 +294,7 @@ bool WriteTIFF( const std::string &name, float dpi, int color_model, uint8_t *bu
   assert( (stripByteCount_offset + stripCountSize) <= UINT_MAX );
   uint32_t pixelData_offset = uint32_t ( stripByteCount_offset + stripCountSize );
 
-  writeFailed |= putIFDLong( TIFF_INTERPRETATION, TIFF_LONG, 1, (uint32_t)color_model, outfile );
+  writeFailed |= putIFDShorts( TIFF_INTERPRETATION, 1, (uint16_t)color_model, 0, outfile );
 
   // using an offset for offsets and bytecounts trips up tiffinfo
   if (stripCount > 1)
@@ -291,7 +302,7 @@ bool WriteTIFF( const std::string &name, float dpi, int color_model, uint8_t *bu
   else
     writeFailed |= putIFDLong( TIFF_STRIPOFFSETS, TIFF_LONG, 1, pixelData_offset, outfile );
 
-  writeFailed |= putIFDLong( TIFF_SAMPLESPERPIXEL, TIFF_LONG, 1, (uint32_t)channels, outfile );
+  writeFailed |= putIFDShorts( TIFF_SAMPLESPERPIXEL, 1, (uint16_t)channels, 0, outfile );
   writeFailed |= putIFDLong( TIFF_ROWSPERSTRIP, TIFF_LONG, 1, uint32_t(rowsPerStrip), outfile );
 
   long byteCountOffset = ftell( outfile );
@@ -313,15 +324,16 @@ bool WriteTIFF( const std::string &name, float dpi, int color_model, uint8_t *bu
   
   writeFailed |= putIFDLong( TIFF_XRESOLUTION, TIFF_RATIO, 1, xres_offset, outfile );
   writeFailed |= putIFDLong( TIFF_YRESOLUTION, TIFF_RATIO, 1, yres_offset, outfile );
-  writeFailed |= putIFDLong( TIFF_PLANARCONFIG, TIFF_LONG, 1, 1, outfile );
-  writeFailed |= putIFDLong( TIFF_RESOLUTIONUNIT, TIFF_LONG, 1, 2, outfile );  // inches
+  writeFailed |= putIFDShorts( TIFF_PLANARCONFIG, 1, 1, 0, outfile );
+  writeFailed |= putIFDShorts( TIFF_RESOLUTIONUNIT, 1, 2, 0, outfile );  // inches
 
-  writeFailed |= putIFDLong( TIFF_PREDICTOR, TIFF_LONG, 1, 1, outfile );  // no predictor
-
-  if (bits == 32 || bits == 64)
-    writeFailed |= putIFDLong( TIFF_SAMPLE_FORMAT, TIFF_LONG, 1, TIFF_SAMPLE_FLOAT, outfile );
+  const uint16_t sampleFormat = bits == 32 || bits == 64 ? TIFF_SAMPLE_FLOAT : TIFF_SAMPLE_UINT;
+  if (channels <= 2)
+    writeFailed |= putIFDShorts( TIFF_SAMPLE_FORMAT, (uint32_t)channels,
+                                 sampleFormat, sampleFormat, outfile );
   else
-    writeFailed |= putIFDLong( TIFF_SAMPLE_FORMAT, TIFF_LONG, 1, TIFF_SAMPLE_UINT, outfile );
+    writeFailed |= putIFDLong( TIFF_SAMPLE_FORMAT, TIFF_SHORT, (uint32_t)channels,
+                               sampleFormat_offset, outfile );
 
   writeFailed |= putLong( (uint32_t)0, outfile );  // offset to next IFD
 
@@ -333,6 +345,9 @@ bool WriteTIFF( const std::string &name, float dpi, int color_model, uint8_t *bu
   // bits per sample, because some readers break if it's just a byte instead of short
   for (int i = 0; i < channels; ++i)
     writeFailed |= putShort( bits, outfile );
+
+  for (int i = 0; i < channels; ++i)
+    writeFailed |= putShort( sampleFormat, outfile );
 
   // resolution ratios
 // xres_offset:

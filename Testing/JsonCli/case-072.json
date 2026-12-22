@@ -1,0 +1,16 @@
+{
+  "imageFiles": {
+    "srcImageFile": "JsonCli/rgb-4x4-16bit.tif",
+    "dstImageFile": "JsonCli/generated-16bit.tif",
+    "dstEncoding": "16Bit",
+    "dstCompression": false,
+    "dstPlanar": false,
+    "dstEmbedIcc": true
+  },
+  "profileSequence": [
+    {
+      "iccFile": "Display/sRGB_D65_MAT.icc",
+      "intent": 1
+    }
+  ]
+}

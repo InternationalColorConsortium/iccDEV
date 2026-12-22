@@ -1,0 +1,13 @@
+{
+  "dataFiles": {
+    "srcType": "legacy",
+    "srcFile": "JsonCli/legacy-external.txt",
+    "dstEncoding": "float"
+  },
+  "profileSequence": [
+    {
+      "iccFile": "Display/sRGB_D65_MAT.icc",
+      "intent": 1
+    }
+  ]
+}

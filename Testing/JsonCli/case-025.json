@@ -1,0 +1,33 @@
+{
+  "dataFiles": {
+    "srcType": "colorData",
+    "dstFile": "JsonCli/generated-test-output.txt",
+    "dstEncoding": "float"
+  },
+  "profileSequence": [
+    {
+      "iccFile": "Display/sRGB_D65_MAT.icc",
+      "intent": 1
+    }
+  ],
+  "colorData": {
+    "space": "RGB ",
+    "encoding": "float",
+    "data": [
+      {
+        "values": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      {
+        "values": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      }
+    ]
+  }
+}

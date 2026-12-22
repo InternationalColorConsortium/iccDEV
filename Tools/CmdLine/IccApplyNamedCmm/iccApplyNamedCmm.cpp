@@ -183,7 +183,7 @@ void Usage(FILE* stream)
 
   fprintf(stream, "Usage 1: iccApplyNamedCmm {--evidence-json} --cfg config_file_path\n");
 #ifdef ICCDEV_TELEMETRY
-  fprintf(stream, "  Optional telemetry: --telemetry=off|human|jsonl --telemetry-file FILE --evidence-file FILE\n");
+  fprintf(stream, "  Optional telemetry: --telemetry=off|human|jsonl (or --telemetry MODE) --telemetry-file FILE --evidence-file FILE\n");
 #endif
   fprintf(stream, "  Where config_file_path is a json formatted ICC profile application configuration file\n\n");
   fprintf(stream, "Usage 2: iccApplyNamedCmm {--exportcfg|--exportcfganddata FILE} {--debugcalc} data_file_path final_data_encoding{:FmtPrecision{:FmtDigits}} interpolation {{-ENV:Name value} profile_file_path Rendering_intent {-PCC connection_conditions_path}}\n\n");
@@ -358,6 +358,7 @@ int main(int argc, const char* argv[])
   bool bEvidenceJson = false;
 #ifdef ICCDEV_TELEMETRY
   icApplyTelemetryMode telemetryMode = icApplyTelemetryOff;
+  bool telemetryModeSpecified = false;
   std::string telemetryFile;
   std::string evidenceFile;
 #endif
@@ -383,18 +384,38 @@ int main(int argc, const char* argv[])
       bEvidenceJson = true;
     }
 #ifdef ICCDEV_TELEMETRY
-    else if (!stricmp(argv[1], "--telemetry=off")) {
-      telemetryMode = icApplyTelemetryOff;
-    }
-    else if (!stricmp(argv[1], "--telemetry=human")) {
-      telemetryMode = icApplyTelemetryHuman;
-    }
-    else if (!stricmp(argv[1], "--telemetry=jsonl")) {
-      telemetryMode = icApplyTelemetryJsonl;
+    else if (!stricmp(argv[1], "--telemetry") ||
+             !strnicmp(argv[1], "--telemetry=", 12)) {
+      const bool separateMode = !stricmp(argv[1], "--telemetry");
+      if (telemetryModeSpecified) {
+        fprintf(stderr, "Duplicate --telemetry option\n");
+        return EXIT_FAILURE;
+      }
+      if (separateMode && argc < 3) {
+        fprintf(stderr, "Missing mode for --telemetry\n");
+        return EXIT_FAILURE;
+      }
+      const char* mode = separateMode ? argv[2] : argv[1] + 12;
+      if (!stricmp(mode, "off"))
+        telemetryMode = icApplyTelemetryOff;
+      else if (!stricmp(mode, "human"))
+        telemetryMode = icApplyTelemetryHuman;
+      else if (!stricmp(mode, "jsonl"))
+        telemetryMode = icApplyTelemetryJsonl;
+      else {
+        fprintf(stderr, "Invalid --telemetry mode: expected off, human, or jsonl\n");
+        return EXIT_FAILURE;
+      }
+      telemetryModeSpecified = true;
+      const int consumed = separateMode ? 2 : 1;
+      argv += consumed;
+      argc -= consumed;
+      continue;
     }
     else if (!stricmp(argv[1], "--telemetry-file")) {
-      if (argc < 3) {
-        fprintf(stderr, "Missing path for --telemetry-file\n");
+      if (!telemetryFile.empty() || argc < 3 || !argv[2][0] ||
+          !strncmp(argv[2], "--", 2)) {
+        fprintf(stderr, "Duplicate or missing --telemetry-file path\n");
         return EXIT_FAILURE;
       }
       telemetryFile = argv[2];
@@ -403,8 +424,9 @@ int main(int argc, const char* argv[])
       continue;
     }
     else if (!stricmp(argv[1], "--evidence-file")) {
-      if (argc < 3) {
-        fprintf(stderr, "Missing path for --evidence-file\n");
+      if (!evidenceFile.empty() || argc < 3 || !argv[2][0] ||
+          !strncmp(argv[2], "--", 2)) {
+        fprintf(stderr, "Duplicate or missing --evidence-file path\n");
         return EXIT_FAILURE;
       }
       evidenceFile = argv[2];
@@ -654,6 +676,7 @@ int main(int argc, const char* argv[])
     fprintf(stderr, "[%s] iccApplyNamedCmm: started input_records=%llu profile_count=%u\n",
             CIccApplyToolTelemetry::TimestampUtc().c_str(),
             inputRecords, (unsigned)cfgProfiles.m_profiles.size());
+    telemetry.m_humanTool = "iccApplyNamedCmm";
   }
 #endif
 
@@ -1013,6 +1036,7 @@ int main(int argc, const char* argv[])
             "[%s] iccApplyNamedCmm: completed status=success elapsed_ms=%lld throughput_records_per_second=%.3f\n",
             CIccApplyToolTelemetry::TimestampUtc().c_str(),
             elapsedMs, throughputRecordsPerSecond);
+    telemetry.m_humanTerminal = true;
   }
 #endif
 

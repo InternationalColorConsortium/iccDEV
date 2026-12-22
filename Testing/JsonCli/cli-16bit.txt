@@ -1,0 +1,4 @@
+'RGB '	; Data Format
+icEncode16Bit	; Encoding
+
+32768 32768 32768

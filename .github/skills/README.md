@@ -1,6 +1,7 @@
 # iccDEV Skills
 
-Skills are task-specific workflows for agents working in this repository. Keep
+Skills are task-specific workflows for agents working in this repository. They
+are references drawn from prior work; maintainers decide how they apply. Keep
 them short, operational, and linked to canonical docs instead of duplicating
 long command references.
 

@@ -312,6 +312,29 @@ class TestIccProfile:
 # ---------------------------------------------------------------------------
 
 class TestIccCmm:
+    def test_bispectral_gray_input(self):
+        np = pytest.importorskip("numpy")
+
+        path = Path(TESTING_DIR) / "Spectral/bispectral/gray-bs0004.icc"
+        assert validate_profile(path.read_bytes()).status == ValidationStatus.OK
+        with IccProfile(path) as profile:
+            header = profile.header
+        assert header.color_space == ColorSpace.Gray
+        assert header.spectral_pcs == 0x62730004  # bs0004
+        # The binding exposes the encoded binary16 endpoints (400 and 700 nm).
+        expected_range = {"start": 0x5E40, "end": 0x6178, "steps": 2}
+        assert header.spectral_range == expected_range
+        assert header.bi_spectral_range == expected_range
+
+        # The companion TIFF's four grayscale codes feed a 1-to-4 D2B3 matrix.
+        gray = np.array([[0], [64], [128], [255]], dtype=np.float32) / 255
+        with IccCmm(dst_space=header.spectral_pcs) as cmm:
+            cmm.attach(path, intent=Intent.AbsoluteColorimetric, lut_type=LutType.Spectral)
+            cmm.begin()
+            assert (cmm.src_channels, cmm.dst_channels) == (1, 4)
+            spectra = cmm.apply_ndarray(gray)
+        np.testing.assert_allclose(spectra, gray * [1, 0, 0.1, 1], rtol=1e-6)
+
     @pytest.mark.parametrize("use_handle", [False, True])
     def test_batch_sizes_preserve_python_width(self, use_handle):
         np = pytest.importorskip("numpy")

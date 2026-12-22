@@ -104,13 +104,23 @@ function getClutTestProfile() {
     mod.callMain(['t.icc', '1', '0']);
   })) pass++; else fail++;
 
+  // Exercise publication in the module's private filesystem.
+  if (await test('IccSpecSepToTiff (RGBA split)', require('./IccSpecSepToTiff/iccSpecSepToTiff.js'), mod => {
+    const input = path.join(__dirname, 'Testing', 'Spectral', 'rgb', 'rgba-u8.tif');
+    mod.FS.writeFile('rgba.tif', fs.readFileSync(input));
+    const status = mod.callMain(['--split', 'rgba.tif', 'bands']);
+    if (status !== 0) throw new Error('split exited with status ' + status);
+    for (let i = 1; i <= 4; ++i) {
+      if (!mod.FS.stat('bands/band_' + i).size) throw new Error('empty band ' + i);
+    }
+  })) pass++; else fail++;
+
   // Usage tests - tools that need multiple files, verify they load and print usage
   const usageTools = [
     ['IccApplyNamedCmm', 'IccApplyNamedCmm', 'iccApplyNamedCmm.js'],
     ['IccApplyProfiles', 'IccApplyProfiles', 'iccApplyProfiles.js'],
     ['IccApplySearch', 'IccApplySearch', 'iccApplySearch.js'],
     ['IccApplyToLink', 'IccApplyToLink', 'iccApplyToLink.js'],
-    ['IccSpecSepToTiff', 'IccSpecSepToTiff', 'iccSpecSepToTiff.js'],
     ['IccFromCube', 'IccFromCube', 'iccFromCube.js'],
     ['IccPawgReport', 'IccPawgReport', 'iccPawgReport.js'],
   ];

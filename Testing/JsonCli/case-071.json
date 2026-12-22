@@ -1,0 +1,16 @@
+{
+  "imageFiles": {
+    "srcImageFile": "JsonCli/rgb-4x4-8bit.tif",
+    "dstImageFile": "JsonCli/generated-8bit.tif",
+    "dstEncoding": "8Bit",
+    "dstCompression": false,
+    "dstPlanar": false,
+    "dstEmbedIcc": true
+  },
+  "profileSequence": [
+    {
+      "iccFile": "Display/sRGB_D65_MAT.icc",
+      "intent": 1
+    }
+  ]
+}

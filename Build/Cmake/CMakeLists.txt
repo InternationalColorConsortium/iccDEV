@@ -1389,10 +1389,10 @@ endif()
 if(ENABLE_COVERAGE)
   message(STATUS ">>> Coverage instrumentation enabled")
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    # Clang source-based coverage (preferred: precise, mergeable)
-    set(COVERAGE_COMPILE_FLAGS "-fprofile-instr-generate -fcoverage-mapping")
+    # Threaded CLI tools need atomic counters for consistent branch totals.
+    set(COVERAGE_COMPILE_FLAGS "-fprofile-instr-generate -fcoverage-mapping -fprofile-update=atomic")
     set(COVERAGE_LINK_FLAGS "-fprofile-instr-generate")
-    message(STATUS ">>> Using Clang source-based coverage (llvm-profdata/llvm-cov)")
+    message(STATUS ">>> Using Clang source-based coverage with atomic counters (llvm-profdata/llvm-cov)")
   else()
     # GCC gcov-based coverage
     set(COVERAGE_COMPILE_FLAGS "--coverage")

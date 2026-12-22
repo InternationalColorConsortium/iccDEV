@@ -6,12 +6,15 @@ digraph specsep_lane {
   entry [label="argc / argv", fillcolor="#fff2cc"];
   help [label="-h / --help alone\nusage, exit 0", fillcolor="#d9ead3"];
   version [label="--version alone\nversions, exit 0", fillcolor="#d9ead3"];
-  options [label="remove --ifd, --tiles, --bigtiff\nand telemetry options anywhere"];
+  split [label="--split [--ifd N | --all-ifds | --ifd-range A:B]\nINPUT NEW_DIRECTORY\nvalidate selected main IFDs; volumes require tiles"];
+  bands [label="write stored samples to staged grayscale TIFFs\nsingle: band_N; multi: ifd_NNNN/band_N\nkeep orientation and depth"];
+  publish [label="close all selected IFDs and bands\npublish one new parent directory", fillcolor="#d9ead3"];
+  options [label="remove --ifd, --tiles, --bigtiff,\n--photometric rgb, --extra-sample\nand telemetry options anywhere"];
   positional [label="rebuild positional argv\nargc = 8 or 9"];
   validate [label="validate booleans and exact range"];
   input [label="for each input: inventory main IFD chain\nopen selected grayscale pixels; check layout/budget\ncompare geometry with first input"];
-  profile [label="validate optional embeddable ICC profile\nagainst A-side sample count"];
-  create [label="create staged output IFD\nRGB profile data space: RGB\nCMYK profile data space: Separated\notherwise MinIsBlack with any extras unspecified\nstripped/tiled; classic/BigTIFF"];
+  profile [label="validate optional embeddable ICC profile\nRGB: 3 colour channels; otherwise total samples"];
+  create [label="create staged output IFD\nexplicit RGB: declared extra-sample types\nand auto-tiled BigTIFF volume\nlegacy RGB/CMYK: matching profile\notherwise MinIsBlack with extras unspecified\nstripped/tiled; classic/BigTIFF"];
   combine [label="read, pack, write rows\nthen close staged TIFF", fillcolor="#d9ead3"];
   commit [label="replace requested output\nafter successful close", fillcolor="#d9ead3"];
   reject [label="reject before output", fillcolor="#f4cccc"];
@@ -19,6 +22,8 @@ digraph specsep_lane {
 
   entry -> help [label="help alone"];
   entry -> version [label="version alone"];
+  entry -> split [label="--split first"];
+  split -> bands -> publish;
   entry -> options -> positional -> validate -> input -> profile -> create -> combine -> commit;
   options -> reject [label="invalid / duplicate"];
   positional -> reject [label="wrong argc"];

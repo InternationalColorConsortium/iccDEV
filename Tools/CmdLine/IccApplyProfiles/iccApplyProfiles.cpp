@@ -46,6 +46,7 @@
 //////////////////////////////////////////////////////////////////////
 
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>  // EXIT_FAILURE, used by the argument-contract guards in main()
 #include <cerrno>
@@ -58,6 +59,9 @@
 #include <vector>
 #include "IccCmm.h"
 #include "IccCmmThread.h"
+#include "IccTagBasic.h"
+#include "IccTagComposite.h"
+#include "IccTagMPE.h"
 #include "IccUtil.h"
 #include "IccDefs.h"
 #include "IccConnect.h"
@@ -97,7 +101,14 @@ struct CIccApplyTelemetry {
 
   ~CIccApplyTelemetry()
   {
-    if (m_file && m_startedEvent && !m_terminalEvent) {
+    // Once a receipt is armed, every exit leaves exactly one terminal record:
+    // a failure between sidecar creation and run_started (profile, connect,
+    // or source setup) must not leave an empty JSONL file.
+    if (m_humanReceipt && !m_humanTerminal) {
+      fprintf(stderr, "[%s] iccApplyProfiles: failed status=tool_failure reason=early_exit\n",
+              TimestampUtc().c_str());
+    }
+    if (m_file && !m_terminalEvent) {
       try {
         Emit("run_failed", {
           {"status", "tool_failure"},
@@ -187,6 +198,8 @@ struct CIccApplyTelemetry {
   unsigned long long m_sequence;
   bool m_startedEvent;
   bool m_terminalEvent;
+  bool m_humanReceipt = false;
+  bool m_humanTerminal = false;
   std::chrono::steady_clock::time_point m_started = std::chrono::steady_clock::now();
 };
 #endif
@@ -325,6 +338,250 @@ static icUInt16Number UnitClipToUInt16(icFloatNumber v)
   return static_cast<icUInt16Number>(UnitClip(v) * 65535.0f + 0.5f);
 }
 
+// ICC.2 clin and ICC.1 clrt both identify colorants in data-channel order.
+// Their PCS values can differ between characterizations of the same channels.
+static bool ReadColorantNames(CIccProfile& profile, std::vector<std::string>& names)
+{
+  const unsigned int count = icGetSpaceSamples(profile.m_Header.colorSpace);
+  if (profile.IsTagPresent(icSigColorantInfoTag)) {
+    auto* info = dynamic_cast<CIccTagArray*>(profile.FindTag(icSigColorantInfoTag));
+    if (!info || info->GetTagArrayType() != icSigColorantInfoArray || info->GetSize() != count)
+      return false;
+    for (unsigned int i = 0; i < count; i++) {
+      auto* entry = dynamic_cast<CIccTagStruct*>(info->GetIndex(i));
+      std::string name;
+      if (!entry || !icGetTagText(entry->FindElem(icSigCinfNameMbr), name) || name.empty())
+        return false;
+      names.push_back(name);
+    }
+  }
+  else if (profile.IsTagPresent(icSigColorantTableTag)) {
+    auto* table = dynamic_cast<CIccTagColorantTable*>(profile.FindTag(icSigColorantTableTag));
+    if (!table || table->GetSize() != count)
+      return false;
+    for (unsigned int i = 0; i < count; i++) {
+      const auto& entry = (*table)[i];
+      const char* name = reinterpret_cast<const char*>(entry.name);
+      const char* end = std::find(name, name + sizeof(entry.name), '\0');
+      names.emplace_back(name, end);
+    }
+  }
+  return true;
+}
+
+static bool IsFullSpectralEncoding(CIccProfile& profile)
+{
+  const icHeader& h = profile.m_Header;
+  const unsigned int channels = icGetSpaceSamples(h.colorSpace);
+  if (!h.spectralPCS || channels != icGetSpaceSamples((icColorSpaceSignature)h.spectralPCS))
+    return false;
+  if (h.deviceSubClass == icGetSigVal("sref"))
+    return true;
+  // Legacy full-band fixtures predate the sref subclass and explicitly
+  // identify the data vector with the spectral PCS by an identity DToB3.
+  auto* tag = dynamic_cast<CIccTagMultiProcessElement*>(profile.FindTag(icSigDToB3Tag));
+  return tag && !tag->NumElements() &&
+         tag->NumInputChannels() == channels && tag->NumOutputChannels() == channels;
+}
+
+static bool SpectralInputMatches(CIccProfile& embedded, CIccProfile& assigned)
+{
+  const icHeader& image = embedded.m_Header;
+  const icHeader& source = assigned.m_Header;
+  if (image.colorSpace != source.colorSpace &&
+      !(icIsSpaceCLR(image.colorSpace) && icIsSpaceCLR(source.colorSpace) &&
+        icGetSpaceSamples(image.colorSpace) == icGetSpaceSamples(source.colorSpace)))
+    return false;
+
+  // An abridged six-channel decoder can reconstruct 36 PCS samples. Its
+  // output grid is not the sampling grid of the six input channels.
+  if (CIccInfo().IsValidSpectralSpace(image.colorSpace)) {
+    auto* a = dynamic_cast<CIccTagSpectralRange*>(embedded.FindTag(icSigDeviceSpectralRangeTag));
+    auto* b = dynamic_cast<CIccTagSpectralRange*>(assigned.FindTag(icSigDeviceSpectralRangeTag));
+    if ((!a && embedded.IsTagPresent(icSigDeviceSpectralRangeTag)) ||
+        (!b && assigned.IsTagPresent(icSigDeviceSpectralRangeTag)) ||
+        !icSameSpectralRange(a ? a->m_spectralRange : image.spectralRange,
+                             b ? b->m_spectralRange : source.spectralRange) ||
+        !icSameSpectralRange(a ? a->m_biSpectralRange : image.biSpectralRange,
+                             b ? b->m_biSpectralRange : source.biSpectralRange))
+      return false;
+  }
+  else if (!source.spectralPCS ||
+           (image.deviceSubClass == icGetSigVal("sref") &&
+            icGetSpaceSamples(image.colorSpace) < icGetSpaceSamples((icColorSpaceSignature)image.spectralPCS) &&
+            IsFullSpectralEncoding(assigned)) ||
+           (IsFullSpectralEncoding(embedded) &&
+            (source.spectralPCS != image.spectralPCS ||
+             !icSameSpectralRange(source.spectralRange, image.spectralRange) ||
+             !icSameSpectralRange(source.biSpectralRange, image.biSpectralRange))))
+    return false;
+  std::vector<std::string> embeddedNames, assignedNames;
+  return ReadColorantNames(embedded, embeddedNames) && ReadColorantNames(assigned, assignedNames) &&
+         (embeddedNames.empty() || assignedNames.empty() || embeddedNames == assignedNames);
+}
+
+static CIccProfile* AssignedSourceProfile(CIccConnectCmm& connect)
+{
+  if (auto* search = connect.GetSearchCmm())
+    return search->GetSourceProfile();
+  CIccThreadedCmm* threaded = connect.GetThreadedCmm();
+  CIccCmm* cmm = threaded ? threaded->GetBaseCmm() : connect.GetCmm();
+  CIccXform* first = cmm ? cmm->GetFirstXform() : nullptr;
+  return first ? first->GetProfilePtr() : nullptr;
+}
+
+// An identity MID carries its input channel names in the multiplex type
+// array. Four nc channels alone could describe a different set of inks.
+static bool IsCmykProcessSelector(CIccProfile* profile)
+{
+  if (!profile || profile->m_Header.deviceClass != icSigMultiplexIdentificationClass)
+    return false;
+  auto* map = dynamic_cast<CIccTagMultiProcessElement*>(profile->FindTag(icSigAToM0Tag));
+  auto* names = dynamic_cast<CIccTagArray*>(profile->FindTag(icSigMultiplexTypeArrayTag));
+  if (!map || map->NumElements() || map->NumInputChannels() != 4 || map->NumOutputChannels() != 4 ||
+      !names || names->GetTagArrayType() != icSigUtf8TextTypeArray || names->GetSize() != 4)
+    return false;
+  static const char* const inks[] = {"Process Cyan", "Process Magenta", "Process Yellow", "Process Black"};
+  for (unsigned int i = 0; i < 4; i++) {
+    std::string name;
+    if (!icGetTagText(names->GetIndex(i), name) || name != inks[i])
+      return false;
+  }
+  return true;
+}
+
+// Prints a specific reason and sets reported when one is known; the caller
+// prints a generic sample-count diagnostic otherwise.
+static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
+                               unsigned char* profileBytes, unsigned int profileSize,
+                               bool usingEmbedded, bool sourceBase, bool& reported)
+{
+  reported = false;
+  const unsigned int samples = image.GetSamples();
+  const icColorSpaceSignature space = connect.GetSourceSpace();
+  const unsigned int channels = icGetSpaceSamples(space);
+  const unsigned int extras = image.GetExtraSamples();
+  const unsigned int photo = image.GetTiffPhotometric();
+  const bool monochrome = photo == PHOTOMETRIC_MINISBLACK || photo == PHOTOMETRIC_MINISWHITE;
+  if (!channels || channels > samples)
+    return false;
+  if (sourceBase && (!monochrome || space != icSigGrayData || channels != 1))
+    return false;
+  bool hasUnspecified = false;
+  unsigned int trailingAuxiliaries = 0;
+
+  // libtiff can repair a present tag or expose obsolete Matteing as extras.
+  // Only the selected IFD's physical tag can authorize a channel split.
+  const auto extraTag = image.GetExtraSamplesTagPresence();
+  if (extraTag == CTiffImg::ExtraSamplesTagUnknown ||
+      (extraTag == CTiffImg::ExtraSamplesTagAbsent && image.HasStoredExtraSamples()))
+    return false;
+  if (extraTag == CTiffImg::ExtraSamplesTagPresent) {
+    if (!image.HasStoredExtraSamples() || !image.HasStoredExtraSamplesCount() ||
+        image.GetStoredExtraSamplesCount() != extras ||
+        !image.HasStoredExtraSamplesValues())
+      return false;
+    const auto& types = image.GetStoredExtraSamplesValues();
+    if (types.size() != extras || extras > samples)
+      return false;
+    for (unsigned int i = 0; i < extras; i++) {
+      if (types[i] == EXTRASAMPLE_ASSOCALPHA) {
+        reported = true;
+        fprintf(stderr, "Associated alpha requires unpremultiplication before color conversion.\n");
+        return false;
+      }
+      if (types[i] != EXTRASAMPLE_UNSPECIFIED && types[i] != EXTRASAMPLE_UNASSALPHA)
+        return false;
+      if (types[i] != EXTRASAMPLE_UNSPECIFIED && samples - extras + i < channels)
+        return false;
+      if (types[i] == EXTRASAMPLE_UNSPECIFIED)
+        hasUnspecified = true;
+      trailingAuxiliaries = types[i] == EXTRASAMPLE_UNASSALPHA ? trailingAuxiliaries + 1 : 0;
+    }
+  }
+
+  // The embedded header describes this IFD even when a different first
+  // profile was assigned explicitly. A hybrid can also identify a base view.
+  std::unique_ptr<CIccProfile> embedded;
+  if (samples > 1 && profileBytes)
+    embedded.reset(OpenIccProfile(profileBytes, profileSize, true));
+  if (embedded && ((embedded->m_Header.spectralPCS && icIsSpaceCLR(embedded->m_Header.colorSpace)) ||
+                   CIccInfo().IsValidSpectralSpace(embedded->m_Header.colorSpace))) {
+    const unsigned int encodedChannels = icGetSpaceSamples(embedded->m_Header.colorSpace);
+    if (encodedChannels > samples || samples - encodedChannels > trailingAuxiliaries) {
+      reported = true;
+      fprintf(stderr, "Embedded spectral encoding describes %u channels in a TIFF with %u samples.\n",
+              encodedChannels, samples);
+      return false;
+    }
+    if (space == embedded->GetParentColorSpace() && channels == samples - extras)
+      return true;
+    if (channels != encodedChannels) {
+      reported = true;
+      fprintf(stderr, "Spectral TIFF requires a source profile for its %u encoded channels.\n", encodedChannels);
+      return false;
+    }
+    if (channels != samples) {
+      reported = true;
+      fprintf(stderr, "Cannot preserve trailing alpha during full spectral conversion.\n");
+      return false;
+    }
+    if (!usingEmbedded) {
+      CIccProfile* assigned = AssignedSourceProfile(connect);
+      if (!assigned || !SpectralInputMatches(*embedded, *assigned)) {
+        reported = true;
+        fprintf(stderr, "Source profile does not match the embedded spectral encoding.\n");
+        return false;
+      }
+    }
+    return true;
+  }
+  if (!extras)
+    return channels == samples;
+  if (monochrome) {
+    if (channels == samples)
+      return true;  // Explicit full-band assignment to an uncharacterized stack.
+    if (channels != 1 || space != icSigGrayData || samples - extras != 1)
+      return false;
+    if (hasUnspecified && !sourceBase && (!embedded || embedded->m_Header.colorSpace != icSigGrayData)) {
+      reported = true;
+      fprintf(stderr, "Ambiguous grayscale TIFF with unspecified extra samples; use --source-base to select Gray.\n");
+      return false;
+    }
+    return true;
+  }
+  // A full-channel profile can consume unspecified extras. Validate the TIFF
+  // base against the hybrid parent or an embedded base profile. Alpha was
+  // excluded as an input above.
+  icColorSpaceSignature baseSpace = space;
+  if (hasUnspecified && channels == samples && icIsSpaceCLR(space)) {
+    // An unprofiled RGB stack can be assigned the same hybrid externally.
+    const CIccProfile *hybrid = profileBytes ? embedded.get() : AssignedSourceProfile(connect);
+    if (hybrid && space == hybrid->m_Header.colorSpace &&
+        hybrid->GetParentColorSpace() != icSigNoColorData)
+      baseSpace = hybrid->GetParentColorSpace();
+    else if (embedded && !usingEmbedded &&
+             icGetSpaceSamples(embedded->m_Header.colorSpace) == samples - extras)
+      baseSpace = embedded->m_Header.colorSpace;
+  }
+  if (icGetSpaceSamples(baseSpace) != samples - extras)
+    return false;
+  if (photo == PHOTOMETRIC_RGB)
+    return baseSpace == icSigRgbData;
+  if (photo == PHOTOMETRIC_CIELAB || photo == PHOTOMETRIC_ICCLAB)
+    return baseSpace == icSigLabData || baseSpace == icSigXYZData;
+  if (photo == PHOTOMETRIC_SEPARATED) {
+    uint16_t inkset = INKSET_CMYK;
+    TIFFGetFieldDefaulted(image.GetTiffHandle(), TIFFTAG_INKSET, &inkset);
+    if (inkset != INKSET_CMYK)
+      return icIsSpaceCLR(baseSpace);
+    if (baseSpace == icSigCmykData)
+      return true;
+    return !usingEmbedded && channels == 4 && icIsSpaceCLR(space) &&
+           IsCmykProcessSelector(AssignedSourceProfile(connect));
+  }
+  return true;
+}
 
 
 void Usage(FILE* stream) 
@@ -332,7 +589,7 @@ void Usage(FILE* stream)
   fprintf(stream, "iccApplyProfiles built with IccProfLib version " ICCPROFLIBVER ", IccLibConnect Version " ICCLIBCONNECTVER "\n");
   fprintf(stream, "libtiff: %s\n\n", icTiffRuntimeVersion().c_str());
 
-  fprintf(stream, "Usage: iccApplyProfiles {--quiet} {--threads N} {--ifd N} --cfg config_file\n\n");
+  fprintf(stream, "Usage: iccApplyProfiles {--quiet} {--threads N} {--ifd N} {--source-base} --cfg config_file\n\n");
   fprintf(stream, "  --version prints tool and linked-library versions only.\n");
 #ifdef ICCDEV_TELEMETRY
   fprintf(stream, "  --verbose writes a resolved-operation receipt to stderr.\n");
@@ -340,7 +597,9 @@ void Usage(FILE* stream)
 #ifdef ICC_APPLY_BATCH_TIMING
   fprintf(stream, "  This build also logs batch start, completion, and elapsed time with --debug.\n");
 #endif
-  fprintf(stream, "  --telemetry=jsonl requires --telemetry-file and writes JSONL sidecar events.\n");
+  fprintf(stream, "  --telemetry=off|human|jsonl (or --telemetry MODE) selects receipts; off is the default.\n");
+  fprintf(stream, "  --telemetry=human writes UTC receipt and progress lines to stderr.\n");
+  fprintf(stream, "  --telemetry=jsonl requires --telemetry-file FILE, a new JSONL sidecar path.\n");
   fprintf(stream, "  --telemetry-interval-ms N sets the minimum progress interval (default 1000 ms).\n");
   fprintf(stream, "  --evidence-file writes the final immutable JSON receipt after output close.\n");
   fprintf(stream, "  Legacy --evidence-json remains accepted as an alias for --evidence-file.\n\n");
@@ -350,9 +609,10 @@ void Usage(FILE* stream)
   fprintf(stream, "  Optional: --threads [N] (use 0..%d worker threads; 0=hardware concurrency, 1=single-threaded)\n",
          CIccThreadedCmm::GetMaxThreads());
   fprintf(stream, "  Optional: --ifd N (select main TIFF directory 0..4095; default 0)\n");
+  fprintf(stream, "  --source-base selects the Gray base plane of an ambiguous grayscale TIFF with unspecified extra samples.\n");
   fprintf(stream, "  Optional: --cfg config_file (use JSON formatted configuration file to define apply options)\n\n");
 
-  fprintf(stream, "Alt-Usage: iccApplyProfiles {--threads N} {--ifd N} {--exportcfg config_file} src_tiff_file dst_tiff_file dst_sample_encoding dst_compression dst_planar dst_embed_icc interpolation {{-ENV:sig value} profile_file_path rendering_intent {-PCC connection_conditions_path}}\n\n");
+  fprintf(stream, "Alt-Usage: iccApplyProfiles {--threads N} {--ifd N} {--source-base} {--exportcfg config_file} src_tiff_file dst_tiff_file dst_sample_encoding dst_compression dst_planar dst_embed_icc interpolation {{-ENV:sig value} profile_file_path rendering_intent {-PCC connection_conditions_path}}\n\n");
   fprintf(stream, "  Optional: --threads [N] (use 0..%d worker threads; 0=hardware concurrency, 1=single-threaded)\n",
          CIccThreadedCmm::GetMaxThreads());
   fprintf(stream, "  Optional: --exportcfg config_file (create config_file based on rest of arguments)\n");
@@ -461,10 +721,12 @@ int main(int argc, const char** argv)
 {
   int minargs = 2;
   bool bQuiet = false;
+  bool sourceBase = false;
 #ifdef ICCDEV_TELEMETRY
   bool bVerbose = false;
   bool bDebug = false;
   icTelemetryMode telemetryMode = icTelemetryOff;
+  bool telemetryModeSpecified = false;
   std::string telemetryFile;
   std::string evidenceFile;
   unsigned long telemetryIntervalMs = 1000;
@@ -510,6 +772,13 @@ int main(int argc, const char** argv)
     else if (!strcmp(argv[1], "--quiet")) {
       bQuiet = true;
     }
+    else if (!strcmp(argv[1], "--version")) {
+      fprintf(stderr, "--version must be the only argument\n");
+      return EXIT_FAILURE;
+    }
+    else if (!strcmp(argv[1], "--source-base")) {
+      sourceBase = true;
+    }
     else if (!strcmp(argv[1], "--ifd")) {
       if (bIfdArg || argc < 3) {
         fprintf(stderr, "Invalid --ifd index (expected 0..4095)\n");
@@ -552,19 +821,38 @@ int main(int argc, const char** argv)
       continue;
     }
 #ifdef ICCDEV_TELEMETRY
-    else if (!strcmp(argv[1], "--telemetry=off")) {
-      telemetryMode = icTelemetryOff;
-    }
-    else if (!strcmp(argv[1], "--telemetry=human")) {
-      telemetryMode = icTelemetryHuman;
-      bVerbose = true;
-    }
-    else if (!strcmp(argv[1], "--telemetry=jsonl")) {
-      telemetryMode = icTelemetryJsonl;
+    else if (!strcmp(argv[1], "--telemetry") ||
+             !strncmp(argv[1], "--telemetry=", 12)) {
+      const bool separateMode = !strcmp(argv[1], "--telemetry");
+      if (telemetryModeSpecified) {
+        fprintf(stderr, "Duplicate --telemetry option\n");
+        return EXIT_FAILURE;
+      }
+      if (separateMode && argc < 3) {
+        fprintf(stderr, "Missing mode for --telemetry\n");
+        return EXIT_FAILURE;
+      }
+      const char* mode = separateMode ? argv[2] : argv[1] + 12;
+      if (!strcmp(mode, "off"))
+        telemetryMode = icTelemetryOff;
+      else if (!strcmp(mode, "human"))
+        telemetryMode = icTelemetryHuman;
+      else if (!strcmp(mode, "jsonl"))
+        telemetryMode = icTelemetryJsonl;
+      else {
+        fprintf(stderr, "Invalid --telemetry mode: expected off, human, or jsonl\n");
+        return EXIT_FAILURE;
+      }
+      telemetryModeSpecified = true;
+      const int consumed = separateMode ? 2 : 1;
+      argv += consumed;
+      argc -= consumed;
+      continue;
     }
     else if (!strcmp(argv[1], "--telemetry-file")) {
-      if (argc < 3) {
-        fprintf(stderr, "Missing path for --telemetry-file\n");
+      if (!telemetryFile.empty() || argc < 3 || !argv[2][0] ||
+          !strncmp(argv[2], "--", 2)) {
+        fprintf(stderr, "Duplicate or missing --telemetry-file path\n");
         return EXIT_FAILURE;
       }
       telemetryFile = argv[2];
@@ -583,8 +871,9 @@ int main(int argc, const char** argv)
     }
     else if (!strcmp(argv[1], "--evidence-file") ||
              !strcmp(argv[1], "--evidence-json")) {
-      if (argc < 3) {
-        fprintf(stderr, "Missing path for --evidence-file\n");
+      if (!evidenceFile.empty() || argc < 3 || !argv[2][0] ||
+          !strncmp(argv[2], "--", 2)) {
+        fprintf(stderr, "Duplicate or missing --evidence-file path\n");
         return EXIT_FAILURE;
       }
       evidenceFile = argv[2];
@@ -601,6 +890,9 @@ int main(int argc, const char** argv)
   }
 
 #ifdef ICCDEV_TELEMETRY
+  // Resolve after parsing so a later --telemetry cannot leave human receipts on.
+  if (telemetryMode == icTelemetryHuman)
+    bVerbose = true;
   if (telemetryMode == icTelemetryJsonl && telemetryFile.empty()) {
     fprintf(stderr, "--telemetry=jsonl requires --telemetry-file\n");
     return EXIT_FAILURE;
@@ -783,6 +1075,7 @@ int main(int argc, const char** argv)
     }
 
     if (!exportFile.empty()) {
+      cfgApply.m_srcBase = sourceBase;
       if (OutputIsAnInput(exportFile.c_str(), cfgApply, cfgFile,
                           cfgConnect.m_bUseSearch ? cfgSearch.m_profiles : cfgProfiles.m_profiles,
                           cfgSearch.m_pccWeights))
@@ -856,6 +1149,7 @@ int main(int argc, const char** argv)
 
   CIccApplyTelemetry telemetry;
   telemetry.m_mode = telemetryMode;
+  telemetry.m_humanReceipt = bVerbose && !bQuiet;
   if (telemetryMode == icTelemetryJsonl &&
       icOutputPathsAlias(telemetryFile.c_str(), cfgApply.m_dstImgFile.c_str())) {
     fprintf(stderr, "Telemetry file aliases transform output\n");
@@ -864,7 +1158,7 @@ int main(int argc, const char** argv)
 #endif
 
   int i, j, k;
-  unsigned int sn, sen, photo, bps, dbps;
+  unsigned int sn, bps, dbps;
   CTiffImg SrcImg, DstImg;
   unsigned char *sptr, *dptr;
 
@@ -887,7 +1181,14 @@ int main(int argc, const char** argv)
   if (TIFFGetField(sourceMetadata.GetTiffHandle(), TIFFTAG_SUBIFD,
                    &inputSubIfdCount, &inputSubIfdOffsets) != 1)
     inputSubIfdCount = 0;
+  const unsigned int inputImageDepth = sourceMetadata.GetImageDepth();
   sourceMetadata.Close();
+  if (inputImageDepth > 1) {
+    fprintf(stderr, "Source TIFF '%s' main IFD %u is a volume (ImageDepth %u); only 2-D images can be converted.\n",
+            icSanitizeConsoleText(cfgApply.m_srcImgFile).c_str(), cfgApply.m_srcIfd,
+            inputImageDepth);
+    return EXIT_FAILURE;
+  }
 #ifdef ICCDEV_TELEMETRY
   // A missing or malformed selected IFD must not leave an empty receipt file.
   if (telemetryMode == icTelemetryJsonl && !telemetry.Open(telemetryFile))
@@ -902,11 +1203,11 @@ int main(int argc, const char** argv)
 
   //Open source image file and get information from it
   if (!SrcImg.Open(cfgApply.m_srcImgFile.c_str(), false, cfgApply.m_srcIfd)) {
-    printf("\nFile [%s] cannot be opened.\n", icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str());
-    return -1;
+    fprintf(stderr, "Cannot open or prepare source TIFF '%s' for pixel processing.\n",
+            icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str());
+    return EXIT_FAILURE;
   }
   sn = SrcImg.GetSamples();
-  sen = SrcImg.GetExtraSamples();
   bps = SrcImg.GetBitsPerSample();
 
   //Setup source encoding based on bits per sample (bps) in source image
@@ -1009,13 +1310,10 @@ int main(int argc, const char** argv)
 
   CIccCmm* pTheCmm = pConnect->GetCmm();
   const bool bUseRowApply = cfgConnect.m_nThreads != 1;
+  const CIccThreadedCmm* pThreadedCmm = pConnect->GetThreadedCmm();
 #ifdef ICCDEV_TELEMETRY
-  const CIccThreadedCmm* pThreadedCmm =
-    dynamic_cast<const CIccThreadedCmm*>(pTheCmm);
   const int effectiveThreads =
     pThreadedCmm ? pThreadedCmm->GetNumThreads() : 1;
-#endif
-#ifdef ICCDEV_TELEMETRY
   const unsigned int inputWidth = SrcImg.GetWidth();
   const unsigned int inputHeight = SrcImg.GetHeight();
 
@@ -1056,24 +1354,15 @@ int main(int argc, const char** argv)
 #endif
 
   //Get and validate the source color space from the Cmm.
-  icColorSpaceSignature SrcspaceSig = pTheCmm->GetSourceSpace();
-  int nSrcColorSamples = icGetSpaceSamples(SrcspaceSig);
-  int nSrcSamples = nSrcColorSamples;
-
-  if (nSrcSamples != (int)sn ) {
-    //Allow color management to ignore extra samples when non extra samples match samples in profile
-    if (sen != 0) {
-      if (nSrcSamples != (int)(sn - sen)) {
-        printf("Number of non-extra samples %u in image[%s] doesn't match device samples %d in first profile\n", sn - sen, icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str(), nSrcSamples);
-        return -1;
-      }
-      else
-        nSrcSamples = sn;
-    }
-    else {
-      printf("Number of samples %u in image[%s] doesn't match device samples %d in first profile\n", sn, icSanitizeConsoleText(cfgApply.m_srcImgFile.c_str()).c_str(), nSrcSamples);
-      return -1;
-    }
+  const int nSrcColorSamples = icGetSpaceSamples(pTheCmm->GetSourceSpace());
+  const int nSrcSamples = (int)sn;
+  bool sourceReasonReported = false;
+  if (!CheckSourceSamples(SrcImg, *pConnect, pSrcProfile, nSrcProfileLen, pEmbedded != nullptr,
+                          sourceBase || cfgApply.m_srcBase, sourceReasonReported)) {
+    if (!sourceReasonReported)
+      fprintf(stderr, "Source profile with %d channel(s) is incompatible with TIFF '%s' (%u samples).\n",
+              nSrcColorSamples, icSanitizeConsoleText(cfgApply.m_srcImgFile).c_str(), sn);
+    return -1;
   }
 
   //Get and validate the destination color space from the CMM.
@@ -1081,42 +1370,20 @@ int main(int argc, const char** argv)
   icColorSpaceSignature DestColorSpaceSig = DestSpaceSig;
   int nDestSamples = icGetSpaceSamples(DestSpaceSig);
 
-  icColorSpaceSignature DestParentSpaceSig = pTheCmm->GetLastParentSpace();
-  int nDestParentSamples = icGetSpaceSamples(DestParentSpaceSig);
-  
-  int nExtraSamples = 0;
-
-  if (nDestParentSamples && nDestSamples != nDestParentSamples) {
-    DestColorSpaceSig = DestParentSpaceSig;
-    nExtraSamples = nDestSamples - nDestParentSamples;
+  // Parent channels describe the device side of a subprofile, never its PCS.
+  const CIccCmm *profileCmm = pThreadedCmm ? pThreadedCmm->GetBaseCmm() : pTheCmm;
+  if (profileCmm->IsLastOutPut()) {
+    icColorSpaceSignature parent = profileCmm->GetLastParentSpace();
+    int parentSamples = icGetSpaceSamples(parent);
+    if (parentSamples && parentSamples <= nDestSamples)
+      DestColorSpaceSig = parent;
   }
-
-  switch (DestColorSpaceSig) {
-  case icSigRgbData:
-    photo = PHOTO_RGB;
-    break;
-
-  case icSigCmyData:
-  case icSigCmykData:
-  case icSig4colorData:
-  case icSig5colorData:
-  case icSig6colorData:
-  case icSig7colorData:
-  case icSig8colorData:
-    photo = PHOTO_MINISWHITE;
-    break;
-
-  case icSigXYZData:
-    //Fall through - No break here
-
-  case icSigLabData:
+  // Keep the existing TIFF encodings for XYZ output and subtractive CMY.
+  unsigned int photo = icTiffOutputPhoto(DestColorSpaceSig);
+  if (DestColorSpaceSig == icSigXYZData)
     photo = PHOTO_ICCLAB;
-    break;
-
-  default:
-    photo = PHOTO_MINISBLACK;
-    break;
-  }
+  else if (DestColorSpaceSig == icSigCmyData)
+    photo = PHOTO_MINISWHITE;
 
   unsigned long sbpp = (nSrcSamples * bps + 7) / 8;
   unsigned long dbpp = (nDestSamples * dbps  + 7)/ 8;
@@ -1170,6 +1437,15 @@ int main(int argc, const char** argv)
       fprintf(stderr, "Invalid final ICC profile for embedding.\n");
       return EXIT_FAILURE;
     }
+    // A forward spectral transform may decode an abridged image. Its source
+    // profile cannot characterize a raster with a different number of bands.
+    if (fileProfile && !profileCmm->IsLastOutPut() &&
+        CIccInfo().IsValidSpectralSpace(DestSpaceSig) &&
+        icGetSpaceSamples(profile->m_Header.colorSpace) != static_cast<unsigned int>(nDestSamples)) {
+      fprintf(stderr, "Cannot embed a %u-channel source profile in %d-channel spectral output.\n",
+              static_cast<unsigned int>(icGetSpaceSamples(profile->m_Header.colorSpace)), nDestSamples);
+      return EXIT_FAILURE;
+    }
     if (profile->m_Header.deviceClass == icSigLinkClass) {
       char dataSpace[32], destSpace[32];
       fprintf(stderr, "Cannot embed final ICC profile (class link, data space %s) as the profile for %s output pixels.\n",
@@ -1190,7 +1466,7 @@ int main(int argc, const char** argv)
   const bool outputExisted = existingOutput.Open(cfgApply.m_dstImgFile.c_str(), "rb");
   if (outputExisted)
     existingOutput.Close();
-  if (!DstImg.Create(cfgApply.m_dstImgFile.c_str(), SrcImg.GetWidth(), SrcImg.GetHeight(), dbps, photo, nDestSamples, nExtraSamples, SrcImg.GetXRes(), SrcImg.GetYRes(), bCompress, bSeparation, SrcImg.GetResolutionUnit(),
+  if (!DstImg.Create(cfgApply.m_dstImgFile.c_str(), SrcImg.GetWidth(), SrcImg.GetHeight(), dbps, photo, nDestSamples, 0, SrcImg.GetXRes(), SrcImg.GetYRes(), bCompress, bSeparation, SrcImg.GetResolutionUnit(),
                      cfgApply.m_dstTileWidth, cfgApply.m_dstTileHeight, cfgApply.m_dstBigTiff)) {
     printf("Unable to create Tiff file - '%s'\n", icSanitizeConsoleText(cfgApply.m_dstImgFile.c_str()).c_str());
     DstImg.Close();
@@ -1801,6 +2077,7 @@ int main(int argc, const char** argv)
             (unsigned long long)inputWidth * inputHeight,
             cfgConnect.m_nThreads, effectiveThreads,
             bUseRowApply ? "threaded-row-batch" : "single-pixel");
+    telemetry.m_humanTerminal = true;
   }
 #endif
 

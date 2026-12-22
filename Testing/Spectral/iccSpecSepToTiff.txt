@@ -1,0 +1,80 @@
+iccSpecSepToTiff --version
+iccSpecSepToTiff --help
+iccSpecSepToTiff --split --help
+iccSpecSepToTiff --split Spectral/gray/gradient-u8.tif gray-u8
+iccSpecSepToTiff --split Spectral/rgb/rgba-u8.tif rgba-u8
+iccSpecSepToTiff --split Spectral/rgb/rgba-u8-profiled.tif rgba-u8-profiled
+iccSpecSepToTiff --split Spectral/rgb/adobe-rgb-single-pixel.tif adobe-rgb
+iccSpecSepToTiff --split Spectral/bispectral/gray-bs0004.tif gray-bs0004
+iccSpecSepToTiff --split Spectral/rgb/rgb-u16-two-extras.tif rgb-u16-two-extras
+iccSpecSepToTiff --split Spectral/numeric/rgb-i16.tif rgb-i16
+iccSpecSepToTiff --split Spectral/numeric/rgb-i64.tif rgb-i64
+iccSpecSepToTiff --split Spectral/numeric/rgb-i64-lzw.tif rgb-i64-lzw
+iccSpecSepToTiff --split Spectral/numeric/rgba-u32.tif rgba-u32
+iccSpecSepToTiff --split Spectral/numeric/rgba-f16.tif rgba-f16
+iccSpecSepToTiff --split Spectral/numeric/rgba-f32.tif rgba-f32
+iccSpecSepToTiff --split Spectral/numeric/rgba-f64.tif rgba-f64
+iccSpecSepToTiff --split Spectral/numeric/rgba-f64-lzw.tif rgba-f64-lzw
+iccSpecSepToTiff --split Spectral/orientation/rgba-o3.tif rgba-o3
+iccSpecSepToTiff --split Spectral/orientation/rgba-o6.tif rgba-o6
+iccSpecSepToTiff --split Spectral/volume/rgba-raw-z1.tif rgba-raw-z1
+iccSpecSepToTiff --split Spectral/volume/rgba-raw-z2.tif rgba-raw-z2
+iccSpecSepToTiff --split Spectral/volume/rgba-deflate-z2.tif rgba-deflate-z2
+iccSpecSepToTiff --split Spectral/volume/rgba-lzw-predictor2-z2.tif rgba-lzw-predictor2-z2
+iccSpecSepToTiff --split Spectral/volume/rgba-separate-deflate-z2.tif rgba-separate-deflate-z2
+iccSpecSepToTiff --split Spectral/layout/gray-bigtiff.tif gray-bigtiff
+iccSpecSepToTiff --split Spectral/layout/rgba-be.tif rgba-be
+iccSpecSepToTiff --split Spectral/layout/rgba-tiled-lzw.tif rgba-tiled-lzw
+iccSpecSepToTiff --split Spectral/layout/rgba-separate.tif rgba-separate
+iccSpecSepToTiff --split Spectral/layout/gray-multistrip.tif gray-multistrip
+iccSpecSepToTiff --split --all-ifds Spectral/ifd/mixed-three-ifds.tif mixed-all
+iccSpecSepToTiff --split --all-ifds Spectral/ifd/gray-imagej-two-ifds.tif imagej-all
+iccSpecSepToTiff --split --all-ifds Spectral/ifd/bigtiff-multi-four-band.tif bigtiff-multi-all
+iccSpecSepToTiff --split --ifd-range 1:2 Spectral/ifd/mixed-three-ifds.tif mixed-range
+iccSpecSepToTiff --split --ifd 2 Spectral/ifd/mixed-three-ifds.tif mixed-ifd2
+iccSpecSepToTiff --split hybrid/Data/smCows380_5_780.tif cow
+iccSpecSepToTiff --split --all-ifds hybrid/Data/smCows380_5_780.tif cow-all
+iccSpecSepToTiff --split Spectral/ics/hpwr-ms-cows-8ch-crop32.tif ics-eight
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-u8-rebuilt.tif 0 0 rgba-u8/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-u8-rebuilt.tif 0 0 rgba-u8/band_ 1 4 1
+iccSpecSepToTiff inferred-rgb-u8.tif 0 0 rgba-u8/band_ 1 3 1 rgba.icc
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-u8-profiled-rebuilt.tif 0 0 rgba-u8-profiled/band_ 1 4 1 rgba.icc
+iccSpecSepToTiff --photometric rgb --extra-sample associated-alpha adobe-rgb-rebuilt.tif 0 0 adobe-rgb/band_ 1 4 1 adobe.icc
+iccSpecSepToTiff gray-bs0004-rebuilt.tif 0 0 gray-bs0004/band_ 1 1 1 gray-bs0004.icc
+iccSpecSepToTiff gray-bs0004-separate.tif 0 1 gray-bs0004/band_ 1 1 1 gray-bs0004.icc
+iccSpecSepToTiff --photometric rgb --extra-sample unspecified --extra-sample unassociated-alpha rgb-u16-two-extras-rebuilt.tif 0 0 rgb-u16-two-extras/band_ 1 5 1
+iccSpecSepToTiff --photometric rgb rgb-i16-rebuilt.tif 0 0 rgb-i16/band_ 1 3 1
+iccSpecSepToTiff --photometric rgb rgb-i64-lzw-rebuilt.tif 1 0 rgb-i64-lzw/band_ 1 3 1
+iccSpecSepToTiff --photometric rgb --tiles 16 16 rgb-i64-lzw-tiled.tif 1 0 rgb-i64-lzw/band_ 1 3 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-u32-rebuilt.tif 0 0 rgba-u32/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha --tiles 16 16 rgba-u32-tiled.tif 0 0 rgba-u32/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-u32-lzw.tif 1 0 rgba-u32/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-f16-rebuilt.tif 0 0 rgba-f16/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-f32-rebuilt.tif 0 0 rgba-f32/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-f64-rebuilt.tif 0 0 rgba-f64/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-f64-lzw-rebuilt.tif 1 0 rgba-f64-lzw/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-o3-rebuilt.tif 0 0 rgba-o3/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-o6-rebuilt.tif 0 0 rgba-o6/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha --tiles 16 16 --bigtiff rgba-deflate-z2-rebuilt.tif 0 0 rgba-deflate-z2/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha --tiles 16 16 --bigtiff rgba-lzw-predictor2-z2-rebuilt.tif 1 0 rgba-lzw-predictor2-z2/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha --tiles 16 16 --bigtiff rgba-separate-deflate-z2-rebuilt.tif 0 1 rgba-separate-deflate-z2/band_ 1 4 1
+ICCDEV_TIFF_MAX_DECODE_MIB=1 iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-raw-z2-rebuilt.tif 0 0 rgba-raw-z2/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-be-rebuilt.tif 0 0 rgba-be/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-tiled-lzw-rebuilt.tif 0 0 rgba-tiled-lzw/band_ 1 4 1
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha rgba-separate-rebuilt.tif 0 0 rgba-separate/band_ 1 4 1
+iccSpecSepToTiff gray-u8-rebuilt.tif 0 0 gray-u8/band_ 1 1 1
+iccSpecSepToTiff --tiles 32 16 --bigtiff gray-u8-tiled-big.tif 1 0 gray-u8/band_ 1 1 1
+iccSpecSepToTiff minwhite-rebuilt.tif 0 0 Spectral/gray/minwhite_ 1 1 1
+iccSpecSepToTiff gray-bigtiff-rebuilt.tif 0 0 gray-bigtiff/band_ 1 1 1
+iccSpecSepToTiff gray-multistrip-rebuilt.tif 0 0 gray-multistrip/band_ 1 1 1
+iccSpecSepToTiff --photometric rgb mixed-ifd2-rebuilt.tif 0 0 mixed-ifd2/band_ 1 3 1
+iccSpecSepToTiff spectral10-lzw-separate.tif 1 1 ../.github/ci/test-data/spectral/spec_ 1 10 1
+iccSpecSepToTiff cow-rebuilt.tif 1 0 cow/band_ 1 81 1 cow.icc
+iccSpecSepToTiff cmyk-profiled.tif 0 0 ../.github/ci/test-data/issue-3144-specsep-cmyk/cmyk_ 1 4 1 ../.github/ci/test-data/issue-3144-specsep-cmyk/profile.icc
+iccSpecSepToTiff --photometric rgb --extra-sample unspecified --extra-sample unspecified --extra-sample unspecified --extra-sample unspecified --extra-sample unspecified ics-eight-rebuilt.tif 1 0 ics-eight/band_ 1 8 1
+iccSpecSepToTiff --split -- Spectral/gray/gradient-u8.tif literal-options-split
+iccSpecSepToTiff -- literal-options.tif 0 0 Spectral/gray/minwhite_ 1 1 1
+iccSpecSepToTiff --ifd 0 ifd-zero.tif 0 0 Spectral/gray/minwhite_ 1 1 1
+iccSpecSepToTiff --ifd 0 two-main-subifd-ifd0.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1
+iccSpecSepToTiff --ifd 1 two-main-subifd-ifd1.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1
+iccSpecSepToTiff --split Spectral/gray/gradient-u8.tif trailing-dir/

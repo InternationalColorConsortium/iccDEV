@@ -4,14 +4,16 @@ This is the shared starting point for maintainers and agents. `CLAUDE.md` and
 `GEMINI.md` route here. See `.github/copilot-instructions.md` and
 `.github/instructions/*.instructions.md` for path-specific guidance.
 
-Treat QA examples, recommendations and past artifacts as guidance drawn from
-prior work. Use `git log -p -- <path>` to check why a
-recommendation exists. Apply judgment to the current request, revision,
-platform and risk. Adapt optional steps, explain coverage gaps and correct stale
-guidance as you learn. Respect explicit user limits, applicable specifications
-and checks enforced by the current build or workflow. Required review,
-authorization, safety and release controls below and in the referenced
-instructions remain requirements even when they are not automated.
+Documentation, instructions, prompts, skills, agent files, QA examples and
+past artifacts are references drawn from prior work in Git history, not a
+rigid operating contract. Maintainers are the decision makers. Use
+`git log -p -- <path>` to check why a recommendation exists. Apply judgment to
+the current request, revision, platform and risk. Adapt optional steps,
+explain coverage gaps and correct stale guidance as you learn. Respect
+explicit user limits, applicable specifications and checks enforced by the
+current build or workflow. Review, authorization, safety and release controls
+below and in the referenced instructions stay in effect until a maintainer
+decides otherwise; an agent does not waive them.
 
 ## Ground Rules
 
@@ -147,6 +149,7 @@ instructions remain requirements even when they are not automated.
 | MATLAB MEX bindings | `.github/instructions/matlab-mex.instructions.md` |
 | MATLAB MEX code review | `.github/instructions/matlab-code-review.instructions.md` |
 | MATLAB build, IccJSON conversion, and QA | `docs/matlab-bindings.md` |
+| MATLAB spectral TIFF assurance and manual viewer | `matlab/examples/spectral_tiff_assurance.m`, `matlab/examples/spectral_viewer.m` |
 | MATLAB binding and IccJSON tests | `.github/skills/matlab-bindings-test/SKILL.md` |
 | MATLAB binding debug | `.github/prompts/debug-matlab-bindings.prompt.md` |
 | Python binding tests | `.github/skills/python-bindings-test/SKILL.md` |

@@ -3,6 +3,9 @@
 Select the examples that cover the change on the requested platforms. Reuse
 matching builds and call out skipped coverage. See `docs/testing.md`.
 
+Add a script, CTest, or other test file only as
+`.github/instructions/testing.instructions.md` allows.
+
 ## Quick build and profile check on Ubuntu
 
 From the repository root, use a matching build or configure a new one.

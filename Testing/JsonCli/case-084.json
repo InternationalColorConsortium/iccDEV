@@ -1,0 +1,32 @@
+{
+  "dataFiles": {
+    "debugCalc": true,
+    "srcType": "colorData",
+    "dstEncoding": "float",
+    "dstPrecision": 8,
+    "dstDigits": 14
+  },
+  "profileSequence": [
+    {
+      "iccFile": "Display/sRGB_D65_MAT.icc",
+      "intent": 1,
+      "useBPC": true,
+      "useD2BxB2Dx": true,
+      "adjustPcsLuminance": true,
+      "useHToS": true
+    }
+  ],
+  "colorData": {
+    "space": "RGB ",
+    "encoding": "float",
+    "data": [
+      {
+        "values": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    ]
+  }
+}

@@ -9,7 +9,7 @@ chain, use `dst_embed_icc = 0` to write the TIFF. An explicit request to embed
 the link (`1` or JSON `"dstEmbedIcc": true`) exits before opening the output.
 With the JSON option omitted or set to `"sameAsSource"`, the conversion
 continues without embedding the link. Both ICC specifications define this
-restriction in §8.6. [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf) · [ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf)
+restriction in Section 8.6. [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf) - [ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf)
 
 For an embedded image profile, TIFF tag 34675 in the image IFD holds the
 complete profile as type 7 (`UNDEFINED`), with its size in bytes as the count.
@@ -28,10 +28,51 @@ opening an image. The same versions appear at the top of the usage banner.
 
 ## TIFF Pixel Encoding
 
+For a standalone spectral TIFF, both `iccApplyProfiles` and `iccSpecSepToTiff`
+write a grayscale photometric with one unspecified `ExtraSamples` entry (tag
+338, value 0) per band after the first. Six, 36 and 81 bands therefore carry
+5, 35 and 80 entries. Tag 338 describes the TIFF layout. The source profile
+describes the encoded channels and their order.
+
+For plain `nCLR` output, `iccApplyProfiles` uses MinIsBlack with unspecified
+extras. A channel count alone cannot identify printing inks or their order.
+
+For CMYK input with extra samples, a four-channel `nCLR` source selector
+is accepted only when you explicitly assign an identity Multiplex
+Identification (MID) profile. It must name `Process Cyan`, `Process Magenta`,
+`Process Yellow` and `Process Black` in that order.
+
+When a hybrid output profile supplies an RGB parent, the first three samples
+form its RGB view. The eight-channel `MultSpectralRGB` example writes RGB
+with five unspecified extras. Its spectral transform uses all eight samples.
+
+`iccApplyProfiles` rejects associated alpha (`ExtraSamples` value 1).
+Unpremultiply the colour samples before conversion and mark any retained
+alpha as unassociated (value 2). It also rejects volume TIFFs (`ImageDepth`
+greater than 1) rather than converting only the first slice.
+
+Use the embedded source profile (`-embedded`) or one that describes the same
+encoding. For example, the SpectralEncoding ICS six-channel profile takes six
+stored values and produces 36 reflectance samples. A Gray profile cannot
+replace it, even when the TIFF lists five unspecified extra samples. An older
+spectral TIFF missing tag 338 can still be read with its matching profile.
+When decoding six channels directly to 36 bands, set destination embedding
+to 0 or finish the chain with a profile for the 36-band output.
+[SpectralEncoding ICS, §6.2, Table 3](https://github.com/InternationalColorConsortium/ICS-POC/blob/f88f6a7f315e931b15d3c98a5be43098c8798a37/SpectralEncoding/ICS-SpectralEncoding.pdf)
+
+For an **unprofiled** grayscale TIFF with unspecified trailing samples, assign
+a profile for the complete band stack, or use `--source-base` with a Gray
+profile to process only the first sample. In JSON set `imageFiles.srcBase`
+to `true` for that choice. Tag 338 supplies no band names or
+wavelengths. When the channel order is undocumented, the caller must know it
+to assign a full-band profile.
+
 Stripped and tiled input use the same device-sample encoding. Tiled input
 supports 8-bit unsigned, 16-bit unsigned, and 32-bit float samples, interleaved
 or in separate planes, with top-left orientation. Partial edge tiles are clipped
-to the image dimensions. Subsampled YCbCr tiles are not converted to RGB.
+to the image dimensions. Subsampled YCbCr strips and tiles are rejected before
+pixel processing: convert to full-resolution samples in the device space
+expected by the first ICC profile.
 
 Output remains classic stripped TIFF by default. In the `imageFiles` JSON block,
 set `dstTileWidth` and `dstTileHeight` to positive multiples of 16 to request
@@ -52,19 +93,20 @@ Both tile dimensions default to zero (stripped output); one nonzero dimension
 without the other, negative/fractional dimensions, and non-multiples of 16 are
 errors. Integral JSON numbers such as `16.0` and `1.6e1` are accepted as 16,
 consistent with the JSON Schema. Compression retains the existing NONE/LZW
-boolean contract; tiled output
-does not copy the source codec or pyramid. Tile-band buffers are limited to
-256 MiB by default and oversized bands fail before the destination is opened,
-preserving an existing destination. This is a limit on one decoded strip or
-tile band, not on TIFF file size, total pixels, total decoded image bytes, IFD
-metadata, or the embedded ICC profile. For a trusted image that deliberately
-uses a larger strip or tile band, set `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer
-from 1 through 4095. The opt-in applies to input decoding and tiled output;
-allocation or platform-size failures can still reject a request. It is not a
-total-process RSS limit and does not resize the separately bounded row-batch
-working set or account for ICC/CMM worker allocations, so leave memory headroom
-when raising it. Padding outside the image is zeroed. Failed conversions
-discard partial output.
+boolean contract; tiled output does not copy the source codec or pyramid.
+Tile-band buffers have no policy cap below the 32-bit buffer interface by
+default. Set `ICCDEV_TIFF_MAX_DECODE_MIB` to an integer from 1 through 4095 to
+apply a smaller containment budget; for example, use
+`ICCDEV_TIFF_MAX_DECODE_MIB=256` for 256 MiB. A band that exceeds the selected
+budget fails before the destination is opened, preserving an existing
+destination. This is a limit on one decoded strip or tile band, not on TIFF file
+size, total pixels, total decoded image bytes, IFD metadata, or the embedded ICC
+profile. The setting applies to input decoding and tiled output; allocation or
+platform-size failures can still reject a request. It is not a total-process RSS
+limit and does not resize the separately bounded row-batch working set or
+account for ICC/CMM worker allocations, so leave memory headroom when selecting
+it. Padding outside the image is zeroed. Failed conversions discard partial
+output.
 
 The first main-chain IFD (index 0) is transformed by default. Use `--ifd N`
 before `--cfg` or the positional arguments, or set `imageFiles.srcIfd` to a
@@ -229,10 +271,14 @@ iccApplyProfiles --telemetry=jsonl --telemetry-file run.jsonl \
   --evidence-file receipt.json --quiet --cfg convert.json
 ```
 
-`--version` writes only the tool and linked-library versions. `--verbose`
-writes a concise start and completion receipt to stderr. `--debug` adds
+`--version` writes only the tool and linked-library versions and must be the
+only argument. `--verbose` writes a concise start and completion receipt to
+stderr; a run that fails after the receipt is armed ends with a `failed` line
+instead. `--debug` adds
 rate-limited row and pixel progress to stderr. Human receipt lines use UTC
-timestamps. Progress includes percentage, elapsed time, measured pixel rate,
+timestamps. `--telemetry MODE` is equivalent to `--telemetry=MODE`; an
+unknown mode, a repeated `--telemetry`, `--telemetry-file`, or
+`--evidence-file`, or a path beginning with `--` is rejected. Progress includes percentage, elapsed time, measured pixel rate,
 estimated remaining and total time, and requested/effective thread context.
 `--telemetry-interval-ms N` sets the minimum interval between progress updates;
 the default is 1000 ms. Updates occur after a batch completes, so this interval
@@ -266,7 +312,9 @@ CLUT call. Keep instrumented and ordinary Release timings separate.
 input, output, profile, PCC, or configuration path. It uses owner-only POSIX
 permissions and does not copy raw argv. It records
 `run_started`, `transform_ready`, rate-limited `progress`, `output_closed`,
-and exactly one normal terminal event. A process killed by a signal can leave
+and exactly one normal terminal event. A failure after the sidecar is created
+but before the transform is ready (for example, an unreadable profile) records
+only `run_failed`, so the sidecar is never left empty. A process killed by a signal can leave
 a partial sidecar and no terminal event; the outer QA runner remains
 authoritative for timeout, signal, and sanitizer classification.
 `--evidence-file FILE` writes the final JSON receipt after output flush, close,

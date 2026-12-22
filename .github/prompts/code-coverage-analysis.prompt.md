@@ -7,3 +7,6 @@ missing instrumentation and any tool failure hidden by script code or a wrapper.
 Use the tool's exit status and raw output for its verdict. Compare
 coverage only with an identical compiler, command selection, input set, and
 object set.
+Separate positive profile conversions from `Testing/BadTests` rejection
+controls, and use job step conclusions to report skipped phases. For a new
+CTest, follow `.github/skills/code-coverage-analysis/SKILL.md`.

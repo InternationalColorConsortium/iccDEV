@@ -98,7 +98,7 @@ jobs:
             build-essential cmake libheif-dev libjpeg-dev libpng-dev libtiff-dev \
             libxml2-dev nlohmann-json3-dev pkg-config zlib1g-dev
 
-      - name: Build native import test tools
+      - name: Build native import and TIFF test tools
         if: matrix.python-version == '3.14'
         env:
           BASH_ENV: /dev/null
@@ -110,10 +110,12 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_STATIC_LIBS=ON \
             -DENABLE_SHARED_LIBS=ON \
+            -DENABLE_IMAGE_TOOLS=ON \
             -DENABLE_WXWIDGETS=OFF
           cmake --build build-mcp-import --parallel 4 --target \
             IccProfLib2-static iccFromXml iccFromJson iccToJson \
-            iccDumpProfile iccToXml iccRoundTrip iccPawgReport iccHeifDump
+            iccDumpProfile iccToXml iccRoundTrip iccPawgReport iccHeifDump \
+            iccTiffDump iccSpecSepToTiff
 
       # preflight: allow-package-install reason=mcp-server-native-python-bindings
       - name: Install native Python bindings

@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+#################################################################################
+# Testing/RunBadTests.sh | iccDEV Project
+# Copyright (C) 2026 The International Color Consortium.
+#                                        All rights reserved.
+#
+# Intent: Exercise expected rejection paths with direct CLI invocations.
+#################################################################################
+# Run from Testing/ after CreateAllProfiles.sh generates Display/sRGB_D65_MAT.icc.
+# Each command is a direct invocation. Keep its output and exact exit status.
+set -u
+
+# A missing input can return the same status as a rejected input.
+for input in \
+  BadTests/cve-2023-46602_gamt.tif \
+  BadTests/dbz-CIccCamConverter-Hyperbolic-IccCAM_cpp-Line98.icc \
+  BadTests/dbz-IccCmm_cpp-Line1466-1468.icc \
+  BadTests/hbo-CIccTagJsonChromaticity-ParseJson-IccMpeBasic_cpp-Line4572.json \
+  BadTests/hbo-CIccXformNDLut-Apply-IccCmm_cpp-Line6635.icc \
+  BadTests/hbo-CTiffImg-ReadLine-TiffImg_cpp-Line370.tiff \
+  BadTests/heap-buffer-overflow-icCurvesFromXml-IccTagXml_cpp-Line3294.xml \
+  BadTests/huaf-CIccNamedColorCmm-AddXform-IccCmm_cpp-Line10564.icc \
+  BadTests/ios-gen-p3-1x1.tif \
+  BadTests/leak-CIccSparseMatrix-Init-IccSparseMatrix_cpp-Line182.icc \
+  BadTests/leak-CIccTagDict-Read-IccTagDict_cpp-Line787.icc \
+  BadTests/leak-CIccTagJsonFactory-CreateTag-IccTagJsonFactory_cpp-Line111.icc \
+  BadTests/missing-required.icc \
+  BadTests/namedcolor2-count21.icc \
+  BadTests/npd-CIccTagSpectralDataInfo-Validate-IccTagBasic_cpp-Line11483.icc \
+  BadTests/oob-icFloatNumber-IccCmm_cpp-Line6917.icc \
+  BadTests/segv-CIccTagArray-Cleanup-IccTagComposite_cpp-Line1511.icc \
+  BadTests/snp-CIccTagJsonSparseMatrixArray-ParseJson.json \
+  BadTests/test-data-rgb-8bit.txt \
+  BadTests/test-data-rgb-float.txt \
+  BadTests/tiff-read-Rec2020rgbSpectral.icc \
+  BadTests/ub-CIccOpDefEnvVar-Exec-IccMpeCalc_cpp-Line335.icc \
+  BadTests/ub-enum-icSparseMatrixType-IccTagBasic_cpp-L4690.tiff \
+  BadTests/ub-invalid-enum-IccMpeCalc_cpp-Line3257.xml \
+  BadTests/ub-outside-range-from_json_hpp-Line356.json \
+  BadTests/ub-runtime-error-type-confusion-IccTagBasic_cpp-Line12084.xml \
+  BadTests/ub-stored-ptr-icFloatNumber-IccTagJson_cpp-Line1700.json \
+  BadTests/uio-CIccTagZipUtf8Text-Read-IccTagBasic_cpp-Line1382.icc \
+  BadTests/uio-CIccXform-Create-IccCmm_cpp-Line574.icc \
+  BadTests/uio-icUInt32Number-IccMpeCalc_cpp-Line4236.icc \
+  BadTests/uio-pos-startPos-IccMpeBasic_cpp-Line2799.icc \
+  BadTests/utf8-six-byte-invalid.icc \
+  BadTests/zero-tags.icc \
+  Display/sRGB_D65_MAT.icc \
+  Spectral/ifd/gray-then-palette.tif \
+  JsonCli/case-{005,023,024,033,056,060,064,065,077,079,086}.json
+do
+  if [ ! -f "$input" ] || [ ! -r "$input" ] || [ ! -s "$input" ]; then
+    printf 'Missing, unreadable, or empty input: %s\n' "$input" >&2
+    exit 1
+  fi
+done
+
+iccPawgReport BadTests/uio-CIccXform-Create-IccCmm_cpp-Line574.icc
+status=$?
+printf 'iccPawgReport xform exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccPawgReport BadTests/missing-required.icc
+status=$?
+printf 'iccPawgReport missing-required exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm BadTests/test-data-rgb-8bit.txt 0 0 BadTests/huaf-CIccNamedColorCmm-AddXform-IccCmm_cpp-Line10564.icc 50
+status=$?
+printf 'iccApplyNamedCmm named-transform exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccFromJson BadTests/snp-CIccTagJsonSparseMatrixArray-ParseJson.json BadTests/out.icc
+status=$?
+printf 'iccFromJson sparse-matrix exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccDumpProfile -v 100 BadTests/npd-CIccTagSpectralDataInfo-Validate-IccTagBasic_cpp-Line11483.icc ALL
+status=$?
+printf 'iccDumpProfile spectral-info exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccPawgReport BadTests/uio-CIccTagZipUtf8Text-Read-IccTagBasic_cpp-Line1382.icc
+status=$?
+printf 'iccPawgReport zip-text exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccFromJson BadTests/hbo-CIccTagJsonChromaticity-ParseJson-IccMpeBasic_cpp-Line4572.json BadTests/out.icc
+status=$?
+printf 'iccFromJson chromaticity exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccFromXml BadTests/ub-runtime-error-type-confusion-IccTagBasic_cpp-Line12084.xml BadTests/out.icc
+status=$?
+printf 'iccFromXml type-confusion exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccRoundTrip BadTests/dbz-CIccCamConverter-Hyperbolic-IccCAM_cpp-Line98.icc
+status=$?
+printf 'iccRoundTrip hyperbolic exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplyProfiles -threads 0 BadTests/cve-2023-46602_gamt.tif BadTests/out.tif 1 0 0 0 0 BadTests/hbo-CIccXformNDLut-Apply-IccCmm_cpp-Line6635.icc 1
+status=$?
+printf 'iccApplyProfiles ND-LUT exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccFromXml BadTests/ub-invalid-enum-IccMpeCalc_cpp-Line3257.xml BadTests/out.icc
+status=$?
+printf 'iccFromXml invalid-enum exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm BadTests/test-data-rgb-float.txt 0 0 BadTests/oob-icFloatNumber-IccCmm_cpp-Line6917.icc 0
+status=$?
+printf 'iccApplyNamedCmm missing-tag exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccDumpProfile -v 100 BadTests/uio-icUInt32Number-IccMpeCalc_cpp-Line4236.icc ALL
+status=$?
+printf 'iccDumpProfile calculator exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccTiffDump BadTests/ub-enum-icSparseMatrixType-IccTagBasic_cpp-L4690.tiff
+status=$?
+printf 'iccTiffDump malformed-TIFF exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccPawgReport BadTests/leak-CIccTagDict-Read-IccTagDict_cpp-Line787.icc
+status=$?
+printf 'iccPawgReport dictionary exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccPawgReport BadTests/dbz-IccCmm_cpp-Line1466-1468.icc
+status=$?
+printf 'iccPawgReport CMM exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccFromXml BadTests/heap-buffer-overflow-icCurvesFromXml-IccTagXml_cpp-Line3294.xml BadTests/out.icc
+status=$?
+printf 'iccFromXml curves exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccRoundTrip BadTests/uio-pos-startPos-IccMpeBasic_cpp-Line2799.icc
+status=$?
+printf 'iccRoundTrip position exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplyProfiles BadTests/hbo-CTiffImg-ReadLine-TiffImg_cpp-Line370.tiff BadTests/out.tif 0 0 0 0 1 BadTests/tiff-read-Rec2020rgbSpectral.icc 1
+status=$?
+printf 'iccApplyProfiles TIFF-read exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccPawgReport BadTests/zero-tags.icc
+status=$?
+printf 'iccPawgReport zero-tags exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyProfiles BadTests/ios-gen-p3-1x1.tif BadTests/out.tif 0 0 0 0 0 BadTests/ub-CIccOpDefEnvVar-Exec-IccMpeCalc_cpp-Line335.icc 0
+status=$?
+printf 'iccApplyProfiles environment-op exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccRoundTrip BadTests/segv-CIccTagArray-Cleanup-IccTagComposite_cpp-Line1511.icc
+status=$?
+printf 'iccRoundTrip tag-array exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccFromJson BadTests/ub-outside-range-from_json_hpp-Line356.json BadTests/out.icc
+status=$?
+printf 'iccFromJson matrix exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccFromJson BadTests/ub-stored-ptr-icFloatNumber-IccTagJson_cpp-Line1700.json BadTests/out.icc
+status=$?
+printf 'iccFromJson stored-pointer exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccToJson BadTests/leak-CIccTagJsonFactory-CreateTag-IccTagJsonFactory_cpp-Line111.icc BadTests/out.json
+status=$?
+printf 'iccToJson tag-factory exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccToXml BadTests/leak-CIccSparseMatrix-Init-IccSparseMatrix_cpp-Line182.icc BadTests/out.xml
+status=$?
+printf 'iccToXml sparse-matrix exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# This tag declares 21 named colours but encodes only 20 entries.
+iccToXml BadTests/namedcolor2-count21.icc BadTests/out.xml
+status=$?
+printf 'iccToXml named-color count exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# The profile ID is valid; PAWG C1 rejects its six-byte UTF-8 sequence.
+iccPawgReport BadTests/utf8-six-byte-invalid.icc
+status=$?
+printf 'iccPawgReport UTF-8 sequence exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# Reject the palette on the second page without publishing the grayscale first page.
+testing_dir=$PWD
+split_dir=$(mktemp -d "$testing_dir/Spectral/split.XXXXXXXX") || exit 1
+trap 'cd "$testing_dir" && rm -rf -- "${split_dir:?}"' EXIT
+cd "$split_dir" || exit 1
+iccSpecSepToTiff --split --all-ifds ../ifd/gray-then-palette.tif gray-palette
+status=$?
+printf 'iccSpecSepToTiff second-page palette exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+if [ -e gray-palette ] || [ -L gray-palette ]; then
+  printf 'Expected no output at %s/gray-palette\n' "$split_dir" >&2
+  exit 1
+fi
+cd "$testing_dir" || exit 1
+
+# Expected failures from the JSON CLI exercise.
+iccApplyNamedCmm -cfg JsonCli/case-005.json
+status=$?
+printf 'iccApplyNamedCmm 005 8-bit output exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm -cfg JsonCli/case-023.json
+status=$?
+printf 'iccApplyNamedCmm 023 legacy input exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm -cfg JsonCli/case-024.json
+status=$?
+printf 'iccApplyNamedCmm 024 IT8 input exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm -cfg JsonCli/case-033.json
+status=$?
+printf 'iccApplyNamedCmm 033 intent 41 exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm -cfg JsonCli/case-056.json
+status=$?
+printf 'iccApplyNamedCmm 056 empty profile sequence exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm -cfg JsonCli/case-060.json
+status=$?
+printf 'iccApplyNamedCmm 060 value input exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplySearch -cfg JsonCli/case-064.json
+status=$?
+printf 'iccApplySearch 064 three profiles exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplySearch -cfg JsonCli/case-065.json
+status=$?
+printf 'iccApplySearch 065 intent 41 exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplyNamedCmm -cfg JsonCli/case-077.json
+status=$?
+printf 'iccApplyNamedCmm 077 negative intent exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm -cfg JsonCli/case-079.json
+status=$?
+printf 'iccApplyNamedCmm 079 unknown encoding exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplySearch -cfg JsonCli/case-086.json
+status=$?
+printf 'iccApplySearch 086 mixed intents exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+printf '[OK] Negative CLI coverage commands returned their measured statuses.\n'

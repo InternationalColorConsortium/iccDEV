@@ -6,16 +6,26 @@
 #
 #  Last Updated: 2026-04-09
 #
-# Intent: Exercise the literal CLI shapes below after CreateAllProfiles.sh.
+# Run from Testing/ after CreateAllProfiles.sh.
 # A zero process status is required; color values are not compared here.
 #################################################################################
 set -e
 
 echo "====================== Entering Testing/RunTests.sh =========================="
 command -v iccApplyNamedCmm
+command -v iccApplySearch
+command -v iccApplyProfiles
+command -v iccApplyToLink
+command -v iccFromCube
 command -v iccToJson
 command -v iccFromJson
+command -v iccToXml
+command -v iccFromXml
+command -v iccTiffDump
+command -v iccSpecSepToTiff
 command -v iccProfileVisualize
+command -v iccProfileVisualizePlot
+command -v iccBenchApply
 
 echo "==========================================================================="
 echo "Test CalcElement Operations return of zero's indicates that something bad happened"
@@ -28,6 +38,9 @@ iccApplyNamedCmm Calc/srgbCalcTest.txt 2 0 Calc/srgbCalc++Test.icc 3 sRGB_v4_ICC
 echo "==========================================================================="
 echo "Test NamedColor"
 iccApplyNamedCmm Named/NamedColorTest.txt 2 0 Named/NamedColor.icc 3 -pcc PCC/Lab_float-D50_2deg.icc sRGB_v4_ICC_preference.icc 1
+
+# Exercise namedColor2 XML serialization using the generated v4 profile.
+iccToXml Named/NamedColorV4.icc Named/generated-NamedColorV4.xml
 
 echo "==========================================================================="
 echo "Test NamedColor with D93 2degree"
@@ -128,32 +141,220 @@ iccApplyNamedCmm -debugcalc Calc/srgbCalcTest.txt 3 0 Calc/argbCalc.icc 1
 
 echo "==========================================================================="
 echo "Exercise JSON conversion (content parity is not asserted here)"
-JSON_RT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-json-roundtrip.XXXXXX")"
-JSON_RT_FILE="$JSON_RT_DIR/sRGB_v4_ICC_preference.json"
-JSON_RT_PROFILE="$JSON_RT_DIR/sRGB_v4_ICC_preference_rt.icc"
-iccToJson sRGB_v4_ICC_preference.icc "$JSON_RT_FILE"
-iccFromJson "$JSON_RT_FILE" "$JSON_RT_PROFILE"
-if [ ! -s "$JSON_RT_PROFILE" ]; then
-	echo "JSON conversion wrote no profile" >&2
-	exit 1
-fi
-echo "JSON conversion wrote a nonempty profile"
-rm -rf "$JSON_RT_DIR"
+iccToJson sRGB_v4_ICC_preference.icc JsonCli/generated-sRGB-v4.json
+iccFromJson JsonCli/generated-sRGB-v4.json JsonCli/generated-sRGB-v4.icc
+
+echo "==========================================================================="
+echo "Exercise authored Format JSON and XML profiles"
+iccFromJson Format/acs-bookends-coverage.json Format/generated-acs-bookends-json.icc
+iccFromJson Format/compressed-text-coverage.json Format/generated-compressed-text-json.icc
+iccFromJson Format/dict-localization-coverage.json Format/generated-dict-localization-json.icc
+iccFromJson Format/format-feature-coverage.json Format/generated-format-feature-json.icc
+iccFromJson Format/metadata-numeric-coverage.json Format/generated-metadata-numeric-json.icc
+iccFromJson Format/response-curve-coverage.json Format/generated-response-curve-json.icc
+iccFromJson Format/sequence-metadata-coverage.json Format/generated-sequence-metadata-json.icc
+iccFromXml Format/acs-bookends-coverage.xml Format/generated-acs-bookends-xml.icc
+iccFromXml Format/compressed-text-coverage.xml Format/generated-compressed-text-xml.icc
+iccFromXml Format/dict-localization-coverage.xml Format/generated-dict-localization-xml.icc
+iccFromXml Format/format-feature-coverage.xml Format/generated-format-feature-xml.icc
+iccFromXml Format/metadata-numeric-coverage.xml Format/generated-metadata-numeric-xml.icc
+iccFromXml Format/response-curve-coverage.xml Format/generated-response-curve-xml.icc
+iccFromXml Format/sequence-metadata-coverage.xml Format/generated-sequence-metadata-xml.icc
+iccFromXml Format/u16fixed16-xml-precision-coverage.xml Format/generated-u16fixed16-xml-precision.icc
+iccToJson Format/generated-acs-bookends-xml.icc Format/generated-acs-bookends-from-xml.json
+iccToJson Format/generated-compressed-text-xml.icc Format/generated-compressed-text-from-xml.json
+iccToJson Format/generated-dict-localization-xml.icc Format/generated-dict-localization-from-xml.json
+iccToJson Format/generated-format-feature-xml.icc Format/generated-format-feature-from-xml.json
+iccToJson Format/generated-metadata-numeric-xml.icc Format/generated-metadata-numeric-from-xml.json
+iccToJson Format/generated-response-curve-xml.icc Format/generated-response-curve-from-xml.json
+iccToJson Format/generated-sequence-metadata-xml.icc Format/generated-sequence-metadata-from-xml.json
+iccToJson Format/generated-u16fixed16-xml-precision.icc Format/generated-u16fixed16-from-xml.json
+iccToXml Format/generated-acs-bookends-json.icc Format/generated-acs-bookends-from-json.xml
+iccToXml Format/generated-compressed-text-json.icc Format/generated-compressed-text-from-json.xml
+iccToXml Format/generated-dict-localization-json.icc Format/generated-dict-localization-from-json.xml
+iccToXml Format/generated-format-feature-json.icc Format/generated-format-feature-from-json.xml
+iccToXml Format/generated-metadata-numeric-json.icc Format/generated-metadata-numeric-from-json.xml
+iccToXml Format/generated-response-curve-json.icc Format/generated-response-curve-from-json.xml
+iccToXml Format/generated-sequence-metadata-json.icc Format/generated-sequence-metadata-from-json.xml
+
+echo "==========================================================================="
+echo "Exercise calculator, spectral, tone-map, and multichannel JSON elements"
+iccToJson Calc/srgbCalcTest.icc Format/generated-srgb-calc.json
+iccFromJson Format/generated-srgb-calc.json Format/generated-srgb-calc.icc
+iccToJson Display/SpectralObserverElements.icc Format/generated-spectral-observers.json
+iccFromJson Format/generated-spectral-observers.json Format/generated-spectral-observers.icc
+iccToJson HDR/BT2100HlgFullScene.icc Format/generated-hlg-scene.json
+iccFromJson Format/generated-hlg-scene.json Format/generated-hlg-scene.icc
+iccToJson Overprint/17ChanPart1.icc Format/generated-17chan-overprint.json
+iccFromJson Format/generated-17chan-overprint.json Format/generated-17chan-overprint.icc
+
+echo "==========================================================================="
+echo "Exercise standalone XML and JSON profiles missing from the coverage scripts"
+iccFromXml CLUT/avx2-3d-8-output.xml CLUT/generated-avx2-3d-8.icc
+iccFromXml CLUT/avx2-3d-9-output.xml CLUT/generated-avx2-3d-9.icc
+iccFromXml CLUT/avx2-3d-11-output.xml CLUT/generated-avx2-3d-11.icc
+iccFromXml CLUT/avx2-3d-14-output.xml CLUT/generated-avx2-3d-14.icc
+iccFromXml CLUT/avx2-3d-15-output.xml CLUT/generated-avx2-3d-15.icc
+iccFromXml Display/Rec2100HlgFullCC.xml Display/Rec2100HlgFullCC.icc
+iccFromXml Display/Rec2100HlgFullNC.xml Display/Rec2100HlgFullNC.icc
+iccFromXml PCC/CustomLab_int-D65_2deg.xml PCC/CustomLab_int-D65_2deg.icc
+iccFromXml PCC/CustomObserverLab_int-D65_2deg.xml PCC/CustomObserverLab_int-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat1Lab-D50_2deg.xml PCC/CustomObservers/Cat1Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat1Lab-D65_2deg.xml PCC/CustomObservers/Cat1Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat2Lab-D50_2deg.xml PCC/CustomObservers/Cat2Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat2Lab-D65_2deg.xml PCC/CustomObservers/Cat2Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat3Lab-D50_2deg.xml PCC/CustomObservers/Cat3Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat3Lab-D65_2deg.xml PCC/CustomObservers/Cat3Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat4Lab-D50_2deg.xml PCC/CustomObservers/Cat4Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat4Lab-D65_2deg.xml PCC/CustomObservers/Cat4Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat5Lab-D50_2deg.xml PCC/CustomObservers/Cat5Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat5Lab-D65_2deg.xml PCC/CustomObservers/Cat5Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat6Lab-D50_2deg.xml PCC/CustomObservers/Cat6Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat6Lab-D65_2deg.xml PCC/CustomObservers/Cat6Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat7Lab-D50_2deg.xml PCC/CustomObservers/Cat7Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat7Lab-D65_2deg.xml PCC/CustomObservers/Cat7Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat8Lab-D50_2deg.xml PCC/CustomObservers/Cat8Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat8Lab-D65_2deg.xml PCC/CustomObservers/Cat8Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat9Lab-D50_2deg.xml PCC/CustomObservers/Cat9Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat9Lab-D65_2deg.xml PCC/CustomObservers/Cat9Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Cat10Lab-D50_2deg.xml PCC/CustomObservers/Cat10Lab-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Cat10Lab-D65_2deg.xml PCC/CustomObservers/Cat10Lab-D65_2deg.icc
+iccFromXml PCC/CustomObservers/Lab2015-D50_2deg.xml PCC/CustomObservers/Lab2015-D50_2deg.icc
+iccFromXml PCC/CustomObservers/Lab2015-D65_2deg.xml PCC/CustomObservers/Lab2015-D65_2deg.icc
+iccFromXml Spectral/bispectral/gray-bs0004.xml Spectral/bispectral/generated-gray-bs0004.icc
+iccFromJson sRGB_v4_ICC_preference.json JsonCli/generated-sRGB-authored.icc
+
+echo "==========================================================================="
+echo "Apply generated ICC v2 profiles through their legacy transform paths"
+iccApplyNamedCmm Display/GrayTest.txt 3 0 V2/v2GrayTRC.icc 1
+iccApplyNamedCmm Display/GrayTest.txt 3 0 V2/v2GrayTRCLab.icc 1
+iccApplyNamedCmm JsonCli/cli-float.txt 3 0 V2/v2RgbLut8.icc 1
+iccApplyNamedCmm JsonCli/cli-float.txt 3 0 V2/v2RgbMatrixTRC.icc 1
+iccApplyNamedCmm hybrid/Data/cmykGrays.txt 3 0 V2/v2CmykLut16.icc 1
+
+echo "==========================================================================="
+echo "Exercise positive Spectral TIFF inspection and separation paths"
+# The four-channel MCS selector uses just the CMYK base of the six-sample TIFF.
+iccApplyProfiles -threads 0 mcs/CMYKSS-Numbered-Overprint.tif mcs/generated-cmyk-preview.tif 1 0 1 0 1 mcs/Flexo-CMYKOGP/4ChanSelect-MID.icc 0 mcs/18ChanWithSpots-MVIS.icc 0 sRGB_v4_ICC_preference.icc 1
+iccTiffDump --evidence-json --list-directories Spectral/ifd/gray-subifd.tif
+iccTiffDump Spectral/numeric/rgba-f16.tif
+iccTiffDump Spectral/volume/rgba-lzw-predictor2-z2.tif
+iccTiffDump Spectral/metadata/ycbcr-jpeg.tif
+iccTiffDump --list-directories Spectral/ifd/bigtiff-multi-four-band.tif
+iccTiffDump Spectral/layout/rgba-be.tif
+iccTiffDump Spectral/layout/rgba-separate.tif
+iccTiffDump Spectral/orientation/rgba-o6.tif
+iccTiffDump Spectral/bispectral/gray-bs0004.tif Spectral/generated-gray-bs0004.icc
+iccTiffDump Spectral/rgb/rgba-u8-profiled.tif Spectral/generated-rgba.icc
+# Split requires new destinations, even when retrying after a partial run.
+testing_dir=$PWD
+split_dir=$(mktemp -d "$testing_dir/Spectral/split.XXXXXXXX")
+trap 'cd "$testing_dir" && rm -rf -- "${split_dir:?}"' EXIT
+cd "$split_dir"
+iccSpecSepToTiff --split ../rgb/rgba-u8-profiled.tif rgba
+iccSpecSepToTiff --split --all-ifds ../ifd/bigtiff-multi-four-band.tif bigtiff
+iccSpecSepToTiff --split --ifd-range 1:2 ../ifd/mixed-three-ifds.tif mixed-range
+iccSpecSepToTiff --split --ifd 2 ../ifd/mixed-three-ifds.tif mixed-ifd2
+iccSpecSepToTiff --split ../volume/rgba-lzw-predictor2-z2.tif volume
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha ../generated-rgba-rebuilt.tif 0 0 rgba/band_ 1 4 1 ../generated-rgba.icc
+iccSpecSepToTiff --photometric rgb --extra-sample unassociated-alpha --tiles 16 16 --bigtiff ../generated-volume-rebuilt.tif 1 0 volume/band_ 1 4 1
+cd "$testing_dir"
+iccSpecSepToTiff --tiles 32 16 --bigtiff Spectral/generated-minwhite-big.tif 1 0 Spectral/gray/minwhite_ 1 1 1
+iccSpecSepToTiff --ifd 1 Spectral/generated-subifd.tif 0 0 Spectral/ifd/gray-two-main-subifd_ 1 1 1
 
 echo "==========================================================================="
 echo "Test iccProfileVisualize with sRGBv4_preference"
-VIZ_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iccdev-profile-visualize.XXXXXX")" || exit 1
-cleanup_visualize() {
-    rm -rf "$VIZ_DIR"
-}
-trap cleanup_visualize EXIT
-cp sRGB_v4_ICC_preference.icc "$VIZ_DIR/"
-(
-	cd "$VIZ_DIR"
-	iccProfileVisualize sRGB_v4_ICC_preference.icc
-)
-cleanup_visualize
-trap - EXIT
+iccProfileVisualize sRGB_v4_ICC_preference.icc
 
+echo "==========================================================================="
+echo "Exercise the benchmark and independent profile plot tools"
+iccBenchApply -suite -pixels 1024 -repeats 1 -threads 1
+iccProfileVisualizePlot sRGB_v4_ICC_preference.icc
+
+echo "==========================================================================="
+echo "Exercise selected JSON and direct CLI cases"
+# Inputs are in JsonCli; generated profiles come from CreateAllProfiles.sh.
+# 001: encoding=value
+iccApplyNamedCmm -cfg JsonCli/case-001.json
+# 003: encoding=unitFloat
+iccApplyNamedCmm -cfg JsonCli/case-003.json
+# 004: encoding=percent
+iccApplyNamedCmm -cfg JsonCli/case-004.json
+# 007: encoding=16BitV2
+iccApplyNamedCmm -cfg JsonCli/case-007.json
+# 025: write color data to a file
+iccApplyNamedCmm -cfg JsonCli/case-025.json
+# 032: intent=3
+iccApplyNamedCmm -cfg JsonCli/case-032.json
+# 049: iccEnvVars
+iccApplyNamedCmm -cfg JsonCli/case-049.json
+# 050: pccEnvVars
+iccApplyNamedCmm -cfg JsonCli/case-050.json
+# 052: pccFile=sRGB
+iccApplyNamedCmm -cfg JsonCli/case-052.json
+# 054: 2-profile chain
+iccApplyNamedCmm -cfg JsonCli/case-054.json
+# 055: 3-profile chain mixed intents
+iccApplyNamedCmm -cfg JsonCli/case-055.json
+# 059: colorData.encoding=16Bit
+iccApplyNamedCmm -cfg JsonCli/case-059.json
+# 066: search: adjustPcsLuminance=true
+iccApplySearch -cfg JsonCli/case-066.json
+# 067: search: useV5SubProfile=true
+iccApplySearch -cfg JsonCli/case-067.json
+# 068: search: initial.interpolation
+iccApplySearch -cfg JsonCli/case-068.json
+# 069: search: pccWeights with weight=1.0
+iccApplySearch -cfg JsonCli/case-069.json
+# 070: search: 8Bit encoding
+iccApplySearch -cfg JsonCli/case-070.json
+# 071 and 072: TIFF output encoding from JSON
+iccApplyProfiles -cfg JsonCli/case-071.json
+iccApplyProfiles -cfg JsonCli/case-072.json
+# 080: numeric encoding=3
+iccApplyNamedCmm -cfg JsonCli/case-080.json
+# 081: empty data array
+iccApplyNamedCmm -cfg JsonCli/case-081.json
+# 083: all fields set
+iccApplyNamedCmm -cfg JsonCli/case-083.json
+# 084: all booleans true
+iccApplyNamedCmm -cfg JsonCli/case-084.json
+# 087: srcFile=legacy external
+iccApplyNamedCmm -cfg JsonCli/case-087.json
+# 088: srcFile=json external
+iccApplyNamedCmm -cfg JsonCli/case-088.json
+# 091: cli: 16Bit enc(5)
+iccApplyNamedCmm JsonCli/cli-16bit.txt 5 1 Display/sRGB_D65_MAT.icc 1
+# 097: search cli: -debugcalc
+iccApplySearch -debugcalc JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+# 105: applyProfiles: 2-profile chain real TIFF
+iccApplyProfiles -cfg JsonCli/case-105.json
+# 108: profiles cli: basic same-enc
+iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-basic.tif 0 0 0 0 1 Display/sRGB_D65_MAT.icc 1
+# 110: profiles cli: 16-bit enc(2)
+iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-8to16.tif 2 0 0 0 1 Display/sRGB_D65_MAT.icc 1
+# 112: profiles cli: LZW(1)+embed(1)
+iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-lzw-embed.tif 1 1 0 1 1 Display/sRGB_D65_MAT.icc 1
+# 114: profiles cli: 16src->float+embed
+iccApplyProfiles JsonCli/rgb-4x4-16bit.tif JsonCli/generated-16to-float.tif 3 0 0 1 1 Display/sRGB_D65_MAT.icc 1
+# 119: cli named: float enc(3) prec(10)
+iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 Display/sRGB_D65_MAT.icc 1
+# 120: cli named: BPC intent(40)
+iccApplyNamedCmm JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 40
+# 124: search cli: BPC intent(40)
+iccApplySearch JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 40 Display/sRGB_D65_MAT.icc 40 -INIT 0
+# 125: search cli: linear interp(0)
+iccApplySearch JsonCli/cli-float.txt 3 0 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+echo "[OK] Selected JSON CLI cases"
+
+echo "==========================================================================="
+echo "Exercise ICC to cube, DeviceLink, and cube to ICC conversions"
+iccApplyToLink Cube/generated-sRGB-v4.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccFromCube Cube/generated-sRGB-v4.cube Cube/generated-sRGB-v4.cube.icc
+iccApplyToLink Cube/generated-sRGB-v4-link.icc 0 17 0 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccApplyToLink Cube/generated-sRGB-v5-link.icc 0 17 1 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
+iccFromCube Cube/domain.cube Cube/generated-domain.icc
+iccFromCube Cube/input-range.cube Cube/generated-input-range.icc
+echo "[OK] Cube and DeviceLink conversions"
 
 echo "====================== Exiting Testing/RunTests.sh =========================="

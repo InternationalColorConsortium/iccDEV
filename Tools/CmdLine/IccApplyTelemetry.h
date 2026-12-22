@@ -48,6 +48,7 @@
 #include <ctime>
 #include <string>
 
+#include "IccCmdLineUtil.h"
 #include "IccUtil.h"
 
 #if defined(_WIN32)
@@ -111,6 +112,10 @@ public:
 
   ~CIccApplyToolTelemetry()
   {
+    if (m_humanTool && !m_humanTerminal) {
+      fprintf(stderr, "[%s] %s: failed status=tool_failure reason=early_exit\n",
+              TimestampUtc().c_str(), m_humanTool);
+    }
     if (m_file && m_startedEvent && !m_terminalEvent) {
       try {
         Emit("run_failed", "\"status\":\"tool_failure\",\"reason\":\"early_exit\"");
@@ -183,6 +188,10 @@ public:
   }
 
   icApplyTelemetryMode m_mode;
+  // A tool that prints a human "started" line sets m_humanTool so any exit
+  // before it marks m_humanTerminal still ends with a "failed" line on stderr.
+  const char* m_humanTool = nullptr;
+  bool m_humanTerminal = false;
 
   static std::string TimestampUtc()
   {

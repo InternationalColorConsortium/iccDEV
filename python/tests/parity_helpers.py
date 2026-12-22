@@ -221,7 +221,10 @@ def run_tool(tool: Tool, *args: object, timeout: int = 30, cwd: Path | None = No
 def all_profiles(limit: int | None = None) -> list[Path]:
     if not TESTING_DIR.is_dir():
         pytest.skip(f"Testing directory not found: {TESTING_DIR}")
-    profiles = sorted(TESTING_DIR.rglob("*.icc"))
+    bad_tests = TESTING_DIR / "BadTests"
+    profiles = sorted(
+        path for path in TESTING_DIR.rglob("*.icc") if not path.is_relative_to(bad_tests)
+    )
     if not profiles:
         pytest.skip("No generated ICC profiles found; run CreateAllProfiles first")
     if limit is None:

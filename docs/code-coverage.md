@@ -11,56 +11,82 @@ registers these direct CLI invocations without adding an IDE subproject.
 The workflow also runs the named `Testing/` CLI exercises in a copied tree so
 their generated files cannot change the checkout. Its report keeps CTest-only
 and combined coverage separate. It matches raw profiles to ELF build IDs
-before merging, then reports each core library and exercised CLI tool from
-`llvm-cov`. The Actions summary and artifact contain measured percentages,
-the JUnit result, tool logs, profile maps, and text reports. A script's exit
-status and coverage show execution; they do not establish tool correctness.
+before merging, then reports each core library and built CLI executable from
+`llvm-cov`. Library metrics use each library source tree; CLI metrics use each
+executable's source directory. Linked libraries and shared sources outside
+that directory are reported separately or excluded. The workflow fails if a
+built command line tool has no matched profile or is missing from the CLI table.
+Clang coverage builds use atomic counters so threaded tools retain consistent
+branch totals.
+The coverage preset is a Debug build without sanitizers. A local Clang 22
+comparison of Debug, Release, RelWithDebInfo, MinSizeRel, and Debug with ASan
+and UBSan measured the same covered source paths. Totals differed by at most
+0.03 percentage points, from header inline and implicit functions that
+optimized builds omit or count in another binary. The optimized builds
+compiled more slowly, and the sanitizer build used about 70% more CPU for the
+Testing scripts. With atomic counters, `-threads 0` applies are no faster than
+one thread, so the applies in `hybrid/BuildAndTest.sh` dominate the job time
+for every build type.
+The CLI table gives covered and total lines so the denominator is explicit.
+The Actions summary and evidence artifact contain measured percentages, the
+JUnit result, tool logs, profile maps, and text reports. Download the separate
+`iccdev-code-coverage-html` artifact and open `index.html` to browse annotated
+source coverage. The evidence artifact omits the duplicate HTML tree. A script's
+exit status and coverage show execution; they do not establish tool correctness.
 Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
 
+`RunTests.sh` also exercises `iccApplyToLink` and `iccFromCube` after profile
+creation. Each Testing script, including both MCS preview scripts, must
+succeed. On failure the job stops and the evidence artifact retains the log
+and the failing script's exit status in `coverage-report/scripts/status.tsv`.
+
+`RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
+Each CLI invocation prints its raw output and exact exit status, and the script
+stops if a status changes. The workflow also checks that `iccToXml` rejected
+the malformed named-color profile while reading it. A missing file produces
+the same exit status.
+
 ## Ubuntu 26.04 local reproduction
 
-Run these commands in the native Linux filesystem. They select the same Clang
-version, shared-library preset, CTests, and `Testing/` entry points as CI.
+Use a fresh checkout on the native Linux filesystem for each measurement
+to keep earlier raw profiles and reports separate. Select the revision to
+measure before configuring CMake.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
-git clone --branch ci-qa-pr-code-coverage https://github.com/InternationalColorConsortium/iccDEV.git
-cd iccDEV
+sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev
+checkout=$(mktemp -d "$HOME/iccdev-coverage.XXXXXXXX")
+git clone https://github.com/InternationalColorConsortium/iccDEV.git "$checkout"
+cd "$checkout"
 git branch --show-current
 git log -1 --oneline
 cmake --preset linux-clang-coverage -S Build/Cmake -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
 cmake --build out/linux-clang-coverage --parallel 32
 mkdir -p coverage-report
 ctest --test-dir out/linux-clang-coverage --no-tests=error -V --output-junit "$PWD/coverage-report/ctest-results.xml"
-cmake --install out/linux-clang-coverage --prefix "$PWD/out/coverage-install"
-cp -a Testing out/coverage-testing
-mkdir -p out/linux-clang-coverage/coverage-raw/scripts
-export PATH="$PWD/out/coverage-install/bin:$PATH"
-export LLVM_PROFILE_FILE="$PWD/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
-(cd out/coverage-testing && ./CreateAllProfiles.sh)
-(cd out/coverage-testing && ./RunTests.sh)
-(cd out/coverage-testing/HDR && ./mkprofiles.sh)
-(cd out/coverage-testing/Display && ./RunProtoTests.sh)
-(cd out/coverage-testing/hybrid && ./BuildAndTest.sh)
-(cd out/coverage-testing/CalcTest && ./checkInvalidProfiles.sh)
-(cd out/coverage-testing/mcs && ./updateprev.sh)
-(cd out/coverage-testing/mcs && ./updateprevWithBkgd.sh)
-```
-
-The workflow's **Match raw profiles and report measured coverage** and
-**Publish measured coverage summary** steps contain the direct report commands.
-Run those blocks from the repository root to generate `coverage-report/report.md`.
-Before copying them to a local shell, set the two output paths below. The first
-keeps the workflow's credential setting in a scratch Git config; the second
-holds the local copy of the Actions summary. Ubuntu's `debuginfod` lookup is
-disabled for the local report because this build already contains its symbols.
-
-```bash
+export GITHUB_WORKSPACE="$PWD"
 export GIT_CONFIG_GLOBAL="$PWD/coverage-report/local.gitconfig"
 export GITHUB_STEP_SUMMARY="$PWD/coverage-report/local-summary.md"
 export DEBUGINFOD_URLS=
+```
+
+From the repository root, execute the `run:` blocks of these steps from
+`.github/workflows/ci-code-coverage.yml` in order in the same Bash session.
+The environment above keeps the workflow's Git settings and Actions summary
+local to this checkout.
+
+1. **Exercise Testing CLI scripts for coverage** installs the tools, runs
+   the scripts in a fresh copy of `Testing/` and writes `scripts/status.tsv`
+   under `coverage-report/`.
+2. **Match raw profiles and report measured coverage** builds the profile
+   lists and annotated HTML reports.
+3. **Publish measured coverage summary** reads the script statuses and
+   writes `coverage-report/report.md`.
+
+These commands reproduce the IccProfLib measurement and print the report.
+
+```bash
 llvm-profdata-22 merge -sparse --input-files=coverage-report/combined/IccProfLib2-inputs.txt -o coverage-report/combined/IccProfLib2.profdata
 llvm-cov-22 report out/linux-clang-coverage/IccProfLib/libIccProfLib2d.so -instr-profile=coverage-report/combined/IccProfLib2.profdata IccProfLib
 cat coverage-report/report.md
@@ -70,9 +96,16 @@ The merge command uses the input list generated by the matching step.
 Do not merge every `.profraw` file into one profile: that produced mismatched
 function data and changed the measured totals in local verification.
 
-To add a check, use a tracked input and a direct binary invocation. Do not
-substitute a fabricated tool, treat a generated file's existence as a semantic
-pass, or infer tool correctness from a coverage percentage.
+Add a script, CTest, or test file only as `docs/testing.md` allows. Keep a
+directed CTest only when it adds measured coverage. Replay this workflow with
+the candidate excluded (`ctest -E`), then run the candidate alone after its
+fixture setup tests (`ctest -R <name> -FA '.*'`). Count a fixture setup test
+with the test that requires it. Merge each profile set by
+ELF build ID as above, and compare covered lines, regions, branches, and
+functions for the libraries and CLI executables. Remove a CTest that adds no
+covered lines, regions, branches, or functions to the combined CTest and
+Testing-script result. A generated file's existence or a coverage percentage
+is not a semantic pass.
 
 For issue #987, compare the CTest's eager read with a separate validation
 using the installed tools on `PATH`:
@@ -89,3 +122,23 @@ profile and 1 on a parse failure (#2453). The CTest also rejects the text
 The second command exits 0 with one warning about nonzero vendor-specific
 profile flags. With `-v`, a parse failure is a critical validation error:
 the tool returns `-1` (Linux shell status `255`).
+
+The issue #2385 CTests only exercise the changed TIFF writers; their commands
+also pass without the fix. Judge the fix from `iccTiffDump` output:
+
+```bash
+out=$(mktemp -d)
+iccFromXml Testing/SpecRef/SixChanInputRef.xml "$out/six.icc"
+iccApplyProfiles Testing/mcs/CMYKSS-Numbered-Overprint.tif "$out/spectral-36.tif" 0 0 0 0 1 "$out/six.icc" 1
+iccTiffDump "$out/spectral-36.tif"
+iccFromXml Testing/V2/v2RgbLut8.xml "$out/lut.icc"
+iccProfileVisualize "$out/lut.icc"
+iccTiffDump "$out/lut_A2B0.tif"
+```
+
+The fixed spectral dump prints `ExtraSamples:      35 entries (tag 338)` and
+`ExtraSamples type codes: 0 (Unspecified) x 35`. Before the fix it printed
+`ExtraSamples:      not stored; libtiff treats 35 of 36 samples as non-color`.
+Neither fixed dump prints a `TIFF diagnostics:` line. Before the fix both
+counted one libtiff warning; the visualizer TIFF drew
+`Unknown field with tag 317 (0x13d)`. `iccTiffDump` exits 0 in both cases.

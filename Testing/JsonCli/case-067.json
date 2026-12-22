@@ -1,0 +1,36 @@
+{
+  "dataFiles": {
+    "srcType": "colorData",
+    "dstEncoding": "float"
+  },
+  "searchApply": {
+    "profileSequence": [
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 1
+      },
+      {
+        "iccFile": "Display/sRGB_D65_MAT.icc",
+        "intent": 1
+      }
+    ],
+    "initial": {
+      "intent": 1,
+      "useV5SubProfile": true
+    },
+    "pccWeights": []
+  },
+  "colorData": {
+    "space": "RGB ",
+    "encoding": "float",
+    "data": [
+      {
+        "values": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    ]
+  }
+}

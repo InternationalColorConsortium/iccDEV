@@ -55,9 +55,15 @@ public:
 
   ~CIccTiffTelemetry()
   {
-    if (m_started && !m_terminal)
-      Emit("run_failed", "\"status\":\"tool_failure\",\"stage\":" +
-           JsonString(m_stage));
+    if (m_started && !m_terminal) {
+      try {
+        Emit("run_failed", "\"status\":\"tool_failure\",\"reason\":\"early_exit\",\"stage\":" +
+             JsonString(m_stage));
+      }
+      catch (...) {
+        // An allocation failure may also prevent writing the final event.
+      }
+    }
   }
 
   static void Help(FILE* stream)

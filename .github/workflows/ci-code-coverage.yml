@@ -27,11 +27,12 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           bash .github/scripts/ci-safe-apt-update.sh
           bash .github/scripts/ci-ensure-llvm-22.sh clang-22 llvm-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
             binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev \
-            libtiff-dev libxml2-dev nlohmann-json3-dev
+            libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev
 
       - name: Build instrumented CLI tools
         run: |
@@ -56,29 +57,48 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           cmake --install out/linux-clang-coverage \
             --prefix "$GITHUB_WORKSPACE/out/coverage-install"
-          cp -a Testing out/coverage-testing
+          testing_dir=$(mktemp -d "$GITHUB_WORKSPACE/out/coverage-testing.XXXXXXXX")
+          cp -a Testing/. "$testing_dir/"
           mkdir -p out/linux-clang-coverage/coverage-raw/scripts \
             coverage-report/scripts
           export PATH="$GITHUB_WORKSPACE/out/coverage-install/bin:$PATH"
           export LLVM_PROFILE_FILE="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
           log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
-          cd out/coverage-testing
-          ./CreateAllProfiles.sh 2>&1 | tee "$log_dir/CreateAllProfiles.log"
-          ./RunTests.sh 2>&1 | tee "$log_dir/RunTests.log"
-          (cd HDR && ./mkprofiles.sh) 2>&1 | tee "$log_dir/HDR-mkprofiles.log"
-          (cd Display && ./RunProtoTests.sh) 2>&1 | tee "$log_dir/Display-RunProtoTests.log"
-          (cd hybrid && ./BuildAndTest.sh) 2>&1 | tee "$log_dir/hybrid-BuildAndTest.log"
-          (cd CalcTest && ./checkInvalidProfiles.sh) 2>&1 | tee "$log_dir/CalcTest-checkInvalidProfiles.log"
-          (cd mcs && ./updateprev.sh) 2>&1 | tee "$log_dir/mcs-updateprev.log"
-          (cd mcs && ./updateprevWithBkgd.sh) 2>&1 | tee "$log_dir/mcs-updateprevWithBkgd.log"
+          printf 'script\tstatus\n' > "$log_dir/status.tsv"
+          iccHeifDump .github/ci/test-data/heif/valid-prof.heic
+          for script in CreateAllProfiles.sh RunTests.sh RunBadTests.sh \
+            HDR/mkprofiles.sh Display/RunProtoTests.sh hybrid/BuildAndTest.sh \
+            CalcTest/checkInvalidProfiles.sh mcs/updateprev.sh mcs/updateprevWithBkgd.sh; do
+            log_name=${script%.sh}
+            (
+              cd "$testing_dir/$(dirname "$script")" || exit 1
+              status=0
+              "./${script##*/}" || status=$?
+              printf '%s\t%d\n' "$script" "$status" >> "$log_dir/status.tsv"
+              if ((status != 0)); then
+                printf 'Testing script %s failed with exit status %d.\n' \
+                  "$script" "$status" >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
+              fi
+              exit "$status"
+            ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
+            if [[ "$script" == RunBadTests.sh ]]; then
+              # A missing input also exits 1. Require the profile read failure.
+              grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
+                echo "Missing named-color profile read diagnostic" >&2
+                exit 1
+              }
+            fi
+          done
 
       - name: Match raw profiles and report measured coverage
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           shopt -s nullglob
           ctest_profiles=(out/linux-clang-coverage/coverage-raw/*.profraw)
           script_profiles=(out/linux-clang-coverage/coverage-raw/scripts/*.profraw)
@@ -163,6 +183,16 @@ jobs:
                 cat "$phase_dir/$name-warnings.txt" >&2
                 exit 1
               fi
+              html_dir="coverage-report/html/$phase/libraries/$name"
+              llvm-cov-22 show "$library" \
+                -instr-profile="$phase_dir/$name.profdata" \
+                -format=html -output-dir="$html_dir" "$source_dir" \
+                2> "$phase_dir/$name-html-warnings.txt"
+              if [[ -s "$phase_dir/$name-html-warnings.txt" || ! -s "$html_dir/index.html" ]]; then
+                cat "$phase_dir/$name-html-warnings.txt" >&2
+                printf 'Missing or incomplete HTML report: %s\n' "$html_dir" >&2
+                exit 1
+              fi
               jq -r --arg name "$name" \
                 --arg count "$(wc -l < "$inputs")" \
                 '[ $name, $count, .data[0].totals.regions.percent,
@@ -182,13 +212,23 @@ jobs:
             ' "$phase_dir"/*-summary.json > "$phase_dir/aggregate.tsv"
           done
 
-          printf 'tool\tprofiles\tregions\tfunctions\tlines\tbranches\n' \
+          printf 'tool\tprofiles\tregions\tfunctions\tlines\tlines_covered\tlines_total\tbranches\n' \
             > coverage-report/combined/tools.tsv
           for tool in iccDumpProfile iccToXml iccFromXml iccToJson iccFromJson \
-            iccPngDump iccJpegDump iccTiffDump iccPawgReport \
-            iccRoundTrip iccProfilePlot iccApplyNamedCmm iccApplyProfiles \
+            iccFromCube iccApplyToLink iccBenchApply iccHeifDump \
+            iccPngDump iccJpegDump iccTiffDump iccSpecSepToTiff iccPawgReport \
+            iccRoundTrip iccProfilePlot iccProfileVisualizePlot \
+            iccApplyNamedCmm iccApplyProfiles \
             iccApplySearch iccV5DspObsToV4Dsp iccProfileVisualize; do
             binary="out/linux-clang-coverage/Tools/Icc${tool#icc}/$tool"
+            case "$tool" in
+              iccToXml | iccFromXml) source_dir="IccXML/CmdLine/Icc${tool#icc}" ;;
+              iccToJson | iccFromJson) source_dir="IccJSON/CmdLine/Icc${tool#icc}" ;;
+              iccProfileVisualizePlot)
+                binary="out/linux-clang-coverage/Tools/IccProfilePlot/$tool"
+                source_dir="Tools/CmdLine/IccProfilePlot" ;;
+              *) source_dir="Tools/CmdLine/Icc${tool#icc}" ;;
+            esac
             binary_id=$(readelf -n "$binary" |
               awk '/Build ID:/ {print $3; exit}')
             if [[ -z "$binary_id" ]]; then
@@ -205,13 +245,37 @@ jobs:
             fi
             llvm-profdata-22 merge -sparse --input-files="$inputs" \
               -o "coverage-report/combined/tools/$tool.profdata"
+            llvm-cov-22 report "$binary" \
+              -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+              "$source_dir" \
+              > "coverage-report/combined/tools/$tool.txt" \
+              2> "coverage-report/combined/tools/$tool-warnings.txt"
+            if [[ -s "coverage-report/combined/tools/$tool-warnings.txt" ]]; then
+              cat "coverage-report/combined/tools/$tool-warnings.txt" >&2
+              exit 1
+            fi
             llvm-cov-22 export "$binary" \
               -instr-profile="coverage-report/combined/tools/$tool.profdata" \
-              -summary-only \
+              -summary-only "$source_dir" \
               > "coverage-report/combined/tools/$tool-summary.json" \
               2> "coverage-report/combined/tools/$tool-warnings.txt"
             if [[ -s "coverage-report/combined/tools/$tool-warnings.txt" ]]; then
               cat "coverage-report/combined/tools/$tool-warnings.txt" >&2
+              exit 1
+            fi
+            if ! jq -e '.data[0].totals.lines.count > 0' \
+              "coverage-report/combined/tools/$tool-summary.json" > /dev/null; then
+              printf 'No tool source lines measured: %s\n' "$source_dir" >&2
+              exit 1
+            fi
+            html_dir="coverage-report/html/combined/tools/$tool"
+            llvm-cov-22 show "$binary" \
+              -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+              -format=html -output-dir="$html_dir" "$source_dir" \
+              2> "coverage-report/combined/tools/$tool-html-warnings.txt"
+            if [[ -s "coverage-report/combined/tools/$tool-html-warnings.txt" || ! -s "$html_dir/index.html" ]]; then
+              cat "coverage-report/combined/tools/$tool-html-warnings.txt" >&2
+              printf 'Missing or incomplete HTML report: %s\n' "$html_dir" >&2
               exit 1
             fi
             jq -r --arg name "$tool" \
@@ -219,16 +283,51 @@ jobs:
               '[ $name, $count, .data[0].totals.regions.percent,
                  .data[0].totals.functions.percent,
                  .data[0].totals.lines.percent,
+                 .data[0].totals.lines.covered,
+                 .data[0].totals.lines.count,
                  .data[0].totals.branches.percent ] | @tsv' \
               "coverage-report/combined/tools/$tool-summary.json" \
               >> coverage-report/combined/tools.tsv
           done
+
+          for binary in out/linux-clang-coverage/Tools/*/icc*; do
+            [[ -f "$binary" && -x "$binary" ]] || continue
+            tool=${binary##*/}
+            if ! awk -F '\t' -v wanted="$tool" \
+              'NR > 1 && $1 == wanted {found = 1} END {exit !found}' \
+              coverage-report/combined/tools.tsv; then
+              printf 'Built CLI omitted from coverage: %s\n' "$tool" >&2
+              exit 1
+            fi
+          done
+
+          {
+            printf '%s%s\n' \
+              '<!doctype html><html lang="en"><head><meta charset="utf-8">' \
+              '<title>iccDEV code coverage</title></head><body>'
+            printf '<h1>iccDEV code coverage</h1><p>Open a report to inspect annotated source lines.</p>\n'
+            for phase in combined ctest; do
+              printf '<h2>%s libraries</h2><ul>\n' "$phase"
+              # shellcheck disable=SC2016
+              awk -F '\t' -v phase="$phase" 'NR > 1 && $7 == "measured" {
+                printf "<li><a href=\"%s/libraries/%s/index.html\">%s</a></li>\n", phase,$1,$1
+              }' "coverage-report/$phase/libraries.tsv"
+              printf '</ul>\n'
+            done
+            printf '<h2>Combined CLI tools</h2><ul>\n'
+            # shellcheck disable=SC2016
+            awk -F '\t' 'NR > 1 {
+              printf "<li><a href=\"combined/tools/%s/index.html\">%s</a></li>\n", $1,$1
+            }' coverage-report/combined/tools.tsv
+            printf '</ul></body></html>\n'
+          } > coverage-report/html/index.html
 
       - name: Publish measured coverage summary
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           tests=$(xmllint --xpath 'string(/testsuite/@tests)' coverage-report/ctest-results.xml)
           failures=$(xmllint --xpath 'string(/testsuite/@failures)' coverage-report/ctest-results.xml)
           skipped=$(xmllint --xpath 'string(/testsuite/@skipped)' coverage-report/ctest-results.xml)
@@ -242,6 +341,7 @@ jobs:
             printf 'Commit: '
             git rev-parse HEAD
             printf '\n'
+            printf 'Download iccdev-code-coverage-html and open index.html for annotated source coverage.\n\n'
             printf '### Direct CLI CTests\n\n'
             printf '%s tests; %s failures; %s skipped. Metrics use only CTest profiles.\n\n' \
               "$tests" "$failures" "$skipped"
@@ -256,8 +356,13 @@ jobs:
               printf f, $1,$2,$3,$4}' \
               coverage-report/ctest/aggregate.tsv
             printf '### CTests and Testing CLI scripts\n\n'
-            printf 'Eight Testing scripts exited zero. Their output is preserved in the artifact; '
-            printf 'coverage records execution, not color correctness.\n\n'
+            printf 'Script exit statuses and output are preserved in the artifact. '
+            printf 'Coverage records execution, not color correctness.\n\n'
+            printf '| Testing script | Exit status |\n'
+            printf '|---|---:|\n'
+            awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \
+              coverage-report/scripts/status.tsv
+            printf '\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
             printf '|---|---:|---:|---:|---:|---:|---|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n",
@@ -267,13 +372,27 @@ jobs:
               f = f "**%.2f%%** | **%.2f%%** | |\n\n"
               printf f, $1,$2,$3,$4}' \
               coverage-report/combined/aggregate.tsv
-            printf '| CLI tool | Raw profiles | Regions | Functions | Lines | Branches |\n'
-            printf '|---|---:|---:|---:|---:|---:|\n'
-            awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% |\n", $1,$2,$3,$4,$5,$6}' \
+            printf 'CLI metrics cover each executable source directory. '
+            printf 'Linked libraries and shared sources outside that directory '
+            printf 'are reported separately or excluded.\n\n'
+            printf '| CLI executable | Raw profiles | Regions | Functions | Lines | Covered/total lines | Branches |\n'
+            printf '|---|---:|---:|---:|---:|---:|---:|\n'
+            awk -F '\t' 'NR > 1 {
+              printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %s/%s | %.2f%% |\n", \
+                $1,$2,$3,$4,$5,$6,$7,$8
+            }' \
               coverage-report/combined/tools.tsv
           } > coverage-report/report.md
           # Only fixed labels, a Git SHA, and numeric LLVM/JUnit values enter report.md.
           cat coverage-report/report.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
+
+      - name: Upload HTML coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iccdev-code-coverage-html
+          path: coverage-report/html/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload coverage evidence
         if: always()
@@ -281,7 +400,11 @@ jobs:
         with:
           name: iccdev-code-coverage-report
           path: |
-            coverage-report/
+            coverage-report/report.md
+            coverage-report/ctest-results.xml
+            coverage-report/ctest/
+            coverage-report/combined/
+            coverage-report/scripts/
             out/linux-clang-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: error
           retention-days: 14
