@@ -441,10 +441,13 @@ static bool IsCmykProcessSelector(CIccProfile* profile)
   return true;
 }
 
+// Prints a specific reason and sets reported when one is known; the caller
+// prints a generic sample-count diagnostic otherwise.
 static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
                                unsigned char* profileBytes, unsigned int profileSize,
-                               bool usingEmbedded, bool sourceBase)
+                               bool usingEmbedded, bool sourceBase, bool& reported)
 {
+  reported = false;
   const unsigned int samples = image.GetSamples();
   const icColorSpaceSignature space = connect.GetSourceSpace();
   const unsigned int channels = icGetSpaceSamples(space);
@@ -474,6 +477,7 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
       return false;
     for (unsigned int i = 0; i < extras; i++) {
       if (types[i] == EXTRASAMPLE_ASSOCALPHA) {
+        reported = true;
         fprintf(stderr, "Associated alpha requires unpremultiplication before color conversion.\n");
         return false;
       }
@@ -496,6 +500,7 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
                    CIccInfo().IsValidSpectralSpace(embedded->m_Header.colorSpace))) {
     const unsigned int encodedChannels = icGetSpaceSamples(embedded->m_Header.colorSpace);
     if (encodedChannels > samples || samples - encodedChannels > trailingAuxiliaries) {
+      reported = true;
       fprintf(stderr, "Embedded spectral encoding describes %u channels in a TIFF with %u samples.\n",
               encodedChannels, samples);
       return false;
@@ -503,16 +508,19 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
     if (space == embedded->GetParentColorSpace() && channels == samples - extras)
       return true;
     if (channels != encodedChannels) {
+      reported = true;
       fprintf(stderr, "Spectral TIFF requires a source profile for its %u encoded channels.\n", encodedChannels);
       return false;
     }
     if (channels != samples) {
+      reported = true;
       fprintf(stderr, "Cannot preserve trailing alpha during full spectral conversion.\n");
       return false;
     }
     if (!usingEmbedded) {
       CIccProfile* assigned = AssignedSourceProfile(connect);
       if (!assigned || !SpectralInputMatches(*embedded, *assigned)) {
+        reported = true;
         fprintf(stderr, "Source profile does not match the embedded spectral encoding.\n");
         return false;
       }
@@ -527,6 +535,7 @@ static bool CheckSourceSamples(CTiffImg& image, CIccConnectCmm& connect,
     if (channels != 1 || space != icSigGrayData || samples - extras != 1)
       return false;
     if (hasUnspecified && !sourceBase && (!embedded || embedded->m_Header.colorSpace != icSigGrayData)) {
+      reported = true;
       fprintf(stderr, "Ambiguous grayscale TIFF with unspecified extra samples; use --source-base to select Gray.\n");
       return false;
     }
@@ -1132,7 +1141,14 @@ int main(int argc, const char** argv)
   if (TIFFGetField(sourceMetadata.GetTiffHandle(), TIFFTAG_SUBIFD,
                    &inputSubIfdCount, &inputSubIfdOffsets) != 1)
     inputSubIfdCount = 0;
+  const unsigned int inputImageDepth = sourceMetadata.GetImageDepth();
   sourceMetadata.Close();
+  if (inputImageDepth > 1) {
+    fprintf(stderr, "Source TIFF '%s' main IFD %u is a volume (ImageDepth %u); only 2-D images can be converted.\n",
+            icSanitizeConsoleText(cfgApply.m_srcImgFile).c_str(), cfgApply.m_srcIfd,
+            inputImageDepth);
+    return EXIT_FAILURE;
+  }
 #ifdef ICCDEV_TELEMETRY
   // A missing or malformed selected IFD must not leave an empty receipt file.
   if (telemetryMode == icTelemetryJsonl && !telemetry.Open(telemetryFile))
@@ -1300,10 +1316,12 @@ int main(int argc, const char** argv)
   //Get and validate the source color space from the Cmm.
   const int nSrcColorSamples = icGetSpaceSamples(pTheCmm->GetSourceSpace());
   const int nSrcSamples = (int)sn;
+  bool sourceReasonReported = false;
   if (!CheckSourceSamples(SrcImg, *pConnect, pSrcProfile, nSrcProfileLen, pEmbedded != nullptr,
-                          sourceBase || cfgApply.m_srcBase)) {
-    fprintf(stderr, "Source profile with %d channel(s) is incompatible with TIFF '%s' (%u samples).\n",
-            nSrcColorSamples, icSanitizeConsoleText(cfgApply.m_srcImgFile).c_str(), sn);
+                          sourceBase || cfgApply.m_srcBase, sourceReasonReported)) {
+    if (!sourceReasonReported)
+      fprintf(stderr, "Source profile with %d channel(s) is incompatible with TIFF '%s' (%u samples).\n",
+              nSrcColorSamples, icSanitizeConsoleText(cfgApply.m_srcImgFile).c_str(), sn);
     return -1;
   }
 

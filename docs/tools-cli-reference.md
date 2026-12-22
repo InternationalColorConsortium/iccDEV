@@ -157,7 +157,8 @@ were validated; JSON explicitly reports `tiffValidation: "not-performed"`.
 inspection does not. SpecSep's `--all-ifds` and `--ifd-range` split modes also
 walk the main chain and publish one nested band directory per selected IFD.
 
-`iccApplyProfiles` rejects associated alpha (`ExtraSamples` value 1).
+`iccApplyProfiles` rejects associated alpha (`ExtraSamples` value 1) and
+volume TIFFs (`ImageDepth` greater than 1).
 Unpremultiply the colour samples before conversion. Plain `nCLR` output
 uses MinIsBlack with unspecified extras because the channel count alone
 cannot identify an ink set. For CMYK input with extra samples, a four-channel

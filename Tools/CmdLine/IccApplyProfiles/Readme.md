@@ -48,7 +48,8 @@ with five unspecified extras. Its spectral transform uses all eight samples.
 
 `iccApplyProfiles` rejects associated alpha (`ExtraSamples` value 1).
 Unpremultiply the colour samples before conversion and mark any retained
-alpha as unassociated (value 2).
+alpha as unassociated (value 2). It also rejects volume TIFFs (`ImageDepth`
+greater than 1) rather than converting only the first slice.
 
 Use the embedded source profile (`-embedded`) or one that describes the same
 encoding. For example, the SpectralEncoding ICS six-channel profile takes six
