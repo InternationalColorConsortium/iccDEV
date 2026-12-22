@@ -509,7 +509,8 @@ $env:ICCDEV_BUILD_DIR = $Build
 ```
 
 With `ICCDEV_BUILD_DIR` pointing to this checkout's Release binaries, run the
-assurance script in MATLAB R2016b or later from the repository root:
+assurance script in MATLAB R2016b or later with Java enabled
+(`usejava('jvm')` is true) from the repository root:
 
 ```matlab
 repo_root = pwd;

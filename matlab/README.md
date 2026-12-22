@@ -452,9 +452,10 @@ if ($LASTEXITCODE -ne 0 -or $SpecSepHelp -notmatch '--split') {
 $env:ICCDEV_BUILD_DIR = $Build
 ```
 
-From the repository root in MATLAB R2016b or later, the assurance script
-compares all 81 decoded cow bands after split/reassembly. It also checks the
-clean 2-by-2 bi-spectral fixture's grayscale pixels and ICC.2 profile bytes:
+From the repository root in MATLAB R2016b or later with Java enabled, the
+assurance script compares all 81 decoded cow bands after split/reassembly.
+It also checks the clean 2-by-2 bi-spectral fixture's grayscale pixels and
+ICC.2 profile bytes:
 
 ```matlab
 repo_root = pwd;

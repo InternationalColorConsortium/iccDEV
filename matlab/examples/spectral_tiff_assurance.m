@@ -12,7 +12,8 @@
 
 repo_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 assert(usejava('jvm'), 'iccdev:spectralJvmUnavailable', ...
-  'Enable Java in MATLAB to run the native TIFF tools.');
+  ['The native TIFF tools need Java, but usejava(''jvm'') is false. ' ...
+   'Install a supported JRE and select it with jenv; see matlab/README.md.']);
 
 % Release bundles keep most fixtures at the root and a subset under Testing.
 cow_path = fullfile('hybrid', 'Data', 'smCows380_5_780.tif');
