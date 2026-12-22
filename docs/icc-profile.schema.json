@@ -496,10 +496,10 @@
       "description": "spectralViewingConditionsType",
       "required": ["StdObserver", "IlluminantXYZ", "StdIlluminant", "ColorTemperature", "SurroundXYZ"],
       "properties": {
-        "StdObserver":      { "$ref": "#/$defs/Signature" },
+        "StdObserver":      { "type": "string", "description": "Observer name, e.g. 'CIE 1931 (two degree) standard observer'" },
         "IlluminantXYZ":    { "$ref": "#/$defs/XYZTriplet" },
         "ObserverFuncs":    { "type": "array", "items": { "$ref": "#/$defs/SpectralDataArray" } },
-        "StdIlluminant":    { "$ref": "#/$defs/Signature" },
+        "StdIlluminant":    { "type": "string", "description": "Illuminant name, e.g. 'Illuminant D50'" },
         "ColorTemperature": { "type": "number" },
         "IlluminantSPD":    { "type": "array", "items": { "$ref": "#/$defs/SpectralDataArray" } },
         "SurroundXYZ":      { "$ref": "#/$defs/XYZTriplet" }

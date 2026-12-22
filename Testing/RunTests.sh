@@ -21,6 +21,8 @@ command -v iccToJson
 command -v iccFromJson
 command -v iccToXml
 command -v iccFromXml
+command -v iccDumpProfile
+command -v iccPawgReport
 command -v iccTiffDump
 command -v iccSpecSepToTiff
 command -v iccProfileVisualize
@@ -38,6 +40,15 @@ iccApplyNamedCmm Calc/srgbCalcTest.txt 2 0 Calc/srgbCalc++Test.icc 3 sRGB_v4_ICC
 echo "==========================================================================="
 echo "Test NamedColor"
 iccApplyNamedCmm Named/NamedColorTest.txt 2 0 Named/NamedColor.icc 3 -pcc PCC/Lab_float-D50_2deg.icc sRGB_v4_ICC_preference.icc 1
+
+echo "==========================================================================="
+echo "Test Silver over gray (spcg) and black (spcb)"
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray.icc 2000003
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 1000003
+iccDumpProfile -v Named/NamedColorSilverOverGray.icc ALL
+iccToXml Named/NamedColorSilverOverGray-json.icc Named/generated-Silver.xml
+iccToJson Named/NamedColorSilverOverGray.icc Named/generated-Silver.json
+iccPawgReport --json Named/NamedColorSilverOverGray.icc
 
 # Exercise namedColor2 XML serialization using the generated v4 profile.
 iccToXml Named/NamedColorV4.icc Named/generated-NamedColorV4.xml
