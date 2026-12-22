@@ -264,10 +264,10 @@ Manual and label-triggered dispatches use an event- and PR-qualified
 concurrency group. One PR's dispatch cannot cancel another PR's validation.
 Inspect a dispatched run by its run ID; its check run is attached to the
 trusted `master` ref, while its `PR Summary` status is on the PR head.
-For an owner-visible long-cycle build inventory, dispatch `ci-qa-pr`
-(including Windows). It uses `_build-matrix.yml`, which
-centralizes the current reusable Unix and Windows gates plus focused sanitizer,
-option, version-header, and clean-rebuild lanes.
+
+Run `gh workflow run longbuildctest.yml --ref BRANCH` for the comprehensive
+`ci-qa-pr` matrix. The Unix, Windows and container CTest jobs run all
+registered CLI tests without selection inputs.
 
 Container-surface changes still need local canonical-image validation. The
 existing `ci-docker.yml` workflow is a separate manual image validation and

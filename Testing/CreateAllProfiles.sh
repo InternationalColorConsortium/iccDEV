@@ -35,8 +35,9 @@ elif [ "$#" -ge 1 ]
 then
 	echo "Unknown command line options"
 	exit 1
-elif ! command -v iccFromXml   # print which executable is being used
+elif ! command -v iccFromXml
 then
+	echo "Profile generation requires iccFromXml on PATH" >&2
 	exit 1
 fi
 
@@ -156,6 +157,7 @@ then
 	set -x
 	iccFromXml FluorescentNamedColor.xml FluorescentNamedColor.icc
 	iccFromXml NamedColor.xml NamedColor.icc
+	iccFromXml NamedColorSilverOverGray.xml NamedColorSilverOverGray.icc
 	iccFromXml SparseMatrixNamedColor.xml SparseMatrixNamedColor.icc
 	iccFromXml SparseMatrixNamedColorTint.xml SparseMatrixNamedColorTint.icc
 	iccFromXml NamedColorV4.xml NamedColorV4.icc
@@ -361,7 +363,7 @@ then
 	echo -n "ICC files: "
 	find . -iname "*.icc" | wc -l
 else
-	echo -n "Should be 80 ICC files after a clean: "
+	echo -n "ICC files after clean: "
 	find . -iname "*.icc" | wc -l
 fi
 

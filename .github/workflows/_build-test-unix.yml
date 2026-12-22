@@ -6,10 +6,6 @@
 #
 # Reusable workflow: Build + Test iccDEV on Linux/macOS
 #
-# Caller passes os, python-version, and test-selection flags.
-# Full tests (Linux): profile generation (all scripts), RunTests,
-#   CalcTest, direct tool checks (dump/toxml/fromxml/roundtrip).
-#
 ###############################################################
 
 name: "_build-test-unix"
@@ -615,7 +611,6 @@ jobs:
             echo "[FAIL] Tool parity validation failed"
             exit 1
           fi
-          echo "[OK] All tool parity checks passed"
 
       # ---------------------------------------------------------------
       # Phase 8: Python/Cython bindings
@@ -869,23 +864,18 @@ jobs:
             fi
           done
 
-          # Per-tool subdirectory logs
+          # Keep per-tool logs and the XML from the selected-profile checks.
           for subdir in dump toxml fromxml roundtrip parity; do
             if [ -d "$LOGDIR/$subdir" ]; then
-              while IFS= read -r -d '' logf; do
-                relative_log="${logf#"$LOGDIR/"}"
-                destination="$OUTDIR/$(dirname "$relative_log")"
+              while IFS= read -r -d '' file; do
+                relative_path="${file#"$LOGDIR/"}"
+                destination="$OUTDIR/$(dirname "$relative_path")"
                 mkdir -p "$destination"
-                cp "$logf" "$destination/"
-              done < <(find "$LOGDIR/$subdir" -type f -name '*.log' -print0)
+                cp "$file" "$destination/"
+              done < <(find "$LOGDIR/$subdir" -type f \
+                \( -name '*.log' -o -path "$LOGDIR/parity/*.xml" \) -print0)
             fi
           done
-
-          # Copy XML/JSON artifacts from parity tests
-          if [ -d "$LOGDIR/parity" ]; then
-            cp "$LOGDIR/parity"/*.xml "$OUTDIR/parity/" 2>/dev/null || true
-            cp "$LOGDIR/parity"/*.json "$OUTDIR/parity/" 2>/dev/null || true
-          fi
 
           echo "=== Log artifact summary ==="
           find "$OUTDIR" -type f | wc -l
@@ -972,23 +962,9 @@ jobs:
             echo ""
             echo "Use the job step conclusions for pass, fail, and skip outcomes."
             echo ""
-            echo "| Phase | Description | Evidence |"
-            echo "|-------|-------------|----------|"
-
-            for item in \
-              "CreateAllProfiles:CreateAllProfiles.log:Profile generation" \
-              "HDR:HDR-mkprofiles.log:HDR profile generation" \
-              "hybrid:hybrid-BuildAndTest.log:Hybrid build and test" \
-              "mcs-updateprev:mcs-updateprev.log:MCS updateprev" \
-              "mcs-withBkgd:mcs-updateprevWithBkgd.log:MCS updateprevWithBkgd" \
-              "RunTests:RunTests.log:iccDEV test suite"
-            do
-              IFS=':' read -r phase logfile desc <<< "$item"
-              if [ -f "$LOGDIR/$logfile" ]; then
-                echo "| $(sanitize_line "$phase") | $(sanitize_line "$desc") | Log saved |"
-              else
-                echo "| $(sanitize_line "$phase") | $(sanitize_line "$desc") | Not run |"
-              fi
+            for logfile in "$LOGDIR"/*.log; do
+              [ -f "$logfile" ] || continue
+              echo "- $(sanitize_line "${logfile##*/}")"
             done
             echo ""
 

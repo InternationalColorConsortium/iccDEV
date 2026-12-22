@@ -20,7 +20,7 @@ gh run view <RUN_ID> --repo InternationalColorConsortium/iccDEV --log-failed
 |----------|----------|----------|-----------------|
 | `ci-pr-action.yml` | ubuntu-latest orchestrator; delegated runners | Varies by selected lane | GCC tool gates; macOS build; path-scoped Debug ASAN/UBSAN on initial PR actions; optional Windows validation |
 | `ci-pr-unix.yml` | ubuntu-latest, macos-latest | System GCC/Clang by default; GCC 15/Clang 22 selectable on Linux | Versioned compilers come from runner packages or signed APT repositories |
-| `ci-pr-win.yml` | windows-latest | MSVC, ClangCL, MinGW UCRT64 | vcpkg and MSYS2 deps, PowerShell governance |
+| `ci-pr-win.yml` | windows-latest, windows-2022 | MSVC, ClangCL, MinGW UCRT64 | MSVC and ClangCL use Debug. MinGW uses Release on windows-2022. |
 | `ci-sanitizer-tests.yml` | ubuntu-latest, windows-2025-vs2026 | N/A (shell tests) | Bash and PowerShell sanitizer-helper regressions |
 | `ci-pr-wasm.yml` | ubuntu-latest | emcc | Release WASM PR parity gate |
 | `ci-vcpkg-ports.yml` | windows-2022 | MSVC | Required vcpkg overlay port install + verify; Linux/macOS are manual diagnostics |
@@ -116,16 +116,17 @@ Compare Release/LTO with Debug and inspect RTTI ownership with `nm -m`.
 
 ## Reproduce Locally
 
-### Ubuntu (matches ci-pr-action, ci-pr-unix, ci-sanitizer-tests)
+### Ubuntu (local Clang build)
 ```bash
 sudo apt install -y libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
   nlohmann-json3-dev cmake clang clang-tools build-essential
 cd Build && cmake Cmake -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
 make -j"$(nproc)"
+export PATH="$PWD/Tools/IccFromXml:$PATH"
 cd ../Testing && ./CreateAllProfiles.sh
 ```
 
-### Windows (matches ci-pr-win)
+### Windows (local CTest presets)
 ```powershell
 vcpkg integrate install
 cd Build/Cmake
@@ -139,7 +140,7 @@ cmake --build ../../out/mingw-x64-ctest --parallel
 ctest --preset mingw-x64-ctest
 ```
 
-### WASM (matches ci-pr-wasm)
+### WASM (local build)
 ```bash
 source /path/to/emsdk/emsdk_env.sh
 # Build libxml2 for WASM first (see debug-wasm-build.prompt.md)

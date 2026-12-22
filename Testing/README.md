@@ -30,7 +30,10 @@ environment value into the current transform. The active scripts use:
 | `1` | percent data representation, tetrahedral interpolation, or relative intent |
 | `3` | float data representation or absolute intent |
 | `80` | material-color-space connection intent |
+| `91` / `93` | colorimetric only, with relative or absolute colorimetric intent |
+| `103` | spectral only, with absolute colorimetric intent |
 | `10000 + intent` | select the v5 sub-profile before applying the base intent |
+| `1000003` / `2000003` | select the named color's spectrum over black (`spcb`) or gray (`spcg`) with absolute colorimetric intent |
 | `-embedded N` | read the embedded TIFF profile with intent `N` |
 
 `iccApplyNamedCmm` takes `data_file encoding interpolation` before the profile
@@ -63,6 +66,27 @@ only generated outputs; it deliberately preserves the checked-in invalid
 Calculator fixtures in `CalcTest`. The V2 fixtures exercise `mft1`, `mft2`,
 matrix/TRC, gray-TRC, and the legacy Lab/XYZ PCS paths. No other positional
 argument is supported by the shell form.
+
+On Unix, `CreateAllProfiles.sh` uses `iccFromXml` to build
+`Named/NamedColorSilverOverGray.icc`. Then `RunTests.sh` uses `iccFromJson`
+to build `Named/NamedColorSilverOverGray-json.icc` from the JSON fixture.
+It applies `Named/NamedColorSilverOnly.txt` over gray with the XML-derived
+profile and over black with the JSON-derived profile. At full tint each
+returns 36 reflectance samples from 380 to 730 nm. The first and last
+values are 0.5598 and 0.5857 over gray, 0.3330 and 0.3589 over black.
+
+The spectral lookup matches Silver against the six names in
+`Named/NamedColor.icc` using the white-background spectrum. The JSON-derived
+profile then returns the matched name's media-relative Lab coordinates.
+With six decimal places (`0:6`), expect `89.687500 4.953125 -5.738281`.
+The separate Lab lookup from the JSON-derived profile to the XML-derived
+profile returns `Silver`.
+
+The synthetic gray spectrum is the midpoint of the white and black spectra
+at each wavelength for tint zero and ten nonzero tints. The Lab values use
+the white-background spectra (`spec`) under D50 and the CIE 1931 2° observer
+(ICC.2:2023, 10.2.22 and Annex A.3.6). The original `Named/NamedColor.xml`
+still has no `spcg` member for Silver.
 
 ### Calculator validation and execution
 

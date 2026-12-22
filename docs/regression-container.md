@@ -1,11 +1,9 @@
 # Maintainer container
 
-`Dockerfile` builds the current iccDEV source and command line tools with
-sanitizers. The image build runs the 12 direct CLI CTests, including the
-issue #987 `iccDumpProfile` reproduction. `ctest -V` keeps each tool's output
-visible; a nonzero tool exit fails the build. The issue test runs
-`iccDumpProfile --read --diag 1` without `-v`. A parse failure exits 1 in
-this mode. The test also rejects `Unable to parse` and `1936077618` in the
+The image build runs all registered CLI CTests with sanitizers and
+`ctest --no-tests=error -V`. A nonzero tool exit fails the build.
+For #987, `iccDumpProfile --read --diag 1` omits `-v` so a parse failure
+exits 1. The test also rejects `Unable to parse` and `1936077618` in the
 output.
 
 Build from the repository root:

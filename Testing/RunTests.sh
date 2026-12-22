@@ -21,6 +21,8 @@ command -v iccToJson
 command -v iccFromJson
 command -v iccToXml
 command -v iccFromXml
+command -v iccDumpProfile
+command -v iccPawgReport
 command -v iccTiffDump
 command -v iccSpecSepToTiff
 command -v iccProfileVisualize
@@ -38,6 +40,20 @@ iccApplyNamedCmm Calc/srgbCalcTest.txt 2 0 Calc/srgbCalc++Test.icc 3 sRGB_v4_ICC
 echo "==========================================================================="
 echo "Test NamedColor"
 iccApplyNamedCmm Named/NamedColorTest.txt 2 0 Named/NamedColor.icc 3 -pcc PCC/Lab_float-D50_2deg.icc sRGB_v4_ICC_preference.icc 1
+
+echo "==========================================================================="
+echo "Test Silver over gray (spcg) and black (spcb)"
+iccFromJson Named/NamedColorSilverOverGray.json Named/NamedColorSilverOverGray-json.icc
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray.icc 2000003
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 1000003
+# Match the white-background spectrum among six names and read the matched name's Lab values.
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0:6 1 Named/NamedColorSilverOverGray.icc 103 Named/NamedColor.icc 103 Named/NamedColorSilverOverGray-json.icc 91
+# Resolve Silver through the Lab PCS in the opposite profile order.
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 93 Named/NamedColorSilverOverGray.icc 93
+iccDumpProfile -v Named/NamedColorSilverOverGray.icc ALL
+iccToXml Named/NamedColorSilverOverGray-json.icc Named/generated-Silver.xml
+iccToJson Named/NamedColorSilverOverGray.icc Named/generated-Silver.json
+iccPawgReport --json Named/NamedColorSilverOverGray.icc
 
 # Exercise namedColor2 XML serialization using the generated v4 profile.
 iccToXml Named/NamedColorV4.icc Named/generated-NamedColorV4.xml
