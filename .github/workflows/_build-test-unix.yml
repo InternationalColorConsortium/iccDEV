@@ -416,6 +416,21 @@ jobs:
               CalcTest/calcOverMem_*)
                 expected_error='Calculator Element: accesses illegal temporary channels.'
                 invalid_saved=yes ;;
+              ColorSpace/Images/invalid/bt2020-missing-btoa0)
+                expected_error="ColorSpace profile missing 'B2A0'"
+                invalid_saved=yes ;;
+              ColorSpace/Images/invalid/displayp3-missing-atob0)
+                expected_error="ColorSpace profile missing 'A2B0'"
+                invalid_saved=yes ;;
+              ColorSpace/Images/invalid/lab-pcs)
+                expected_error='HDR ColorSpace requires XYZ PCS'
+                invalid_saved=yes ;;
+              ColorSpace/Images/invalid/transfer-14-no-hagc)
+                expected_error='HDR ColorSpace TransferCharacteristics=14 requires 8, 16 or 18 without supported HAGC'
+                invalid_saved=yes ;;
+              ColorSpace/Images/invalid/xyz-data-space)
+                expected_error='HDR ColorSpace requires RGB data'
+                invalid_saved=yes ;;
               hybrid/ICC/MultSpectralRGB | hybrid/ICC/CMYK-S_Overprint_Profile | \
               hybrid/ICC/CMYK-STop_Overprint_Profile | hybrid/ICC/CMYK-W_Overprint_Profile)
                 expected_error='does not match the parent profile'
