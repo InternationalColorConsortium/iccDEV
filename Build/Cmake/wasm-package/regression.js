@@ -193,9 +193,9 @@ function parseCreateAllProfiles(scriptPath, inherited) {
       }
       continue;
     }
-    const conversion = line.match(/^\s*iccFrom(?:Xml|Json)\s+\S+\s+(\S+)/);
-    if (conversion) {
-      generated.add((cwd ? cwd + '/' : '') + conversion[1]);
+    const fromXml = line.match(/^\s*iccFromXml\s+(\S+)\s+(\S+)/);
+    if (fromXml) {
+      generated.add((cwd ? cwd + '/' : '') + fromXml[2]);
     }
   }
   return { generated, cleanupDirs };

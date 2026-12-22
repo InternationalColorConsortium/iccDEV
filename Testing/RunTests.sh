@@ -43,6 +43,7 @@ iccApplyNamedCmm Named/NamedColorTest.txt 2 0 Named/NamedColor.icc 3 -pcc PCC/La
 
 echo "==========================================================================="
 echo "Test Silver over gray (spcg) and black (spcb)"
+iccFromJson Named/NamedColorSilverOverGray.json Named/NamedColorSilverOverGray-json.icc
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray.icc 2000003
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 1000003
 iccDumpProfile -v Named/NamedColorSilverOverGray.icc ALL

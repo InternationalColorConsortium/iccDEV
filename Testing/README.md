@@ -65,13 +65,13 @@ Calculator fixtures in `CalcTest`. The V2 fixtures exercise `mft1`, `mft2`,
 matrix/TRC, gray-TRC, and the legacy Lab/XYZ PCS paths. No other positional
 argument is supported by the shell form.
 
-On Unix, put both `iccFromXml` and `iccFromJson` on `PATH`. The shell script
-builds `Named/NamedColorSilverOverGray.icc` from XML and
-`Named/NamedColorSilverOverGray-json.icc` from JSON. `RunTests.sh` applies
-`Named/NamedColorSilverOnly.txt` over gray with the first profile and over
-black with the second. At full tint each returns 36 reflectance samples
-from 380 to 730 nm. The first and last values are 0.5598 and 0.5857 over
-gray, 0.3330 and 0.3589 over black.
+On Unix, `CreateAllProfiles.sh` uses `iccFromXml` to build
+`Named/NamedColorSilverOverGray.icc`. Then `RunTests.sh` uses `iccFromJson`
+to build `Named/NamedColorSilverOverGray-json.icc` from the JSON fixture.
+It applies `Named/NamedColorSilverOnly.txt` over gray with the XML-derived
+profile and over black with the JSON-derived profile. At full tint each
+returns 36 reflectance samples from 380 to 730 nm. The first and last
+values are 0.5598 and 0.5857 over gray, 0.3330 and 0.3589 over black.
 
 The synthetic gray spectrum is the midpoint of the white and black spectra
 at each wavelength for tint zero and ten nonzero tints. The Lab values use

@@ -35,9 +35,9 @@ elif [ "$#" -ge 1 ]
 then
 	echo "Unknown command line options"
 	exit 1
-elif ! command -v iccFromXml || ! command -v iccFromJson
+elif ! command -v iccFromXml
 then
-	echo "Profile generation requires iccFromXml and iccFromJson on PATH" >&2
+	echo "Profile generation requires iccFromXml on PATH" >&2
 	exit 1
 fi
 
@@ -158,7 +158,6 @@ then
 	iccFromXml FluorescentNamedColor.xml FluorescentNamedColor.icc
 	iccFromXml NamedColor.xml NamedColor.icc
 	iccFromXml NamedColorSilverOverGray.xml NamedColorSilverOverGray.icc
-	iccFromJson NamedColorSilverOverGray.json NamedColorSilverOverGray-json.icc
 	iccFromXml SparseMatrixNamedColor.xml SparseMatrixNamedColor.icc
 	iccFromXml SparseMatrixNamedColorTint.xml SparseMatrixNamedColorTint.icc
 	iccFromXml NamedColorV4.xml NamedColorV4.icc

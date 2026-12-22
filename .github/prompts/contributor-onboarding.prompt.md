@@ -93,8 +93,8 @@ cmake --build build --config Release -- /m
 ## First Test Run
 
 ```bash
-# From the repository root, generate profiles from XML and JSON
-export PATH="$PWD/Build/Tools/IccFromXml:$PWD/Build/Tools/IccFromJson:$PATH"
+# From the repository root, generate profiles from XML
+export PATH="$PWD/Build/Tools/IccFromXml:$PATH"
 cd Testing && ./CreateAllProfiles.sh
 
 # Run a selected command line tool on a tracked profile
