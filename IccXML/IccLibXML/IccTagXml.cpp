@@ -633,15 +633,15 @@ bool CIccTagXmlTextDescription::ToXml(std::string &xml, std::string blanks/* = "
 
 bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
-  pNode = icXmlFindNode(pNode, "TextData");
-
-  // support for reading desc, dmmd, and dmnd tags from file.
-  // if (!pNode || !pNode->children)
+  // icXmlDumpTextData emits inline HexTextData for bytes XML cannot carry.
+  // Only TextData supports the external File attribute.
+  while (pNode && (pNode->type != XML_ELEMENT_NODE ||
+         (icXmlStrCmp(pNode->name, "TextData") && icXmlStrCmp(pNode->name, "HexTextData"))))
+    pNode = pNode->next;
   if (!pNode)
     return false;
 
-  // search for "file" attribute in <TextDescription/> tag
-  const icChar *filename = icXmlAttrValue(pNode, "File");
+  const icChar *filename = !icXmlStrCmp(pNode->name, "TextData") ? icXmlAttrValue(pNode, "File") : NULL;
 
   // file exists
   if (filename && filename[0]) {

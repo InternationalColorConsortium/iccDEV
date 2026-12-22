@@ -23,7 +23,11 @@
     </curveType> </grayTRCTag>
 
     <profileDescriptionTag> <textDescriptionType>
-      <TextData><![CDATA[iccDEV v2 grayscale display profile (grayTRC, Lab PCS)]]></TextData>
+      <!-- iccDEV v2 grayscale display profile (grayTRC, Lab PCS) -->
+      <HexTextData>
+        69636344455620763220677261797363616C6520646973706C61792070726F66
+        696C652028677261795452432C204C61622050435329
+      </HexTextData>
     </textDescriptionType> </profileDescriptionTag>
 
     <copyrightTag> <textType>
