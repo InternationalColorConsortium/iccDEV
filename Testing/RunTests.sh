@@ -212,6 +212,7 @@ iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/nonlinear15.icc 0
 iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
 iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/nonlinear15-json.icc 0
 iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15-json.icc 0
+iccApplyNamedCmm --table CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
 set +x
 
 echo "==========================================================================="
@@ -371,6 +372,7 @@ iccApplyNamedCmm JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 40
 iccApplySearch JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 40 Display/sRGB_D65_MAT.icc 40 -INIT 0
 # 125: search cli: linear interp(0)
 iccApplySearch JsonCli/cli-float.txt 3 0 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+iccApplySearch --table JsonCli/cli-float.txt 3 0 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
 echo "[OK] Selected JSON CLI cases"
 
 echo "==========================================================================="

@@ -46,7 +46,9 @@ checksums. The workflow checks all 15 outputs for six strict RGB orderings
 in each mode. `scripts/nonlinear15.tsv` pairs the traced command in
 `RunTests.log` with the expected and measured first channel for each row.
 The product and minimum are exact. The remaining channels use an absolute
-error limit of 1e-7 for float rounding.
+error limit of 1e-7 for float rounding. For #3227, the workflow also checks
+the mode and channel labels and compares all six tetrahedral samples in
+`--table` with the original text rows at the printed precision.
 
 Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 `scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated

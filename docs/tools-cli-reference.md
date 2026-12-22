@@ -27,12 +27,28 @@ single index for common command shapes and shared option tables.
 | `iccApplyToLink` | Build DeviceLink profiles or `.cube` LUTs | `iccApplyToLink output.icc 0 33 1 "Link" 0.0 1.0 1 1 src.icc 1 dst.icc 1` |
 | `iccRoundTrip` | Evaluate round-trip behavior | `iccRoundTrip profile.icc` |
 
+### Reading channel values
+
+`iccApplyNamedCmm` and `iccApplySearch` label standard text output with
+`Out` before the semicolon and `In` after it. The interpolation request
+appears under each profile. For a narrow display, put `--table` first
+to list one channel per line. From `Testing/` after profile creation, run
+
+```sh
+iccApplyNamedCmm --table CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
+```
+
+The first sample maps RGB (0.25, 0.50, 0.75) to 15 outputs (`FCLR`).
+Output 1 is 0.25. Numbered channels follow profile order starting at 1.
+The table is for display only. With `--cfg`, it requires `dstType` set to
+`legacy` and an empty or omitted `dstFile`.
+
+### iccApplySearch export and replay
+
 `iccApplySearch` accepts an optional `--threads N` in any argument order. `N=0` uses hardware
 concurrency, `N=1` is scalar, and larger values select workers up to
 `CIccThreadedCmm::GetMaxThreads()`; `-debugcalc` requires `N=1`. Legacy
 single-dash forms remain accepted.
-
-### iccApplySearch export and replay
 
 `iccApplySearch --exportcfg FILE` saves resolved settings. Use
 `--exportcfganddata FILE` when the configuration must include the input color

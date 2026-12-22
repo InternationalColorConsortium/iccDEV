@@ -305,6 +305,7 @@ public:
 	bool fromIt8(const char* filename, bool bReset=false);
 	bool fromJson(json obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool toTable(const CIccCfgProfileArray &profiles, icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug=false) const;
 	bool toLegacy(const char *filename, const CIccCfgProfileArray &profiles, icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug=false);
     bool toIt8(const char *filename, icUInt8Number nDigits, icUInt8Number nPrecision);
 

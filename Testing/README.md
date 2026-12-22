@@ -103,8 +103,8 @@ The six rows cover all strict RGB orderings. Only the (1, 1, 1) corner
 contributes to channel one of this 2 × 2 × 2 DeviceLink CLUT. Expect the
 RGB product in mode 0 and the smallest coordinate in mode 1. For the first
 row (0.25, 0.50, 0.75) these are `0.0937500000` and `0.2500000000`.
-Read the first output before the semicolon. Both modes can exit 0 on a
-broken build.
+Read `Out 1` before the semicolon or put `--table` after the tool name
+and read `Output 1`. Check the value even when both commands exit 0.
 
 The profile has no interpolation preference (hint 0). The CLI mode numbers
 are separate from the hint values in [ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf)

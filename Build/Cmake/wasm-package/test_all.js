@@ -144,7 +144,11 @@ function getClutTestProfile() {
         assert.equal(apply.callMain(['rgb.txt', '3:10:14', mode, 'in.icc', '0']), 0);
         const header = lines.indexOf('; in.icc');
         assert.notEqual(header, -1);
-        const rows = lines.slice(header + 1).filter(line => line.trim());
+        const [request, heading, ...rows] = lines.slice(header + 1).filter(line => line.trim());
+        const name = mode === '0' ? 'linear' : 'tetrahedral';
+        assert.equal(request, '; Requested interpolation: ' + name + ' (' + mode + ')');
+        const labels = Array.from({length: 15}, (_, i) => 'Out ' + (i + 1));
+        assert.equal(heading.replace(/\s+/g, ' '), '; ' + labels.join(' ') + ' ; In R In G In B');
         assert.equal(rows.length, 6);
         rows.forEach((row, i) => {
           const [dst, src] = row.split(';').map(fields);

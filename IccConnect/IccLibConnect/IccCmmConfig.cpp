@@ -2628,6 +2628,117 @@ bool CIccCfgColorData::fromJson(json j, bool bReset)
   return true;
 }
 
+// Use one-based profile order when the signature gives only a channel count.
+static std::string icChannelLabel(icColorSpaceSignature sig, size_t index)
+{
+  const char* names = "";
+  switch (sig) {
+    case icSigRgbData: names = "RGB"; break;
+    case icSigCmyData: names = "CMY"; break;
+    case icSigCmykData: names = "CMYK"; break;
+    case icSigDevLabData:
+    case icSigLabData: names = "Lab"; break;
+    case icSigDevXYZData:
+    case icSigXYZData: names = "XYZ"; break;
+    case icSigLuvData: names = "Luv"; break;
+    case icSigYxyData: names = "Yxy"; break;
+    case icSigLmsData: names = "LMS"; break;
+    case icSigHsvData: names = "HSV"; break;
+    case icSigHlsData: names = "HLS"; break;
+    case icSigYCbCrData: return index == 0 ? "Y" : index == 1 ? "Cb" : "Cr";
+    case icSigGrayData: return "Gray";
+    case icSigNamedData: return "tint";
+    default: break;
+  }
+  if (index < strlen(names))
+    return std::string(1, names[index]);
+  return std::to_string(index + 1);
+}
+
+static void icWriteProfiles(FILE* f, const CIccCfgProfileArray& profiles, bool table)
+{
+  if (!table)
+    fprintf(f, "\n;Profiles applied\n");
+  size_t index = 0;
+  for (const auto& profile : profiles) {
+    if (!profile)
+      continue;
+    if (table)
+      fprintf(f, "\nProfile %zu  ", ++index);
+    else
+      fprintf(f, "; ");
+    fprintf(f, "%s", icSanitizeConsoleText(profile->m_iccFile).c_str());
+    if (!profile->m_pccFile.empty())
+      fprintf(f, " -PCC %s", icSanitizeConsoleText(profile->m_pccFile).c_str());
+    fprintf(f, "\n");
+    if (f == stdout) {
+      for (int i = 0; icInterpNames[i]; i++) {
+        if (icInterpValues[i] == profile->m_interpolation)
+          fprintf(f, "%sRequested interpolation: %s (%d)\n", table ? "  " : "; ", icInterpNames[i], i);
+      }
+    }
+  }
+}
+
+static void icWriteChannelHeading(icColorSpaceSignature sig, bool input, int width)
+{
+  const char* side = input ? "In" : "Out";
+  if (sig == icSigNamedData) {
+    printf(" %s name%s", side, input ? " [tint]" : "");
+    return;
+  }
+  const size_t count = icGetSpaceSamples(sig);
+  // Keep the comment within the legacy reader's line limit for large spectra.
+  if (count > 256) {
+    printf(" %s 1..%zu", side, count);
+    return;
+  }
+  for (size_t i = 0; i < count; i++) {
+    std::string label = std::string(side) + " " + icChannelLabel(sig, i);
+    if (i || input || width <= (int)label.size())
+      printf(" ");
+    printf("%*s", width, label.c_str());
+  }
+}
+
+bool CIccCfgColorData::toTable(const CIccCfgProfileArray& profiles, icUInt8Number nDigits,
+                              icUInt8Number nPrecision, bool bShowDebug) const
+{
+  if (nDigits > 20) nDigits = 20;
+  if (nPrecision > 20) nPrecision = 20;
+  const int width = icIntMax(5, icIntMax(nDigits, nPrecision + 2));
+  char sig[256];
+  printf("Input   %s  %s\n", icGetColorSig(sig, sizeof(sig), m_srcSpace, false),
+         CIccCmm::GetFloatColorEncoding(m_srcEncoding));
+  printf("Output  %s  %s\n", icGetColorSig(sig, sizeof(sig), m_space, false),
+         CIccCmm::GetFloatColorEncoding(m_encoding));
+  icWriteProfiles(stdout, profiles, true);
+
+  auto writeChannels = [&](const char* side, icColorSpaceSignature space,
+                           const std::string& name, const std::vector<icFloatNumber>& values) {
+    if (!name.empty())
+      printf("%-7s %-8s %s\n", side, "name", icSanitizeConsoleText(name).c_str());
+    const size_t channels = space == icSigNamedData ? 1 : icGetSpaceSamples(space);
+    for (size_t i = 0; i < channels && i < values.size(); i++)
+      printf("%-7s %-8s %*.*f\n", side, icChannelLabel(space, i).c_str(), width, nPrecision, values[i]);
+  };
+
+  size_t sample = 0;
+  for (const auto& entry : m_data) {
+    if (!entry)
+      continue;
+    printf("\nSample %zu of %zu\n", ++sample, m_data.size());
+    if (bShowDebug) {
+      for (const auto& line : entry->m_debugInfo)
+        printf("; %s\n", icSanitizeConsoleText(line).c_str());
+    }
+    printf("%-7s %-8s %*s\n", "Side", "Channel", width, "Value");
+    writeChannels("Input", m_srcSpace, entry->m_srcName, entry->m_srcValues);
+    writeChannels("Output", m_space, entry->m_name, entry->m_values);
+  }
+  return icFlushAndClose(stdout);
+}
+
 bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray &profiles, icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug)
 {
   FILE* f;
@@ -2694,19 +2805,16 @@ bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray 
   // ParseName() rejects them and fromLegacy() skips them, so they are comments
   // no reader decodes -- lossy-but-safe is the right trade for text whose only
   // consumer is a person looking at the file.
-  fprintf(f, "\n;Profiles applied\n");
-  for (auto pIter = profiles.begin(); pIter != profiles.end(); pIter++) {
-    CIccCfgProfile* pProf = pIter->get();
-    if (!pProf)
-      continue;
-    if (pProf->m_pccFile.size() != size_t(0)) {
-      fprintf(f, "; %s -PCC %s\n", icSanitizeConsoleText(pProf->m_iccFile).c_str(), icSanitizeConsoleText(pProf->m_pccFile).c_str() );
-    }
-    else {
-      fprintf(f, "; %s\n", icSanitizeConsoleText(pProf->m_iccFile).c_str() );
-    }
-  }
+  icWriteProfiles(f, profiles, false);
   fprintf(f, "\n");
+  if (!bToFile) {
+    const int width = icIntMax(nDigits, nPrecision + 2);
+    printf(";");
+    icWriteChannelHeading(m_space, false, width);
+    printf("\t;");
+    icWriteChannelHeading(m_srcSpace, true, width);
+    printf("\n");
+  }
 
   for (auto dIter = m_data.begin(); dIter != m_data.end(); dIter++) {
     CIccCfgDataEntry* pData = dIter->get();

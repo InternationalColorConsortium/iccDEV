@@ -189,6 +189,7 @@ bool IsSpacePCS( const icColorSpaceSignature &x )
 void Usage(FILE* stream)
 {
   fprintf(stream, "iccApplySearch built with IccProfLib version " ICCPROFLIBVER ", IccLibConnect Version " ICCLIBCONNECTVER "\n\n");
+  fprintf(stream, "  --table  Show one labeled channel per line (legacy stdout only)\n\n");
   fprintf(stream, "Usage 1: iccApplySearch {--threads N} --cfg config_file_path\n");
 #ifdef ICCDEV_TELEMETRY
   fprintf(stream, "  Global options, in any order: --telemetry=off|human|jsonl --telemetry-file FILE --evidence-file FILE\n");
@@ -248,6 +249,7 @@ int main(int argc, const char* argv[])
 #endif
   int nThreads = 1;
   bool bThreadOption = false;
+  bool bTable = false;
 
   // An explicit help request is the one invocation here that is not an error, so
   // it prints on stdout and exits 0; every malformed form below prints on stderr
@@ -263,7 +265,10 @@ int main(int argc, const char* argv[])
   int arg = 1;
   while (arg < argc) {
     const char* value = argv[arg];
-    if (!stricmp(value, "--threads") || !stricmp(value, "-threads")) {
+    if (!stricmp(value, "--table")) {
+      bTable = true;
+    }
+    else if (!stricmp(value, "--threads") || !stricmp(value, "-threads")) {
       if (++arg >= argc) {
         fprintf(stderr, "Missing thread count for --threads\n");
         return EXIT_FAILURE;
@@ -528,6 +533,11 @@ int main(int argc, const char* argv[])
       }
     }
 
+  }
+
+  if (bTable && (cfgApply.m_dstType != icCfgLegacy || !cfgApply.m_dstFile.empty())) {
+    fprintf(stderr, "--table requires legacy output on stdout\n");
+    return EXIT_FAILURE;
   }
 
   if (cfgSearchApply.m_profiles.size() != 2 && cfgSearchApply.m_profiles.size() != 3) {
@@ -818,7 +828,11 @@ int main(int argc, const char* argv[])
 //   cfgApply.m_debugCalc = false;
 
   bool outputWritten = false;
-  if (cfgApply.m_dstType == icCfgLegacy) {
+  if (bTable) {
+    outputWritten = outData.toTable(cfgSearchApply.m_profiles, cfgApply.m_dstDigits,
+                                    cfgApply.m_dstPrecision, cfgApply.m_debugCalc);
+  }
+  else if (cfgApply.m_dstType == icCfgLegacy) {
     outputWritten = outData.toLegacy(cfgApply.m_dstFile.c_str(), cfgSearchApply.m_profiles,
                                      cfgApply.m_dstDigits, cfgApply.m_dstPrecision,
                                      cfgApply.m_debugCalc);

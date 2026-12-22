@@ -181,6 +181,7 @@ void Usage(FILE* stream)
 {
   fprintf(stream, "iccApplyNamedCmm built with IccProfLib version " ICCPROFLIBVER ", IccLibConnect Version " ICCLIBCONNECTVER "\n\n");
 
+  fprintf(stream, "  --table  Show one labeled channel per line (legacy stdout only)\n\n");
   fprintf(stream, "Usage 1: iccApplyNamedCmm {--evidence-json} --cfg config_file_path\n");
 #ifdef ICCDEV_TELEMETRY
   fprintf(stream, "  Optional telemetry: --telemetry=off|human|jsonl (or --telemetry MODE) --telemetry-file FILE --evidence-file FILE\n");
@@ -356,6 +357,7 @@ int main(int argc, const char* argv[])
 {
   int minargs = 2;
   bool bEvidenceJson = false;
+  bool bTable = false;
 #ifdef ICCDEV_TELEMETRY
   icApplyTelemetryMode telemetryMode = icApplyTelemetryOff;
   bool telemetryModeSpecified = false;
@@ -380,7 +382,10 @@ int main(int argc, const char* argv[])
       return EXIT_FAILURE;
     }
 #endif
-    if (!stricmp(argv[1], "--evidence-json")) {
+    if (!stricmp(argv[1], "--table")) {
+      bTable = true;
+    }
+    else if (!stricmp(argv[1], "--evidence-json")) {
       bEvidenceJson = true;
     }
 #ifdef ICCDEV_TELEMETRY
@@ -627,6 +632,11 @@ int main(int argc, const char* argv[])
       }
     }
   }
+  if (bTable && (cfgApply.m_dstType != icCfgLegacy || !cfgApply.m_dstFile.empty())) {
+    fprintf(stderr, "--table requires legacy output on stdout\n");
+    return EXIT_FAILURE;
+  }
+
   // Usage 2 has no destination file -- CIccCfgDataApply::fromArgs clears
   // m_dstFile unconditionally -- and icOpenRegularWriteFile() returns stdout
   // for an empty name.  The transformed dataset would therefore go to the same
@@ -958,7 +968,11 @@ int main(int argc, const char* argv[])
 //   cfgApply.m_debugCalc = false;
 
   bool outputWritten = false;
-  if (cfgApply.m_dstType == icCfgLegacy) {
+  if (bTable) {
+    outputWritten = outData.toTable(cfgProfiles.m_profiles, cfgApply.m_dstDigits,
+                                    cfgApply.m_dstPrecision, cfgApply.m_debugCalc);
+  }
+  else if (cfgApply.m_dstType == icCfgLegacy) {
     outputWritten = outData.toLegacy(cfgApply.m_dstFile.c_str(), cfgProfiles.m_profiles,
                                      cfgApply.m_dstDigits, cfgApply.m_dstPrecision,
                                      cfgApply.m_debugCalc);
