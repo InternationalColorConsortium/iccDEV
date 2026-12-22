@@ -195,6 +195,21 @@ static bool isStagingDirectory(int fd, const std::filesystem::path &path)
   return fd >= 0 && fstat(fd, &opened) == 0 && lstat(path.c_str(), &named) == 0 &&
          opened.st_dev == named.st_dev && opened.st_ino == named.st_ino;
 }
+
+// Bands are written under a private 0700 directory. Publish it as a plain
+// mkdir(0775) would appear: the caller's umask and inherited setgid apply,
+// but never world write, matching the band files. A private probe reports
+// that mode without changing the process umask.
+static bool applyPublishedMode(int fd)
+{
+  static const char probe[] = ".iccdev-mode";
+  if (mkdirat(fd, probe, 0775) != 0)
+    return false;
+  struct stat info;
+  const bool probed = fstatat(fd, probe, &info, AT_SYMLINK_NOFOLLOW) == 0;
+  const bool removed = unlinkat(fd, probe, AT_REMOVEDIR) == 0;
+  return probed && removed && fchmod(fd, info.st_mode & (S_ISGID | 0775)) == 0;
+}
 #endif
 
 bool CSpecSepBandDirectory::Create(const char *requested)
@@ -283,7 +298,8 @@ bool CSpecSepBandDirectory::BeginIfd(unsigned int zeroBasedIfd)
   if (m_fd < 0)
     return false;
   m_ifds.emplace_back(name);
-  if (mkdirat(m_fd, name, 0700) != 0) {
+  // The private staging parent protects this child until publication.
+  if (mkdirat(m_fd, name, 0775) != 0) {
     m_ifds.pop_back();
     return false;
   }
@@ -453,6 +469,13 @@ bool CSpecSepBandDirectory::Publish()
 #else
   if (!isStagingDirectory(m_fd, m_staging)) {
     fputs("Cannot publish bands: staging directory identity changed or became inaccessible.\n", stderr);
+    return false;
+  }
+  if (!applyPublishedMode(m_fd)) {
+    const std::error_code modeError(errno, std::generic_category());
+    fprintf(stderr, "Cannot set permissions for new band directory %s: %s\n",
+            icSanitizeConsoleText(m_requested.string()).c_str(),
+            icSanitizeConsoleText(modeError.message()).c_str());
     return false;
   }
 #if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)

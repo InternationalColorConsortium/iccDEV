@@ -12,7 +12,9 @@ profile whose channel model matches the generated TIFF.
 Put `--split` first. Use `iccSpecSepToTiff --split --help` to check support.
 Choose a new destination each time. An existing file or directory, even an
 empty directory, is refused. The directory appears only after every selected
-image has been split successfully.
+image has been split successfully. On POSIX systems, the directory, any
+`ifd_NNNN` subdirectories, and the band files follow your umask but are never
+world-writable.
 
 The destination filesystem must support an atomic directory rename that
 refuses to replace an existing name. Under WSL, write the bands to your
