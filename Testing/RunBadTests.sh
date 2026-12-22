@@ -321,6 +321,12 @@ status=$?
 printf 'iccApplySearch 086 mixed intents exit status: %s (expected 255)\n' "$status"
 if [ "$status" -ne 255 ]; then exit 1; fi
 
+# #3226: a thread count above the CMM limit cannot produce a measurement.
+iccBenchApply -csv -pixels 32 -repeats 1 -threads 257 0 sRGB_v4_ICC_preference.icc 0
+status=$?
+printf 'iccBenchApply unsupported thread count exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
 iccFromCube BadTests/collapsed-range.cube BadTests/out.icc
 status=$?
 printf 'iccFromCube collapsed range exit status: %s (expected 254)\n' "$status"
