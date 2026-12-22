@@ -84,6 +84,20 @@ jobs:
               fi
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
+            if [[ "$script" == RunTests.sh ]]; then
+              # Both modes exit 0 on #3225. Check channel one, never the echoed RGB input.
+              cmp "$testing_dir/CLUT/nonlinear15.icc" "$testing_dir/CLUT/nonlinear15-json.icc"
+              awk '
+                /^; CLUT\/nonlinear15(-json)?\.icc$/ { profile = $2; next }
+                profile && NF { print profile, $1; profile = "" }
+              ' "$log_dir/RunTests.log" > "$log_dir/nonlinear15.txt"
+              diff -u - "$log_dir/nonlinear15.txt" <<'EXPECTED'
+          CLUT/nonlinear15.icc 0.0937500000
+          CLUT/nonlinear15.icc 0.2500000000
+          CLUT/nonlinear15-json.icc 0.0937500000
+          CLUT/nonlinear15-json.icc 0.2500000000
+          EXPECTED
+            fi
             if [[ "$script" == RunBadTests.sh ]]; then
               # A missing input also exits 1. Require the profile read failure.
               grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
@@ -358,6 +372,10 @@ jobs:
             printf '### CTests and Testing CLI scripts\n\n'
             printf 'Script exit statuses and output are preserved in the artifact. '
             printf 'Coverage records execution, not color correctness.\n\n'
+            printf 'MPE CLUT (#3225) first channel for identical XML and JSON profiles'
+            awk 'NR == 1 {printf " is %s for linear", $2}
+                 NR == 2 {printf " and %s for tetrahedral interpolation.\n\n", $2}' \
+              coverage-report/scripts/nonlinear15.txt
             printf '| Testing script | Exit status |\n'
             printf '|---|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \
@@ -383,7 +401,7 @@ jobs:
             }' \
               coverage-report/combined/tools.tsv
           } > coverage-report/report.md
-          # Only fixed labels, a Git SHA, and numeric LLVM/JUnit values enter report.md.
+          # Only fixed labels, a Git SHA, and validated numeric values enter report.md.
           cat coverage-report/report.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
 
       - name: Upload HTML coverage report

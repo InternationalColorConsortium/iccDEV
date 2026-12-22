@@ -5,19 +5,20 @@ description: Review iccDEV Clang source coverage from direct command line tool r
 
 # Code coverage analysis
 
-Read `docs/code-coverage.md` and the exact commands in
-`.github/workflows/ci-code-coverage.yml`. Record the source SHA, compiler,
-profile inputs, commands, tool exit codes, and `llvm-cov` object set. Preserve
-raw tool output and sanitizer diagnostics. Do not infer tool success from script
-code or a wrapper summary. Compare coverage only with the same
-build and command selection. A covered line is not proof that the tool detected
-a defect.
+Use [the coverage guide](../../../docs/code-coverage.md) and
+[the workflow](../../workflows/ci-code-coverage.yml). Match raw profiles
+to ELF build IDs. Compare runs with the same compiler, flags, inputs,
+commands and `llvm-cov` objects. Record the SHA and preserve CLI output,
+exit codes and sanitizer diagnostics.
 
-Keep `Testing/BadTests` out of positive sweeps. Verify its deliberate failures
-through `Testing/RunBadTests.sh`, recording the actual tool exits separately
-from the runner's success. Count skipped phases from CI step conclusions, not
-from summary text or the existence of a log file.
+Coverage measures execution. Check results in the raw tool output.
+For #3225, compare `scripts/nonlinear15.txt` with `scripts/RunTests.log`.
+Only the first output field distinguishes the modes reliably. The echoed
+input includes 0.25 in both.
 
-Follow `.github/instructions/testing.instructions.md` before adding a script,
-CTest, or test file. Measure a directed CTest's net coverage gain as
-`docs/code-coverage.md` describes, and remove it if it adds none.
+Keep `Testing/BadTests` separate. Record each expected failure in
+`RunBadTests.sh` independently of the runner status. Identify skipped
+phases from CI step conclusions.
+
+Follow `.github/instructions/testing.instructions.md` before adding tests.
+Remove directed CTests that show no net coverage gain.

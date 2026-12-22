@@ -75,6 +75,18 @@ then
 	set +x
 fi
 
+echo "====================== CLUT =========================="
+
+cd ../CLUT
+if [ "$1" = "clean" ]
+then
+	rm -f nonlinear15.icc nonlinear15-json.icc
+else
+	set -x
+	iccFromXml nonlinear15.xml nonlinear15.icc
+	set +x
+fi
+
 echo "====================== CMYK-3DLUTs =========================="
 
 cd ../CMYK-3DLUTs

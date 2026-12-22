@@ -205,6 +205,14 @@ iccToJson Overprint/17ChanPart1.icc Format/generated-17chan-overprint.json
 iccFromJson Format/generated-17chan-overprint.json Format/generated-17chan-overprint.icc
 
 echo "==========================================================================="
+echo "Test MPE CLUT interpolation (#3225) for XML and JSON profiles"
+iccFromJson CLUT/nonlinear15.json CLUT/nonlinear15-json.icc
+iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 0 CLUT/nonlinear15.icc 0
+iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 1 CLUT/nonlinear15.icc 0
+iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 0 CLUT/nonlinear15-json.icc 0
+iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 1 CLUT/nonlinear15-json.icc 0
+
+echo "==========================================================================="
 echo "Exercise standalone XML and JSON profiles missing from the coverage scripts"
 iccFromXml CLUT/avx2-3d-8-output.xml CLUT/generated-avx2-3d-8.icc
 iccFromXml CLUT/avx2-3d-9-output.xml CLUT/generated-avx2-3d-9.icc

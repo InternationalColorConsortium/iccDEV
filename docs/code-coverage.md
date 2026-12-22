@@ -41,6 +41,11 @@ creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 
+For #3225 the workflow requires byte-identical ICC profiles from XML and
+JSON. It checks channel one in `RunTests.log` for linear and tetrahedral
+interpolation, saves all four values in `scripts/nonlinear15.txt` and reports
+the pair. Both modes echo 0.25 in the input and exit 0 even before the fix.
+
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
 stops if a status changes. The workflow also checks that `iccToXml` rejected

@@ -8,11 +8,12 @@ examining that decision and the kernel inputs without affecting normal builds.
 
 ## Diagnostic Configuration
 
-Use the Windows ClangCL diagnostics preset:
+From the repository root in a Visual Studio 2022 Developer Command Prompt, run
 
 ```cmd
-cmake --preset vs2022-clangcl-x64-avx2-diagnostics -S Build/Cmake -B out/vs2022-clangcl-x64-avx2-diagnostics
-cmake --build out/vs2022-clangcl-x64-avx2-diagnostics --config Debug -- /m /maxcpucount
+set "VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg"
+cmake --preset vs2022-clangcl-x64-avx2-diagnostics -S Build/Cmake -B out/clut-debug
+cmake --build out/clut-debug --config Debug -- /m
 ```
 
 The preset enables `ICCDEV_ENABLE_AVX2=ON` and
@@ -47,25 +48,18 @@ the stride on each thread can have zero timed samples and no elapsed estimate.
 
 ### Capture Dispatch Evidence
 
-Timing builds must leave diagnostics disabled. Build a separate Debug AVX2
-configuration with `-DICC_AVX2_CLUT_DEBUG=ON`, then use the checked-in fixtures
-to capture dispatch and lane evidence:
+With the Debug AVX2 tools on PATH, select linear interpolation (`0`).
+Tetrahedral mode (`1`) uses `Interp3dTetra()` and bypasses the AVX2 kernel.
 
 ```bash
 iccFromXml Testing/CLUT/avx2-3d-15-output.xml /tmp/clut-fifteen.icc
-iccApplyNamedCmm Testing/CLUT/avx2-3d-8-output.txt 3 0 /tmp/clut-fifteen.icc 0 \
-  > /tmp/clut-fifteen.log 2>&1
-grep 'AVX2 CLUT' /tmp/clut-fifteen.log
+iccApplyNamedCmm Testing/CLUT/avx2-3d-8-output.txt 3 0 /tmp/clut-fifteen.icc 0
 ```
 
-An AVX2-capable host reports `selected=1`, `vector_outputs=8`, and
-`masked_outputs=7` for the fifteen-output fixture. The eight-, nine-, eleven-,
-and fourteen-output fixtures confirm SSE2 fallback without entering the AVX2
-trace helper. This demonstrates dispatch selection and lane coverage; the
-logged nanoseconds are diagnostic evidence only and must not be presented as
-throughput.
-ICC profile fixtures support up to 15 output channels, so a 16-lane AVX-512
-case requires an in-memory test surface rather than a serializable profile.
+On an AVX2-capable host, expect `selected=1`, `vector_outputs=8` and
+`masked_outputs=7`. In the AVX2 preset, the 8-, 9-, 11- and 14-output
+fixtures exercise SSE2. The AVX-512 preset can take precedence for all
+these sizes. Trace times include instrumentation overhead.
 
 ## Tracepoints
 
@@ -76,60 +70,34 @@ Set source breakpoints in these functions:
 | `IccTraceAvx2ClutDispatch()` | CPU AVX2 availability, output count, selected path, CLUT data pointer, and corner offsets |
 | `IccTraceAvx2ClutKernel()` | Full-vector and masked-tail output counts, elapsed nanoseconds, and interpolation weights |
 
-The fifteen-output fixture exercises eight full-vector outputs and seven masked
-outputs. All other serializable output counts retain SSE2 after sustained-load
-measurements failed to show a repeatable AVX2 benefit.
-
 ## Optimization Protocol
 
-1. Use diagnostics to establish the selected path and inputs.
-2. Rebuild with `ICC_AVX2_CLUT_DEBUG=OFF` before collecting measurements.
-3. Keep the AVX2 compiler flag scoped to `IccTagLutAvx2.cpp`.
-4. Preserve the CPUID and XGETBV runtime checks in `CIccCLUT::Interp3d()`.
-5. Compare output values against the scalar/SSE fallback before accepting any optimization.
-6. Run the same `iccBenchApply` workload on every tracked `Testing/CLUT`
-   fixture in matched baseline and AVX2 Release builds.
-7. Require identical checksums. `iccBenchApply` hashes raw float bit patterns,
-   so a rounded aggregate cannot hide lane swaps or canceling errors.
-
-```powershell
-out\clut-baseline\bin\Release\iccFromXml.exe `
-  Testing\CLUT\avx2-3d-15-output.xml out\avx2-3d-15-output.icc
-out\clut-baseline\bin\Release\iccBenchApply.exe `
-  -repeats 11 1 out\avx2-3d-15-output.icc 0
-out\clut-avx2\bin\Release\iccBenchApply.exe `
-  -repeats 11 1 out\avx2-3d-15-output.icc 0
-```
-
-Configure the Windows comparison with the same ClangCL QA preset family so
-the optional AVX2 implementation is the only intentional build difference:
+Use a Visual Studio 2022 Developer PowerShell session at the repository root.
+Build both variants with ClangCL. These targeted builds share the same
+vcpkg dependencies and skip the default DLL staging step.
 
 ```powershell
 $env:VCPKG_ROOT = 'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg'
-cmake --preset vs2022-clangcl-x64-clut-baseline-qa-flags `
-  -S Build\Cmake -B out\clut-baseline
-cmake --preset vs2022-clangcl-x64-avx2-qa-flags `
-  -S Build\Cmake -B out\clut-avx2
-cmake --build out\clut-baseline --config Release `
-  --target iccFromXml iccBenchApply -- /m /maxcpucount
-cmake --build out\clut-avx2 --config Release `
-  --target iccBenchApply -- /m /maxcpucount
+cmake --preset vs2022-clangcl-x64-clut-baseline-qa-flags -S Build\Cmake -B out\clut-baseline
+cmake --preset vs2022-clangcl-x64-avx2-qa-flags -S Build\Cmake -B out\avx2
+cmake --build out\clut-baseline --config Release --target iccFromXml iccBenchApply -- /m
+cmake --build out\avx2 --config Release --target iccBenchApply -- /m
+$env:Path = "$PWD\out\clut-baseline\vcpkg_installed\x64-windows\bin;$env:Path"
+.\out\clut-baseline\bin\Release\iccFromXml.exe Testing\CLUT\avx2-3d-15-output.xml out\clut15.icc
+.\out\clut-baseline\bin\Release\iccBenchApply.exe -repeats 11 0 out\clut15.icc 0
+.\out\avx2\bin\Release\iccBenchApply.exe -repeats 11 0 out\clut15.icc 0
 ```
 
-The Visual Studio presets run vcpkg manifest installation during CMake
-configuration. A separate `vcpkg integrate install` or `vcpkg install` step is
-not required. Do not compare the native MSVC preset against the ClangCL AVX2
-preset when attributing a performance difference to AVX2; that also changes
-the compiler. The dedicated baseline and AVX presets suppress only the
-repository's existing Microsoft CRT compatibility deprecations so benchmark
-build output remains actionable; normal build presets retain those warnings.
+Repeat for every `Testing/CLUT` profile, including `nonlinear15.xml`.
+Require identical checksums of the raw float outputs. The [build guide](build.md)
+explains the runtime layout. For the interpolation check, compare channel
+one of `nonlinear15` using the commands in
+<a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/Testing/README.md">Testing/README.md</a>.
 
-The AVX2 kernel uses full vectors plus masked loads and stores for the remaining
-one through seven outputs. Dispatch is limited to 15 outputs.
-Native MSVC is intentionally left on the SSE2 path:
-the August 2026 Windows measurements found its AVX2 code slower. Use ClangCL
-for the Windows AVX2 preset. Do not introduce FMA or a wider ISA requirement
-without separate compiler flags and corresponding runtime capability checks.
+Keep diagnostics, telemetry and coverage off for timing. The comparison
+presets suppress existing CRT deprecation warnings. Preserve scalar/SSE
+fallbacks, CPUID and XGETBV checks, and per-file ISA flags. Any additional
+instruction set, including FMA, needs its own compiler and runtime checks.
 
 ## Handoff Record
 

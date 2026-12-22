@@ -88,6 +88,27 @@ the white-background spectra (`spec`) under D50 and the CIE 1931 2° observer
 (ICC.2:2023, 10.2.22 and Annex A.3.6). The original `Named/NamedColor.xml`
 still has no `spcg` member for Silver.
 
+### MPE CLUT interpolation (#3225)
+
+On Unix, `CreateAllProfiles.sh` builds `CLUT/nonlinear15.icc` from XML.
+`RunTests.sh` builds its JSON twin and applies both profiles in both modes.
+To repeat the check from `Testing/` after profile creation, run
+
+```sh
+iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 0 CLUT/nonlinear15.icc 0
+iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 1 CLUT/nonlinear15.icc 0
+```
+
+Only the (1, 1, 1) corner contributes to channel one of this 2 × 2 × 2
+DeviceLink CLUT. For RGB (0.25, 0.50, 0.75), linear mode gives the product
+`0.0937500000` and tetrahedral mode gives the smallest coordinate
+`0.2500000000`. Read the first value before the semicolon. Both commands
+exit 0 even on the affected builds.
+
+The profile has no interpolation preference (hint 0). The CLI mode numbers
+are separate from the hint values in [ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf)
+§4.2.5. See §8.6 for DeviceLink profiles and §11.2.3 for the CLUT layout.
+
 ### Calculator validation and execution
 
 Run from `Testing/CalcTest/` after generating profiles:

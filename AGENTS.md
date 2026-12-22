@@ -222,12 +222,7 @@ profile parity checks.
 
 ## AVX2 CLUT Diagnostics
 
-Use `vs2022-clangcl-x64-avx2-diagnostics` for a Windows source-level AVX2
-debugging session. It enables `ICC_AVX2_CLUT_DEBUG`, which traces runtime
-dispatch and kernel inputs through `IccSignatureUtils.h`. Do not use the
-diagnostic preset for throughput comparisons; use the matching
-`vs2022-clangcl-x64-avx2-qa-flags` build for measurements.
-Compare it with the matching ClangCL baseline build on the tracked
-`Testing/CLUT` fixtures and require identical `iccBenchApply` checksums.
-Windows AVX2 is a ClangCL path; native MSVC intentionally retains SSE2 after
-measured AVX2 regressions. Runtime AVX2 dispatch is limited to 15 outputs.
+Trace linear interpolation (`0`) with `vs2022-clangcl-x64-avx2-diagnostics`.
+For timing, compare `vs2022-clangcl-x64-avx2-qa-flags` with its ClangCL
+baseline and require identical `iccBenchApply` checksums for every
+`Testing/CLUT` profile. AVX2 dispatch requires 15 outputs. Native MSVC uses SSE2.

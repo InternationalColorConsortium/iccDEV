@@ -9014,7 +9014,8 @@ icStatusCMM CIccXformMpe::Begin()
   if (inputSamples != xformInputSamples || outputSamples != xformOutputSamples)
     return icCmmStatBadXform;
 
-  if (!m_pTag->Begin(icElemInterpLinear, GetProfileCC(), GetConnectionConditions(), GetCmmEnvVarLookup())) {
+  const icElemInterp interp = m_nInterp == icInterpTetrahedral ? icElemInterpTetra : icElemInterpLinear;
+  if (!m_pTag->Begin(interp, GetProfileCC(), GetConnectionConditions(), GetCmmEnvVarLookup())) {
     return icCmmStatInvalidProfile;
   }
 
