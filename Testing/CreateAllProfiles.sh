@@ -80,7 +80,7 @@ echo "====================== CLUT =========================="
 cd ../CLUT
 if [ "$1" = "clean" ]
 then
-	rm -f nonlinear15.icc nonlinear15-json.icc
+	rm -f nonlinear15.icc nonlinear15-json.icc generated-pairwise.icc
 else
 	set -x
 	iccFromXml nonlinear15.xml nonlinear15.icc

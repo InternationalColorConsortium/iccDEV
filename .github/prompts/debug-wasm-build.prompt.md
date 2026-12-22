@@ -10,6 +10,7 @@ before investigating missing loaders or binaries.
 
 Run `node test_all.js` in the staged package. For #3225 check both
 converters, the generated ICC bytes, the interpolation argument and the
-first output field before the semicolon. The original input also echoes
-0.25. For `node regression.js`, inspect the creation log in the printed
-work directory and the missing or unexpected ICC paths.
+first output field before the semicolon. The first sample gives 0.09375
+in linear mode and 0.25 in tetrahedral mode. Both echo an input of 0.25.
+For `node regression.js`, inspect the creation log in the printed work
+directory and the missing or unexpected ICC paths.

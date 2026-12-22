@@ -144,7 +144,8 @@ function getClutTestProfile() {
         assert.equal(apply.callMain(['rgb.txt', '3:10:14', mode, 'in.icc', '0']), 0);
         const header = lines.indexOf('; in.icc');
         assert.notEqual(header, -1);
-        const [request, heading, ...rows] = lines.slice(header + 1).filter(line => line.trim());
+        const [intent, request, heading, ...rows] = lines.slice(header + 1).filter(line => line.trim());
+        assert.equal(intent, '; Requested intent: perceptual');
         const name = mode === '0' ? 'linear' : 'tetrahedral';
         assert.equal(request, '; Requested interpolation: ' + name + ' (' + mode + ')');
         const labels = Array.from({length: 15}, (_, i) => 'Out ' + (i + 1));

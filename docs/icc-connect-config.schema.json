@@ -104,6 +104,13 @@
       "type": "object",
       "description": "CIccCfgProfile - configuration for a single profile in a CMM chain",
       "additionalProperties": false,
+      "not": {
+        "required": ["transform", "namedColorOverprint"],
+        "anyOf": [
+          { "properties": { "transform": { "pattern": "OnBlack$" }, "namedColorOverprint": { "const": "gray" } } },
+          { "properties": { "transform": { "pattern": "OnGray$" }, "namedColorOverprint": { "const": "black" } } }
+        ]
+      },
       "properties": {
         "iccFile": {
           "type": ["string", "null"],
@@ -116,6 +123,11 @@
         "transform": {
           "$ref": "#/$defs/transform",
           "description": "Which transform LUT to use"
+        },
+        "namedColorOverprint": {
+          "type": "string",
+          "enum": ["black", "gray"],
+          "description": "Request a named spectral overprint without changing transform selection. Must agree with any OnBlack or OnGray suffix."
         },
         "iccEnvVars": {
           "$ref": "#/$defs/envVarArray",
@@ -474,6 +486,11 @@
         "transform": {
           "$ref": "#/$defs/transform",
           "description": "Initial transform type before profile search"
+        },
+        "useD2BxB2Dx": {
+          "type": "boolean",
+          "default": false,
+          "description": "Prefer DToBx/BToDx tags for the initial search transform"
         },
         "adjustPcsLuminance": {
           "type": "boolean",

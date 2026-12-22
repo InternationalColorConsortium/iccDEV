@@ -47,6 +47,7 @@
 
 #include "IccCmmConfig.h"
 #include "IccCmmThread.h"
+#include "IccTagMPE.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -852,7 +853,7 @@ static const char* icGetRenderingIntentName(int nIntent)
   if (nIntent >= (int)icPerceptual && nIntent <= (int)icAbsolute)
     return icIntentNames[nIntent];
 
-  return "unknown";
+  return nIntent == icUnknownIntent ? "automatic" : "unknown";
 }
 
 // Transform names exposed by JSON and the (transform, overprint) pair they
@@ -905,15 +906,12 @@ static icNamedColorOverprintType icTranOverprint[] = { icNamedColorOverWhite,
 static const char* icGetTransformName(int nTransform,
                                       icNamedColorOverprintType nOverprint = icNamedColorOverWhite)
 {
-  // Two-key lookup: for non-named transforms nOverprint is OverWhite by
-  // construction so the row matches the same way it did before this field
-  // existed.
+  // Prefer the existing overprint-specific spelling when available.
   for (int i = 0; icTranNames[i]; i++) {
     if (nTransform == icTranValues[i] && nOverprint == icTranOverprint[i])
       return icTranNames[i];
   }
-  // Fallback: match transform alone (for safety if a caller passes an
-  // unexpected overprint value with a non-named transform).
+  // Other transforms carry any overprint separately.
   for (int i = 0; icTranNames[i]; i++) {
     if (nTransform == icTranValues[i])
       return icTranNames[i];
@@ -980,10 +978,15 @@ bool CIccCfgProfile::fromJson(json j, bool bReset)
     if (!icTranNames[i])
       return false;
     parsed.m_transform = (icXformLutType)icTranValues[i];
-    // Pull the overprint variant from the same row.  For non-named names
-    // this is always icNamedColorOverWhite, so behaviour is unchanged
-    // for existing configs.
     parsed.m_nOverprint = icTranOverprint[i];
+  }
+  if (j.contains("namedColorOverprint")) {
+    if (j["namedColorOverprint"] != "black" && j["namedColorOverprint"] != "gray")
+      return false;
+    const auto overprint = j["namedColorOverprint"] == "black" ? icNamedColorOverBlack : icNamedColorOverGray;
+    if (!str.empty() && parsed.m_nOverprint != icNamedColorOverWhite && parsed.m_nOverprint != overprint)
+      return false;
+    parsed.m_nOverprint = overprint;
   }
 
   if (j.contains("iccEnvVars") && !jsonToValue(j["iccEnvVars"], parsed.m_iccEnvVars))
@@ -1037,11 +1040,14 @@ void CIccCfgProfile::toJson(json& j) const
   else
     j["iccFile"] = nullptr;
 
-  j["intent"] = icGetRenderingIntentName(m_intent);
-  // Pass the overprint so "namedOnBlack"/"namedOnGray" round-trip; for
-  // non-named transforms the overprint is OverWhite and the writer picks
-  // the same row it would have without this argument.
-  j["transform"] = icGetTransformName(m_transform, m_nOverprint);
+  if (m_intent != icUnknownIntent)
+    j["intent"] = icGetRenderingIntentName(m_intent);
+  // A packed request can set an overprint without forcing a named transform.
+  // Preserve automatic profile selection when the name has no overprint suffix.
+  const char* transform = icGetTransformName(m_transform, m_nOverprint);
+  j["transform"] = transform;
+  if (m_nOverprint != icNamedColorOverWhite && !strcmp(transform, icGetTransformName(m_transform)))
+    j["namedColorOverprint"] = m_nOverprint == icNamedColorOverBlack ? "black" : "gray";
   json iccMap;
   if (jsonFromEnvMap(iccMap, m_iccEnvVars))
     j["iccEnvVars"] = iccMap;
@@ -1064,7 +1070,7 @@ void CIccCfgProfile::toJson(json& j) const
   for (i = 0; icInterpNames[i]; i++)
     if (icInterpValues[i] == m_interpolation)
       break;
-  if (icInterpNames[i] && icInterpValues[i] == icInterpLinear)
+  if (icInterpNames[i])
     j["interpolation"] = icInterpNames[i];
 }
 
@@ -1393,10 +1399,11 @@ int CIccCfgSearchApply::fromArgs(const char** args, int nArg, bool bReset)
     nUsed++;
   }
 
+  auto isInit = [](const char* s) { return !stricmp(s, "-INIT") || !stricmp(s, "--INIT"); };
   bool bFirst = true;
   while (nArg >= 2) {
 
-    if (!stricmp(args[0], "-INIT"))
+    if (isInit(args[0]))
       break;
 
     CIccCfgProfilePtr pProf = CIccCfgProfilePtr(new CIccCfgProfile());
@@ -1434,7 +1441,7 @@ int CIccCfgSearchApply::fromArgs(const char** args, int nArg, bool bReset)
       // args[0], so it sits inside the argument-count branch rather than ahead of
       // it, where an -ENV: run that consumed every remaining argument would leave
       // nothing to read.
-      if (!stricmp(args[0], "-INIT"))
+      if (isInit(args[0]))
         return 0;
 
       pProf->m_iccFile = args[0];
@@ -1575,7 +1582,7 @@ int CIccCfgSearchApply::fromArgs(const char** args, int nArg, bool bReset)
   // then not consumed as the initializer.  It fell through to the weighted-PCC
   // loop below, where "-init" became a PCC path and "1" its weight, and the run
   // died with "unable to open or read PCC tags from '-init'".
-  if (nArg >= 2 && !stricmp(args[0], "-INIT")) {
+  if (nArg >= 2 && isInit(args[0])) {
     int nIntent;
     int nType;
     if (!icParseIntArg(args[1], nIntent) || nIntent == INT_MIN)
@@ -1737,9 +1744,12 @@ void CIccCfgSearchApply::toJsonPccWeights(json& obj) const
 
 void CIccCfgSearchApply::toJsonInit(json &j) const
 {
-  j["intent"] = icGetRenderingIntentName(m_intentInitial);
+  if (m_intentInitial != icUnknownIntent)
+    j["intent"] = icGetRenderingIntentName(m_intentInitial);
   if (m_adjustPcsLuminanceInitial)
     j["adjustPcsLuminance"] = m_adjustPcsLuminanceInitial;
+  if (m_useD2BxB2DxInitial)
+    j["useD2BxB2Dx"] = true;
   if (m_useV5SubProfileInitial)
     j["useV5SubProfile"] = m_useV5SubProfileInitial;
   int i;
@@ -1792,6 +1802,8 @@ bool CIccCfgSearchApply::fromJsonInit(json j)
     m_transformInitial = (icXformLutType)icTranValues[i];
   }
 
+  if (j.contains("useD2BxB2Dx") && !jsonToValue(j["useD2BxB2Dx"], m_useD2BxB2DxInitial))
+    return false;
   jsonToValue(j["adjustPcsLuminance"], m_adjustPcsLuminanceInitial);
   jsonToValue(j["useV5SubProfile"], m_useV5SubProfileInitial);
 
@@ -2596,6 +2608,20 @@ bool CIccCfgColorData::fromJson(json j, bool bReset)
   if (!j.is_object())
     return false;
 
+  // Reject a bad row without dropping it or appending a partial sample set.
+  CIccCfgDataEntryList entries;
+  if (j.contains("data")) {
+    const auto& data = j["data"];
+    if (!data.is_array())
+      return false;
+    for (const auto& row : data) {
+      auto entry = std::make_shared<CIccCfgDataEntry>();
+      if (!entry->fromJson(row))
+        return false;
+      entries.push_back(entry);
+    }
+  }
+
   if (bReset)
     reset();
 
@@ -2609,22 +2635,25 @@ bool CIccCfgColorData::fromJson(json j, bool bReset)
   if (jsonToValue(j["srcEncoding"], str))
     m_srcEncoding = icSetJsonColorEncoding(str.c_str());
 
-  if (j.find("data")!=j.end()) {
-    json data = j["data"];
-    if (data.is_array()) {
-      for (auto d = data.begin(); d != data.end(); d++) {
-        if (d->is_object()) {
-          CIccCfgDataEntryPtr entry(new CIccCfgDataEntry);
-          if (entry->fromJson(*d)) {
-            m_data.push_back(entry);
-          }
-          else
-            entry.reset();
-        }
-      }
-    }
-  }
+  m_data.splice(m_data.end(), entries);
+  return true;
+}
 
+// A JSON record can carry both the current sample (v) and its source (sv).
+// Check v against the transform before handing any rows to a pixel buffer.
+bool CIccCfgColorData::hasInputSamples(icColorSpaceSignature space) const
+{
+  const size_t channels = icGetSpaceSamples(space);
+  for (const auto& entry : m_data) {
+    if (!entry)
+      return false;
+    if (space == icSigNamedData) {
+      if (entry->m_name.empty() || entry->m_values.size() > 1)
+        return false;
+    }
+    else if (!channels || entry->m_values.size() != channels)
+      return false;
+  }
   return true;
 }
 
@@ -2655,16 +2684,39 @@ static std::string icChannelLabel(icColorSpaceSignature sig, size_t index)
   return std::to_string(index + 1);
 }
 
-static void icWriteProfiles(FILE* f, const CIccCfgProfileArray& profiles, bool table)
+static const char* icRequestedInterpolation(icXformInterp mode)
 {
+  for (int i = 0; icInterpNames[i]; i++) {
+    if (icInterpValues[i] == mode)
+      return icInterpNames[i];
+  }
+  return "unknown";
+}
+
+static void icWriteProfiles(FILE* f, const CIccCfgProfileArray& profiles, bool table,
+                            const CIccCfgSearchApply* search)
+{
+  const char* prefix = table ? "" : "; ";
+  const CIccCfgProfile* first = nullptr;
+  bool common = true;
+  for (const auto& profile : profiles) {
+    if (!profile)
+      continue;
+    if (!first)
+      first = profile.get();
+    else if (first->m_interpolation != profile->m_interpolation)
+      common = false;
+  }
+
   if (!table)
     fprintf(f, "\n;Profiles applied\n");
   size_t index = 0;
   for (const auto& profile : profiles) {
     if (!profile)
       continue;
+    ++index;
     if (table)
-      fprintf(f, "\nProfile %zu  ", ++index);
+      fprintf(f, "\nProfile %zu  ", index);
     else
       fprintf(f, "; ");
     fprintf(f, "%s", icSanitizeConsoleText(profile->m_iccFile).c_str());
@@ -2672,12 +2724,57 @@ static void icWriteProfiles(FILE* f, const CIccCfgProfileArray& profiles, bool t
       fprintf(f, " -PCC %s", icSanitizeConsoleText(profile->m_pccFile).c_str());
     fprintf(f, "\n");
     if (f == stdout) {
-      for (int i = 0; icInterpNames[i]; i++) {
-        if (icInterpValues[i] == profile->m_interpolation)
-          fprintf(f, "%sRequested interpolation: %s (%d)\n", table ? "  " : "; ", icInterpNames[i], i);
-      }
+      fprintf(f, "%sRequested intent: %s%s\n", prefix, icGetRenderingIntentName(profile->m_intent),
+              profile->m_useBPC ? " + black point compensation" : "");
+      if (profile->m_transform != icXformLutColor)
+        fprintf(f, "%sRequested transform: %s\n", prefix, icGetTransformName(profile->m_transform));
+      if (profile->m_nOverprint != icNamedColorOverWhite)
+        fprintf(f, "%sRequested overprint: %s\n", prefix,
+                profile->m_nOverprint == icNamedColorOverBlack ? "black" : "gray");
+      if (!common)
+        fprintf(f, "%sRequested interpolation: %s (%d)\n", prefix,
+                icRequestedInterpolation(profile->m_interpolation), (int)profile->m_interpolation);
     }
   }
+  if (f == stdout && common && first)
+    fprintf(f, "%sRequested interpolation: %s (%d)%s\n", prefix,
+            icRequestedInterpolation(first->m_interpolation), (int)first->m_interpolation,
+            index > 1 ? " for all profiles" : "");
+  if (f == stdout && search && search->isInitialized())
+    fprintf(f, "%sInitial search: %s, %s interpolation\n", prefix,
+            icGetRenderingIntentName(search->m_intentInitial),
+            icRequestedInterpolation(search->m_interpolationInitial));
+}
+
+// printf field widths are minima. Size each side for the widest actual value,
+// including a sign, decimal point and any carry from rounding.
+static int icDisplayWidth(const CIccCfgDataEntryList& data, bool input, int digits, int precision)
+{
+  icFloatNumber low = 0, high = 0;
+  for (const auto& entry : data) {
+    if (!entry)
+      continue;
+    for (auto v : input ? entry->m_srcValues : entry->m_values) {
+      if (v < low || (low == 0 && v == 0 && std::signbit(v))) low = v;
+      if (v > high) high = v;
+    }
+  }
+  const int width = icIntMax(snprintf(nullptr, 0, "%.*f", precision, low),
+                             snprintf(nullptr, 0, "%.*f", precision, high));
+  return icIntMax(digits, width);
+}
+
+static int icHeadingWidth(icColorSpaceSignature space, bool input, int width)
+{
+  // The first output cell also has to fit the leading comment marker.
+  const size_t count = icGetSpaceSamples(space);
+  if (space != icSigNamedData && count <= 256) {
+    for (size_t i = 0; i < count; ++i) {
+      int label = (input ? 3 : 4) + (int)icChannelLabel(space, i).size();
+      width = icIntMax(width, label + (!input && !i ? 1 : 0));
+    }
+  }
+  return width;
 }
 
 static void icWriteChannelHeading(icColorSpaceSignature sig, bool input, int width)
@@ -2695,24 +2792,59 @@ static void icWriteChannelHeading(icColorSpaceSignature sig, bool input, int wid
   }
   for (size_t i = 0; i < count; i++) {
     std::string label = std::string(side) + " " + icChannelLabel(sig, i);
-    if (i || input || width <= (int)label.size())
+    if (i || input)
       printf(" ");
     printf("%*s", width, label.c_str());
   }
 }
 
-bool CIccCfgColorData::toTable(const CIccCfgProfileArray& profiles, icUInt8Number nDigits,
-                              icUInt8Number nPrecision, bool bShowDebug) const
+// A generic n-channel signature has no wavelengths. Report the reflectance
+// grid only when a matching identity MPE connects it directly to the PCS.
+static void icPrintReflectanceGrid(const CIccProfile* profile, icColorSpaceSignature space,
+                                   const CIccCfgProfile& request, bool input)
 {
-  if (nDigits > 20) nDigits = 20;
-  if (nPrecision > 20) nPrecision = 20;
-  const int width = icIntMax(5, icIntMax(nDigits, nPrecision + 2));
-  char sig[256];
-  printf("Input   %s  %s\n", icGetColorSig(sig, sizeof(sig), m_srcSpace, false),
-         CIccCmm::GetFloatColorEncoding(m_srcEncoding));
-  printf("Output  %s  %s\n", icGetColorSig(sig, sizeof(sig), m_space, false),
-         CIccCmm::GetFloatColorEncoding(m_encoding));
-  icWriteProfiles(stdout, profiles, true);
+  if (!profile || request.m_intent != icAbsoluteColorimetric || !request.m_useD2BxB2Dx ||
+      icGetColorSpaceType(space) != icSigNChannelData)
+    return;
+  const auto& h = profile->m_Header;
+  const auto& range = h.spectralRange;
+  if (h.deviceClass != icSigColorSpaceClass || h.colorSpace != space ||
+      icGetColorSpaceType(h.spectralPCS) != icSigReflectanceSpectralData ||
+      range.steps < 2 || range.steps != icGetSpaceSamples(space) ||
+      range.steps != icNumColorSpaceChannels(h.spectralPCS))
+    return;
+  const auto* tag = dynamic_cast<const CIccTagMultiProcessElement*>(
+      profile->FindTagConst(input ? icSigDToB3Tag : icSigBToD3Tag));
+  if (!tag || tag->NumElements() || tag->NumInputChannels() != range.steps ||
+      tag->NumOutputChannels() != range.steps)
+    return;
+  const double start = icF16toF(range.start), end = icF16toF(range.end);
+  if (start > 0 && start < end && std::isfinite(end))
+    printf("%s reflectance: channels 1-%u, %g-%g nm, %g nm step\n",
+           input ? "Input" : "Output", (unsigned)range.steps, start, end,
+           (end - start) / (range.steps - 1));
+}
+
+bool CIccCfgColorData::toTable(const CIccCfgProfileArray& profiles, icUInt8Number nDigits,
+                              icUInt8Number nPrecision, bool bShowDebug, const CIccProfile* input,
+                              const CIccProfile* output, const CIccCfgSearchApply* search) const
+{
+  if (nPrecision > 99) nPrecision = 99;
+  const int width = icIntMax(5, icIntMax(icDisplayWidth(m_data, true, nDigits, nPrecision),
+                                         icDisplayWidth(m_data, false, nDigits, nPrecision)));
+  char src[32], dst[32];
+  icGetColorSig(src, sizeof(src), m_srcSpace, false);
+  icGetColorSig(dst, sizeof(dst), m_space, false);
+  const int sigWidth = icIntMax((int)strlen(src), (int)strlen(dst));
+  printf("Input   %-*s  %s\n", sigWidth, src, CIccCmm::GetFloatColorEncoding(m_srcEncoding));
+  printf("Output  %-*s  %s\n", sigWidth, dst, CIccCmm::GetFloatColorEncoding(m_encoding));
+  if (!profiles.empty()) {
+    if (profiles.front())
+      icPrintReflectanceGrid(input, m_srcSpace, *profiles.front(), true);
+    if (profiles.back())
+      icPrintReflectanceGrid(output, m_space, *profiles.back(), false);
+  }
+  icWriteProfiles(stdout, profiles, true, search);
 
   auto writeChannels = [&](const char* side, icColorSpaceSignature space,
                            const std::string& name, const std::vector<icFloatNumber>& values) {
@@ -2739,15 +2871,20 @@ bool CIccCfgColorData::toTable(const CIccCfgProfileArray& profiles, icUInt8Numbe
   return icFlushAndClose(stdout);
 }
 
-bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray &profiles, icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug)
+bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray& profiles,
+                               icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug)
+{
+  return toLegacy(filename, profiles, nDigits, nPrecision, bShowDebug, nullptr);
+}
+
+bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray& profiles,
+                               icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug,
+                               const CIccCfgSearchApply* search)
 {
   FILE* f;
   const size_t tempSize = 256;
   char tempBuf[tempSize];
   char tempBuf2[tempSize];
-  if (nDigits > 20) nDigits = 20;
-  if (nPrecision > 20) nPrecision = 20;
-
   // Shared helper from IccCmdLineUtil.h (#2154), replacing a private copy that
   // differed only in its POSIX mode string: the copy passed "w" to fdopen, this
   // passes "wt". Inert -- POSIX has no text/binary distinction and glibc, musl
@@ -2760,8 +2897,19 @@ bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray 
   if (!f)
     return false;
 
-  auto writeFloat = [&](icFloatNumber v)->bool {
-    return icFormatFloatValue(tempBuf, tempSize, nDigits, nPrecision, v) &&
+  // Keep the historical file limits. On stdout honor the CLI's full
+  // precision range and align even unpadded or very narrow requests.
+  const bool bToFile = f != stdout;
+  const int maxPrecision = bToFile ? 20 : 99;
+  if (nPrecision > maxPrecision) nPrecision = (icUInt8Number)maxPrecision;
+  int outWidth = icIntMin(nDigits, bToFile ? 20 : 104);
+  int inWidth = outWidth;
+  if (!bToFile) {
+    outWidth = icHeadingWidth(m_space, false, icDisplayWidth(m_data, false, outWidth, nPrecision));
+    inWidth = icHeadingWidth(m_srcSpace, true, icDisplayWidth(m_data, true, inWidth, nPrecision));
+  }
+  auto writeFloat = [&](icFloatNumber v, int width)->bool {
+    return icFormatFloatValue(tempBuf, tempSize, width, nPrecision, v) &&
            icWriteString(f, tempBuf);
   };
 
@@ -2773,18 +2921,19 @@ bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray 
   // still stdout, and guessing from isatty() would make the bytes iccDEV writes
   // depend on how the caller invoked it. Ask for a file if you want to read it
   // back.
-  const bool bToFile = (f != stdout);
   auto nameToken = [bToFile](const std::string& sName)->std::string {
     return bToFile ? EncodeCfgName(sName) : icSanitizeConsoleText(sName);
   };
 
   std::string out;
-  snprintf(tempBuf, tempSize, "%s\t; ", icGetColorSig(tempBuf2, tempSize, m_space, false));
+  const int labelWidth = bToFile ? 0 : 20;
+  const char* separator = bToFile ? "\t" : "";
+  snprintf(tempBuf, tempSize, "%-*s%s; ", labelWidth, icGetColorSig(tempBuf2, tempSize, m_space, false), separator);
   out = tempBuf;
   out += "Data Format\n";
   if (!icWriteString(f, out)) { if (f != stdout) fclose(f); return false; }
 
-  snprintf(tempBuf, tempSize, "%s\t; ", CIccCmm::GetFloatColorEncoding(m_encoding));
+  snprintf(tempBuf, tempSize, "%-*s%s; ", labelWidth, CIccCmm::GetFloatColorEncoding(m_encoding), separator);
   out = tempBuf;
   out += "Encoding\n\n";
   if (!icWriteString(f, out)) { if (f != stdout) fclose(f); return false; }
@@ -2805,14 +2954,13 @@ bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray 
   // ParseName() rejects them and fromLegacy() skips them, so they are comments
   // no reader decodes -- lossy-but-safe is the right trade for text whose only
   // consumer is a person looking at the file.
-  icWriteProfiles(f, profiles, false);
+  icWriteProfiles(f, profiles, false, search);
   fprintf(f, "\n");
   if (!bToFile) {
-    const int width = icIntMax(nDigits, nPrecision + 2);
     printf(";");
-    icWriteChannelHeading(m_space, false, width);
+    icWriteChannelHeading(m_space, false, outWidth);
     printf("\t;");
-    icWriteChannelHeading(m_srcSpace, true, width);
+    icWriteChannelHeading(m_srcSpace, true, inWidth);
     printf("\n");
   }
 
@@ -2832,7 +2980,7 @@ bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray 
     }
     else {
       for (size_t i = 0; i < pData->m_values.size(); i++) {
-        if (!writeFloat(pData->m_values[i])) { if (f != stdout) fclose(f); return false; }
+        if (!writeFloat(pData->m_values[i], outWidth)) { if (f != stdout) fclose(f); return false; }
       }
       fprintf(f, "\t;");
     }
@@ -2847,12 +2995,12 @@ bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray 
       // unconditionally when m_srcValues is populated; an absent "v"
       // still leaves m_srcValues empty and produces no token.
       if (pData->m_srcValues.size() > 0) {
-        if (!writeFloat(pData->m_srcValues[0])) { if (f != stdout) fclose(f); return false; }
+        if (!writeFloat(pData->m_srcValues[0], inWidth)) { if (f != stdout) fclose(f); return false; }
       }
     }
     else {
       for (size_t i = 0; i < pData->m_srcValues.size(); i++) {
-        if (!writeFloat(pData->m_srcValues[i])) { if (f != stdout) fclose(f); return false; }
+        if (!writeFloat(pData->m_srcValues[i], inWidth)) { if (f != stdout) fclose(f); return false; }
       }
     }
     fprintf(f, "\n");
@@ -3176,20 +3324,49 @@ bool CIccCfgDataEntry::fromJson(json j, bool bReset)
   if (!j.is_object())
     return false;
 
-  if (bReset)
-    reset();
+  CIccCfgDataEntry parsed;
+  if (!bReset)
+    parsed = *this;
 
-  jsonToValue(j["n"], m_name);
-  jsonToArray(j["v"], m_values);
+  // Match the dataEntry schema. An unrecognized sample key such as
+  // "values" otherwise looks like a successful read with no coordinates.
+  for (auto it = j.begin(); it != j.end(); ++it) {
+    const auto& key = it.key();
+    if (key == "v" || key == "sv") {
+      if (!it->is_array())
+        return false;
+      auto& samples = key == "v" ? parsed.m_values : parsed.m_srcValues;
+      samples.resize(it->size());
+      for (size_t i = 0; i < samples.size(); ++i) {
+        if (!jsonToValue((*it)[i], samples[i]))
+          return false;
+      }
+    }
+    else if (key == "n") {
+      if (!jsonToValue(*it, parsed.m_name))
+        return false;
+    }
+    else if (key == "sn") {
+      if (!jsonToValue(*it, parsed.m_srcName))
+        return false;
+    }
+    else if (key == "i") {
+      if (!jsonToValue(*it, parsed.m_index))
+        return false;
+    }
+    else if (key == "l") {
+      if (!jsonToValue(*it, parsed.m_label))
+        return false;
+    }
+    else if (key == "d") {
+      if (!jsonToList(*it, parsed.m_debugInfo))
+        return false;
+    }
+    else
+      return false;
+  }
 
-  jsonToValue(j["sn"], m_srcName);
-  jsonToArray(j["sv"], m_srcValues);
-
-  jsonToValue(j["i"], m_index);
-  jsonToValue(j["l"], m_label);
-
-  jsonToList(j["d"], m_debugInfo);
-
+  *this = parsed;
   return true;
 }
 

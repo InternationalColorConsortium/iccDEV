@@ -41,14 +41,21 @@ creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 
-For #3225, `scripts/CLUT/` holds both generated ICC files and their SHA-256
-checksums. The workflow checks all 15 outputs for six strict RGB orderings
-in each mode. `scripts/nonlinear15.tsv` pairs the traced command in
+For #3225, `scripts/CLUT/` holds the XML and JSON profile pair, the
+pairwise cube conversion, both sample files and ICC checksums. The workflow
+checks all 15 outputs for six strict RGB orderings in each mode. `scripts/nonlinear15.tsv` pairs the traced command in
 `RunTests.log` with the expected and measured first channel for each row.
 The product and minimum are exact. The remaining channels use an absolute
-error limit of 1e-7 for float rounding. For #3227, the workflow also checks
-the mode and channel labels and compares all six tetrahedral samples in
-`--table` with the original text rows at the printed precision.
+error limit of 1e-7 for float rounding. The pairwise cube checks all three
+axis comparisons, including the two larger coordinates, plus corners and ties.
+
+For #3227, `scripts/apply-summary.md` reports the numeric checks. The
+workflow compares both CLUT modes, a three-profile chain and Search against
+their `--table` values. It checks signed Lab and 16-bit column alignment,
+external samples, Silver over-black and Search replay, both hybrid
+reflectance ranges and rejection of incompatible Search input spaces.
+Repeat the traced output checks from the repository root with
+`python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
 
 Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 `scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated

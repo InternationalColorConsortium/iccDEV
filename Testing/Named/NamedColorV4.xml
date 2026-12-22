@@ -4,9 +4,8 @@
     <PreferredCMMType>ICCD</PreferredCMMType>
     <ProfileVersion>4.20</ProfileVersion>
     <ProfileDeviceClass>nmcl</ProfileDeviceClass>
-    <DataColourSpace></DataColourSpace>
-	  <PCS>Lab </PCS>
     <DataColourSpace>CMYK</DataColourSpace>
+    <PCS>Lab </PCS>
     <CreationDateTime>now</CreationDateTime>
     <ProfileFlags EmbeddedInFile="true" UseWithEmbeddedDataOnly="false"/>
     <DeviceAttributes ReflectiveOrTransparency="reflective" GlossyOrMatte="glossy" MediaPolarity="positive" MediaColour="colour"/>

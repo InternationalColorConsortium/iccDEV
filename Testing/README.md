@@ -110,6 +110,20 @@ The profile has no interpolation preference (hint 0). The CLI mode numbers
 are separate from the hint values in [ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf)
 §4.2.5. See §8.6 for DeviceLink profiles and §11.2.3 for the CLUT layout.
 
+`CLUT/pairwise.cube` checks the RG, GB and BR pairs in that order. Mode 0
+returns each pair's product and mode 1 its minimum. The three minima
+distinguish all six tetrahedra, including swaps of the two larger coordinates
+that leave the minimum of all three unchanged. `ApplyDataFiles/rgbFloat.txt`
+adds all eight corners, six edge midpoints and three interior gray ties.
+
+```sh
+iccFromCube CLUT/pairwise.cube CLUT/generated-pairwise.icc
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 0 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
+```
+
 ### Calculator validation and execution
 
 Run from `Testing/CalcTest/` after generating profiles:

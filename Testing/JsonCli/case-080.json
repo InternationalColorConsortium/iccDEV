@@ -1,7 +1,7 @@
 {
   "dataFiles": {
     "srcType": "colorData",
-    "dstEncoding": 3
+    "dstEncoding": "float"
   },
   "profileSequence": [
     {
@@ -14,7 +14,7 @@
     "encoding": "float",
     "data": [
       {
-        "values": [
+        "v": [
           0.5,
           0.5,
           0.5

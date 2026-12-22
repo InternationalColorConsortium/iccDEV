@@ -50,6 +50,7 @@ iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGr
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0:6 1 Named/NamedColorSilverOverGray.icc 103 Named/NamedColor.icc 103 Named/NamedColorSilverOverGray-json.icc 91
 # Resolve Silver through the Lab PCS in the opposite profile order.
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 93 Named/NamedColorSilverOverGray.icc 93
+iccApplyNamedCmm --table Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 93 Named/NamedColorSilverOverGray.icc 93
 iccDumpProfile -v Named/NamedColorSilverOverGray.icc ALL
 iccToXml Named/NamedColorSilverOverGray-json.icc Named/generated-Silver.xml
 iccToJson Named/NamedColorSilverOverGray.icc Named/generated-Silver.json
@@ -212,7 +213,13 @@ iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/nonlinear15.icc 0
 iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
 iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/nonlinear15-json.icc 0
 iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15-json.icc 0
+iccApplyNamedCmm --table CLUT/nonlinear15.txt 3:10:14 0 CLUT/nonlinear15-json.icc 0
 iccApplyNamedCmm --table CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
+iccFromCube CLUT/pairwise.cube CLUT/generated-pairwise.icc
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 0 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
 set +x
 
 echo "==========================================================================="
@@ -321,8 +328,11 @@ iccApplyNamedCmm -cfg JsonCli/case-050.json
 iccApplyNamedCmm -cfg JsonCli/case-052.json
 # 054: 2-profile chain
 iccApplyNamedCmm -cfg JsonCli/case-054.json
-# 055: 3-profile chain mixed intents
+# 055: mixed intent and interpolation, with one request per profile
+set -x
 iccApplyNamedCmm -cfg JsonCli/case-055.json
+iccApplyNamedCmm --table -cfg JsonCli/case-055.json
+set +x
 # 059: colorData.encoding=16Bit
 iccApplyNamedCmm -cfg JsonCli/case-059.json
 # 066: search: adjustPcsLuminance=true
@@ -338,7 +348,7 @@ iccApplySearch -cfg JsonCli/case-070.json
 # 071 and 072: TIFF output encoding from JSON
 iccApplyProfiles -cfg JsonCli/case-071.json
 iccApplyProfiles -cfg JsonCli/case-072.json
-# 080: numeric encoding=3
+# 080: inline float input and output
 iccApplyNamedCmm -cfg JsonCli/case-080.json
 # 081: empty data array
 iccApplyNamedCmm -cfg JsonCli/case-081.json
@@ -346,12 +356,23 @@ iccApplyNamedCmm -cfg JsonCli/case-081.json
 iccApplyNamedCmm -cfg JsonCli/case-083.json
 # 084: all booleans true
 iccApplyNamedCmm -cfg JsonCli/case-084.json
+set -x
 # 087: srcFile=legacy external
 iccApplyNamedCmm -cfg JsonCli/case-087.json
 # 088: srcFile=json external
 iccApplyNamedCmm -cfg JsonCli/case-088.json
+# Signed Lab, zero precision and declared widths narrower than the data.
+iccApplyNamedCmm ApplyDataFiles/labValue.txt 3:2:1 0 Display/sRGB_D65_MAT.icc 1
+iccApplySearch JsonCli/cli-16bit.txt 5:0:0 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+iccApplySearch --table --exportcfganddata JsonCli/generated-search.json JsonCli/cli-16bit.txt 5:0:0 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 --INIT 1
+iccApplySearch --table --cfg JsonCli/generated-search.json
+iccApplyNamedCmm --table ApplyDataFiles/labValue.txt 0 1 Named/NamedColorV4.icc 110
+iccApplyNamedCmm --table hybrid/Data/cmykGrays.txt 0 1 Named/NamedColorV4.icc 130
+iccApplyNamedCmm --table --exportcfganddata JsonCli/generated-silver.json Named/NamedColorSilverOnly.txt 0 1 Named/NamedColor.icc 1000003
+iccApplyNamedCmm --table --cfg JsonCli/generated-silver.json
 # 091: cli: 16Bit enc(5)
 iccApplyNamedCmm JsonCli/cli-16bit.txt 5 1 Display/sRGB_D65_MAT.icc 1
+set +x
 # 097: search cli: -debugcalc
 iccApplySearch -debugcalc JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
 # 105: applyProfiles: 2-profile chain real TIFF
@@ -364,6 +385,7 @@ iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-8to16.tif 2 0 0 0 1 
 iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-lzw-embed.tif 1 1 0 1 1 Display/sRGB_D65_MAT.icc 1
 # 114: profiles cli: 16src->float+embed
 iccApplyProfiles JsonCli/rgb-4x4-16bit.tif JsonCli/generated-16to-float.tif 3 0 0 1 1 Display/sRGB_D65_MAT.icc 1
+set -x
 # 119: cli named: float enc(3) prec(10)
 iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 Display/sRGB_D65_MAT.icc 1
 # 120: cli named: BPC intent(40)
@@ -373,6 +395,7 @@ iccApplySearch JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 40 Display/sRG
 # 125: search cli: linear interp(0)
 iccApplySearch JsonCli/cli-float.txt 3 0 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
 iccApplySearch --table JsonCli/cli-float.txt 3 0 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+set +x
 echo "[OK] Selected JSON CLI cases"
 
 echo "==========================================================================="

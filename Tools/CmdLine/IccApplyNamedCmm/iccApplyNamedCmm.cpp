@@ -191,7 +191,7 @@ void Usage(FILE* stream)
   fprintf(stream, "  Legacy single-dash forms remain accepted.\n\n");
   
   fprintf(stream, "  For final_data_encoding:\n");
-  fprintf(stream, "    0 - icEncodeValue (converts to/from lab encoding when samples=3)\n");
+  fprintf(stream, "    0 - icEncodeValue (native values for the color space)\n");
   fprintf(stream, "    1 - icEncodePercent\n");
   fprintf(stream, "    2 - icEncodeUnitFloat (may clip to 0.0 to 1.0)\n");
   fprintf(stream, "    3 - icEncodeFloat\n");
@@ -221,8 +221,8 @@ void Usage(FILE* stream)
   fprintf(stream, "    rather than here. IccCmm.h's icFloatColorEncoding table lists\n");
   fprintf(stream, "    the per-space encodings.\n\n");
 
-  fprintf(stream, "    FmtPrecision - formatting for # of digits after decimal (default=4)\n");
-  fprintf(stream, "    FmtDigits - formatting for total # of digits (default=5+FmtPrecision)\n\n");
+  fprintf(stream, "    FmtPrecision - decimal places, 0 to 99 (default 4)\n");
+  fprintf(stream, "    FmtDigits - minimum field width, 0 to 99 (0 auto, default 5+FmtPrecision)\n\n");
 
   fprintf(stream, "  For interpolation:\n");
   fprintf(stream, "    0 - Linear\n");
@@ -277,6 +277,9 @@ void Usage(FILE* stream)
   fprintf(stream, "     80 + Intent - MCS connection (Intent applies to MToS/MToB only)\n");
   fprintf(stream, "     90 + Intent - Colorimetric Only\n");
   fprintf(stream, "    100 + Intent - Spectral Only\n");
+  fprintf(stream, "    110 + Intent - Named Colorimetric\n");
+  fprintf(stream, "    120 + Intent - Named Spectral\n");
+  fprintf(stream, "    130 + Intent - Named Device\n");
   fprintf(stream, "    +1000 - Use Luminance based PCS adjustment\n");
   fprintf(stream, "   +10000 - Use V5 sub-profile if present\n");
   fprintf(stream, "  +100000 - Use HDR-to-SDR (H2Sx) tag if indicated (default;\n");
@@ -508,7 +511,8 @@ int main(int argc, const char* argv[])
       }
       else {
         json data;
-        if (!loadJsonFrom(data, cfgApply.m_srcFile.c_str()) || !cfgData.fromJson(data)) {
+        if (!loadJsonFrom(data, cfgApply.m_srcFile.c_str()) ||
+            !cfgData.fromJson(data.contains("colorData") ? data["colorData"] : data)) {
           printf("Unable to load color data from '%s'\n", icSanitizeConsoleText(cfgApply.m_srcFile.c_str()).c_str());
           return EXIT_FAILURE;
         }
@@ -697,16 +701,12 @@ int main(int argc, const char* argv[])
     IIccCalcDebugger::SetDebugger(pDebugger.get());
   }
 
-  const size_t precSize = 30;
-  char precisionStr[precSize];
-  snprintf(precisionStr, precSize, "%%%d.%dlf ", cfgApply.m_dstDigits, cfgApply.m_dstPrecision);
-
   icFloatColorEncoding srcEncoding, destEncoding;
 
   //Setup source encoding
   srcEncoding = cfgData.m_encoding;
   
-  icColorSpaceSignature SrcspaceSig = cfgData.m_srcSpace;
+  icColorSpaceSignature SrcspaceSig = cfgData.inputSpace();
 
   //If first profile colorspace is PCS and it matches the source data space then treat as input profile
   bool bInputProfile = !IsSpacePCS(SrcspaceSig);
@@ -739,6 +739,10 @@ int main(int argc, const char* argv[])
   //Get and validate the source color space from pNamedCmm->
   SrcspaceSig = pNamedCmm->GetSourceSpace();
   icUInt32Number nSrcSamples = icGetSpaceSamples(SrcspaceSig);
+  if (cfgApply.m_srcType == icCfgColorData && !cfgData.hasInputSamples(SrcspaceSig)) {
+    fprintf(stderr, "Invalid colorData sample for the source color space\n");
+    return EXIT_FAILURE;
+  }
 
   bool bClip = true;
   //We don't want to interpret device data as pcs encoded data
@@ -839,7 +843,8 @@ int main(int argc, const char* argv[])
     CIccCfgDataEntryPtr out(new CIccCfgDataEntry());
 
     out->m_srcName = pData->m_name;
-    out->m_srcValues = pData->m_srcValues;
+    // The current input is v. A replayed sv describes an earlier transform.
+    out->m_srcValues = pData->m_values;
 
     //Are names coming is as an input?
     if(SrcspaceSig ==icSigNamedData) {
@@ -851,14 +856,6 @@ int main(int argc, const char* argv[])
         tint = pData->m_values[0];
       else
         tint = 1.0;
-
-      // For named-color input the tint lives in pData->m_values (the
-      // JSON "v" field), not pData->m_srcValues; mirror the pixel-input
-      // branch below so the dump can echo the tint the caller supplied.
-      // When the caller omitted "v" entirely we leave m_srcValues empty
-      // rather than synthesise a 1.0 the caller did not write.
-      if (pData->m_values.size())
-        out->m_srcValues = pData->m_values;
 
       switch(pNamedCmm->GetInterface()) {
         case icApplyNamed2Pixel:
@@ -907,8 +904,6 @@ int main(int argc, const char* argv[])
       for (icUInt32Number si = 0; si < nSrcSamples && si < pData->m_values.size(); si++) {
         Pixel[si] = pData->m_values[si];
       }
-
-      out->m_srcValues = pData->m_values;
 
       if(CIccCmm::ToInternalEncoding(SrcspaceSig, srcEncoding, SrcPixel, Pixel, bClip)) {
         printf("Invalid source data encoding\n");
@@ -961,16 +956,13 @@ int main(int argc, const char* argv[])
     outData.m_data.push_back(out);
   }
 
-  //Now output the data
-//   cfgApply.m_dstType = icCfgIt8;
-//   cfgApply.m_dstDigits = 0;
-//   cfgApply.m_dstPrecision = 2;
-//   cfgApply.m_debugCalc = false;
-
   bool outputWritten = false;
   if (bTable) {
+    const auto* first = pNamedCmm->GetFirstXform();
+    const auto* last = pNamedCmm->GetLastXform();
     outputWritten = outData.toTable(cfgProfiles.m_profiles, cfgApply.m_dstDigits,
-                                    cfgApply.m_dstPrecision, cfgApply.m_debugCalc);
+                                    cfgApply.m_dstPrecision, cfgApply.m_debugCalc,
+                                    first ? first->GetProfile() : nullptr, last ? last->GetProfile() : nullptr);
   }
   else if (cfgApply.m_dstType == icCfgLegacy) {
     outputWritten = outData.toLegacy(cfgApply.m_dstFile.c_str(), cfgProfiles.m_profiles,
@@ -981,7 +973,7 @@ int main(int argc, const char* argv[])
     json out;
     json seq;
     cfgProfiles.toJson(seq);
-    if (seq.is_object())
+    if (seq.is_array())
       out["appliedProfileSequence"] = seq;
 
     json data;

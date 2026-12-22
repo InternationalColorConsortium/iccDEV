@@ -305,8 +305,16 @@ public:
 	bool fromIt8(const char* filename, bool bReset=false);
 	bool fromJson(json obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
-	bool toTable(const CIccCfgProfileArray &profiles, icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug=false) const;
-	bool toLegacy(const char *filename, const CIccCfgProfileArray &profiles, icUInt8Number nDigits, icUInt8Number nPrecision, bool bShowDebug=false);
+  // JSON and IT8 can include an earlier source alongside the current values.
+  icColorSpaceSignature inputSpace() const { return m_space == icSigUnknownData ? m_srcSpace : m_space; }
+  bool hasInputSamples(icColorSpaceSignature space) const;
+  bool toTable(const CIccCfgProfileArray &profiles, icUInt8Number nDigits, icUInt8Number nPrecision,
+               bool bShowDebug=false, const CIccProfile* input=nullptr, const CIccProfile* output=nullptr,
+               const CIccCfgSearchApply* search=nullptr) const;
+  bool toLegacy(const char* filename, const CIccCfgProfileArray& profiles, icUInt8Number nDigits,
+                icUInt8Number nPrecision, bool bShowDebug=false);
+  bool toLegacy(const char* filename, const CIccCfgProfileArray& profiles, icUInt8Number nDigits,
+                icUInt8Number nPrecision, bool bShowDebug, const CIccCfgSearchApply* search);
     bool toIt8(const char *filename, icUInt8Number nDigits, icUInt8Number nPrecision);
 
 	void toJson(json& obj) const;

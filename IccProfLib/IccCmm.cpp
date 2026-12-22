@@ -12594,7 +12594,10 @@ icStatusCMM CIccNamedColorCmm::AddXform(CIccProfile *pProfile,
       return icCmmStatBadSpaceLink;
   }
 
-  if (!m_Xforms->size())
+  // Preserve the caller's Lab or XYZ input at a colorimetric PCS boundary.
+  // CheckPCSConnections needs both spaces to insert the leading conversion.
+  if (m_Xforms->empty() && (bInput || !IsSpaceColorimetricPCS(m_nSrcSpace) ||
+                            !IsSpaceColorimetricPCS(nSrcSpace)))
     m_nSrcSpace = nSrcSpace;
 
   m_nDestSpace = nDstSpace;

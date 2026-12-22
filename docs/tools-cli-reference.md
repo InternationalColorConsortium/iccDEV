@@ -30,20 +30,40 @@ single index for common command shapes and shared option tables.
 ### Reading channel values
 
 `iccApplyNamedCmm` and `iccApplySearch` label standard text output with
-`Out` before the semicolon and `In` after it. The interpolation request
-appears under each profile. For a narrow display, put `--table` first
-to list one channel per line. From `Testing/` after profile creation, run
+`Out` before the semicolon and `In` after it. Each profile shows its requested intent,
+non-default transform, black point compensation and overprint when requested. A shared interpolation request
+appears once. Mixed requests appear beside each profile. A matrix profile
+can report a request without using a CLUT.
+
+Use `--table` first to list one channel per line. From `Testing/` after
+profile creation, run
 
 ```sh
 iccApplyNamedCmm --table CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
+iccApplyNamedCmm --table --cfg JsonCli/case-055.json
 ```
 
-The first sample maps RGB (0.25, 0.50, 0.75) to 15 outputs (`FCLR`).
+The first CLUT sample maps RGB (0.25, 0.50, 0.75) to 15 outputs (`FCLR`).
 Output 1 is 0.25. Numbered channels follow profile order starting at 1.
-The table is for display only. With `--cfg`, it requires `dstType` set to
-`legacy` and an empty or omitted `dstFile`.
+Case 055 requests tetrahedral, linear and tetrahedral in that order.
+Search lists the initial intent and interpolation separately. The hybrid example reports
+380–730 nm in 10 nm steps because its identity transform preserves the
+reflectance samples. A channel count alone does not specify wavelengths.
+
+`--table` with `--cfg` requires `dstType` set to `legacy` and an empty or
+omitted `dstFile`. For JSON input, `v` carries the current sample and `sv`
+records its previous input. Use three values for RGB. An external file
+can contain the sample block directly or a tool result with `colorData`.
 
 ### iccApplySearch export and replay
+
+The input color space must match the search source. Equal channel counts
+alone cannot distinguish XYZ from RGB. For example, this two-profile search
+preserves all three 16-bit values (32768) with zero decimal places.
+
+```sh
+iccApplySearch JsonCli/cli-16bit.txt 5:0:0 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+```
 
 `iccApplySearch` accepts an optional `--threads N` in any argument order. `N=0` uses hardware
 concurrency, `N=1` is scalar, and larger values select workers up to
@@ -243,11 +263,15 @@ profile restrictions and channel order.
 
 ## Text Data Encoding Values
 
-These values are used by `iccApplyNamedCmm` and `iccApplySearch`.
+For `iccApplyNamedCmm` and `iccApplySearch`, use `encoding[:precision[:width]]`.
+On stdout, precision sets decimal places (0–99, default 4). Width is a
+minimum (0–99, 0 for automatic). Headers, signs and rounded values can
+widen the columns. Lab output excludes percent and XYZ output excludes
+8-bit. The source space determines how the input values are interpreted.
 
 | Value | Meaning |
 |-------|---------|
-| `0` | Lab/XYZ value |
+| `0` | Native value for the color space |
 | `1` | Percent |
 | `2` | Unit float |
 | `3` | Raw float |
@@ -264,24 +288,31 @@ These values are used by `iccApplyNamedCmm` and `iccApplySearch`.
 | `2` | Saturation |
 | `3` | ICC-absolute colorimetric |
 
-Variant flags add to the base intent value as decimal-coded high digits.
-Each tool's `Readme.md` documents which flags it surfaces; the full set
-parsed by the shared `CIccCfgProfile::fromArgs` is:
+The CLI packs the transform and flags into decimal digits above the base
+intent. For `iccApplyNamedCmm`, choose one transform selector and add any
+applicable higher flags. Profile support varies.
 
 | Add | Effect |
 |----:|--------|
-| `+10`-`+13` | Base intent without D2Bx/B2Dx tags |
+| `+10` | Base intent without D2Bx/B2Dx tags |
+| `+20` | Preview |
+| `+30` | Gamut (30–32 use the same tag, 33 requests absolute handling) |
+| `+40` | Black point compensation |
+| `+50`, `+60`, `+70` | BRDF parameters, direct or MCS parameters |
+| `+80` | MCS connection |
+| `+90`, `+100` | Colorimetric only or spectral only |
+| `+110`, `+120`, `+130` | Named colorimetric, spectral or device |
 | `+1000` | Use luminance-based PCS adjustment |
 | `+10000` | Use V5 sub-profile if present |
 | `+100000` | Apply the ICC.2 HDR-to-SDR (`H2Sx`) tag if indicated and present (the default) |
 | `+1000000` | NamedColor over-black (`icSigNmclSpectralOverBlackMbr`, `'spcb'`) |
 | `+2000000` | NamedColor over-gray (`icSigNmclSpectralOverGrayMbr`, `'spcg'`) |
 
-Each column is an independent field: `+100000` no longer implies `+10000`, and
-`+10000` never implied `+100000`. The millions column accepts only the two
-overprint values above -- the members are mutually exclusive, so a combined
-`+3000000` is refused rather than decoded as over-white -- and the whole code
-must be non-negative (#2190).
+Use a non-negative decimal code and at most one overprint (#2190).
+For example, `1000003` keeps automatic transform selection and requests
+absolute intent over black. JSON records this as `namedColorOverprint`
+with value `black`. Explicit named transforms retain their `OnBlack` or
+`OnGray` suffix.
 
 The HDR-to-SDR range conversion is on by default. ICC.2:2023 7.2.13 and 8.14
 inject the rendering-intent-appropriate `H2Sx` transform immediately after an

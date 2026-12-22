@@ -47,7 +47,10 @@ for input in \
   BadTests/zero-tags.icc \
   Display/sRGB_D65_MAT.icc \
   Spectral/ifd/gray-then-palette.tif \
-  JsonCli/case-{005,023,024,033,056,060,064,065,077,079,086}.json
+  ApplyDataFiles/XYZValue.txt \
+  hybrid/Data/cmykGrays.txt \
+  BadTests/short-rgb.json \
+  JsonCli/case-{005,023,024,025,033,056,060,064,065,066,077,079,086}.json
 do
   if [ ! -f "$input" ] || [ ! -r "$input" ] || [ ! -s "$input" ]; then
     printf 'Missing, unreadable, or empty input: %s\n' "$input" >&2
@@ -211,6 +214,33 @@ if [ -e gray-palette ] || [ -L gray-palette ]; then
   exit 1
 fi
 cd "$testing_dir" || exit 1
+
+# Table output requires legacy stdout. Both configurations work without --table.
+iccApplyNamedCmm --table --cfg JsonCli/case-025.json
+status=$?
+printf 'iccApplyNamedCmm table with output file exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplySearch --table --cfg JsonCli/case-066.json
+status=$?
+printf 'iccApplySearch table with JSON output exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm --cfg BadTests/short-rgb.json
+status=$?
+printf 'iccApplyNamedCmm incomplete RGB sample exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# Reject incompatible inputs even if the channel counts agree.
+iccApplySearch hybrid/Data/cmykGrays.txt 3 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+status=$?
+printf 'iccApplySearch CMYK input for RGB exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplySearch ApplyDataFiles/XYZValue.txt 3 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
+status=$?
+printf 'iccApplySearch XYZ input for RGB exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
 
 # Expected failures from the JSON CLI exercise.
 iccApplyNamedCmm -cfg JsonCli/case-005.json
