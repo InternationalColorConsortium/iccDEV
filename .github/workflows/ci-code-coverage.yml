@@ -85,18 +85,70 @@ jobs:
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
             if [[ "$script" == RunTests.sh ]]; then
-              # Both modes exit 0 on #3225. Check channel one, never the echoed RGB input.
-              cmp "$testing_dir/CLUT/nonlinear15.icc" "$testing_dir/CLUT/nonlinear15-json.icc"
-              awk '
-                /^; CLUT\/nonlinear15(-json)?\.icc$/ { profile = $2; next }
-                profile && NF { print profile, $1; profile = "" }
-              ' "$log_dir/RunTests.log" > "$log_dir/nonlinear15.txt"
-              diff -u - "$log_dir/nonlinear15.txt" <<'EXPECTED'
-          CLUT/nonlinear15.icc 0.0937500000
-          CLUT/nonlinear15.icc 0.2500000000
-          CLUT/nonlinear15-json.icc 0.0937500000
-          CLUT/nonlinear15-json.icc 0.2500000000
-          EXPECTED
+              mkdir -p "$log_dir/CLUT"
+              cp "$testing_dir"/CLUT/nonlinear15{.txt,.icc,-json.icc} "$log_dir/CLUT/"
+              (
+                cd "$log_dir/CLUT"
+                sha256sum nonlinear15.icc nonlinear15-json.icc > SHA256SUMS
+                cmp nonlinear15.icc nonlinear15-json.icc
+                # Original #3225 profile, including its header and profile ID.
+                echo 'e95b494c7dba0f0bca64631e30cd5b9f53792c8f2535a3ef5ec685f831d9b8c4  nonlinear15.icc' |
+                  sha256sum --check -
+              )
+              python3 - "$log_dir" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          logs = Path(sys.argv[1])
+          points = [tuple(map(float, line.split())) for line in
+                    (logs / 'CLUT/nonlinear15.txt').read_text().splitlines()[3:]]
+          if any(len(rgb) != 3 or len(set(rgb)) != 3 or not all(0 < x < 1 for x in rgb) for rgb in points):
+              sys.exit('Expected three distinct interior coordinates per row')
+          orders = [''.join(sorted('RGB', key=dict(zip('RGB', rgb)).get)) for rgb in points]
+          if len(points) != 6 or len(set(orders)) != 6:
+              sys.exit('Expected all six strict RGB orderings')
+
+          # Bind the output to the actual command, including its interpolation argument.
+          runs = {}
+          for block in (logs / 'RunTests.log').read_text().split('\n+ '):
+              cmd, _, output = block.partition('\n')
+              match = re.fullmatch(r'iccApplyNamedCmm CLUT/nonlinear15\.txt 3:10:14 ([01]) '
+                                   r'CLUT/(nonlinear15(?:-json)?\.icc) 0', cmd)
+              if not match:
+                  continue
+              mode, profile = match.groups()
+              key = profile, mode
+              if key in runs or f'; CLUT/{profile}\n' not in output:
+                  sys.exit(f'Duplicate or mismatched profile: {cmd}')
+              runs[key] = output + '\n'
+
+          if len(runs) != 4:
+              sys.exit(f'Expected both modes for XML and JSON, found {list(runs)}')
+          with (logs / 'nonlinear15.tsv').open('w') as report:
+              print('profile\tmode\torder\tR\tG\tB\texpected\tactual', file=report)
+              for mode in ('0', '1'):
+                  for profile in ('nonlinear15.icc', 'nonlinear15-json.icc'):
+                      output = runs[profile, mode]
+                      rows = output.split(f'; CLUT/{profile}\n', 1)[1].strip().splitlines()
+                      if len(rows) != 6:
+                          sys.exit(f'{profile} mode {mode}: expected six results')
+                      for rgb, order, row in zip(points, orders, rows):
+                          dst, src = row.split(';')
+                          values = list(map(float, dst.split()))
+                          r, g, b = rgb
+                          expected = r*g*b if mode == '0' else min(rgb)
+                          if tuple(map(float, src.split())) != rgb or len(values) != 15 or values[0] != expected:
+                              sys.exit(f'{profile} mode {mode} {order}: expected {expected} for {rgb}, got {row}')
+                          for i in range(1, 15):
+                              if not abs(values[i] - (0.32*r + 0.16*g + 0.08*b + 0.01*i)) < 1e-7:
+                                  sys.exit(f'{profile} mode {mode} {order}: channel {i+1} mismatch: {row}')
+                          print(profile, mode, order, *rgb, f'{expected:.10f}', dst.split()[0], sep='\t', file=report)
+                  reference = runs['nonlinear15.icc', mode]
+                  if reference != runs['nonlinear15-json.icc', mode].replace('nonlinear15-json.icc', 'nonlinear15.icc'):
+                      sys.exit(f'XML and JSON output differ in mode {mode}')
+                  (logs / f'CLUT/mode-{mode}.log').write_text(reference)
+          PY
             fi
             if [[ "$script" == RunBadTests.sh ]]; then
               # A missing input also exits 1. Require the profile read failure.
@@ -336,6 +388,74 @@ jobs:
             printf '</ul></body></html>\n'
           } > coverage-report/html/index.html
 
+      - name: Measure isolated SIMD paths for MPE CLUT interpolation
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
+          log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
+          for isa in avx2 avx512; do
+            build="$GITHUB_WORKSPACE/out/3225-$isa"
+            results="$log_dir/$isa"
+            mkdir -p "$results"
+            wide=OFF
+            if [[ $isa == avx512 ]]; then wide=ON; fi
+            cmake --preset linux-clang-coverage -S Build/Cmake -B "$build" \
+              -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22 \
+              -DICCDEV_ENABLE_CTEST=OFF -DICCDEV_ENABLE_TELEMETRY=ON \
+              -DICCDEV_ENABLE_AVX2=ON -DICCDEV_ENABLE_AVX512="$wide"
+            cmake --build "$build" --parallel 4 --target iccApplyNamedCmm
+
+            # Compare all 15 channels against the baseline. Only linear uses SIMD.
+            linear=sse2
+            if grep -qw avx2 /proc/cpuinfo; then linear=avx2; fi
+            if [[ $wide == ON ]] && grep -qw avx512f /proc/cpuinfo; then linear=avx512; fi
+            raw_dir=$(mktemp -d "$build/raw.XXXXXXXX")
+            (
+              cd "$log_dir"
+              export LLVM_PROFILE_FILE="$raw_dir/%p-%m.profraw"
+              for mode in 0 1; do
+                export ICC_PERF_STATS_FILE="$results/mode-$mode.stats"
+                : > "$ICC_PERF_STATS_FILE"
+                "$build/Tools/IccApplyNamedCmm/iccApplyNamedCmm" \
+                  CLUT/nonlinear15.txt 3:10:14 "$mode" CLUT/nonlinear15.icc 0 |
+                  tee "$results/mode-$mode.log"
+                diff -u "CLUT/mode-$mode.log" "$results/mode-$mode.log"
+                kind=linear
+                kernel=$linear
+                if [[ $mode == 1 ]]; then kind=tetra; kernel=scalar; fi
+                for counter in total outputs_15 "3d_$kind" "$kernel"; do
+                  grep -Fx "clut_all_calls_$counter=6" "$ICC_PERF_STATS_FILE" || {
+                    cat "$ICC_PERF_STATS_FILE" >&2
+                    exit 1
+                  }
+                done
+              done
+            )
+            printf '%s build used %s for linear and scalar for tetrahedral.\n' "$isa" "$linear" \
+              > "$results/dispatch.txt"
+
+            library="$build/IccProfLib/libIccProfLib2d.so"
+            id=$(readelf -n "$library" | awk '/Build ID:/ {print $3}')
+            test -n "$id"
+            printf '%s\n' "$id" > "$results/build-id.txt"
+            inputs=()
+            for raw in "$raw_dir"/*.profraw; do
+              if llvm-profdata-22 show --binary-ids "$raw" | grep -Fx "$id"; then
+                inputs+=("$raw")
+              fi
+            done
+            test "${#inputs[@]}" -eq 2
+            llvm-profdata-22 merge -sparse "${inputs[@]}" -o "$results/IccProfLib2.profdata"
+            llvm-cov-22 show "$library" -instr-profile="$results/IccProfLib2.profdata" \
+              -name-regex='Interp3d|CIccMpeCLUT.*Apply' -show-branches=count > "$results/interpolation.txt"
+            # Each tetrahedron must write 15 outputs once. Ignore LLVM gap and expansion regions.
+            llvm-cov-22 export "$library" -instr-profile="$results/IccProfLib2.profdata" IccProfLib/IccTagLut.cpp |
+              jq -e '[.data[].functions[] | select(.name | contains("Interp3dTetra")) | .regions[]
+                | select(.[7] == 0 and .[4] == 15)] | length == 6'
+          done
+
       - name: Publish measured coverage summary
         run: |
           set -euo pipefail
@@ -371,11 +491,16 @@ jobs:
               coverage-report/ctest/aggregate.tsv
             printf '### CTests and Testing CLI scripts\n\n'
             printf 'Script exit statuses and output are preserved in the artifact. '
-            printf 'Coverage records execution, not color correctness.\n\n'
-            printf 'MPE CLUT (#3225) first channel for identical XML and JSON profiles'
-            awk 'NR == 1 {printf " is %s for linear", $2}
-                 NR == 2 {printf " and %s for tetrahedral interpolation.\n\n", $2}' \
-              coverage-report/scripts/nonlinear15.txt
+            printf 'Use the raw tool output to assess color correctness.\n\n'
+            printf '#### MPE CLUT (#3225)\n\n'
+            printf 'XML and JSON produced identical profiles and results across all 15 channels.\n\n'
+            printf '| Ascending RGB order | Linear (channel 1) | Tetrahedral (channel 1) |\n|---|---:|---:|\n'
+            awk -F '\t' '$1 == "nonlinear15.icc" && $2 == 0 {linear[$3] = $8}
+              $1 == "nonlinear15.icc" && $2 == 1 {printf "| %s | %s | %s |\n", $3, linear[$3], $8}' \
+              coverage-report/scripts/nonlinear15.tsv
+            printf '\nEach isolated build recorded 15 channel writes per tetrahedron. '
+            cat coverage-report/scripts/{avx2,avx512}/dispatch.txt
+            printf '\n### Testing script results\n\n'
             printf '| Testing script | Exit status |\n'
             printf '|---|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \

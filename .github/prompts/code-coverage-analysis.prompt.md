@@ -5,3 +5,4 @@ Report the SHA, compiler and flags, inputs, commands, exit codes, raw
 output, matched profile counts and `llvm-cov` results. Identify skipped
 phases, missing instrumentation and any mismatch between tool output and
 the report. Check numerical results even when both calls exit 0.
+Report the kernel selected at runtime for each SIMD build.

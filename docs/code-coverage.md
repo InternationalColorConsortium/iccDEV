@@ -41,10 +41,18 @@ creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 
-For #3225 the workflow requires byte-identical ICC profiles from XML and
-JSON. It checks channel one in `RunTests.log` for linear and tetrahedral
-interpolation, saves all four values in `scripts/nonlinear15.txt` and reports
-the pair. Both modes echo 0.25 in the input and exit 0 even before the fix.
+For #3225, `scripts/CLUT/` holds both generated ICC files and their SHA-256
+checksums. The workflow checks all 15 outputs for six strict RGB orderings
+in each mode. `scripts/nonlinear15.tsv` pairs the traced command in
+`RunTests.log` with the expected and measured first channel for each row.
+The product and minimum are exact. The remaining channels use an absolute
+error limit of 1e-7 for float rounding.
+
+Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
+`scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated
+source in `interpolation.txt`. Each tetrahedral calculation writes 15
+channels. Only linear mode uses SIMD. The report names the actual kernel
+on the runner and excludes these profiles from the baseline totals.
 
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
@@ -86,7 +94,9 @@ local to this checkout.
    under `coverage-report/`.
 2. **Match raw profiles and report measured coverage** builds the profile
    lists and annotated HTML reports.
-3. **Publish measured coverage summary** reads the script statuses and
+3. **Measure isolated SIMD paths for MPE CLUT interpolation** builds only
+   `iccApplyNamedCmm` and its dependencies for each variant.
+4. **Publish measured coverage summary** reads the script statuses and
    writes `coverage-report/report.md`.
 
 These commands reproduce the IccProfLib measurement and print the report.

@@ -95,15 +95,16 @@ On Unix, `CreateAllProfiles.sh` builds `CLUT/nonlinear15.icc` from XML.
 To repeat the check from `Testing/` after profile creation, run
 
 ```sh
-iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 0 CLUT/nonlinear15.icc 0
-iccApplyNamedCmm CLUT/avx2-3d-8-output.txt 3:10:14 1 CLUT/nonlinear15.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/nonlinear15.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
 ```
 
-Only the (1, 1, 1) corner contributes to channel one of this 2 × 2 × 2
-DeviceLink CLUT. For RGB (0.25, 0.50, 0.75), linear mode gives the product
-`0.0937500000` and tetrahedral mode gives the smallest coordinate
-`0.2500000000`. Read the first value before the semicolon. Both commands
-exit 0 even on the affected builds.
+The six rows cover all strict RGB orderings. Only the (1, 1, 1) corner
+contributes to channel one of this 2 × 2 × 2 DeviceLink CLUT. Expect the
+RGB product in mode 0 and the smallest coordinate in mode 1. For the first
+row (0.25, 0.50, 0.75) these are `0.0937500000` and `0.2500000000`.
+Read the first output before the semicolon. Both modes can exit 0 on a
+broken build.
 
 The profile has no interpolation preference (hint 0). The CLI mode numbers
 are separate from the hint values in [ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf)
