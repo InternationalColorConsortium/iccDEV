@@ -474,6 +474,8 @@ bool saveJsonAs(const json& j, const char* szFname, int indent)
   if (!f)
     return false;
 
+  if (f == stdout)
+    str += '\n';
   bool rv = fwrite(str.c_str(), 1, str.size(), f) == str.size();
   if (!icFlushAndClose(f))
     rv = false;

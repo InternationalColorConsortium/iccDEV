@@ -1,0 +1,10 @@
+TITLE "Pairwise RGB products (RG, GB, BR)"
+LUT_3D_SIZE 2
+0 0 0
+0 0 0
+0 0 0
+1 0 0
+0 0 0
+0 0 1
+0 1 0
+1 1 1

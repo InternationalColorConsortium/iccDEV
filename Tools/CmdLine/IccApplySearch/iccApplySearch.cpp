@@ -186,9 +186,24 @@ bool IsSpacePCS( const icColorSpaceSignature &x )
 }
 
 
+// Search consumes the first profile's device values. Equal channel counts
+// alone do not make, for example, XYZ and RGB interchangeable.
+static bool matchesInputSpace(icColorSpaceSignature data, icColorSpaceSignature device)
+{
+  if (data == icSigUnknownData || data == device)
+    return true;
+  if (icGetColorSpaceType(data) == icSigNChannelData || icGetColorSpaceType(device) == icSigNChannelData)
+    return icGetSpaceSamples(data) == icGetSpaceSamples(device);
+  return (data == icSigDevLabData && device == icSigLabData) ||
+         (data == icSigDevXYZData && device == icSigXYZData) ||
+         (device == icSigDevLabData && data == icSigLabData) ||
+         (device == icSigDevXYZData && data == icSigXYZData);
+}
+
 void Usage(FILE* stream)
 {
   fprintf(stream, "iccApplySearch built with IccProfLib version " ICCPROFLIBVER ", IccLibConnect Version " ICCLIBCONNECTVER "\n\n");
+  fprintf(stream, "  --table  Show one labeled channel per line (legacy stdout only)\n\n");
   fprintf(stream, "Usage 1: iccApplySearch {--threads N} --cfg config_file_path\n");
 #ifdef ICCDEV_TELEMETRY
   fprintf(stream, "  Global options, in any order: --telemetry=off|human|jsonl --telemetry-file FILE --evidence-file FILE\n");
@@ -197,12 +212,12 @@ void Usage(FILE* stream)
   fprintf(stream, "  Legacy single-dash forms remain accepted.\n");
   fprintf(stream, "  Optional: --threads N (0=hardware concurrency, 1=single-threaded)\n");
   fprintf(stream, "  Where config_file_path is a json formatted ICC profile application configuration file\n\n");
-  fprintf(stream, "Usage 2: iccApplySearch {-threads N} {-exportcfg|-exportcfganddata config_file_path} {-debugcalc} data_file_path encoding[:precision[:digits]] interpolation {-ENV:tag value} profile1_path intent1 {{-ENV:tag value} middle_profile_path mid_intent} {-ENV:tag value} profile2_path intent2 -INIT init_intent2 {pcc_path1 weight1 ...}\n");
+  fprintf(stream, "Usage 2: iccApplySearch {-threads N} {-exportcfg|-exportcfganddata config_file_path} {-debugcalc} data_file_path encoding[:precision[:digits]] interpolation {-ENV:tag value} profile1_path intent1 {{-ENV:tag value} middle_profile_path mid_intent} {-ENV:tag value} profile2_path intent2 {-INIT init_intent2 {pcc_path1 weight1 ...}}\n");
   fprintf(stream, "  -exportcfg writes the resolved configuration; -exportcfganddata also embeds input data for -cfg replay.\n");
   fprintf(stream, "  Example: iccApplySearch -exportcfganddata search.json values.txt 0 1 src.icc 3 dst.icc 3 -INIT 3 pcc.icc 1\n");
   
   fprintf(stream, "  For final_data_encoding:\n");
-  fprintf(stream, "    0 - icEncodeValue (converts to/from lab encoding when samples=3)\n");
+  fprintf(stream, "    0 - icEncodeValue (native values for the color space)\n");
   fprintf(stream, "    1 - icEncodePercent\n");
   fprintf(stream, "    2 - icEncodeUnitFloat (may clip to 0.0 to 1.0)\n");
   fprintf(stream, "    3 - icEncodeFloat\n");
@@ -210,8 +225,8 @@ void Usage(FILE* stream)
   fprintf(stream, "    5 - icEncode16Bit\n");
   fprintf(stream, "    6 - icEncode16BitV2\n\n");
 
-  fprintf(stream, "  FmtPrecision - formatting for # of digits after decimal (default=4)\n");
-  fprintf(stream, "  FmtDigits - formatting for total # of digits (default=5+FmtPrecision)\n\n");
+  fprintf(stream, "  FmtPrecision - decimal places, 0 to 99 (default 4)\n");
+  fprintf(stream, "  FmtDigits - minimum field width, 0 to 99 (0 auto, default 5+FmtPrecision)\n\n");
 
   fprintf(stream, "  For interpolation:\n");
   fprintf(stream, "    0 - Linear\n");
@@ -248,6 +263,7 @@ int main(int argc, const char* argv[])
 #endif
   int nThreads = 1;
   bool bThreadOption = false;
+  bool bTable = false;
 
   // An explicit help request is the one invocation here that is not an error, so
   // it prints on stdout and exits 0; every malformed form below prints on stderr
@@ -263,7 +279,10 @@ int main(int argc, const char* argv[])
   int arg = 1;
   while (arg < argc) {
     const char* value = argv[arg];
-    if (!stricmp(value, "--threads") || !stricmp(value, "-threads")) {
+    if (!stricmp(value, "--table")) {
+      bTable = true;
+    }
+    else if (!stricmp(value, "--threads") || !stricmp(value, "-threads")) {
       if (++arg >= argc) {
         fprintf(stderr, "Missing thread count for --threads\n");
         return EXIT_FAILURE;
@@ -420,7 +439,8 @@ int main(int argc, const char* argv[])
       }
       else {
         json data;
-        if (!loadJsonFrom(data, cfgApply.m_srcFile.c_str()) || !cfgData.fromJson(data)) {
+        if (!loadJsonFrom(data, cfgApply.m_srcFile.c_str()) ||
+            !cfgData.fromJson(data.contains("colorData") ? data["colorData"] : data)) {
           printf("Unable to load color data from '%s'\n", icSanitizeConsoleText(cfgApply.m_srcFile.c_str()).c_str());
           return -1;
         }
@@ -448,16 +468,16 @@ int main(int argc, const char* argv[])
     argc--;
 
     if (argc > 2 &&
-      (!stricmp(argv[0], "-exportcfg") ||
-        !stricmp(argv[0], "-exportcfganddata"))) {
+        (!stricmp(argv[0], "--exportcfg") || !stricmp(argv[0], "-exportcfg") ||
+         !stricmp(argv[0], "--exportcfganddata") || !stricmp(argv[0], "-exportcfganddata"))) {
       exportFile = argv[1];
-      if (!stricmp(argv[0], "-exportcfganddata"))
+      if (!stricmp(argv[0], "--exportcfganddata") || !stricmp(argv[0], "-exportcfganddata"))
         bExportData = true;
       argv += 2;
       argc -= 2;
     }
 
-    if (argc > 1 && !stricmp(argv[0], "-debugcalc")) {
+    if (argc > 1 && (!stricmp(argv[0], "--debugcalc") || !stricmp(argv[0], "-debugcalc"))) {
       cfgApply.m_debugCalc = true;
 
       argv++;
@@ -530,6 +550,11 @@ int main(int argc, const char* argv[])
 
   }
 
+  if (bTable && (cfgApply.m_dstType != icCfgLegacy || !cfgApply.m_dstFile.empty())) {
+    fprintf(stderr, "--table requires legacy output on stdout\n");
+    return EXIT_FAILURE;
+  }
+
   if (cfgSearchApply.m_profiles.size() != 2 && cfgSearchApply.m_profiles.size() != 3) {
     printf("Only sequences of 2 or 3 profiles are supported\n");
     return -1;
@@ -546,10 +571,6 @@ int main(int argc, const char* argv[])
     pDebugger = LogDebuggerPtr(new CIccLogDebugger());
     IIccCalcDebugger::SetDebugger(pDebugger.get());
   }
-
-  const size_t precSize = 30;
-  char precisionStr[precSize];
-  snprintf(precisionStr, precSize, "%%%d.%dlf ", cfgApply.m_dstDigits, cfgApply.m_dstPrecision);
 
   icFloatColorEncoding srcEncoding, destEncoding;
 
@@ -627,6 +648,17 @@ int main(int argc, const char* argv[])
   //Get and validate the source color space from the CMM.
   icColorSpaceSignature SrcspaceSig = pCmm->GetSourceSpace();
   icUInt32Number nSrcSamples = icGetSpaceSamples(SrcspaceSig);
+  if (!matchesInputSpace(cfgData.inputSpace(), SrcspaceSig)) {
+    char actual[64], expected[64];
+    fprintf(stderr, "Input color space %s does not match the search source %s\n",
+            icGetColorSig(actual, sizeof(actual), cfgData.inputSpace(), false),
+            icGetColorSig(expected, sizeof(expected), SrcspaceSig, false));
+    return EXIT_FAILURE;
+  }
+  if (!cfgData.hasInputSamples(SrcspaceSig)) {
+    fprintf(stderr, "Invalid sample for the search source color space\n");
+    return EXIT_FAILURE;
+  }
 
   bool bClip = true;
   //We don't want to interpret device data as pcs encoded data
@@ -771,9 +803,6 @@ int main(int argc, const char* argv[])
     CIccCfgDataEntryPtr out(new CIccCfgDataEntry());
 
     out->m_srcName = pData->m_name;
-    out->m_srcValues = pData->m_srcValues;
-
-    
     for (i = 0; i < nSrcSamples && i < pData->m_values.size(); i++) {
       Pixel[i] = pData->m_values[i];
     }
@@ -811,17 +840,21 @@ int main(int argc, const char* argv[])
   }
   }
 
-  //Now output the data
-//   cfgApply.m_dstType = icCfgIt8;
-//   cfgApply.m_dstDigits = 0;
-//   cfgApply.m_dstPrecision = 2;
-//   cfgApply.m_debugCalc = false;
-
   bool outputWritten = false;
-  if (cfgApply.m_dstType == icCfgLegacy) {
+  if (bTable) {
+    // Search uses profile copies for its transforms. Load the source identity
+    // tag on the original profile before checking its reflectance grid.
+    CIccProfile* source = pCmm->GetSourceProfile();
+    if (source && icGetColorSpaceType(outData.m_srcSpace) == icSigNChannelData)
+      source->FindTag(icSigDToB3Tag);
+    outputWritten = outData.toTable(cfgSearchApply.m_profiles, cfgApply.m_dstDigits,
+                                    cfgApply.m_dstPrecision, cfgApply.m_debugCalc,
+                                    source, nullptr, &cfgSearchApply);
+  }
+  else if (cfgApply.m_dstType == icCfgLegacy) {
     outputWritten = outData.toLegacy(cfgApply.m_dstFile.c_str(), cfgSearchApply.m_profiles,
                                      cfgApply.m_dstDigits, cfgApply.m_dstPrecision,
-                                     cfgApply.m_debugCalc);
+                                     cfgApply.m_debugCalc, &cfgSearchApply);
   }
   else if (cfgApply.m_dstType == icCfgColorData) {
     json out;

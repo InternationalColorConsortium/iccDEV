@@ -1,0 +1,9 @@
+{
+  "dataFiles": {"srcType": "colorData", "dstEncoding": "float"},
+  "profileSequence": [{"iccFile": "Display/sRGB_D65_MAT.icc", "intent": 1}],
+  "colorData": {
+    "space": "RGB ",
+    "encoding": "float",
+    "data": [{"v": [0.5, 0.5, 0.5]}, {"v": [1.0, 0.0]}]
+  }
+}

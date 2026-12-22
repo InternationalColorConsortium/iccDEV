@@ -1,0 +1,74 @@
+{
+  "IccProfile": {
+    "Header": {
+      "PreferredCMMType": "",
+      "ProfileVersion": "5.10",
+      "ProfileDeviceClass": "link",
+      "DataColourSpace": "RGB ",
+      "PCS": "FCLR",
+      "CreationDateTime": "2026-12-21T21:03:11",
+      "ProfileFileSignature": "acsp",
+      "PrimaryPlatform": "",
+      "CMMFlags": {"UseWithEmbeddedDataOnly": false, "EmbeddedInFile": false},
+      "DeviceAttributes": {"MediaColour": "colour", "MediaPolarity": "positive", "GlossyOrMatte": "glossy", "ReflectiveOrTransparency": "reflective"},
+      "RenderingIntent": "Relative",
+      "PCSIlluminant": [0.964202880859375, 1.0, 0.8249053955078125],
+      "ProfileCreator": "ICC ",
+      "ProfileID": "d9479cda82defdf5f8dc975286c351f0"
+    },
+    "Tags": [
+      {"profileDescriptionTag": {"data": {
+        "type": "multiLocalizedUnicodeType",
+        "localizedStrings": [{"language": "en", "country": "US", "text": "nonlinear15"}]
+      }}},
+      {"copyrightTag": {"data": {
+        "type": "multiLocalizedUnicodeType",
+        "localizedStrings": [{"language": "en", "country": "US", "text": "Copyright 2026 International Color Consortium"}]
+      }}},
+      {"colorantTableOutTag": {"data": {
+        "type": "colorantTableType",
+        "pcsEncoding": "16bit",
+        "colorantTable": [
+          {"pcs": [66, 32922, 32922], "name": "Channel1"},
+          {"pcs": [66, 32922, 32922], "name": "Channel2"},
+          {"pcs": [66, 32922, 32922], "name": "Channel3"},
+          {"pcs": [66, 32922, 32922], "name": "Channel4"},
+          {"pcs": [66, 32922, 32922], "name": "Channel5"},
+          {"pcs": [66, 32922, 32922], "name": "Channel6"},
+          {"pcs": [66, 32922, 32922], "name": "Channel7"},
+          {"pcs": [66, 32922, 32922], "name": "Channel8"},
+          {"pcs": [66, 32922, 32922], "name": "Channel9"},
+          {"pcs": [66, 32922, 32922], "name": "Channel10"},
+          {"pcs": [66, 32922, 32922], "name": "Channel11"},
+          {"pcs": [66, 32922, 32922], "name": "Channel12"},
+          {"pcs": [66, 32922, 32922], "name": "Channel13"},
+          {"pcs": [66, 32922, 32922], "name": "Channel14"},
+          {"pcs": [66, 32922, 32922], "name": "Channel15"}
+        ]
+      }}},
+      {"AToB0Tag": {"data": {
+        "type": "multiProcessElementType",
+        "inputChannels": 3,
+        "outputChannels": 15,
+        "elements": [{
+          "type": "CLutElement",
+          "inputChannels": 3,
+          "outputChannels": 15,
+          "clut": {
+            "gridPoints": [2, 2, 2],
+            "data": [
+              0.00, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14,
+              0.00, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.20, 0.21, 0.22,
+              0.00, 0.17, 0.18, 0.19, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.27, 0.28, 0.29, 0.30,
+              0.00, 0.25, 0.26, 0.27, 0.28, 0.29, 0.30, 0.31, 0.32, 0.33, 0.34, 0.35, 0.36, 0.37, 0.38,
+              0.00, 0.33, 0.34, 0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46,
+              0.00, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.51, 0.52, 0.53, 0.54,
+              0.00, 0.49, 0.50, 0.51, 0.52, 0.53, 0.54, 0.55, 0.56, 0.57, 0.58, 0.59, 0.60, 0.61, 0.62,
+              1.00, 0.57, 0.58, 0.59, 0.60, 0.61, 0.62, 0.63, 0.64, 0.65, 0.66, 0.67, 0.68, 0.69, 0.70
+            ]
+          }
+        }]
+      }}}
+    ]
+  }
+}

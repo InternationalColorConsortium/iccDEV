@@ -17,12 +17,12 @@ const PKG_ROOT = __dirname;
 const TESTING = path.join(PKG_ROOT, 'Testing');
 
 if (!fs.existsSync(TESTING)) {
-  console.error('regression.js: Testing/ not present in package; skipping');
-  process.exit(0);
+  console.error('regression.js: Testing/ missing from package');
+  process.exit(1);
 }
 if (!fs.existsSync(path.join(TESTING, 'CreateAllProfiles.sh'))) {
-  console.error('regression.js: Testing/CreateAllProfiles.sh missing; skipping');
-  process.exit(0);
+  console.error('regression.js: Testing/CreateAllProfiles.sh missing');
+  process.exit(1);
 }
 
 // 17 published tool dirs (mirrors stage.sh / test_all.js)
@@ -33,11 +33,6 @@ const TOOLS = [
   'iccPngDump', 'iccSpecSepToTiff', 'iccV5DspObsToV4Dsp'
 ];
 
-function dirCase(tool) {
-  // iccDumpProfile -> IccDumpProfile
-  return 'I' + tool.substring(1, 0) + tool.charAt(0).toUpperCase() + tool.substring(1);
-}
-// simpler: just uppercase first char of "icc..." -> "Icc..."
 function pkgDirOf(tool) {
   return tool.charAt(0).toUpperCase() + tool.substring(1);
 }
@@ -100,7 +95,12 @@ async function main(){
   for(const a of absOut){ensureParent(a);}
   function snap(dir,o){try{for(const e of FS.readdir(dir)){if(e=='.'||e=='..')continue;const p=dir=='/'?'/'+e:dir+'/'+e;let s;try{s=FS.stat(p);}catch{continue;}if(FS.isDir(s.mode))snap(p,o);else o[p]=s.mtime;}}catch{}}
   const before={};snap('/',before);
-  try{m.callMain(argv.slice(1));}catch(e){if(e&&e.name!='ExitStatus')throw e;}
+  try {
+    process.exitCode = m.callMain(argv.slice(1));
+  } catch (e) {
+    if (e.name !== 'ExitStatus') throw e;
+    process.exitCode = e.status;
+  }
   const after={};snap('/',after);
   for(const p of Object.keys(after)){
     if(before[p]==after[p])continue;
@@ -253,7 +253,7 @@ function walk(dir) {
 }
 walk(testingWork);
 
-console.log(`Result: ICC files generated = ${total}  (expected ${expectedIccs.size})`);
+console.log(`Result: ICC files present = ${total}  (expected ${expectedIccs.size})`);
 console.log('Per-dir distribution:');
 const dirs = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
 for (const d of dirs) {
@@ -264,6 +264,7 @@ if (child.status !== 0) {
   console.error(`\nCreateAllProfiles.sh exited ${child.status}; tail of log:`);
   const tail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-20).join('\n');
   console.error(tail);
+  process.exit(1);
 }
 
 const missing = [...expectedIccs].filter(rel => !actualIccs.has(rel)).sort();

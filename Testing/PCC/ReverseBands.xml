@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IccProfile>
+  <Header>
+    <ProfileVersion>5.10</ProfileVersion>
+    <ProfileDeviceClass>spac</ProfileDeviceClass>
+    <DataColourSpace>nc0003</DataColourSpace>
+    <PCS></PCS>
+    <CreationDateTime>2026-12-22T00:00:00</CreationDateTime>
+    <RenderingIntent>Absolute Colorimetric</RenderingIntent>
+    <PCSIlluminant>
+      <XYZNumber X="0.964202881" Y="1" Z="0.824905396"/>
+    </PCSIlluminant>
+    <SpectralPCS>rs0003</SpectralPCS>
+    <SpectralRange>
+      <Wavelengths start="400" end="700" steps="3"/>
+    </SpectralRange>
+  </Header>
+  <Tags>
+    <multiLocalizedUnicodeType>
+      <TagSignature>desc</TagSignature>
+      <LocalizedText LanguageCountry="enUS">Reflectance channels in device order 700, 550, 400 nm</LocalizedText>
+    </multiLocalizedUnicodeType>
+    <multiLocalizedUnicodeType>
+      <TagSignature>cprt</TagSignature>
+      <LocalizedText LanguageCountry="enUS">Copyright 2026 International Color Consortium</LocalizedText>
+    </multiLocalizedUnicodeType>
+    <float16NumberType>
+      <TagSignature>swpt</TagSignature>
+      <Data>1 1 1</Data>
+    </float16NumberType>
+    <!-- Reversing the channel order is its own inverse. -->
+    <multiProcessElementType>
+      <TagSignature>D2B3</TagSignature>
+      <TagSignature>B2D3</TagSignature>
+      <MultiProcessElements InputChannels="3" OutputChannels="3">
+        <MatrixElement InputChannels="3" OutputChannels="3">
+          <MatrixData>
+            0 0 1
+            0 1 0
+            1 0 0
+          </MatrixData>
+        </MatrixElement>
+      </MultiProcessElements>
+    </multiProcessElementType>
+  </Tags>
+</IccProfile>

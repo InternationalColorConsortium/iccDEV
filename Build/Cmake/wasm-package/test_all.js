@@ -1,3 +1,4 @@
+const assert = require('assert').strict;
 const fs = require('fs');
 const path = require('path');
 
@@ -114,6 +115,56 @@ function getClutTestProfile() {
       if (!mod.FS.stat('bands/band_' + i).size) throw new Error('empty band ' + i);
     }
   })) pass++; else fail++;
+
+  // #3225: generate both profiles in MEMFS and exercise all six RGB orderings.
+  const clut = file => fs.readFileSync(path.join(__dirname, 'Testing', 'CLUT', 'nonlinear15.' + file));
+  const fields = s => s.trim().split(/\s+/).map(Number);
+  const points = clut('txt').toString().trim().split(/\r?\n/).slice(3).map(fields);
+  const orders = points.map(rgb => [0, 1, 2].sort((a, b) => rgb[a] - rgb[b]).join(''));
+  let xmlProfile;
+  for (const format of ['Xml', 'Json']) {
+    const from = require('./IccFrom' + format + '/iccFrom' + format + '.js');
+    if (await test('IccApplyNamedCmm (nonlinear15 from ' + format + ')', from, async mod => {
+      assert.equal(points.length, 6);
+      assert.equal(new Set(orders).size, 6);
+      assert.ok(points.every(rgb => rgb.length === 3 && new Set(rgb).size === 3 && rgb.every(x => x > 0 && x < 1)));
+      const input = format.toLowerCase();
+      mod.FS.writeFile('in.' + input, clut(input));
+      assert.equal(mod.callMain(['in.' + input, 'out.icc']), 0);
+      const profile = mod.FS.readFile('out.icc');
+      if (format === 'Xml') xmlProfile = profile;
+      else assert.deepEqual(profile, xmlProfile);
+      for (const mode of ['0', '1']) {
+        const lines = [];
+        const apply = await require('./IccApplyNamedCmm/iccApplyNamedCmm.js')({
+          noInitialRun: true, noExitRuntime: true, print: line => lines.push(line)
+        });
+        apply.FS.writeFile('in.icc', profile);
+        apply.FS.writeFile('rgb.txt', clut('txt'));
+        assert.equal(apply.callMain(['rgb.txt', '3:10:14', mode, 'in.icc', '0']), 0);
+        const header = lines.indexOf('; in.icc');
+        assert.notEqual(header, -1);
+        const [intent, request, heading, ...rows] = lines.slice(header + 1).filter(line => line.trim());
+        assert.equal(intent, '; Requested intent: perceptual');
+        const name = mode === '0' ? 'linear' : 'tetrahedral';
+        assert.equal(request, '; Requested interpolation: ' + name + ' (' + mode + ')');
+        const labels = Array.from({length: 15}, (_, i) => 'Out ' + (i + 1));
+        assert.equal(heading.replace(/\s+/g, ' '), '; ' + labels.join(' ') + ' ; In R In G In B');
+        assert.equal(rows.length, 6);
+        rows.forEach((row, i) => {
+          const [dst, src] = row.split(';').map(fields);
+          assert.deepEqual(src, points[i]);
+          const [r, g, b] = src;
+          assert.equal(dst.length, 15);
+          assert.equal(dst[0], mode === '0' ? r * g * b : Math.min(r, g, b));
+          for (let j = 1; j < 15; j++) {
+            const expected = 0.32 * r + 0.16 * g + 0.08 * b + 0.01 * j;
+            assert.ok(Math.abs(dst[j] - expected) < 1e-7, 'mode ' + mode + ', row ' + (i + 1) + ', channel ' + (j + 1));
+          }
+        });
+      }
+    })) pass++; else fail++;
+  }
 
   // Usage tests - tools that need multiple files, verify they load and print usage
   const usageTools = [

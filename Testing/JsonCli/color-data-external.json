@@ -1,1 +1,8 @@
-{"space":"RGB ","encoding":"float","data":[{"values":[0.5,0.5,0.5]},{"values":[1.0,0.0,0.0]}]}
+{
+  "space": "RGB ",
+  "encoding": "float",
+  "data": [
+    {"i": 0, "l": "Gray", "v": [0.5, 0.5, 0.5], "d": ["Gray input"]},
+    {"i": 1, "l": "Red", "v": [1.0, 0.0, 0.0]}
+  ]
+}

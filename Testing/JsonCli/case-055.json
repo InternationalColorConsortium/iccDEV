@@ -1,6 +1,7 @@
 {
   "dataFiles": {
     "srcType": "colorData",
+    "dstType": "legacy",
     "dstEncoding": "float"
   },
   "profileSequence": [
@@ -10,7 +11,8 @@
     },
     {
       "iccFile": "Display/sRGB_D65_MAT.icc",
-      "intent": 3
+      "intent": 3,
+      "interpolation": "linear"
     },
     {
       "iccFile": "Display/sRGB_D65_MAT.icc",
@@ -22,7 +24,7 @@
     "encoding": "float",
     "data": [
       {
-        "values": [
+        "v": [
           0.5,
           0.5,
           0.5

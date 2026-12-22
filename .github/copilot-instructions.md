@@ -113,13 +113,9 @@ fuzzer runtime boundary, and replay the pinned #2687 artifact before fuzzing.
   `.github/ci/test-data/heif/Readme.md`
 - Windows session helper: dot-source `.\.github\scripts\icc-session.ps1`, then
   run `icc-session` to create the next `DD-mmm-YYYY-NNN` workspace directory.
-- AVX2 CLUT debugging and optimization handoff:
-  `docs/avx2-clut-diagnostics.md`, with
-  `vs2022-clangcl-x64-avx2-diagnostics` for tracepoints and
-  `vs2022-clangcl-x64-avx2-qa-flags` for measurements. Compare it with the
-  matching ClangCL baseline on the tracked `Testing/CLUT` fixtures and require
-  identical `iccBenchApply` checksums; AVX2 dispatch is limited to 15 outputs,
-  and native MSVC intentionally retains SSE2.
+- For AVX2 CLUT work, follow `docs/avx2-clut-diagnostics.md`. Use linear
+  mode (`0`) and verify 15-output dispatch. Compare checksums on matched
+  ClangCL Release builds with tracing off. Native MSVC uses SSE2.
 
 ## Pull Requests
 

@@ -84,7 +84,40 @@ jobs:
               fi
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
+            if [[ "$script" == RunTests.sh ]]; then
+              mkdir -p "$log_dir/CLUT" "$log_dir/JsonCli"
+              cp "$testing_dir/JsonCli/cli-16bit.txt" "$log_dir/JsonCli/"
+              cp "$testing_dir/sRGB_v4_ICC_preference.icc" "$log_dir/"
+              cp "$testing_dir"/CLUT/nonlinear15{.txt,.icc,-json.icc} "$log_dir/CLUT/"
+              cp "$testing_dir/CLUT/generated-pairwise.icc" "$testing_dir/ApplyDataFiles/rgbFloat.txt" "$log_dir/CLUT/"
+              (
+                cd "$log_dir/CLUT"
+                sha256sum nonlinear15.icc nonlinear15-json.icc generated-pairwise.icc > SHA256SUMS
+                cmp nonlinear15.icc nonlinear15-json.icc
+                # Original #3225 profile, including its header and profile ID.
+                echo 'e95b494c7dba0f0bca64631e30cd5b9f53792c8f2535a3ef5ec685f831d9b8c4  nonlinear15.icc' |
+                  sha256sum --check -
+              )
+              cp "$testing_dir"/JsonCli/generated-{search,silver}.json \
+                "$testing_dir/PCC/ReverseBands.icc" "$log_dir/"
+            fi
+            if [[ "$script" == hybrid/BuildAndTest.sh ]]; then
+              cp "$testing_dir"/hybrid/Results/cmykGrays{Ref,Est}.txt \
+                "$testing_dir"/hybrid/config/cmykGrays{Ref,Est}.json "$log_dir/"
+              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md"
+            fi
             if [[ "$script" == RunBadTests.sh ]]; then
+              test "$(grep -Fxc -- '--table requires legacy output on stdout' "$log_dir/RunBadTests.log")" -eq 2
+              grep -Fxq "Invalid colorData sample for the source color space" "$log_dir/RunBadTests.log"
+              grep -Fxq "Invalid sample for the search source color space" "$log_dir/RunBadTests.log"
+              for field in index debug; do
+                grep -Fxq "Unable to parse colorData configuration from 'BadTests/sample-$field.json'" \
+                  "$log_dir/RunBadTests.log"
+              done
+              for space in CMYK 'XYZ '; do
+                grep -Fxq "Input color space '$space' does not match the search source 'RGB '" \
+                  "$log_dir/RunBadTests.log"
+              done
               # A missing input also exits 1. Require the profile read failure.
               grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
                 echo "Missing named-color profile read diagnostic" >&2
@@ -322,6 +355,82 @@ jobs:
             printf '</ul></body></html>\n'
           } > coverage-report/html/index.html
 
+      - name: Measure isolated SIMD paths for MPE CLUT interpolation
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
+          log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
+          for isa in avx2 avx512; do
+            build="$GITHUB_WORKSPACE/out/3225-$isa"
+            results="$log_dir/$isa"
+            mkdir -p "$results"
+            wide=OFF
+            if [[ $isa == avx512 ]]; then wide=ON; fi
+            cmake --preset linux-clang-coverage -S Build/Cmake -B "$build" \
+              -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22 \
+              -DICCDEV_ENABLE_CTEST=OFF -DICCDEV_ENABLE_TELEMETRY=ON \
+              -DICCDEV_ENABLE_AVX2=ON -DICCDEV_ENABLE_AVX512="$wide"
+            cmake --build "$build" --parallel 4 --target iccApplyNamedCmm
+
+            # Compare all 15 channels against the baseline. Only linear uses SIMD.
+            linear=sse2
+            if grep -qw avx2 /proc/cpuinfo; then linear=avx2; fi
+            if [[ $wide == ON ]] && grep -qw avx512f /proc/cpuinfo; then linear=avx512; fi
+            raw_dir=$(mktemp -d "$build/raw.XXXXXXXX")
+            (
+              cd "$log_dir"
+              export LLVM_PROFILE_FILE="$raw_dir/%p-%m.profraw"
+              for mode in 0 1; do
+                export ICC_PERF_STATS_FILE="$results/mode-$mode.stats"
+                : > "$ICC_PERF_STATS_FILE"
+                "$build/Tools/IccApplyNamedCmm/iccApplyNamedCmm" \
+                  CLUT/nonlinear15.txt 3:10:14 "$mode" CLUT/nonlinear15.icc 0 |
+                  tee "$results/mode-$mode.log"
+                diff -u "CLUT/mode-$mode.log" "$results/mode-$mode.log"
+                kind=linear
+                kernel=$linear
+                if [[ $mode == 1 ]]; then kind=tetra; kernel=scalar; fi
+                for counter in total outputs_15 "3d_$kind" "$kernel"; do
+                  grep -Fx "clut_all_calls_$counter=6" "$ICC_PERF_STATS_FILE" || {
+                    cat "$ICC_PERF_STATS_FILE" >&2
+                    exit 1
+                  }
+                done
+                for other in scalar sse2 avx2 avx512; do
+                  if [[ $other != "$kernel" ]]; then
+                    grep -Fxq "clut_all_calls_$other=0" "$ICC_PERF_STATS_FILE"
+                  fi
+                done
+              done
+            )
+            printf '%s build used %s for linear and scalar for tetrahedral.\n' "$isa" "$linear" \
+              > "$results/dispatch.txt"
+            if [[ $linear != "$isa" ]]; then
+              printf 'Native %s execution remains unverified on this runner.\n' "$isa" >> "$results/dispatch.txt"
+            fi
+
+            library="$build/IccProfLib/libIccProfLib2d.so"
+            id=$(readelf -n "$library" | awk '/Build ID:/ {print $3}')
+            test -n "$id"
+            printf '%s\n' "$id" > "$results/build-id.txt"
+            inputs=()
+            for raw in "$raw_dir"/*.profraw; do
+              if llvm-profdata-22 show --binary-ids "$raw" | grep -Fx "$id"; then
+                inputs+=("$raw")
+              fi
+            done
+            test "${#inputs[@]}" -eq 2
+            llvm-profdata-22 merge -sparse "${inputs[@]}" -o "$results/IccProfLib2.profdata"
+            llvm-cov-22 show "$library" -instr-profile="$results/IccProfLib2.profdata" \
+              -name-regex='Interp3d|CIccMpeCLUT.*Apply' -show-branches=count > "$results/interpolation.txt"
+            # Each tetrahedron must write 15 outputs once. Ignore LLVM gap and expansion regions.
+            llvm-cov-22 export "$library" -instr-profile="$results/IccProfLib2.profdata" IccProfLib/IccTagLut.cpp |
+              jq -e '[.data[].functions[] | select(.name | contains("Interp3dTetra")) | .regions[]
+                | select(.[7] == 0 and .[4] == 15)] | length == 6'
+          done
+
       - name: Publish measured coverage summary
         run: |
           set -euo pipefail
@@ -357,7 +466,18 @@ jobs:
               coverage-report/ctest/aggregate.tsv
             printf '### CTests and Testing CLI scripts\n\n'
             printf 'Script exit statuses and output are preserved in the artifact. '
-            printf 'Coverage records execution, not color correctness.\n\n'
+            printf 'Use the raw tool output to assess color correctness.\n\n'
+            printf '#### MPE CLUT (#3225)\n\n'
+            printf 'XML and JSON produced identical profiles and results across all 15 channels.\n\n'
+            printf '| Ascending RGB order | Linear (channel 1) | Tetrahedral (channel 1) |\n|---|---:|---:|\n'
+            awk -F '\t' '$1 == "nonlinear15.icc" && $2 == 0 {linear[$3] = $8}
+              $1 == "nonlinear15.icc" && $2 == 1 {printf "| %s | %s | %s |\n", $3, linear[$3], $8}' \
+              coverage-report/scripts/nonlinear15.tsv
+            printf '\nEach isolated build recorded 15 channel writes per tetrahedron. '
+            cat coverage-report/scripts/{avx2,avx512}/dispatch.txt
+            printf '\n'
+            cat coverage-report/scripts/apply-summary.md
+            printf '\n### Testing script results\n\n'
             printf '| Testing script | Exit status |\n'
             printf '|---|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \
@@ -383,7 +503,7 @@ jobs:
             }' \
               coverage-report/combined/tools.tsv
           } > coverage-report/report.md
-          # Only fixed labels, a Git SHA, and numeric LLVM/JUnit values enter report.md.
+          # Only fixed labels, a Git SHA, and validated numeric values enter report.md.
           cat coverage-report/report.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
 
       - name: Upload HTML coverage report

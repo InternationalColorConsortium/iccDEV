@@ -88,6 +88,42 @@ the white-background spectra (`spec`) under D50 and the CIE 1931 2° observer
 (ICC.2:2023, 10.2.22 and Annex A.3.6). The original `Named/NamedColor.xml`
 still has no `spcg` member for Silver.
 
+### MPE CLUT interpolation (#3225)
+
+On Unix, `CreateAllProfiles.sh` builds `CLUT/nonlinear15.icc` from XML.
+`RunTests.sh` builds its JSON twin and applies both profiles in both modes.
+To repeat the check from `Testing/` after profile creation, run
+
+```sh
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/nonlinear15.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/nonlinear15.icc 0
+```
+
+The six rows cover all strict RGB orderings. Only the (1, 1, 1) corner
+contributes to channel one of this 2 × 2 × 2 DeviceLink CLUT. Expect the
+RGB product in mode 0 and the smallest coordinate in mode 1. For the first
+row (0.25, 0.50, 0.75) these are `0.0937500000` and `0.2500000000`.
+Read `Out 1` before the semicolon or put `--table` after the tool name
+and read `Output 1`. Check the value even when both commands exit 0.
+
+The profile has no interpolation preference (hint 0). The CLI mode numbers
+are separate from the hint values in [ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf)
+§4.2.5. See §8.6 for DeviceLink profiles and §11.2.3 for the CLUT layout.
+
+`CLUT/pairwise.cube` checks the RG, GB and BR pairs in that order. Mode 0
+returns each pair's product and mode 1 its minimum. The three minima
+distinguish all six tetrahedra, including swaps of the two larger coordinates
+that leave the minimum of all three unchanged. `ApplyDataFiles/rgbFloat.txt`
+adds all eight corners, six edge midpoints and three interior gray ties.
+
+```sh
+iccFromCube CLUT/pairwise.cube CLUT/generated-pairwise.icc
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 0 CLUT/generated-pairwise.icc 0
+iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
+```
+
 ### Calculator validation and execution
 
 Run from `Testing/CalcTest/` after generating profiles:

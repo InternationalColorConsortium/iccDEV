@@ -48,6 +48,13 @@ Community system vcpkg layout, set `VCPKG_ROOT` to
 `-DCMAKE_TOOLCHAIN_FILE=C:/Program Files/Microsoft Visual Studio/2022/Community/VC/vcpkg/scripts/buildsystems/vcpkg.cmake`
 on the configure command line.
 
+Visual Studio presets install manifest dependencies during configuration.
+A fresh build directory can reuse third-party packages from the vcpkg cache.
+The default build runs `iccdev-stage-windows-runtime` to copy dependency DLLs
+beside the executables. Individual CLI targets skip that step. For a targeted
+x64 Release build, add the build's `vcpkg_installed\x64-windows\bin` to the
+session PATH. Debug uses `vcpkg_installed\x64-windows\debug\bin`.
+
 ## Ubuntu
 
 ```bash
@@ -554,10 +561,8 @@ build directories when comparing enabled and disabled binaries.
 
 ### Linux AVX2 and AVX-512 CLUT build
 
-Linux and WSL2 can use paired Clang presets for portable, AVX2, and AVX-512
-CLUT comparisons. The presets hold the compiler, Release configuration, QA
-flags, enabled tools and tests, disabled wxWidgets UI, and disabled AVX2
-diagnostics constant:
+These Release presets use the same Clang QA flags with wxWidgets and
+AVX2 diagnostics disabled.
 
 ```bash
 cmake --preset linux-clang-clut-baseline-qa-flags \
@@ -572,78 +577,21 @@ cmake --build out/clut-avx2 --parallel "$(nproc)"
 cmake --build out/clut-avx512 --parallel "$(nproc)"
 ```
 
-The AVX-512 preset inherits the AVX2 preset so AVX2 remains the intermediate
-runtime fallback. The focused CLUT test uses distinct values at every grid
-point so its expected output checks both corner selection and interpolation
-weights. Its eight-, nine-, eleven-, and fourteen-output fixtures validate
-fallback behavior, while the fifteen-output fixture covers a full AVX2 vector
-plus a masked tail and the corresponding AVX-512 path.
-
-To inspect AVX2 dispatch or set source breakpoints, add
-`-DICC_AVX2_CLUT_DEBUG=ON`. This emits the CPU decision, output channel count,
-corner offsets, interpolation weights, and per-kernel elapsed nanoseconds
-through `IccSignatureUtils.h`. It is intentionally diagnostic-only: trace
-logging and timing are compiled out when the option is `OFF`, so do not use a
-debug-trace build for throughput benchmarks.
+Use linear mode (`0`) when comparing the SIMD paths. On supported hosts
+AVX-512 handles 8 through 16 outputs and takes precedence over AVX2.
+The AVX2 fallback handles 15 outputs. To inspect dispatch, configure a
+separate AVX2 build with `-DICC_AVX2_CLUT_DEBUG=ON`.
 
 ### Windows AVX2 CLUT build
 
-`vs2022-clangcl-x64-avx2-qa-flags` enables the optional AVX2 3D CLUT
-interpolation implementation. It compiles the AVX2 code in a separate
-translation unit and dispatches only after CPUID and XGETBV verify OS AVX
-state, so the resulting binary retains the scalar/SSE fallback on other x64
-CPUs.
+Follow the [AVX2 CLUT guide](avx2-clut-diagnostics.md) for matched ClangCL
+builds, runtime checks and benchmarks. Use linear interpolation (mode `0`)
+to exercise `CIccCLUT::Interp3d()`. The AVX2 preset selects the kernel for
+15 outputs when CPUID and XGETBV confirm support. Native MSVC retains SSE2
+after measured AVX2 regressions.
 
-```cmd
-set VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg
-cmake --preset vs2022-clangcl-x64-clut-baseline-qa-flags -S Build/Cmake -B out/vs2022-clangcl-x64-clut-baseline-qa-flags
-cmake --preset vs2022-clangcl-x64-avx2-qa-flags -S Build/Cmake -B out/vs2022-clangcl-x64-avx2-qa-flags
-cmake --build out/vs2022-clangcl-x64-clut-baseline-qa-flags --config Release --target IccProfLib2 -- /m /maxcpucount
-cmake --build out/vs2022-clangcl-x64-avx2-qa-flags --config Release -- /m /maxcpucount
-```
-
-The Visual Studio presets run vcpkg manifest installation during
-configuration, so separate `vcpkg integrate install` and `vcpkg install`
-commands are not required. The dedicated CLUT comparison presets suppress the
-repository's existing Microsoft CRT compatibility deprecations; other Windows
-presets continue to report them.
-
-The preset is intentionally opt-in. Enable `ICCDEV_ENABLE_AVX2=ON` only for
-x86-64 compiler targets that accept the required ISA flag; CMake validates the
-compiler flag during configuration. Native MSVC reports an explicit skip and
-keeps SSE2 because its measured AVX2 path was slower; use ClangCL on Windows.
-The tracked 3D RGB-to-8CLR, RGB-to-9CLR, RGB-to-BCLR, RGB-to-ECLR, and
-RGB-to-FCLR ICC v5 fixtures span eight, nine, eleven, fourteen, and fifteen
-outputs. On an AVX2-capable x86-64 host, the fifteen-output fixture enters
-the AVX2 helper; the lower output counts use the SSE2 fallback.
-
-For a Release comparison, run the same `iccBenchApply` workload from both
-ClangCL QA builds on every tracked `Testing/CLUT` fixture:
-
-```powershell
-out\vs2022-clangcl-x64-clut-baseline-qa-flags\bin\Release\iccFromXml.exe `
-  Testing\CLUT\avx2-3d-15-output.xml out\avx2-3d-15-output.icc
-out\vs2022-clangcl-x64-clut-baseline-qa-flags\bin\Release\iccBenchApply.exe `
-  -repeats 11 1 out\avx2-3d-15-output.icc 0
-out\vs2022-clangcl-x64-avx2-qa-flags\bin\Release\iccBenchApply.exe `
-  -repeats 11 1 out\avx2-3d-15-output.icc 0
-```
-
-Both builds must report the same checksum. `iccBenchApply` hashes the raw
-float bits of every output, so a rounded aggregate cannot hide a lane
-difference. Keep both benchmark builds on ClangCL; comparing native MSVC
-against ClangCL also measures a compiler change.
-
-For a Windows debugging session, use the dedicated diagnostics preset:
-
-```cmd
-cmake --preset vs2022-clangcl-x64-avx2-diagnostics -S Build/Cmake -B out/vs2022-clangcl-x64-avx2-diagnostics
-cmake --build out/vs2022-clangcl-x64-avx2-diagnostics --config Debug -- /m /maxcpucount
-```
-
-Set source breakpoints in
-`IccTraceAvx2ClutDispatch()` or `IccTraceAvx2ClutKernel()` in
-`IccSignatureUtils.h` to inspect the selected path and kernel inputs.
+`ICCDEV_ENABLE_AVX2` defaults to `OFF`. CMake checks compiler support on
+x86-64 and confines the ISA flag to `IccTagLutAvx2.cpp`.
 
 ### Windows AVX-512 CLUT build
 

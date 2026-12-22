@@ -41,6 +41,29 @@ creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 
+For #3225, `scripts/CLUT/` holds the XML and JSON profile pair, the
+pairwise cube conversion, both sample files and ICC checksums. The workflow
+checks all 15 outputs for six strict RGB orderings in each mode. `scripts/nonlinear15.tsv` pairs the traced command in
+`RunTests.log` with the expected and measured first channel for each row.
+The product and minimum are exact. The remaining channels use an absolute
+error limit of 1e-7 for float rounding. The pairwise cube checks all three
+axis comparisons, including the two larger coordinates, plus corners and ties.
+
+For #3227, `scripts/apply-summary.md` reports column alignment, profile
+requests and sample comparisons. The evidence includes Search and Silver
+replay JSON, both hybrid JSON and text pairs, and `ReverseBands.icc`.
+The hybrid check compares 72 reflectances at four decimals and allows
+0.01 percentage point of CMYK round-trip error. Silver checks 36 shared
+wavelengths on the 401-channel grid. Reversed device channels must omit
+the ascending wavelength label. Replay the checks from the repository root
+with `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
+
+Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
+`scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated
+source in `interpolation.txt`. Each tetrahedral calculation writes 15
+channels. Only linear mode uses SIMD. The report names the actual kernel
+on the runner and excludes these profiles from the baseline totals.
+
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
 stops if a status changes. The workflow also checks that `iccToXml` rejected
@@ -81,7 +104,9 @@ local to this checkout.
    under `coverage-report/`.
 2. **Match raw profiles and report measured coverage** builds the profile
    lists and annotated HTML reports.
-3. **Publish measured coverage summary** reads the script statuses and
+3. **Measure isolated SIMD paths for MPE CLUT interpolation** builds only
+   `iccApplyNamedCmm` and its dependencies for each variant.
+4. **Publish measured coverage summary** reads the script statuses and
    writes `coverage-report/report.md`.
 
 These commands reproduce the IccProfLib measurement and print the report.
