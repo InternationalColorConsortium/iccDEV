@@ -1,5 +1,8 @@
 # Documentation and Reports
 
+These pages are references drawn from prior work in the repository history.
+Maintainers are the decision makers for process, scope and acceptance.
+
 - [Using iccDEV](using-iccdev.md)
 - [Install](install.md)
 - [Build](build.md)

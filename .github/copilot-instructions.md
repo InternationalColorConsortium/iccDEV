@@ -1,7 +1,9 @@
 # Copilot Instructions for iccDEV
 
 Use `AGENTS.md` for shared guidance and `.github/instructions/*.instructions.md`
-for path-specific examples. Adapt QA steps to the request and current checkout.
+for path-specific examples. Documentation, prompts, skills and agent files are
+references drawn from prior work, not a rigid operating contract; maintainers
+are the decision makers. Adapt QA steps to the request and current checkout.
 Check past recommendations against Git history and the active workflow.
 
 ## Path-Specific Instructions

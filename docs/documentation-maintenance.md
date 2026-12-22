@@ -1,5 +1,9 @@
 # Documentation Maintenance
 
+Repository documentation, instructions, prompts, skills and agent files are
+references drawn from prior work, not a rigid operating contract. Maintainers
+are the decision makers.
+
 Keep a single source for each procedure and link to it from prompts, skills
 and agent files. Check `git log -p -- <path>` for the original rationale and
 verify examples against the current code or workflow. Distinguish suggested
