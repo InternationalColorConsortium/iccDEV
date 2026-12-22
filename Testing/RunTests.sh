@@ -46,6 +46,10 @@ echo "Test Silver over gray (spcg) and black (spcb)"
 iccFromJson Named/NamedColorSilverOverGray.json Named/NamedColorSilverOverGray-json.icc
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray.icc 2000003
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 1000003
+# Match the white-background spectrum among six names and read the matched name's Lab values.
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0:6 1 Named/NamedColorSilverOverGray.icc 103 Named/NamedColor.icc 103 Named/NamedColorSilverOverGray-json.icc 91
+# Resolve Silver through the Lab PCS in the opposite profile order.
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 93 Named/NamedColorSilverOverGray.icc 93
 iccDumpProfile -v Named/NamedColorSilverOverGray.icc ALL
 iccToXml Named/NamedColorSilverOverGray-json.icc Named/generated-Silver.xml
 iccToJson Named/NamedColorSilverOverGray.icc Named/generated-Silver.json
