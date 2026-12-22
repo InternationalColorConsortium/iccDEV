@@ -14,6 +14,7 @@ set -u
 for input in \
   BadTests/collapsed-range.cube \
   BadTests/overflow-sample.cube \
+  Calc/argbCalc.icc \
   CalcTest/calcCheckInit.icc \
   CLUT/nonlinear15.icc \
   Named/NamedColorV4.icc \
@@ -336,6 +337,45 @@ iccFromCube BadTests/overflow-sample.cube BadTests/out.icc
 status=$?
 printf 'iccFromCube overflow sample exit status: %s (expected 252)\n' "$status"
 if [ "$status" -ne 252 ]; then exit 1; fi
+
+# A rejected invocation must leave no output, even after a partial grid.
+for path in Cube/rejected-{args,range}.cube; do
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    printf 'Unexpected pre-existing output: %s\n' "$path" >&2
+    exit 1
+  fi
+done
+
+iccApplyToLink Cube/rejected-args.cube 1 2 6 QA 0 1 1 1
+status=$?
+printf 'iccApplyToLink no profile exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ] || [ -e Cube/rejected-args.cube ]; then exit 1; fi
+
+iccApplyToLink Cube/rejected-args.cube 1 2 6 QA 0 1 1 1 -PCC Missing.icc sRGB_v4_ICC_preference.icc 1
+status=$?
+printf 'iccApplyToLink leading PCC exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ] || [ -e Cube/rejected-args.cube ]; then exit 1; fi
+
+iccApplyToLink Cube/rejected-args.cube 1 2 6 QA 0 1 1 1 sRGB_v4_ICC_preference.icc 1 -PCC sRGB_v4_ICC_preference.icc -PCC Missing.icc
+status=$?
+printf 'iccApplyToLink repeated PCC exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ] || [ -e Cube/rejected-args.cube ]; then exit 1; fi
+
+iccApplyToLink Cube/rejected-args.cube 1 2 6 QA 0 1 1 1 -ENV:abc 0 sRGB_v4_ICC_preference.icc 1
+status=$?
+printf 'iccApplyToLink short ENV exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ] || [ -e Cube/rejected-args.cube ]; then exit 1; fi
+
+iccApplyToLink Cube/rejected-args.cube 1 2 6 QA 0 1 1 1 -ENV:abcde 0 sRGB_v4_ICC_preference.icc 1
+status=$?
+printf 'iccApplyToLink long ENV exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ] || [ -e Cube/rejected-args.cube ]; then exit 1; fi
+
+# A finite result can still exceed the Cube numeric limit.
+iccApplyToLink Cube/rejected-range.cube 1 2 6 QA 0 2e17 1 1 Calc/argbCalc.icc 1
+status=$?
+printf 'iccApplyToLink out-of-range cube exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ] || [ -e Cube/rejected-range.cube ]; then exit 1; fi
 
 iccApplyToLink BadTests/out.cube 1 2 6 trailing 0 1 0 1 sRGB_v4_ICC_preference.icc 1 -ENV:ambL 30
 status=$?

@@ -32,6 +32,10 @@ branch counts in `combined/tools/` before classifying unexecuted code.
 Replay the Cube, pairwise, #3227 column and spectral checks with
 `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
 
+Read `combined/line-gains.tsv` in column order. Each group adds to the
+preceding groups. Registry gains stay outside combined totals. Check
+`registry/results.tsv` for PAWG failures and dump verdicts separately.
+
 Keep `Testing/BadTests` separate. Record each expected failure in
 `RunBadTests.sh` independently of the runner status. Identify skipped
 phases from CI step conclusions.
