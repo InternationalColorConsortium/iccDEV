@@ -71,8 +71,9 @@ iccApplyToLink rgb.cube 1 2 0 RGB 0.125 0.875 1 0 Testing/sRGB_v4_ICC_preference
 The endpoints and their positive difference must fit in a 32-bit float.
 If a transform fails or returns NaN or infinity, the tool reports the
 one-based node number and exits before opening the destination. A non-finite
-sample also identifies the output channel. Finite Cube values outside
-`[0, 1]` are preserved subject to the chosen decimal precision.
+sample also identifies the output channel. Cube domains and samples must
+lie within `[-1e37, 1e37]` (Adobe Cube 1.0 section 5.4). Within those limits,
+values outside `[0, 1]` are preserved subject to the chosen decimal precision.
 
 Each transform stage accepts the following arguments. An environment
 signature is exactly four characters.

@@ -325,7 +325,7 @@ public:
 
     if (m_fMinInput != 0.0f || m_fMaxInput != 1.0f) {
       // iccFromCube checks the bounds as doubles before converting to float.
-      // Round-trip the promoted values so even FLT_MAX passes that check.
+      // Round-trip the promoted values independently of table precision.
       constexpr int rangePrecision = std::numeric_limits<double>::max_digits10;
       fprintf(m_f, "DOMAIN_MIN %.*g %.*g %.*g\n", rangePrecision,
               (double)m_fMinInput, rangePrecision, (double)m_fMinInput,
@@ -772,6 +772,7 @@ void Usage(FILE* stream)
   fprintf(stream, "  range_min specifies the minimum input value (usually 0.0)\n");
   fprintf(stream, "  range_max specifies the maximum input value (usually 1.0)\n");
   fprintf(stream, "    range_max must be greater than range_min\n");
+  fprintf(stream, "    .cube domain and output values must be within [-1e37, 1e37]\n");
   fprintf(stream, "    a range other than 0.0 to 1.0 needs option 1 (v5) or link_type 1 (.cube);\n");
   fprintf(stream, "    a version 4 device link has nowhere to record it\n\n");
 
@@ -1175,6 +1176,12 @@ int main(int argc, icChar* argv[])
   if (!ParseFloatArg(argv[6], loRange) || !ParseFloatArg(argv[7], hiRange)) {
     fprintf(stderr, "Invalid input range: range_min and range_max must be finite numbers\n");
     return 1;
+  }
+  // Adobe Cube 1.0 section 5.4 limits both domain and table numbers.
+  constexpr double cubeLimit = 1e37;
+  if (nLinkType == 1 && (std::fabs(loRange) > cubeLimit || std::fabs(hiRange) > cubeLimit)) {
+    fprintf(stderr, "Invalid cube input range: bounds must be within [-1e37, 1e37]\n");
+    return EXIT_FAILURE;
   }
   icFloatNumber sizeRange = hiRange - loRange;
   PrintRangeDiagnostic(loRange, hiRange, sizeRange);
@@ -1596,6 +1603,14 @@ int main(int argc, icChar* argv[])
                 lastPer >= 0 ? "\n" : "", c + 1, channel + 1);
 #ifdef ICCDEV_TELEMETRY
         telemetry.Emit("run_failed", "\"status\":\"tool_failure\",\"reason\":\"non_finite_sample\"");
+#endif
+        return EXIT_FAILURE;
+      }
+      if (nLinkType == 1 && std::fabs(dstPixel[channel]) > cubeLimit) {
+        fprintf(stderr, "%sOut-of-range cube output at node %zu of %zu, channel %d\n",
+                lastPer >= 0 ? "\n" : "", c + 1, lutCount, channel + 1);
+#ifdef ICCDEV_TELEMETRY
+        telemetry.Emit("run_failed", "\"status\":\"tool_failure\",\"reason\":\"cube_output_out_of_range\"");
 #endif
         return EXIT_FAILURE;
       }
