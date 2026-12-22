@@ -32,268 +32,139 @@
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
-#include <cassert>
-#include <cstring>
-#include <cstdlib>
-#include <string>
-#include <vector>
-#include <cmath>
-#include <iostream>
-#include <fstream>
-#include <sstream>
 #include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
+#include <string>
 #include "IccCmdLineUtil.h"
 #include "vizShared.hpp"
 #include "errorLog.hpp"
-#include "dataModel.hpp"
 #include "dataToJSON.hpp"
-#include "spectralLocus.hpp"
 
-/******************************************************************************/
-
-static
-std::string remove_extension( const std::string& filename )
+static std::string remove_extension(const std::string &filename)
 {
   size_t lastdot = filename.find_last_of(".");
-  if (lastdot == std::string::npos || lastdot == 0) {
+  if (lastdot == std::string::npos || lastdot == 0)
     return filename;
-  }
   return filename.substr(0, lastdot);
 }
 
-/******************************************************************************/
-
-static
-std::string remove_path( const std::string& filename )
+static std::string remove_path(const std::string &filename)
 {
-  size_t lastPath = filename.find_last_of("/");
-  if (lastPath == std::string::npos || lastPath == 0) {
-    lastPath = filename.find_last_of("\\");
-  }
-  if (lastPath == std::string::npos || lastPath == 0) {
-    return filename;
-  }
-  return filename.substr(lastPath+1, filename.size() );
+  size_t separator = filename.find_last_of("/\\");
+  return separator == std::string::npos ? filename : filename.substr(separator + 1);
 }
 
-/******************************************************************************/
-
-std::ostream& operator<<( std::ostream &out, const namedXYList &data )
+static bool writePoint(std::ostream &out, const namedXY &point)
 {
-  out << "[\n";
+  if (!std::isfinite(point.x) || !std::isfinite(point.y))
+    return false;
+  out << "{\"name\": \"" << icJsonEscape(point.name)
+      << "\", \"x\": " << point.x << ", \"y\": " << point.y << "}";
+  return true;
+}
 
-  for (const auto &entry: data ) {
-    out << "\t{ \"name\": \"" << entry.name << "\"";
-    out << " \"x\": " << entry.x;
-    out << " \"y\": " << entry.y;
-    out << " },\n";
+static bool writePoint(std::ostream &out, const namedLAB &point)
+{
+  if (!std::isfinite(point.L) || !std::isfinite(point.a) || !std::isfinite(point.b))
+    return false;
+  out << "{\"name\": \"" << icJsonEscape(point.name)
+      << "\", \"L\": " << point.L << ", \"a\": " << point.a << ", \"b\": " << point.b << "}";
+  return true;
+}
+
+static bool writePoint(std::ostream &out, const point2D &point)
+{
+  if (!std::isfinite(point.x) || !std::isfinite(point.y))
+    return false;
+  out << "{\"x\": " << point.x << ", \"y\": " << point.y << "}";
+  return true;
+}
+
+template<typename List>
+static bool writePoints(std::ostream &out, const List &points)
+{
+  out << "[";
+  for (size_t i = 0; i < points.size(); ++i) {
+    out << (i ? ",\n" : "\n");
+    if (!writePoint(out, points[i]))
+      return false;
   }
-
-  // json doesn't like trailing commas
-  if (data.size() > 0) {
-    out.seekp( -2, std::ios_base::end );
-    out << "\n";
-  }
-
   out << "]";
-  return out;
+  return true;
 }
 
-/******************************************************************************/
-
-std::ostream& operator<<( std::ostream &out, const namedLabList &data )
+template<typename Plot>
+static bool writeNamedPlot(std::ostream &out, const Plot &plot)
 {
-  out << "[\n";
+  out << "\"" << icJsonEscape(plot.object_name) << "\": {\n"
+      << "\"type\": \"" << plot.getDataType() << "\",\n"
+      << "\"label\": \"" << icJsonEscape(plot.object_label) << "\",\n"
+      << "\"printLabels\": " << plot.printLabels << ",\n"
+      << "\"unconnected_points\": ";
+  if (!writePoints(out, plot.points_unconnected))
+    return false;
+  out << ",\n\"connected_points\": ";
+  if (!writePoints(out, plot.points_connected))
+    return false;
+  out << "\n}";
+  return true;
+}
 
-  for (const auto &entry: data ) {
-    out << "\t{ \"name\": \"" << entry.name << "\"";
-    out << " \"L\": " << entry.L;
-    out << " \"a\": " << entry.a;
-    out << " \"b\": " << entry.b;
-    out << " },\n";
+static bool writeImage(std::ostream &out, const imageData &image)
+{
+  if (!image.data || image.depth <= 0 || image.depth % 8 != 0)
+    return false;
+  size_t bytes = static_cast<size_t>(image.depth / 8);
+  for (int dim : {image.width, image.height, image.channels}) {
+    if (dim <= 0 || bytes > SIZE_MAX / static_cast<size_t>(dim))
+      return false;
+    bytes *= static_cast<size_t>(dim);
   }
 
-  // json doesn't like trailing commas
-  if (data.size() > 0) {
-    out.seekp( -2, std::ios_base::end );
-    out << "\n";
+  out << "\"" << icJsonEscape(remove_path(image.object_name)) << "\": {\n"
+      << "\"type\": \"" << image.getDataType() << "\",\n"
+      << "\"width\": " << image.width << ",\n"
+      << "\"height\": " << image.height << ",\n"
+      << "\"channels\": " << image.channels << ",\n"
+      << "\"depth\": " << image.depth << ",\n"
+      << "\"mode\": " << image.mode << ",\n"
+      << "\"isFloatingPoint\": " << image.isFloatingPoint << ",\n"
+      << "\"hexData\": \"";
+  static const char hex[] = "0123456789abcdef";
+  for (size_t i = 0; i < bytes; ++i) {
+    out.put(hex[image.data[i] >> 4]);
+    out.put(hex[image.data[i] & 15]);
   }
-
-  out << "]";
-  return out;
+  out << "\"\n}";
+  return true;
 }
 
-/******************************************************************************/
-
-std::ostream& operator<<( std::ostream &out, const pointList &data )
+static bool writePage(std::ostream &out, const dataAbstractionBase *page)
 {
-  out << "[\n";
-
-  for (const auto &entry: data ) {
-    out << "\t{ \"x\": " << entry.x;
-    out << " \"y\": " << entry.y;
-    out << " },\n";
+  if (const auto *xy = dynamic_cast<const xyPlotData *>(page))
+    return writeNamedPlot(out, *xy);
+  if (const auto *ab = dynamic_cast<const abPlotData *>(page))
+    return writeNamedPlot(out, *ab);
+  if (const auto *image = dynamic_cast<const imageData *>(page))
+    return writeImage(out, *image);
+  if (const auto *lut = dynamic_cast<const lutPlotData *>(page)) {
+    out << "\"" << icJsonEscape(lut->object_name) << "\": {\n"
+        << "\"type\": \"" << lut->getDataType() << "\",\n"
+        << "\"label\": \"" << icJsonEscape(lut->object_label) << "\",\n"
+        << "\"isIdentity\": " << lut->isIdentity << ",\n"
+        << "\"points\": ";
+    if (!writePoints(out, lut->points))
+      return false;
+    out << "\n}";
+    return true;
   }
-
-  // json doesn't like trailing commas
-  if (data.size() > 0) {
-    out.seekp( -2, std::ios_base::end );
-    out << "\n";
-  }
-
-  out << "]";
-  return out;
+  return false;
 }
-
-/******************************************************************************/
-
-std::string jsonBool( bool &val ) {
-    if (val)
-      return "true";
-    else
-      return "false";
-}
-
-/******************************************************************************/
-
-static
-void outputNamedColorsXYJSON( xyPlotData *plot, std::ostringstream &out )
-{
-  std::ostringstream commands;
-  
-  commands << "\"" << plot->object_name << "\": {\n";
-  commands << "\"type\": \"" << plot->getDataType() << "\",\n";
-  commands << "\"label\": \"" << plot->object_label << "\",\n";
-  commands << "\"printLabels\": " << jsonBool(plot->printLabels) << ",\n";
-  
-  commands << "\"unconnected_points\": " << plot->points_unconnected << ",\n";
-  commands << "\"connected_points\": " << plot->points_connected << "\n";
-  
-  commands << "}";
-
-  out << commands.str();
-}
-
-/******************************************************************************/
-
-static
-void outputNamedColorsABJSON( abPlotData *plot, std::ostringstream &out )
-{
-  std::ostringstream commands;
-  
-  commands << "\"" << plot->object_name << "\": {\n";
-  commands << "\"type\": \"" << plot->getDataType() << "\",\n";
-  commands << "\"label\": \"" << plot->object_label << "\",\n";
-  commands << "\"printLabels\": " << jsonBool(plot->printLabels) << ",\n";
-  
-  commands << "\"unconnected_points\": " << plot->points_unconnected << ",\n";
-  commands << "\"connected_points\": " << plot->points_connected << "\n";
-  
-  commands << "}";
-
-  out << commands.str();
-}
-
-/******************************************************************************/
-
-static
-void output1DLUTJSON( lutPlotData *lut, std::ostringstream &out )
-{
-  std::ostringstream commands;
-  
-  commands << "\"" << lut->object_name << "\": {\n";
-  commands << "\"type\": \"" << lut->getDataType() << "\"\n";
-  commands << "\"label\": \"" << lut->object_label << "\",\n";
-  commands << "\"isIdentity\": " << jsonBool(lut->isIdentity) << ",\n";
-  
-  commands << "\"points\": " << lut->points << "\n";
-  
-  commands << "}";
-
-  out << commands.str();
-}
-
-/******************************************************************************/
-
-// start with something simple
-// ccox - I can make it faster later, if necessary
-static
-std::string hexify( uint8_t *data, size_t byteCount )
-{
-  std::ostringstream commands;
-  commands << std::hex << std::setfill('0');
-
-  for (size_t i = 0; i < byteCount; ++i) {
-    int byte = data[i]; // promote to int to prevent stream from printing a character
-    commands << std::setw(2) << byte;   // why does width have to reset *every* time?
-  }
-
-  return commands.str();
-}
-
-/******************************************************************************/
-
-static
-void outputImageJSON( imageData *image, std::ostringstream &out )
-{
-  std::ostringstream commands;
-  
-  commands << "\"" << remove_path(image->object_name) << "\": {\n";
-  commands << "\"type\": \"" << image->getDataType() << "\"\n";
-  commands << "\"width\": " << image->width << ",\n";
-  commands << "\"height\": " << image->height << ",\n";
-  commands << "\"channels\": " << image->channels << ",\n";
-  commands << "\"depth\": " << image->depth << ",\n";
-  commands << "\"mode\": " << image->mode << ",\n";
-  commands << "\"isFloatingPoint\": " << jsonBool(image->isFloatingPoint) << ",\n";
-  
-  size_t bytes = (size_t)image->width * (size_t)image->height * (size_t)image->channels  * (size_t)(image->depth/8);
-  commands << "\"hexData\": \"" << hexify(image->data,bytes) << "\"\n";
-  
-  commands << "}";
-
-  out << commands.str();
-}
-
-/******************************************************************************/
-
-static
-void writeHeaderJSON( std::ostringstream &out, profileVisualizationData &data, const std::string &basename )
-{
-  std::ostringstream commands;
-  
-  // start of file
-  commands << "{\n";
-  
-  // global data
-  commands << "\"format\": \"iccProfileVisualizationData\",\n";
-  commands << "\"version\": 1,\n";
-  commands << "\"input\": \"" << basename << "\",\n";
-  commands << "\"name\": \"" << data.name << "\",\n";
-  commands << "\"pageCount\": \"" << data.pages.size() << "\",\n";
-  
-  // start page array
-  commands << "\"pageArray\": [\n";
-
-  out << commands.str();
-}
-
-/******************************************************************************/
-
-static
-void writeFooterJSON( std::ostringstream &out )
-{
-  std::ostringstream commands;
-
-  // end of page array, end of file
-  commands << "\t]\n}\n";
-  
-  out << commands.str();
-}
-
-/******************************************************************************/
 
 static bool WriteJSONTextFile(FILE* outFile, const std::string& text)
 {
@@ -322,50 +193,28 @@ size_t outputDataToJSON( profileVisualizationData &data, const std::string &base
   std::ostringstream out;
   out.exceptions(std::ios::badbit | std::ios::failbit);
 
-  size_t objectCount = 0;
+  out.imbue(std::locale::classic());
+  out << std::boolalpha << std::setprecision(std::numeric_limits<float>::max_digits10);
+  out << "{\n"
+      << "\"format\": \"iccProfileVisualizationData\",\n"
+      << "\"version\": 1,\n"
+      << "\"input\": \"" << icJsonEscape(basename) << "\",\n"
+      << "\"name\": \"" << icJsonEscape(data.name) << "\",\n"
+      << "\"pageCount\": " << data.pages.size() << ",\n"
+      << "\"pageArray\": [\n";
 
-  writeHeaderJSON( out, data, basename );
-
-  // iterate over pages in data
-  for (auto &page : data.pages ) {
-    std::string pageType = page->getDataType();
-
-    if (pageType == std::string("lutPlotData")) {
-      lutPlotData *lutData = dynamic_cast<lutPlotData*>(page);
-      output1DLUTJSON( lutData, out );
-      objectCount++;
+  // Each page owns its name key, so repeated names remain distinct and ordered.
+  for (size_t i = 0; i < data.pages.size(); ++i) {
+    if (i)
+      out << ",\n";
+    out << "{";
+    if (!writePage(out, data.pages[i])) {
+      LogAnError(stderr, "%s: unable to serialize JSON page %zu\n", basename.c_str(), i + 1);
+      return 0;
     }
-    else if (pageType == std::string("abPlotData")) {
-      abPlotData *abData = dynamic_cast<abPlotData*>(page);
-      outputNamedColorsABJSON( abData, out );
-      objectCount++;
-    }
-    else if (pageType == std::string("xyPlotData")) {
-      xyPlotData *xyData = dynamic_cast<xyPlotData*>(page);
-      outputNamedColorsXYJSON( xyData, out );
-      objectCount++;
-    }
-    else if (pageType == std::string("imageData")) {
-      imageData *image = dynamic_cast<imageData*>(page);
-      outputImageJSON( image, out );
-      objectCount++;
-    }
-    else {
-      LogAnError(stderr, "%s: unknown data type %s\n", basename.c_str(), pageType.c_str());
-    }
-
-    if (objectCount > 0)
-        out << ",\n";
-
-  } // end iteration over pages
-  
-  // erase last item comma and newline
-  if (objectCount > 0) {
-    out.seekp( -2, std::ios_base::end );
-    out << "\n";
+    out << "}";
   }
-
-  writeFooterJSON( out );
+  out << "\n]\n}\n";
 
   // Finish allocating the serialized text before opening the output file.
   std::string text = out.str();
@@ -379,7 +228,7 @@ size_t outputDataToJSON( profileVisualizationData &data, const std::string &base
     return 0;
   }
 
-  return objectCount;
+  return data.pages.size();
 
 }   // end outputDataToJSON()
 
