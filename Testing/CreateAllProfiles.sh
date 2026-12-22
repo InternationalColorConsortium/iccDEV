@@ -231,6 +231,7 @@ then
 	iccFromXml Lab_int-D50_2deg.xml Lab_int-D50_2deg.icc
 	iccFromXml Lab_int-D65_2deg-MAT.xml Lab_int-D65_2deg-MAT.icc
 	iccFromXml Lab_int-IllumA_2deg-MAT.xml Lab_int-IllumA_2deg-MAT.icc
+	iccFromXml ReverseBands.xml ReverseBands.icc
 	iccFromXml Spec380_10_730-D50_2deg.xml Spec380_10_730-D50_2deg.icc
 	iccFromXml Spec380_10_730-D65_2deg-MAT.xml Spec380_10_730-D65_2deg-MAT.icc
 	iccFromXml Spec380_1_780-D50_2deg.xml Spec380_1_780-D50_2deg.icc
@@ -372,11 +373,10 @@ echo "====================== Summary Count =========================="
 # Count number of ICCs that exist to confirm
 if [ "$1" != "clean" ]
 then
-	echo -n "ICC files: "
-	find . -iname "*.icc" | wc -l
+	printf "ICC files: "
 else
-	echo -n "ICC files after clean: "
-	find . -iname "*.icc" | wc -l
+	printf "ICC files after clean: "
 fi
+find . -iname "*.icc" | wc -l
 
 echo "====================== Exiting Testing/CreateAllProfiles.sh =========================="

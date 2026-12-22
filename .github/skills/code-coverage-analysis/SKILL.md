@@ -13,9 +13,10 @@ exit codes and sanitizer diagnostics.
 
 Coverage measures execution. Check results in the raw tool output.
 For #3225, match `scripts/nonlinear15.tsv` to the traced modes and first
-output field in `RunTests.log`. Check pairwise errors and #3227 table parity
-in `scripts/apply-summary.md`. Check the six 15-hit calculations in each
-`interpolation.txt` and distinguish CPU fallback from SIMD execution.
+output field in `RunTests.log`. Check the six 15-hit calculations in each
+`interpolation.txt` and read `dispatch.txt` for CPU fallback.
+Replay the pairwise, #3227 column and spectral checks with
+`python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
 
 Keep `Testing/BadTests` separate. Record each expected failure in
 `RunBadTests.sh` independently of the runner status. Identify skipped

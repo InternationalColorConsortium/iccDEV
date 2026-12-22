@@ -50,7 +50,9 @@ iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGr
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0:6 1 Named/NamedColorSilverOverGray.icc 103 Named/NamedColor.icc 103 Named/NamedColorSilverOverGray-json.icc 91
 # Resolve Silver through the Lab PCS in the opposite profile order.
 iccApplyNamedCmm Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 93 Named/NamedColorSilverOverGray.icc 93
+set -x
 iccApplyNamedCmm --table Named/NamedColorSilverOnly.txt 0 1 Named/NamedColorSilverOverGray-json.icc 93 Named/NamedColorSilverOverGray.icc 93
+set +x
 iccDumpProfile -v Named/NamedColorSilverOverGray.icc ALL
 iccToXml Named/NamedColorSilverOverGray-json.icc Named/generated-Silver.xml
 iccToJson Named/NamedColorSilverOverGray.icc Named/generated-Silver.json
@@ -363,6 +365,9 @@ iccApplyNamedCmm -cfg JsonCli/case-087.json
 iccApplyNamedCmm -cfg JsonCli/case-088.json
 # Signed Lab, zero precision and declared widths narrower than the data.
 iccApplyNamedCmm ApplyDataFiles/labValue.txt 3:2:1 0 Display/sRGB_D65_MAT.icc 1
+iccApplyNamedCmm --table JsonCli/cli-16bit.txt 5:0:0 1 sRGB_v4_ICC_preference.icc 1
+# A calculator followed by a non-spectral three-channel profile.
+iccApplyNamedCmm --table -debugcalc JsonCli/cli-16bit.txt 3 0 Calc/argbCalc.icc 1 PCC/Lab_float-D93_2deg-MAT.icc 3
 iccApplySearch JsonCli/cli-16bit.txt 5:0:0 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 -INIT 1
 iccApplySearch --table --exportcfganddata JsonCli/generated-search.json JsonCli/cli-16bit.txt 5:0:0 1 Display/sRGB_D65_MAT.icc 1 Display/sRGB_D65_MAT.icc 1 --INIT 1
 iccApplySearch --table --cfg JsonCli/generated-search.json
@@ -370,6 +375,10 @@ iccApplyNamedCmm --table ApplyDataFiles/labValue.txt 0 1 Named/NamedColorV4.icc 
 iccApplyNamedCmm --table hybrid/Data/cmykGrays.txt 0 1 Named/NamedColorV4.icc 130
 iccApplyNamedCmm --table --exportcfganddata JsonCli/generated-silver.json Named/NamedColorSilverOnly.txt 0 1 Named/NamedColor.icc 1000003
 iccApplyNamedCmm --table --cfg JsonCli/generated-silver.json
+# Resample Silver over black onto the 401-channel grid (compact heading).
+iccApplyNamedCmm Named/NamedColorSilverOnly.txt 3:4:1 1 Named/NamedColor.icc 1000003 PCC/Spec380_1_780-D50_2deg.icc 3
+# Device channels reverse the PCS bands, so no ascending wavelength heading applies.
+iccApplyNamedCmm --table Named/NamedColorSilverOnly.txt 3 1 Named/NamedColor.icc 1000003 PCC/ReverseBands.icc 3
 # 091: cli: 16Bit enc(5)
 iccApplyNamedCmm JsonCli/cli-16bit.txt 5 1 Display/sRGB_D65_MAT.icc 1
 set +x

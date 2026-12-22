@@ -96,16 +96,22 @@ jobs:
                 echo 'e95b494c7dba0f0bca64631e30cd5b9f53792c8f2535a3ef5ec685f831d9b8c4  nonlinear15.icc' |
                   sha256sum --check -
               )
-              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md"
+              cp "$testing_dir"/JsonCli/generated-{search,silver}.json \
+                "$testing_dir/PCC/ReverseBands.icc" "$log_dir/"
             fi
             if [[ "$script" == hybrid/BuildAndTest.sh ]]; then
-              for side in Input Output; do
-                grep -Fxq "$side reflectance: channels 1-36, 380-730 nm, 10 nm step" "$log_dir/hybrid-BuildAndTest.log"
-              done
+              cp "$testing_dir"/hybrid/Results/cmykGrays{Ref,Est}.txt \
+                "$testing_dir"/hybrid/config/cmykGrays{Ref,Est}.json "$log_dir/"
+              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md"
             fi
             if [[ "$script" == RunBadTests.sh ]]; then
               test "$(grep -Fxc -- '--table requires legacy output on stdout' "$log_dir/RunBadTests.log")" -eq 2
               grep -Fxq "Invalid colorData sample for the source color space" "$log_dir/RunBadTests.log"
+              grep -Fxq "Invalid sample for the search source color space" "$log_dir/RunBadTests.log"
+              for field in index debug; do
+                grep -Fxq "Unable to parse colorData configuration from 'BadTests/sample-$field.json'" \
+                  "$log_dir/RunBadTests.log"
+              done
               for space in CMYK 'XYZ '; do
                 grep -Fxq "Input color space '$space' does not match the search source 'RGB '" \
                   "$log_dir/RunBadTests.log"
@@ -390,10 +396,18 @@ jobs:
                     exit 1
                   }
                 done
+                for other in scalar sse2 avx2 avx512; do
+                  if [[ $other != "$kernel" ]]; then
+                    grep -Fxq "clut_all_calls_$other=0" "$ICC_PERF_STATS_FILE"
+                  fi
+                done
               done
             )
             printf '%s build used %s for linear and scalar for tetrahedral.\n' "$isa" "$linear" \
               > "$results/dispatch.txt"
+            if [[ $linear != "$isa" ]]; then
+              printf 'Native %s execution remains unverified on this runner.\n' "$isa" >> "$results/dispatch.txt"
+            fi
 
             library="$build/IccProfLib/libIccProfLib2d.so"
             id=$(readelf -n "$library" | awk '/Build ID:/ {print $3}')

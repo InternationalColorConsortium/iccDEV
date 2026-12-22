@@ -84,9 +84,11 @@ iccDumpProfile Results/LCDDisplayCat8Obs.icc
 
 echo "========== Phase 5: Spectral color management =========="
 iccApplyNamedCmm -exportcfganddata config/cmykGraysRef.json Data/cmykGrays.txt 3 1 ICC/CMYK_Hybrid_Profile.icc 10003 ICC/Spec380_10_730-D50_2deg.icc 3 > Results/cmykGraysRef.txt
+set -x
 iccApplyNamedCmm --table --cfg config/cmykGraysRef.json
 iccApplySearch -threads 0 -exportcfganddata config/cmykGraysEst.json Results/cmykGraysRef.txt 0 1 ICC/Spec380_10_730-D50_2deg.icc 3 ICC/Lab_float-D50_2deg.icc 3 ICC/CMYK_Hybrid_Profile.icc 10003 -INIT 3 ICC/Lab_float-D50_2deg.icc 1 ICC/Lab_float-D93_2deg-MAT.icc 1 ICC/Lab_float-F11_2deg-MAT.icc 1 ICC/Lab_float-IllumA_2deg-MAT.icc 1 > Results/cmykGraysEst.txt
 iccApplySearch --table --cfg config/cmykGraysEst.json
+set +x
 
 # Spectral image reproduction -- the image-based form of the cmykGrays search
 # above.  MS_smCowsIcon.tif is an 8-channel multispectral image whose only

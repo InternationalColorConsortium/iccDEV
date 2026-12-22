@@ -1,0 +1,10 @@
+{
+  "dataFiles": {"srcType": "colorData", "srcFile": "BadTests/short-rgb.json", "dstEncoding": "float"},
+  "searchApply": {
+    "profileSequence": [
+      {"iccFile": "Display/sRGB_D65_MAT.icc", "intent": 1},
+      {"iccFile": "Display/sRGB_D65_MAT.icc", "intent": 1}
+    ],
+    "initial": {"intent": 1}
+  }
+}

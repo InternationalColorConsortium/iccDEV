@@ -49,13 +49,14 @@ The product and minimum are exact. The remaining channels use an absolute
 error limit of 1e-7 for float rounding. The pairwise cube checks all three
 axis comparisons, including the two larger coordinates, plus corners and ties.
 
-For #3227, `scripts/apply-summary.md` reports the numeric checks. The
-workflow compares both CLUT modes, a three-profile chain and Search against
-their `--table` values. It checks signed Lab and 16-bit column alignment,
-external samples, Silver over-black and Search replay, both hybrid
-reflectance ranges and rejection of incompatible Search input spaces.
-Repeat the traced output checks from the repository root with
-`python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
+For #3227, `scripts/apply-summary.md` reports column alignment, profile
+requests and sample comparisons. The evidence includes Search and Silver
+replay JSON, both hybrid JSON and text pairs, and `ReverseBands.icc`.
+The hybrid check compares 72 reflectances at four decimals and allows
+0.01 percentage point of CMYK round-trip error. Silver checks 36 shared
+wavelengths on the 401-channel grid. Reversed device channels must omit
+the ascending wavelength label. Replay the checks from the repository root
+with `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
 
 Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 `scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated

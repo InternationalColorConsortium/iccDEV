@@ -49,7 +49,7 @@ for input in \
   Spectral/ifd/gray-then-palette.tif \
   ApplyDataFiles/XYZValue.txt \
   hybrid/Data/cmykGrays.txt \
-  BadTests/short-rgb.json \
+  BadTests/{short-rgb,search-short-rgb,sample-index,sample-debug}.json \
   JsonCli/case-{005,023,024,025,033,056,060,064,065,066,077,079,086}.json
 do
   if [ ! -f "$input" ] || [ ! -r "$input" ] || [ ! -s "$input" ]; then
@@ -229,6 +229,21 @@ if [ "$status" -ne 1 ]; then exit 1; fi
 iccApplyNamedCmm --cfg BadTests/short-rgb.json
 status=$?
 printf 'iccApplyNamedCmm incomplete RGB sample exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplySearch --cfg BadTests/search-short-rgb.json
+status=$?
+printf 'iccApplySearch incomplete external RGB sample exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm --cfg BadTests/sample-index.json
+status=$?
+printf 'iccApplyNamedCmm noninteger sample index exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyNamedCmm --cfg BadTests/sample-debug.json
+status=$?
+printf 'iccApplyNamedCmm non-array sample debug data exit status: %s (expected 1)\n' "$status"
 if [ "$status" -ne 1 ]; then exit 1; fi
 
 # Reject incompatible inputs even if the channel counts agree.
