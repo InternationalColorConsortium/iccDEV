@@ -1154,7 +1154,7 @@
       "inherits": "windows-build-base",
       "configurePreset": "vs2022-clangcl-x64-tiff-telemetry-qa",
       "configuration": "Release",
-      "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles"]
+      "targets": ["iccSpecSepToTiff", "iccTiffDump", "iccFromXml", "iccApplyProfiles", "iccdev-stage-windows-runtime-only"]
     },
     {
       "name": "vs2022-x64-telemetry",

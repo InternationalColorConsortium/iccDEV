@@ -635,8 +635,8 @@ if(WIN32 AND ICCDEV_WINDOWS_UNIFIED_RUNTIME)
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}")
   set(CMAKE_PDB_OUTPUT_DIRECTORY "${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}")
   if(DEFINED VCPKG_TARGET_TRIPLET)
-    # iccdev-stage-windows-runtime owns dependency staging for the shared bin
-    # directory. Per-target applocal hooks race while copying the same DLLs.
+    # Stage dependencies once per build. Per-target applocal hooks race
+    # while copying the same DLLs into the shared bin directory.
     set(VCPKG_APPLOCAL_DEPS OFF CACHE BOOL
         "Let iccDEV stage vcpkg runtime dependencies into its unified bin directory" FORCE)
   endif()
@@ -2283,14 +2283,20 @@ IF(ENABLE_TOOLS)
       set(_iccdev_windows_stage_config "${CMAKE_BUILD_TYPE}")
     endif()
 
-    add_custom_target(iccdev-stage-windows-runtime ALL
-      COMMAND "${CMAKE_COMMAND}"
-        "-DICCDEV_BUILD_DIR=${CMAKE_BINARY_DIR}"
-        "-DICCDEV_RUNTIME_DIR=${_iccdev_windows_stage_runtime_dir}"
-        "-DICCDEV_CONFIG=${_iccdev_windows_stage_config}"
-        -P "${CMAKE_CURRENT_LIST_DIR}/StageWindowsRuntime.cmake"
-      COMMENT "Stage Windows runtime DLL dependencies into ${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}"
-      VERBATIM)
+    function(iccdev_add_windows_runtime_stage TARGET_NAME)
+      add_custom_target(${TARGET_NAME} ${ARGN}
+        COMMAND "${CMAKE_COMMAND}"
+          "-DICCDEV_BUILD_DIR=${CMAKE_BINARY_DIR}"
+          "-DICCDEV_RUNTIME_DIR=${_iccdev_windows_stage_runtime_dir}"
+          "-DICCDEV_CONFIG=${_iccdev_windows_stage_config}"
+          -P "${CMAKE_CURRENT_LIST_DIR}/StageWindowsRuntime.cmake"
+        COMMENT "Stage Windows runtime DLL dependencies into ${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}"
+        VERBATIM)
+    endfunction()
+
+    # Explicit tool subsets need the external DLLs without building every CLI.
+    iccdev_add_windows_runtime_stage(iccdev-stage-windows-runtime-only)
+    iccdev_add_windows_runtime_stage(iccdev-stage-windows-runtime ALL)
 
     set(_iccdev_windows_runtime_dependencies
       ${_iccdev_tool_targets}
