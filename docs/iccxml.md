@@ -50,3 +50,11 @@ See [Build](build.md) for complete build and installation options.
   XML.
 - [iccFromXml](../IccXML/CmdLine/IccFromXml/Readme.md) converts XML to a binary
   profile and can validate the XML with a RELAX NG schema.
+
+If a struct member or a present array element cannot be serialized,
+`iccToXml` exits with an error before opening the destination. An individual
+top-level tag can still be skipped with a diagnostic and an XML comment.
+
+For an unregistered array type, `iccToXml` writes the original signature in
+`ArraySignature` immediately before its sibling `ArrayTags`. Registered arrays
+keep their named wrapper, such as `namedColorArray` for `ncol`.

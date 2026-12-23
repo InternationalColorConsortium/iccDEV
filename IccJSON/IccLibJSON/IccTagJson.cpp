@@ -3346,7 +3346,7 @@ bool CIccTagJsonStruct::ToJson(IccJson &j)
 
     CIccTag *pTag = FindElem(i->TagInfo.sig);
     if (!pTag)
-      continue;
+      return false;
 
     // Determine element name
     std::string elemName = pStruct ? pStruct->GetElemName((icSignature)i->TagInfo.sig) : "";
@@ -3371,12 +3371,12 @@ bool CIccTagJsonStruct::ToJson(IccJson &j)
 
     IIccExtensionTag *pExt = pTag->GetExtension();
     if (!pExt || strcmp(pExt->GetExtClassName(), "CIccTagJson") != 0)
-      continue;
+      return false;
 
     CIccTagJson *pJsonTag = static_cast<CIccTagJson*>(pExt);
     IccJson tagData;
     if (!pJsonTag->ToJson(tagData))
-      continue;
+      return false;
 
     const icChar *typeName = CIccTagCreator::GetTagTypeSigName(pTag->GetType());
     if (!typeName) typeName = "PrivateType";
@@ -3567,6 +3567,7 @@ bool CIccTagJsonArray::ToJson(IccJson &j)
   for (icUInt32Number i = 0; i < m_nSize; i++) {
     CIccTag *pTag = m_TagVals[i].ptr;
     IccJson elemObj;
+    // Only an empty slot can be represented by a null type (#3178).
     if (!pTag) {
       elemObj["type"] = nullptr;
       elems.push_back(elemObj);
@@ -3574,19 +3575,13 @@ bool CIccTagJsonArray::ToJson(IccJson &j)
     }
 
     IIccExtensionTag *pExt = pTag->GetExtension();
-    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccTagJson") != 0) {
-      elemObj["type"] = nullptr;
-      elems.push_back(elemObj);
-      continue;
-    }
+    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccTagJson") != 0)
+      return false;
 
     CIccTagJson *pJsonTag = static_cast<CIccTagJson*>(pExt);
     IccJson tagData;
-    if (!pJsonTag->ToJson(tagData)) {
-      elemObj["type"] = nullptr;
-      elems.push_back(elemObj);
-      continue;
-    }
+    if (!pJsonTag->ToJson(tagData))
+      return false;
 
     const icChar *typeName = CIccTagCreator::GetTagTypeSigName(pTag->GetType());
     if (!typeName) typeName = "PrivateType";

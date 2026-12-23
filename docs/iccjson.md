@@ -7,11 +7,12 @@ profile shape. Detailed tag examples live in [ICC JSON tag types](iccjson-tag-ty
 ## Tools
 
 ```bash
-iccToJson src_profile.icc dest_profile.json [-indent=N]
+iccToJson src_profile.icc dest_profile.json [-indent=N] [-sort]
 iccFromJson src_profile.json dest_profile.icc [-noid] [-allow-file-imports]
 ```
 
-- `-indent=N`: pretty-print with N spaces of indentation (default: 2, clamped to 0-20)
+- `-indent=N` uses N spaces per level. The default is 2 and the range is 0–20.
+- `-sort` sorts object keys alphabetically and preserves array order.
 - `-noid`: suppress writing the profile ID into the saved file
 - `-allow-file-imports`: permit sidecar files in trusted local JSON; imports
   are disabled by default. `-no-file-imports` explicitly enforces that default
@@ -22,6 +23,11 @@ The default opener reads them from the working directory. Every platform
 rejects paths, drive or stream names, embedded NULs and Windows device names
 such as `CON`, `NUL.txt` and `COM1` before calling a host-provided opener.
 A refused import fails the conversion.
+
+If a struct member or a present array element cannot be serialized,
+`iccToJson` exits with an error before opening the destination. Only an
+empty array slot gets a JSON `null` type. Individual top-level tags can
+still be omitted during export.
 
 ## Input Size Limit
 
