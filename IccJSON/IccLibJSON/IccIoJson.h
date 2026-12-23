@@ -81,12 +81,13 @@ void    ICCPROFLIB_API IccJsonSetOpenFileIO(IIccJsonOpenFileIO *pOpenIO);
 CIccIO* ICCPROFLIB_API IccJsonOpenFileIO(const icChar *szFilename, const char *szAttr);
 
 // Opens a file that a JSON document names: a calculator import, CLUT data or
-// tint array data.  Every such loader goes through here, so they share one
-// rule: the read needs IccJsonSetAllowFileImports(true), and even then only a
+// tint array data. All readers share the same policy. The read needs
+// IccJsonSetAllowFileImports(true), and even then only a
 // bare name -- no '/', '\', ':' or ".." -- is opened, through
-// IccJsonOpenFileIO(), and a file longer than IccJsonMaxImportBytes() is
-// refused.  On refusal or failure returns NULL and appends a diagnostic that
-// names szWhat (for example "CLUT") to parseStr.
+// IccJsonOpenFileIO(). Embedded NULs and Windows device names (including their
+// extensions and aliases) are refused on every platform before the opener.
+// A reported length above IccJsonMaxImportBytes() is refused. On failure
+// returns NULL and appends a diagnostic naming szWhat to parseStr.
 CIccIO* ICCPROFLIB_API IccJsonOpenImportFile(const std::string &filename, const char *szWhat,
                                              std::string &parseStr);
 

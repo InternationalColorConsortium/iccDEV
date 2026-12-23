@@ -39,7 +39,7 @@
  */
 #include "IccMpeJson.h"
 #include "IccTagJson.h"
-#include "IccIoJson.h"
+#include "IccJsonImport.h"
 #include "IccUtilJson.h"
 #include "IccUtil.h"
 #include "IccSolve.h"
@@ -53,7 +53,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
-#include <cmath>
+#include <memory>
 #include <new>
 #include <vector>
 
@@ -872,23 +872,29 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
     std::string format   = "text";
     jGetString(j, "format", format);
 
-    CIccIO *pIO = IccJsonOpenImportFile(filename, "TintArrayElement", parseStr);
+    IccJson jArr = IccJson::array();
+    size_t fileLen;
+    CIccIO *pIO = IccJsonImport::Open(filename, "TintArrayElement", parseStr, fileLen);
     if (!pIO) {
       delete pTag;
       return false;
     }
 
     if (format == "text") {
-      size_t fileLen = pIO->GetLength();
       char *buf = new(std::nothrow) char[fileLen + 1];
       if (!buf) { delete pIO; parseStr += "Out of memory\n"; delete pTag; return false; }
-      size_t nRead = pIO->Read8(buf, (icUInt32Number)fileLen);
-      buf[nRead] = '\0';
+      const size_t nRead = pIO->Read8(buf, fileLen);
       delete pIO;
+      if (nRead != fileLen) {
+        parseStr += "Read error on tint array file '" + icSanitizeConsoleText(filename) + "'\n";
+        delete[] buf;
+        delete pTag;
+        return false;
+      }
+      buf[fileLen] = '\0';
 
-      IccJson jArr = IccJson::array();
       const char *p   = buf;
-      const char *end = buf + nRead;
+      const char *end = buf + fileLen;
       while (p < end) {
         while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ','))
           p++;
@@ -900,25 +906,15 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
         p = next;
       }
       delete[] buf;
-
-      IccJson jValues;
-      jValues["values"] = std::move(jArr);
-      if (!pTagJson->ParseJson(jValues, parseStr)) { delete pTag; return false; }
     }
     else if (format == "binary") {
-      size_t fileLen       = pIO->GetLength();
       icUInt32Number nVals = (icUInt32Number)(fileLen / sizeof(icFloat32Number));
-      IccJson jArr = IccJson::array();
       for (icUInt32Number i = 0; i < nVals; i++) {
         icFloat32Number v = 0.0f;
         if (!pIO->ReadFloat32Float(&v)) break;
         jArr.push_back((double)v);
       }
       delete pIO;
-
-      IccJson jValues;
-      jValues["values"] = std::move(jArr);
-      if (!pTagJson->ParseJson(jValues, parseStr)) { delete pTag; return false; }
     }
     else {
       delete pIO;
@@ -926,6 +922,10 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
       delete pTag;
       return false;
     }
+
+    IccJson jValues;
+    jValues["values"] = std::move(jArr);
+    if (!pTagJson->ParseJson(jValues, parseStr)) { delete pTag; return false; }
   }
   else {
     // Inline: the tag's ParseJson reads "values" from j
@@ -2073,12 +2073,58 @@ bool CIccMpeJsonCalculator::UpdateLocals(std::string &func, std::string sFunc,
   return true;
 }
 
+// Release the stream and the heap buffer before descending into another file.
+static bool ReadCalculatorImport(const std::string &file, std::string &text,
+                                 std::string &parseStr, size_t &remainingImportBytes)
+{
+  size_t fileLen;
+  std::unique_ptr<CIccIO> io(IccJsonImport::OpenValidated(file, "Calculator", parseStr, fileLen));
+  if (!io)
+    return false;
+
+  if (fileLen <= remainingImportBytes) {
+    // Host streams can report zero length. Charge the bytes actually read.
+    std::vector<char> chunk(65536);
+    while (remainingImportBytes) {
+      const size_t request = (std::min)(remainingImportBytes, chunk.size());
+      const size_t nRead = io->Read8(chunk.data(), request);
+      if (!nRead)
+        return true;
+      if (nRead > request) {
+        parseStr += "Invalid read count for calculator import '" + icSanitizeConsoleText(file) + "'\n";
+        return false;
+      }
+      remainingImportBytes -= nRead;
+      text.append(chunk.data(), nRead);
+    }
+
+    // At the exact limit, distinguish EOF from excess data without appending it.
+    char extra;
+    if (!io->Read8(&extra, 1))
+      return true;
+  }
+
+  parseStr += "Calculator import byte budget exceeded by file '" +
+              icSanitizeConsoleText(file) + "'\n";
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // ParseImport -- recursively load variables, macros, and sub-elements from
 // either the top-level JSON (importPath=="*") or an imported JSON file.
 // ---------------------------------------------------------------------------
 bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath,
                                          std::string &parseStr, icUInt32Number nDepth)
+{
+  // Share one budget across the whole import tree, including sibling reads.
+  // Keep it local to this parse so a subsequent parse starts with a full budget.
+  size_t remainingImportBytes = IccJsonMaxImportBytes();
+  return ParseImportWithBudget(j, importPath, parseStr, nDepth, remainingImportBytes);
+}
+
+bool CIccMpeJsonCalculator::ParseImportWithBudget(const IccJson &j, std::string importPath,
+                                                   std::string &parseStr, icUInt32Number nDepth,
+                                                   size_t &remainingImportBytes)
 {
   // Process imports (nested JSON files)
   if (j.contains("imports") && j["imports"].is_array()) {
@@ -2089,9 +2135,10 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
         parseStr += "Missing file in import entry\n";
         return false;
       }
-      std::string look = "*" + file + "*";
-      if (strstr(importPath.c_str(), look.c_str()))
-        continue;  // Already imported -- skip
+      if (!IccJsonImport::CheckName(file, "Calculator", parseStr))
+        return false;
+      if (importPath.find("*" + file + "*") != std::string::npos)
+        continue;  // Already on the current import chain.
 
       // A chain of distinct files, each importing the next, recursed once per
       // file with nothing to stop it, so a long enough chain overflowed the
@@ -2102,34 +2149,9 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
         return false;
       }
 
-      // The shared opener applies the import gate and path rule.  A refused
-      // import used to be skipped with a note, so conversion carried on
-      // without it while a CLUT or tint file failed; the XML reader refuses
-      // it too (#3073).
-      CIccIO *pIO = IccJsonOpenImportFile(file, "Calculator", parseStr);
-      if (!pIO)
-        return false;
-      // Read to the end in chunks rather than trusting GetLength(), which is
-      // 0 for a stream a host's IccJsonSetOpenFileIO() hook may return.
-      // The buffer is on the heap: this function recurses once per import
-      // level, and a 64 KiB array in every frame took 2 MiB of stack at the
-      // depth limit, past the 1 MiB default on Windows and Emscripten.
       std::string text;
-      std::vector<char> chunk(65536);
-      size_t nRead;
-      bool bTooLarge = false;
-      while ((nRead = pIO->Read8(chunk.data(), chunk.size())) > 0) {
-        if (text.size() + nRead > IccJsonMaxImportBytes()) {
-          bTooLarge = true;
-          break;
-        }
-        text.append(chunk.data(), nRead);
-      }
-      delete pIO;
-      if (bTooLarge) {
-        parseStr += "Calculator import file '" + icSanitizeConsoleText(file) + "' is too large\n";
+      if (!ReadCalculatorImport(file, text, parseStr, remainingImportBytes))
         return false;
-      }
       IccJson jImport;
       try {
         jImport = IccJson::parse(text);
@@ -2139,12 +2161,21 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
         return false;
       }
 
-      if (!ParseImport(jImport, importPath + file + "*", parseStr, nDepth + 1))
+      if (!ParseImportWithBudget(jImport, importPath + file + "*", parseStr,
+                                 nDepth + 1, remainingImportBytes))
         return false;
     }
   }
 
-  // Process variable declarations
+  // Load dependencies before processing the declarations in this file.
+  return ParseVariables(j, importPath, parseStr) &&
+         ParseMacros(j, parseStr) &&
+         ParseSubElements(j, importPath, parseStr);
+}
+
+bool CIccMpeJsonCalculator::ParseVariables(const IccJson &j, const std::string &importPath,
+                                           std::string &parseStr)
+{
   if (j.contains("variables") && j["variables"].is_array()) {
     for (const IccJson &jVar : j["variables"]) {
       std::string name;
@@ -2224,8 +2255,11 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
       m_declVarMap[name] = var;
     }
   }
+  return true;
+}
 
-  // Process macro definitions
+bool CIccMpeJsonCalculator::ParseMacros(const IccJson &j, std::string &parseStr)
+{
   if (j.contains("macros") && j["macros"].is_array()) {
     for (const IccJson &jMacro : j["macros"]) {
       std::string name, body;
@@ -2282,8 +2316,12 @@ bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath
       }
     }
   }
+  return true;
+}
 
-  // Process sub-elements
+bool CIccMpeJsonCalculator::ParseSubElements(const IccJson &j, const std::string &importPath,
+                                             std::string &parseStr)
+{
   if (j.contains("subElements") && j["subElements"].is_array()) {
     for (const IccJson &jElem : j["subElements"]) {
       std::string name;
