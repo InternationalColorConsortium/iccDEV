@@ -4294,74 +4294,59 @@ void CIccMpeTintArray::Describe(std::string &sDescription, int nVerboseness)
  ******************************************************************************/
 bool CIccMpeTintArray::Read(icUInt32Number size, CIccIO *pIO)
 {
-  if (m_Array) {
-    m_Array->SetParentObject(nullptr);
-    delete m_Array;
-  }
-  m_Array = NULL;
+  // ICC.2:2023 Table 124 places the encoding at byte 12 and samples at 20.
+  const icUInt32Number encodingOffset = 12, dataOffset = 20;
+  if (!pIO || size < dataOffset)
+    return false;
 
   icElemTypeSignature sig;
-
-  // icUInt32Number startPos = pIO->Tell(); // value unused, no known side effects
-  
-  icUInt32Number headerSize = sizeof(icElemTypeSignature) + 
-    sizeof(icUInt32Number) + 
-    sizeof(icUInt16Number) + 
-    sizeof(icUInt16Number);
-
-  if (headerSize +sizeof(icTagTypeSignature) > size)
-    return false;
-
-  if (!pIO) {
-    return false;
-  }
-
+  icUInt32Number reserved, encoding;
   icUInt16Number nInputChannels, nOutputChannels;
 
-  if (!pIO->Read32(&sig))
-    return false;
-
-  if (!pIO->Read32(&m_nReserved))
-    return false;
-
-  if (!pIO->Read16(&nInputChannels))
-    return false;
-
-  if (!pIO->Read16(&nOutputChannels))
+  if (!pIO->Read32(&sig) || sig != GetType() || !pIO->Read32(&reserved) ||
+      !pIO->Read16(&nInputChannels) || !pIO->Read16(&nOutputChannels))
     return false;
 
   if (nInputChannels != 1 || nOutputChannels == 0)
     return false;
 
+  const int64_t arrayPos = pIO->Tell();
+  if (arrayPos < 0 || !pIO->Read32(&encoding))
+    return false;
+
+  // Table 8 defines numeric codes. Older iccDEV profiles stored a numeric
+  // array tag signature in this word. Keep reading those profiles too.
+  icTagTypeSignature tagType;
+  switch (encoding) {
+    case icValueTypeFloat32: tagType = icSigFloat32ArrayType; break;
+    case icValueTypeFloat16: tagType = icSigFloat16ArrayType; break;
+    case icValueTypeUInt16:  tagType = icSigUInt16ArrayType; break;
+    case icValueTypeUInt8:   tagType = icSigUInt8ArrayType; break;
+    default: tagType = static_cast<icTagTypeSignature>(encoding); break;
+  }
+
+  const icUInt32Number dataSize = size - dataOffset;
+  if ((tagType == icSigFloat32ArrayType && dataSize % 4) ||
+      ((tagType == icSigFloat16ArrayType || tagType == icSigUInt16ArrayType) && dataSize % 2))
+    return false;
+
+  // The numeric array reader consumes the first word, the reserved word
+  // and the samples. Use the active factory for XML and JSON extensions.
+  std::unique_ptr<CIccTag> tag(CIccTag::Create(tagType));
+  CIccTagNumArray *array = dynamic_cast<CIccTagNumArray*>(tag.get());
+  if (!array || pIO->Seek(arrayPos, icSeekSet) != arrayPos ||
+      !array->Read(size - encodingOffset, pIO))
+    return false;
+
+  const icUInt32Number nVals = array->GetNumValues();
+  if (nVals / nOutputChannels < 2 || nVals % nOutputChannels)
+    return false;
+
+  m_nReserved = reserved;
   m_nInputChannels = nInputChannels;
   m_nOutputChannels = nOutputChannels;
-
-  size_t arrayPos = pIO->Tell();
-
-  icTagTypeSignature tagType;
-  if (!pIO->Read32(&tagType))
-    return false;
-
-  CIccTag *pTag = CIccTag::Create(tagType);
-  if (!pTag)
-    return false;
-
-  if (!pTag->IsNumArrayType()) {
-    delete pTag;
-    return false;
-  }
-
-  m_Array = (CIccTagNumArray*)pTag;
-  m_Array->SetParentObject(this);
-  pIO->Seek(arrayPos, icSeekSet);
-  if (!m_Array->Read(size-headerSize, pIO)) {
-    return false;
-  }
-
-  icUInt32Number nVals = m_Array->GetNumValues();
-  if ( (nVals/m_nOutputChannels) < 2 || (nVals%m_nOutputChannels) != 0)
-    return false;
-
+  SetArray(array);
+  tag.release();
   return true;
 }
 
@@ -4377,27 +4362,31 @@ bool CIccMpeTintArray::Read(icUInt32Number size, CIccIO *pIO)
  ******************************************************************************/
 bool CIccMpeTintArray::Write(CIccIO *pIO)
 {
-  if (!m_Array)
+  if (!pIO || !m_Array || m_nInputChannels != 1 || !m_nOutputChannels)
     return false;
 
-  icElemTypeSignature sig = GetType();
-
-  if (!pIO)
+  const icUInt32Number count = m_Array->GetNumValues();
+  if (count / m_nOutputChannels < 2 || count % m_nOutputChannels)
     return false;
 
-  if (!pIO->Write32(&sig))
-    return false;
+  // ICC.2:2023 Tables 8 and 124. Writing a complete numeric array tag
+  // here would put its four-character signature in the encoding field.
+  auto writeHeader = [&](icUInt32Number encoding) {
+    icElemTypeSignature sig = GetType();
+    return pIO->Write32(&sig) && pIO->Write32(&m_nReserved) &&
+           pIO->Write16(&m_nInputChannels) && pIO->Write16(&m_nOutputChannels) &&
+           pIO->Write32(&encoding) && pIO->Write32(&m_Array->m_nReserved);
+  };
 
-  if (!pIO->Write32(&m_nReserved))
-    return false;
-
-  if (!pIO->Write16(&m_nInputChannels))
-    return false;
-
-  if (!pIO->Write16(&m_nOutputChannels))
-    return false;
-
-  return m_Array->Write(pIO);
+  if (auto *a = dynamic_cast<CIccTagFloat32*>(m_Array))
+    return writeHeader(icValueTypeFloat32) && pIO->Write32(&(*a)[0], count) == count;
+  if (auto *a = dynamic_cast<CIccTagFloat16*>(m_Array))
+    return writeHeader(icValueTypeFloat16) && pIO->WriteFloat16Float(&(*a)[0], count) == count;
+  if (auto *a = dynamic_cast<CIccTagUInt16*>(m_Array))
+    return writeHeader(icValueTypeUInt16) && pIO->Write16(&(*a)[0], count) == count;
+  if (auto *a = dynamic_cast<CIccTagUInt8*>(m_Array))
+    return writeHeader(icValueTypeUInt8) && pIO->Write8(&(*a)[0], count) == count;
+  return false;
 }
 
 // CIccTagNum::Interpolate() refuses 32- and 64-bit integer arrays, and a
