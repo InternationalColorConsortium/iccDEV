@@ -2184,7 +2184,9 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
               m_Header.biSpectralRange.end ||
               m_Header.biSpectralRange.steps) {
             sReport += icMsgValidateCriticalError;
-            snprintf(buf, bufSize, "%s - Spectral PCS wavelengths defined with no spectral PCS!\n", Info.GetColorSpaceSigName(m_Header.pcs));
+            icChar spectralSig[16];
+            snprintf(buf, bufSize, "Bi-spectral PCS range must be zero for spectral PCS %s.\n",
+                     icGetColorSigStr(spectralSig, sizeof(spectralSig), m_Header.spectralPCS));
             sReport += buf;
             rv = icMaxStatus(rv, icValidateCriticalError);
           }
