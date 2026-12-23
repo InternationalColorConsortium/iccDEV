@@ -1,0 +1,118 @@
+script	count	diagnostic
+RunTests.sh	1	Warning: 1 input TIFFs have additional main IFDs; main IFD 1 selected from each input and other main IFDs will be ignored
+RunBadTests.sh	1	Error - Begin() failed (status 14: Invalid profile connection); search-profile chain is incompatible
+RunBadTests.sh	1	Error - Begin() failed (status 5: Invalid Look-Up Table); profile chain is incompatible (srcSpace=0x67616d74 dstSpace=0x4c616220)
+RunBadTests.sh	1	Error - Begin() failed (status 6: Missing tag in profile); profile chain is incompatible
+RunBadTests.sh	1	Error - Begin() failed (status 6: Missing tag in profile); profile chain is incompatible (srcSpace=0x52474220 dstSpace=0x58595a20)
+RunBadTests.sh	1	Error - stage 0: AddXform failed for 'BadTests/huaf-CIccNamedColorCmm-AddXform-IccCmm_cpp-Line10564.icc' (status 4: Invalid profile transform)
+RunBadTests.sh	1	Error! -  - Unknown '????' = 010000E9: Invalid pcs colour space!
+RunBadTests.sh	1	Error! -  - Unknown '????' = E9E9E9B6: Unknown colour space!
+RunBadTests.sh	1	Error! -  - Unknown 'A2b1' = 41326231 - Tag has invalid structure!
+RunBadTests.sh	1	Error! -  - Unknown '_???' = 5F0000AC - Tag has invalid structure!
+RunBadTests.sh	1	Error! -  - Unknown 'cen=' = 63656E3D: Unknown profile class!
+RunBadTests.sh	1	Error! - AToB0Tag: - Invalid Sparse Matrix Type.
+RunBadTests.sh	1	Error! - AToB0Tag>multiProcessElementType>Calculator Element>Calculator Element: causes an evaluation stack underflow.
+RunBadTests.sh	1	Error! - Critical tag(s) missing.
+RunBadTests.sh	1	Error! - Failed to parse MCurves.
+RunBadTests.sh	1	Error! - Media white point tag missing.
+RunBadTests.sh	1	Error! - No tags present.
+RunBadTests.sh	1	Error! - Unknown '????' = E9E9E9E9: Invalid spectral PCS colour space!
+RunBadTests.sh	1	Error! - Unknown Intent '-218103808': Unknown rendering intent!
+RunBadTests.sh	1	Error! - Unknown Profile Class.
+RunBadTests.sh	1	Error! - multiProcessElementType>Calculator Element>Calculator Element: causes an evaluation stack underflow.
+RunBadTests.sh	1	Error! - namedColor2Tag>tagStructType>Unknown 'spec' = 73706563: - Matrix[0] has an invalid matrix structure.
+RunBadTests.sh	1	Error! - spectralDataInfoTag: - SpectralDataInfo should be the same as the profile spectralPCS.
+RunBadTests.sh	1	Error! - spectralViewingConditionsTag: - Missing Illuminant SPD!
+RunBadTests.sh	1	Error! - tagStructType>Unknown 'spec' = 73706563: - Matrix[0] has an invalid matrix structure.
+RunBadTests.sh	1	NonCompliant! -  - Invalid MCS designator for device class
+RunBadTests.sh	1	NonCompliant! -  - Spectral PCS usage in version 0.00 ICC profile!
+RunBadTests.sh	1	NonCompliant! - AToB0Tag embeddedHeightImageType: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - AToB0Tag sparseMatrixArrayType: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - AToB0Tag: - Invalid data flag Encoding Image Type.
+RunBadTests.sh	1	NonCompliant! - AToB0Tag: - Invalid data flag Seamless Indicator.
+RunBadTests.sh	1	NonCompliant! - AToB0Tag: - Reserved Value must be zero.
+RunBadTests.sh	1	NonCompliant! - BToA1Tag textType: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - Bad Header File Size
+RunBadTests.sh	2	NonCompliant! - Bad Profile ID
+RunBadTests.sh	2	NonCompliant! - Header Illuminant - XYZNumber: Negative X value!
+RunBadTests.sh	3	NonCompliant! - Required tags missing.
+RunBadTests.sh	2	NonCompliant! - Reserved device attributes (bits 4-31) are non-zero.
+RunBadTests.sh	2	NonCompliant! - Reserved profile flags (bits 2-15) are non-zero.
+RunBadTests.sh	1	NonCompliant! - chromaticAdaptationTag Unknown '????' = 000000A3: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - copyrightTag Unknown '?:?:' = CE3ADC3A: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - mediaWhitePointTag Unknown '6???' = 36000000: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - mediaWhitePointTag Unknown 'T   ' = 54202020: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - mediaWhitePointTag Unknown NULL: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - namedColor2Tag>spectralDataInfoTag: - Reserved Value must be zero.
+RunBadTests.sh	1	NonCompliant! - namedColor2Tag>tagStructType>Unknown 'spec' = 73706563: - Non zero padding in matrices used.
+RunBadTests.sh	1	NonCompliant! - profileDescriptionTag Unknown 'B2A2' = 42324132: Invalid tag type (Might be critical!).
+RunBadTests.sh	1	NonCompliant! - spectralDataInfoTag: - Reserved Value must be zero.
+RunBadTests.sh	1	NonCompliant! - tagStructType>Unknown 'spec' = 73706563: - Non zero padding in matrices used.
+RunBadTests.sh	4	TIFFReadDirectory: Warning, Bogus "StripByteCounts" field, ignoring and calculating from imagelength.
+RunBadTests.sh	1	TIFFReadDirectory: Warning, Sum of Photometric type-related color channels and ExtraSamples doesn't match SamplesPerPixel. Defining non-color channels as ExtraSamples..
+RunBadTests.sh	1	TIFFReadDirectory: Warning, Unknown field with tag 1537 (0x601) encountered.
+RunBadTests.sh	4	TIFFReadDirectory: Warning, Unknown field with tag 317 (0x13d) encountered.
+RunBadTests.sh	1	TIFFReadDirectoryCheckOrder: Warning, Invalid TIFF directory; tags are not sorted in ascending order.
+RunBadTests.sh	1	Warning! -  - 287 bytes of data after the last tag.
+RunBadTests.sh	1	Warning! -  - Unknown tag - Cannot validate input and output channels!
+RunBadTests.sh	1	Warning! -  - Unknown tag array type 'nmc)' = 6E6D6329 with 4 entries; validating array sub-tags.
+RunBadTests.sh	1	Warning! - Header Illuminant - XYZNumber: Negative Z value!
+RunBadTests.sh	2	Warning! - Header date - 0: Invalid day!
+RunBadTests.sh	2	Warning! - Header date - 0: Invalid month!
+RunBadTests.sh	2	Warning! - Header date - 0: Invalid year!
+RunBadTests.sh	1	Warning! - Major version number (0) is unexpected.
+RunBadTests.sh	2	Warning! - Non D50 Illuminant XYZ values\r
+RunBadTests.sh	1	Warning! - Unknown '????' = 97979797: Unknown platform signature.
+RunBadTests.sh	1	Warning! - Unknown '????' = E98CE9E9: Unregistered CMM signature.
+RunBadTests.sh	1	Warning! - Unknown 'eee ' = 65656520: Unknown platform signature.
+RunBadTests.sh	2	Warning! - Vendor-specific device attributes (bits 32-63) are non-zero.
+RunBadTests.sh	2	Warning! - Vendor-specific profile flags (bits 16-32) are non-zero.
+RunBadTests.sh	1	Warning! - namedColor2Tag: - Unknown tag array type 'nmc)' = 6E6D6329 with 4 entries; validating array sub-tags.
+RunBadTests.sh	2	[--  ] C11 Do the tags present correspond to the profile version?
+RunBadTests.sh	2	[--  ] C12 Is the white point correctly encoded (D50 for v4 display; or valid value for other profile classes)?
+RunBadTests.sh	2	[--  ] C2  Are cprt and desc tags encoded as Unicode or text according to specification version?
+RunBadTests.sh	2	[--  ] C3  Do tags only use tag types allowed for the tag?
+RunBadTests.sh	2	[--  ] C4  Are all required tags for profile class present?
+RunBadTests.sh	2	[--  ] C5  Is the profile free of additional tags not required for profile class (other than allowed optional tags); if present are they flagged as private tags?
+RunBadTests.sh	2	[--  ] Q1  First and second round trip average and maximum differences in CIEDE2000
+RunBadTests.sh	2	[--  ] Q2  Curve round trip differences in normalized curve units (i.e. can be inverted)
+RunBadTests.sh	2	[--  ] Q3  Smoothness metric values of overall transform
+RunBadTests.sh	2	[--  ] Q4  Round trip average and maximum differences of profile output in CIEDE2000 (if characterization data is present)
+RunBadTests.sh	2	[--  ] S1  Do channel counts in tags match the data colour space?
+RunBadTests.sh	2	[--  ] S10 [iccMAX profiles only] Are excessive calculator elements avoided (if possible provide an estimate of computation cost)
+RunBadTests.sh	7	[FAIL] C1  Are tag types correctly encoded (signature, structure, data types, ranges, encoded values)?
+RunBadTests.sh	4	[FAIL] C10 Does the header content conform with the specification?
+RunBadTests.sh	2	[FAIL] C12 Is the white point correctly encoded (D50 for v4 display; or valid value for other profile classes)?
+RunBadTests.sh	2	[FAIL] C14 Do tags start and end on four-byte boundaries?
+RunBadTests.sh	2	[FAIL] C3  Do tags only use tag types allowed for the tag?
+RunBadTests.sh	4	[FAIL] S2  Is header 128 bytes and correctly encoded?
+RunBadTests.sh	1	[FAIL] S5  Is PCS Lab or XYZ (unless DeviceLink profile)?
+RunBadTests.sh	2	[FAIL] S6  Are tags correctly aligned - offset and length correspond to tag table, no overlapping tags or gaps between tags - and correctly encoded?
+RunBadTests.sh	4	[FAIL] S9  Does EOF follow last tag (including four-byte boundary), with no additional bytes before or after?
+RunBadTests.sh	1	[WARN] C12 Is the white point correctly encoded (D50 for v4 display; or valid value for other profile classes)?
+RunBadTests.sh	3	[WARN] C13 Are reserved bytes zero?
+RunBadTests.sh	2	[WARN] C2  Are cprt and desc tags encoded as Unicode or text according to specification version?
+RunBadTests.sh	4	[WARN] C4  Are all required tags for profile class present?
+RunBadTests.sh	2	[WARN] C5  Is the profile free of additional tags not required for profile class (other than allowed optional tags); if present are they flagged as private tags?
+RunBadTests.sh	4	[WARN] C6  If present, do private tags have a registered signature?
+RunBadTests.sh	4	[WARN] C7  If present, is documentation for private tags available through the tag registry?
+RunBadTests.sh	4	[WARN] C8  Are any undocumented private tags identified?
+RunBadTests.sh	2	[WARN] C9  Is the profile class consistent with the data colour space?
+RunBadTests.sh	4	[WARN] S11 Are private tags absent?
+RunBadTests.sh	5	[WARN] S3  Do Platform, Creator, Manufacturer and CMM fields correspond to registered signatures or are zero?
+RunBadTests.sh	4	[WARN] S4  Does illuminant correspond to D50?
+RunBadTests.sh	2	[WARN] S7  Is the tag table correctly encoded?
+hybrid/BuildAndTest.sh	3	Error! - embeddedV5ProfileTag: - Embedded profile device space 0x0005ChannelData does not match the parent profile's CmykData.
+hybrid/BuildAndTest.sh	2	Error! - embeddedV5ProfileTag: - Embedded profile device space MCH8Data/8ColorData does not match the parent profile's RgbData.
+hybrid/BuildAndTest.sh	13	TIFFReadDirectory: Warning, Sum of Photometric type-related color channels and ExtraSamples doesn't match SamplesPerPixel. Defining non-color channels as ExtraSamples..
+hybrid/BuildAndTest.sh	1	WARN: CMYK-STop_Overprint_Profile: embedded profile device space differs from the host (#2693); profile written
+hybrid/BuildAndTest.sh	1	WARN: CMYK-S_Overprint_Profile: embedded profile device space differs from the host (#2693); profile written
+hybrid/BuildAndTest.sh	1	WARN: CMYK-W_Overprint_Profile: embedded profile device space differs from the host (#2693); profile written
+hybrid/BuildAndTest.sh	1	WARN: MS_smCows.tif embeds MultSpectralRGB, which validates invalid under #2693; dump shown above
+hybrid/BuildAndTest.sh	1	WARN: MultSpectralRGB: embedded profile device space differs from the host (#2693); profile written
+CalcTest/checkInvalidProfiles.sh	3	Error! - AToB1Tag>multiProcessElementType>Calculator Element: accesses illegal temporary channels.
+CalcTest/checkInvalidProfiles.sh	73	Error! - AToB1Tag>multiProcessElementType>Calculator Element: causes an evaluation stack underflow.
+CalcTest/checkInvalidProfiles.sh	1	Error! - AToB1Tag>multiProcessElementType>Calculator Element: function has invalid operations.
+CalcTest/checkInvalidProfiles.sh	3	Error! - BToA1Tag>multiProcessElementType>Calculator Element: accesses illegal temporary channels.
+CalcTest/checkInvalidProfiles.sh	73	Error! - BToA1Tag>multiProcessElementType>Calculator Element: causes an evaluation stack underflow.
+CalcTest/checkInvalidProfiles.sh	1	Error! - BToA1Tag>multiProcessElementType>Calculator Element: function has invalid operations.

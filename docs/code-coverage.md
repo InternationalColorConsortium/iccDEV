@@ -44,10 +44,35 @@ Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
 
 `RunTests.sh` also exercises `iccApplyToLink` and `iccFromCube` after profile
-creation. Each Testing script, including both MCS preview scripts, must
-succeed. On failure the job stops and the evidence artifact retains the log
-and the failing script's exit status in `coverage-report/scripts/status.tsv`.
-The same table records elapsed milliseconds (10 ms resolution) and log bytes.
+creation. The **Maintainer Review** table in the Actions summary shows each
+script's exit status and counts lines marked as errors, warnings, noncompliance
+or PAWG results of FAIL, GAP or NOT RUN. These counts are advisory.
+Both `RunBadTests.sh` and `CalcTest/checkInvalidProfiles.sh` deliberately
+exercise rejection paths.
+The `iccdev-code-coverage-report` artifact preserves the logs and `scripts/status.tsv`.
+
+The PAWG columns count individual checklist items. Two malformed inputs in
+`RunBadTests.sh` (the ZIP text and dictionary profiles) allow only raw checks.
+Each leaves 12 checks marked `[--  ]` (NOT RUN). These are separate from
+skipped CTests. The table excludes PAWG totals and N/A items.
+
+The table links to the baseline at the tested commit and compares each script
+with the reviewed diagnostics from
+<a href="https://github.com/InternationalColorConsortium/iccDEV/actions/runs/50983980228">run 50983980228</a>
+in <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/.github/ci/coverage-diagnostics.tsv">coverage-diagnostics.tsv</a>.
+Each row in that file gives a script, occurrence count and diagnostic text.
+Unlisted messages have an expected count of zero. Order is ignored.
+Bold counts show expected → observed. A replacement at the same count is
+marked **changed**. The comparison column points to the first extra occurrence
+in the script log (+) and the first missing one in the baseline (−).
+For example, a script with 155 errors instead of 154 can still pass.
+Review the affected lines before updating the baseline. Incomplete scripts
+show their observed counts without reporting missing messages.
+
+Every Testing script, including both MCS previews, must succeed. If a script
+fails, the workflow attempts the remaining scripts and publishes the review
+table before stopping. Coverage measurement requires all offline groups.
+Each row of `scripts/status.tsv` records elapsed milliseconds (10 ms resolution) and log bytes.
 
 ## Interpolation and CLI output
 
@@ -99,9 +124,11 @@ results. Isolated builds do not contribute to combined coverage.
 
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
-stops if a status changes. The workflow also checks that `iccToXml` rejected
-the malformed named-color profile while reading it. A missing file produces
-the same exit status.
+stops if a status changes. The workflow checks the specific rejection messages
+for the three `iccRoundTrip` cases and the `iccToXml` named-color read failure.
+All four commands must exit 1. A missing file can produce the same exit status.
+The workflow also requires both table rejections and the expected sample,
+configuration and color space diagnostics from the apply tools.
 
 ## Incremental coverage
 

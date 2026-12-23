@@ -109,8 +109,8 @@ if [ "$status" -ne 1 ]; then exit 1; fi
 
 iccRoundTrip BadTests/dbz-CIccCamConverter-Hyperbolic-IccCAM_cpp-Line98.icc
 status=$?
-printf 'iccRoundTrip hyperbolic exit status: %s (expected 255)\n' "$status"
-if [ "$status" -ne 255 ]; then exit 1; fi
+printf 'iccRoundTrip hyperbolic exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
 
 iccApplyProfiles -threads 0 BadTests/cve-2023-46602_gamt.tif BadTests/out.tif 1 0 0 0 0 BadTests/hbo-CIccXformNDLut-Apply-IccCmm_cpp-Line6635.icc 1
 status=$?
@@ -154,8 +154,8 @@ if [ "$status" -ne 1 ]; then exit 1; fi
 
 iccRoundTrip BadTests/uio-pos-startPos-IccMpeBasic_cpp-Line2799.icc
 status=$?
-printf 'iccRoundTrip position exit status: %s (expected 255)\n' "$status"
-if [ "$status" -ne 255 ]; then exit 1; fi
+printf 'iccRoundTrip position exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
 
 iccApplyProfiles BadTests/hbo-CTiffImg-ReadLine-TiffImg_cpp-Line370.tiff BadTests/out.tif 0 0 0 0 1 BadTests/tiff-read-Rec2020rgbSpectral.icc 1
 status=$?
@@ -174,8 +174,8 @@ if [ "$status" -ne 255 ]; then exit 1; fi
 
 iccRoundTrip BadTests/segv-CIccTagArray-Cleanup-IccTagComposite_cpp-Line1511.icc
 status=$?
-printf 'iccRoundTrip tag-array exit status: %s (expected 255)\n' "$status"
-if [ "$status" -ne 255 ]; then exit 1; fi
+printf 'iccRoundTrip tag-array exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
 
 iccFromJson BadTests/ub-outside-range-from_json_hpp-Line356.json BadTests/out.icc
 status=$?
