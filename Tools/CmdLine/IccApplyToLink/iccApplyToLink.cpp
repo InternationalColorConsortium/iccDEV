@@ -166,15 +166,8 @@ static_assert(GetProgressPercent(21474837ULL, 39135393ULL) == 54,
 // samples once a 3-channel destination is accounted for) satisfied the tool
 // and was then refused by Init.
 //
-// That refusal was invisible to the caller. Init nulls m_pData before the
-// return but has already committed m_nNumPoints, and CIccMBB::NewCLUT
-// discards Init's false and hands the CLUT back regardless, so the writer
-// received a CLUT advertising 4.2 billion nodes with no storage behind it:
-// GetData(0) produced NULL, the non-zero NumPoints() satisfied the countdown
-// guard in setNextNode(), and the first node written memcpy'd to address zero
-// (#1781). Applying both of Init's limits keeps the rejection ahead of any
-// CLUT being built, and makes the "LUT size too large" diagnostic mean what
-// it says.
+// Check both limits before allocation so a grid that cannot fit gets the
+// "LUT size too large" diagnostic even when the node count alone fits (#1781).
 static bool IccLinkGridFits(int nGridSize, int nSrcSamples, int nDstSamples,
                             icUInt64Number& nNodes)
 {
@@ -200,27 +193,35 @@ public:
   ILinkWriter() {}
   virtual ~ILinkWriter() {};
 
-  virtual bool setFile(const char* szOutputFile) = 0;
+  // Preserve the literal path for both writers (#3054). Sanitize it only
+  // for display so that non-ASCII filenames reach the intended file.
+  void setFile(const char* szOutputFile) { m_filename = szOutputFile; }
 
   virtual void setOption(int nOptionValue) = 0;
 
   virtual void setTitle(const char* szTitle) = 0;
 
-  virtual void setCmm(CIccCmm *pCmm) = 0;
-
   void setRenderingIntent(icRenderingIntent nIntent) { m_nRenderingIntent = nIntent; }
 
-  virtual bool setLutSize(icUInt8Number nGridSize) = 0;
+  void setLutSize(icUInt8Number nGridSize) { m_grid = nGridSize; }
 
-  virtual void setInputRange(icFloatNumber fMinInput, icFloatNumber fMaxInput) = 0;
+  void setInputRange(icFloatNumber fMinInput, icFloatNumber fMaxInput)
+  {
+    m_fMinInput = fMinInput;
+    m_fMaxInput = fMaxInput;
+  }
 
-  virtual bool begin(icColorSpaceSignature srcSpace, icColorSpaceSignature dstSpace) = 0;
+  virtual bool begin(const CIccCmm& cmm) = 0;
 
   virtual void setNextNode(icFloatNumber* pPixel)=0;
 
-  virtual bool finish() = 0;
+  virtual bool finish(const CIccCmm& cmm) = 0;
 
 protected:
+  std::string m_filename;
+  icUInt8Number m_grid = 0;
+  icFloatNumber m_fMinInput = 0.0f;
+  icFloatNumber m_fMaxInput = 1.0f;
   icRenderingIntent m_nRenderingIntent = icPerceptual;
 };
 
@@ -234,19 +235,6 @@ public:
   {
     if (m_f)
       fclose(m_f);
-  }
-
-  virtual bool setFile(const char* szOutputFile)
-  {
-    // #3054: open exactly the path the caller named.  This used to store
-    // icSanitizeFileName(), which maps every byte from 0x7f up to '_', so a request
-    // for "caf\xc3\xa9/protected.cube" opened "caf__/protected.cube" -- truncating a
-    // different, existing file -- while the tool reported success for the requested
-    // path.  Sanitizing is for display; every message that shows this path already
-    // passes it through icSanitizeConsoleText().
-    m_filename = szOutputFile ? szOutputFile : "";
-
-    return true;
   }
 
   virtual void setOption(int nOptionValue)
@@ -269,28 +257,10 @@ public:
     }
   }
 
-  virtual void setCmm(CIccCmm* pCmm)
+  virtual bool begin(const CIccCmm& cmm)
   {
-    m_pCmm = pCmm;
-  }
-
-  virtual bool setLutSize(icUInt8Number nGridSize)
-  {
-    m_grid = nGridSize;
-
-    return true;
-  }
-
-  virtual void setInputRange(icFloatNumber fMinInput, icFloatNumber fMaxInput)
-  {
-    m_fMinInput = fMinInput;
-    m_fMaxInput = fMaxInput;
-  }
-
-  virtual bool begin(icColorSpaceSignature srcSpace, icColorSpaceSignature dstSpace)
-  {
-    icUInt32Number nSrcSamples = icGetSpaceSamples(srcSpace);
-    icUInt32Number nDstSamples = icGetSpaceSamples(dstSpace);
+    icUInt32Number nSrcSamples = icGetSpaceSamples(cmm.GetSourceSpace());
+    icUInt32Number nDstSamples = icGetSpaceSamples(cmm.GetDestSpace());
 
     if (nSrcSamples != 3) {
       printf("# of source Samples is not 3\n");
@@ -319,7 +289,7 @@ public:
     m_count += 3;
   }
 
-  virtual bool finish()
+  virtual bool finish(const CIccCmm& cmm)
   {
     m_f = icOpenRegularWriteBinaryFile(m_filename.c_str());
     if (!m_f) {
@@ -331,10 +301,8 @@ public:
     fprintf(m_f, "\n");
 
     fprintf(m_f, "# cube file created by iccApplyToLink version " ICCPROFLIBVER "\n#\n");
-    if (m_pCmm) {
-      fprintf(m_f, "# Profiles applied (by profile description):\n");
-      m_pCmm->IterateXforms(this);
-    }
+    fprintf(m_f, "# Profiles applied (by profile description):\n");
+    cmm.IterateXforms(this);
     fprintf(m_f, "\n");
 
     fprintf(m_f, "LUT_3D_SIZE %d\n", m_grid);
@@ -384,16 +352,8 @@ public:
 protected:
   std::unique_ptr<icFloatNumber[]> m_samples;
   size_t m_count = 0;
-  std::string m_filename;
   int m_precision = 4;
   std::string m_title;
-
-  CIccCmm* m_pCmm = nullptr;
-
-  int m_grid = 0;
-
-  icFloatNumber m_fMinInput = 0.0;
-  icFloatNumber m_fMaxInput = 1.0;
 
   FILE* m_f = nullptr;
 };
@@ -401,20 +361,6 @@ protected:
 class CDevLinkWriter : public ILinkWriter, public IXformIterator
 {
 public:
-  CDevLinkWriter() { }
-  virtual ~CDevLinkWriter()
-  {
-    delete m_pProfile;
-  }
-
-  virtual bool setFile(const char* szOutputFile)
-  {
-    // #3054: the literal path, as CCubeWriter::setFile() above explains.
-    m_filename = szOutputFile ? szOutputFile : "";
-
-    return true;
-  }
-
   virtual void setOption(int nOptionValue)
   {
     m_bWriteV5 = nOptionValue != 0;
@@ -425,35 +371,20 @@ public:
     m_title = icSanitizeTagText( szTitle );
   }
 
-  virtual void setCmm(CIccCmm* pCmm)
+  virtual bool begin(const CIccCmm& cmm)
   {
-    m_pCmm = pCmm;
-  }
-
-  virtual bool setLutSize(icUInt8Number nGridSize)
-  {
-    m_grid = nGridSize;
-
-    return true;
-  }
-
-  virtual void setInputRange(icFloatNumber fMinInput, icFloatNumber fMaxInput)
-  {
-    m_fMinInput = fMinInput;
-    m_fMaxInput = fMaxInput;
-  }
-
-  virtual bool begin(icColorSpaceSignature srcSpace, icColorSpaceSignature dstSpace)
-  {
+    const icColorSpaceSignature srcSpace = cmm.GetSourceSpace();
+    const icColorSpaceSignature dstSpace = cmm.GetDestSpace();
     icUInt16Number nSrcSamples = (icUInt16Number)icGetSpaceSamples(srcSpace);
     icUInt16Number nDstSamples = (icUInt16Number)icGetSpaceSamples(dstSpace);
     m_nOutSamples = nDstSamples;
 
-    if (!nSrcSamples || (!m_bWriteV5 && nSrcSamples > 15) || (m_bWriteV5 && nSrcSamples > 16)) {
+    // main() has already checked that both channel counts are positive.
+    if (nSrcSamples > (m_bWriteV5 ? 16 : 15)) {
       printf("Invalid number of source samples\n");
       return false;
     }
-    if (!nDstSamples || (!m_bWriteV5 && nDstSamples > 15)) {
+    if (!m_bWriteV5 && nDstSamples > 15) {
       printf("Invalid number of destination samples\n");
       return false;
     }
@@ -468,7 +399,7 @@ public:
       return false;
     }
 
-    m_pProfile = new CIccProfile();
+    m_pProfile.reset(new CIccProfile());
 
     //Initialize profile header
     m_pProfile->InitHeader();
@@ -505,7 +436,13 @@ public:
         CIccMpeCurveSet* pCurves = new CIccMpeCurveSet(nSrcSamples);
         CIccSingleSampledCurve* pCurve0 = new CIccSingleSampledCurve(m_fMinInput, m_fMaxInput);
 
-        pCurve0->SetSize(2);
+        if (!pCurve0->SetSize(2) || !pCurves->SetCurve(0, pCurve0)) {
+          printf("Unable to allocate DeviceLink input curves\n");
+          delete pCurve0;
+          delete pCurves;
+          delete pTag;
+          return false;
+        }
         pCurve0->GetSamples()[0] = 0;
         pCurve0->GetSamples()[1] = 1;
 
@@ -524,8 +461,6 @@ public:
         // structure!". A 1-channel source never enters the loop and a 2-channel
         // source has slot 1 as its only iteration, so both were already correct
         // -- which is why this survived since 889db62b.
-        pCurves->SetCurve(0, pCurve0);
-
         for (icUInt16Number i = 1; i < nSrcSamples; i++) {
           pCurves->SetCurve(i, pCurve0);
         }
@@ -534,7 +469,7 @@ public:
       }
 
       CIccMpeCLUT* pMpeCLUT = new CIccMpeCLUT();
-      CIccCLUT* pCLUT = new CIccCLUT((icUInt8Number)nSrcSamples, (icUInt8Number)nDstSamples);
+      CIccCLUT* pCLUT = new CIccCLUT((icUInt8Number)nSrcSamples, nDstSamples);
       // Init() returns false without having allocated when the grid is larger
       // than CIccCLUT can address, leaving m_pData NULL while m_nNumPoints has
       // already been set -- so taking GetData(0)/NumPoints() unchecked yields a
@@ -563,22 +498,11 @@ public:
     else {
       m_pProfile->m_Header.version = icVersionNumberV4_3;
 
-      m_pFirstProfile = nullptr;
-      m_pLastProfile = nullptr;
-
+      // The CMM has at least one profile-backed transform. The V4 profile
+      // owns its sequence tag while the iterator fills in the descriptions.
       m_pTagSeq = new CIccTagProfileSeqDesc();
-
-      if (m_pCmm) {
-        m_pCmm->IterateXforms(this);
-      }
-
-      if (m_pTagSeq && m_pTagSeq->m_Descriptions && m_pTagSeq->m_Descriptions->size()) {
-        m_pProfile->AttachTag(icSigProfileSequenceDescTag, m_pTagSeq);
-      }
-      else {
-        delete m_pTagSeq;
-        m_pTagSeq = nullptr;
-      }
+      m_pProfile->AttachTag(icSigProfileSequenceDescTag, m_pTagSeq);
+      cmm.IterateXforms(this);
 
       // A V4 DeviceLink with an xCLR endpoint needs the matching colorant
       // table even when the source profile is V5 and also carries V5 naming.
@@ -619,28 +543,11 @@ public:
       for (icUInt16Number i = 0; i < nDstSamples; i++) {
         pCurves[i] = new CIccTagCurve();
       }
-      // CIccMBB::NewCLUT() used to call CIccCLUT::Init() and return the CLUT
-      // whether or not it succeeded, so a grid Init refused arrived here as a
-      // CLUT with m_pData NULL and m_nNumPoints already committed: GetData(0)
-      // gave a NULL write target that setNextNode()'s countdown guard did not
-      // stop, and the first node memcpy'd to address zero (#1781). NewCLUT() now
-      // returns NULL in that case, but this branch keeps building and
-      // initializing the CLUT explicitly -- as the V5 branch above already does
-      // -- because that is what lets the failure be reported with the grid size
-      // and channel counts that caused it, rather than as a bare NULL.
-      CIccCLUT* pCLUT = new CIccCLUT((icUInt8Number)nSrcSamples, (icUInt8Number)nDstSamples);
-      if (!pCLUT->Init(m_grid)) {
+      // NewCLUT uses the tag's dimensions and returns null on Init failure.
+      CIccCLUT* pCLUT = pTagLut->NewCLUT(m_grid);
+      if (!pCLUT) {
         printf("Unable to allocate a %d-point CLUT for %u source and %u destination channels\n",
                m_grid, (unsigned)nSrcSamples, (unsigned)nDstSamples);
-        delete pCLUT;
-        delete pTagLut;
-        return false;
-      }
-      // SetCLUT() takes ownership on success and deletes the CLUT itself if the
-      // dimensions disagree with the tag's, so pCLUT must not be freed here.
-      if (!pTagLut->SetCLUT(pCLUT)) {
-        printf("CLUT dimensions do not match the %u x %u LUT tag\n",
-               (unsigned)nSrcSamples, (unsigned)nDstSamples);
         delete pTagLut;
         return false;
       }
@@ -746,39 +653,21 @@ public:
     }
   }
 
-  virtual bool finish()
+  virtual bool finish(const CIccCmm&)
   {
-    bool rv = false;
-    if (m_pProfile) {
-      rv = SaveIccProfile(m_filename.c_str(), m_pProfile);
-      delete m_pProfile;
-    }
-
-    m_pProfile = nullptr;
-
-    return rv;
+    return SaveIccProfile(m_filename.c_str(), m_pProfile.get());
   }
 
 protected:
-  std::string m_filename;
   bool m_bWriteV5 = true;
   std::string m_title;
-
-  std::string m_description;
-
-  CIccCmm* m_pCmm = nullptr;
-
-  int m_grid = 0;
-
-  icFloatNumber m_fMinInput = 0.0;
-  icFloatNumber m_fMaxInput = 1.0;
 
   icFloatNumber* m_pLutPtr = nullptr;
   icUInt32Number m_nCountdown = 0;
 
   icUInt16Number m_nOutSamples;
 
-  CIccProfile* m_pProfile = nullptr;
+  std::unique_ptr<CIccProfile> m_pProfile;
 
   //For establishing the profile sequence description and color order tags for v4
   const CIccProfile* m_pFirstProfile = nullptr;
@@ -1124,7 +1013,7 @@ int main(int argc, icChar* argv[])
     // #2405: every prefix of 0..8 operands landed here, printed usage on stdout
     // and exited 0 -- nine distinct incomplete forms all reporting success.
     fprintf(stderr, "Missing arguments: expected at least %d, received %d.\n",
-            minargs - 1, argc > 0 ? argc - 1 : 0);
+            minargs - 1, argc - 1);
     Usage(stderr);
     return EXIT_FAILURE;
   }
@@ -1491,8 +1380,6 @@ int main(int argc, icChar* argv[])
     return -1;
   }
 
-  pWriter->setCmm(&theCmm);
-
   //Now that Begin() has consumed the connection conditions we can release the
   //-PCC profile nodes.
   releasePccList(pccList);
@@ -1572,7 +1459,7 @@ int main(int argc, icChar* argv[])
   }
 #endif
 
-  if (!pWriter->begin(theCmm.GetSourceSpace(), theCmm.GetDestSpace())) {
+  if (!pWriter->begin(theCmm)) {
     printf("Unable to begin writing LUT\n");
 #ifdef ICCDEV_TELEMETRY
     telemetry.Emit("run_failed",
@@ -1674,7 +1561,7 @@ int main(int argc, icChar* argv[])
     }
   }
 
-  if (pWriter->finish()) {
+  if (pWriter->finish(theCmm)) {
     printf("%sLUT successfully written to '%s'\n",
 #ifdef ICCDEV_TELEMETRY
            telemetryMode == icApplyTelemetryHuman ? "" : "\n",
