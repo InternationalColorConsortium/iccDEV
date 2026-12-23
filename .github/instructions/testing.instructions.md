@@ -13,9 +13,10 @@ Do not create another script, CTest, or test file without explicit maintainer
 direction. Reuse the existing CI and Testing infrastructure. New RunTests.sh
 checks must invoke the real CLI tool with literal arguments on one line; do
 not add shell substitutions, pipes, redirections, wrappers, or exit-status
-handling that can mask or underreport a defect. Keep a directed CTest only
-when a `ci-code-coverage` replay shows a measurable net coverage increase
-(`docs/code-coverage.md`); remove one that adds none.
+handling that can mask or underreport a defect. Replay `ci-code-coverage`
+locally before and after changing fixtures, `CreateAllProfiles.sh`,
+`RunTests.sh`, `RunBadTests.sh` or directed CTests. Keep additions only
+when combined coverage increases on the same binaries (`docs/code-coverage.md`).
 
 Use `Build/Tools/<Tool>/<Tool>` from a local build or put the tool directories
 on `PATH` before working inside `Testing`. Check the selected executable path

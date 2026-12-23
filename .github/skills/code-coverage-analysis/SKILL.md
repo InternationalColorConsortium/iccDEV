@@ -15,6 +15,10 @@ Coverage measures execution. Check results in the raw tool output.
 Keep the published summary focused on measured coverage and test status.
 Keep PR-specific tables and correctness checks in the detailed artifacts.
 
+For #1199, compare both localized text exports in `scripts/Format/` to
+the authored inputs. Check for `A\x00B` and `A\x01B` in both tag dumps
+and compare the four returned ICC files byte for byte.
+
 For #3218, check both returned `meas` dumps in `RunTests.log` for
 `0x0000028F` and the numeric flare in both `scripts/Format/` exports.
 The four ICC files should be identical.
@@ -33,4 +37,6 @@ Keep `Testing/BadTests` separate. Record each expected failure in
 phases from CI step conclusions.
 
 Follow `.github/instructions/testing.instructions.md` before adding tests.
-Remove directed CTests that show no net coverage gain.
+Measure fixture and Testing script changes locally with the same binaries
+before and after. Drop additions, including directed CTests, that produce
+no net gain in combined coverage.

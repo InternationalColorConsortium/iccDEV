@@ -198,6 +198,12 @@ iccToXml Format/generated-metadata-numeric-json.icc Format/generated-metadata-nu
 iccToXml Format/generated-response-curve-json.icc Format/generated-response-curve-from-json.xml
 iccToXml Format/generated-sequence-metadata-json.icc Format/generated-sequence-metadata-from-json.xml
 
+echo "Reimport localized text after XML and JSON conversion (#1199)"
+iccFromJson Format/generated-dict-localization-from-xml.json Format/generated-dict-localization-via-json.icc
+iccFromXml Format/generated-dict-localization-from-json.xml Format/generated-dict-localization-via-xml.icc
+iccDumpProfile -v Format/generated-dict-localization-via-json.icc desc
+iccDumpProfile Format/generated-dict-localization-via-xml.icc dct1
+
 echo "Check measurement flare after XML and JSON conversion (#3218)"
 iccFromJson Format/generated-metadata-numeric-from-xml.json Format/generated-metadata-numeric-via-json.icc
 iccFromXml Format/generated-metadata-numeric-from-json.xml Format/generated-metadata-numeric-via-xml.icc

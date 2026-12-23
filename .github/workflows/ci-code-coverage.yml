@@ -85,21 +85,37 @@ jobs:
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
             if [[ "$script" == RunTests.sh ]]; then
-              # Both conversions used to zero the same flare and still exit successfully (#3218).
               mkdir -p "$log_dir/Format"
               cp "$testing_dir"/Format/generated-metadata-numeric-{xml,json,via-json,via-xml}.icc \
                 "$testing_dir"/Format/generated-metadata-numeric-{from-xml.json,from-json.xml} \
+                "$testing_dir"/Format/generated-dict-localization-{xml,json,via-json,via-xml}.icc \
+                "$testing_dir"/Format/generated-dict-localization-{from-xml.json,from-json.xml} \
                 "$log_dir/Format/"
               (
                 cd "$log_dir/Format"
+                # Check authored values too. Both conversions can lose the same data (#1199, #3218).
+                jq -e --slurpfile expected "$testing_dir/Format/dict-localization-coverage.json" '
+                  def localized: [.IccProfile.Tags[][].data |
+                    select(.type == "multiLocalizedUnicodeType" or .type == "dictType")];
+                  (localized | length) == 3 and localized == ($expected[0] | localized)
+                ' generated-dict-localization-from-xml.json
+                test "$(xmllint --xpath '
+                  //LocalizedText[@LanguageCountry="enGB"]/HexTextData[normalize-space()="545d5d3e"] and
+                  //LocalizedText[@LanguageCountry="enCA"]/HexTextData[normalize-space()="410142"] and
+                  //LocalizedText[@LanguageCountry="deDE"]/HexTextData[normalize-space()="410042"]
+                ' generated-dict-localization-from-json.xml)" = true
                 jq -e '[.IccProfile.Tags[].measurementTag.data.flare // empty] == [655 / 65536]' \
                   generated-metadata-numeric-from-xml.json
                 test "$(xmllint --xpath 'round(/IccProfile/Tags/measurementTag/measurementType/Flare * 65536)' \
                   generated-metadata-numeric-from-json.xml)" = 655
                 for path in json via-json via-xml; do
+                  cmp generated-dict-localization-xml.icc "generated-dict-localization-$path.icc"
                   cmp generated-metadata-numeric-xml.icc "generated-metadata-numeric-$path.icc"
                 done
               )
+              # Both the profile description and the dictionary must print past the embedded NUL.
+              test "$(grep -Fxc '"A\x00B"' "$log_dir/RunTests.log")" -eq 2
+              test "$(grep -Fxc '"A\x01B"' "$log_dir/RunTests.log")" -eq 2
               test "$(grep -Fxc 'Flare 0.99945068359375% (0x0000028F)' "$log_dir/RunTests.log")" -eq 2
               grep -Fxq '    110-113 - Named Colorimetric' "$log_dir/RunTests.log"
               grep -Fxq '    120-123 - Named Spectral' "$log_dir/RunTests.log"

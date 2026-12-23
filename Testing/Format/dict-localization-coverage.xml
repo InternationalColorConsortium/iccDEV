@@ -27,6 +27,11 @@
     <profileDescriptionTag>
       <multiLocalizedUnicodeType>
         <LocalizedText LanguageCountry="enUS">Dictionary localization coverage</LocalizedText>
+        <!-- #1199: CDATA terminator, U+0001, embedded U+0000 and ordinary Unicode. -->
+        <LocalizedText LanguageCountry="enGB"><HexTextData>545d5d3e</HexTextData></LocalizedText>
+        <LocalizedText LanguageCountry="enCA"><HexTextData>410142</HexTextData></LocalizedText>
+        <LocalizedText LanguageCountry="deDE"><HexTextData>410042</HexTextData></LocalizedText>
+        <LocalizedText LanguageCountry="frFR"><![CDATA[Café & <色> 🎨]]></LocalizedText>
       </multiLocalizedUnicodeType>
     </profileDescriptionTag>
     <copyrightTag>
@@ -79,7 +84,9 @@
       <dictType>
         <DictEntry Name="Author" Value="Coverage">
           <LocalizedName LanguageCountry="enUS">Author label</LocalizedName>
+          <LocalizedName LanguageCountry="enGB"><HexTextData>410042</HexTextData></LocalizedName>
           <LocalizedValue LanguageCountry="enUS">Coverage label</LocalizedValue>
+          <LocalizedValue LanguageCountry="enGB"><HexTextData>410142</HexTextData></LocalizedValue>
         </DictEntry>
         <DictEntry Name="Revision">
           <LocalizedName LanguageCountry="frFR">Revision francaise</LocalizedName>
