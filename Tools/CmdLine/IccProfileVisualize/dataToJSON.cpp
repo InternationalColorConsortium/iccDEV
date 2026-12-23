@@ -45,14 +45,6 @@
 #include "errorLog.hpp"
 #include "dataToJSON.hpp"
 
-static std::string remove_extension(const std::string &filename)
-{
-  size_t lastdot = filename.find_last_of(".");
-  if (lastdot == std::string::npos || lastdot == 0)
-    return filename;
-  return filename.substr(0, lastdot);
-}
-
 static std::string remove_path(const std::string &filename)
 {
   size_t separator = filename.find_last_of("/\\");
@@ -184,12 +176,13 @@ static bool WriteJSONTextFile(FILE* outFile, const std::string& text)
 
 /******************************************************************************/
 
-size_t outputDataToJSON( profileVisualizationData &data, const std::string &basename )
+size_t outputDataToJSON( profileVisualizationData &data, const std::string &input,
+                         const std::string &basename )
 {
   if (data.pages.size() == 0)
     return 0;
 
-  std::string JSONPath = remove_extension(basename) + "_data.json";
+  std::string JSONPath = basename + "_data.json";
   std::ostringstream out;
   out.exceptions(std::ios::badbit | std::ios::failbit);
 
@@ -198,7 +191,7 @@ size_t outputDataToJSON( profileVisualizationData &data, const std::string &base
   out << "{\n"
       << "\"format\": \"iccProfileVisualizationData\",\n"
       << "\"version\": 1,\n"
-      << "\"input\": \"" << icJsonEscape(basename) << "\",\n"
+      << "\"input\": \"" << icJsonEscape(input) << "\",\n"
       << "\"name\": \"" << icJsonEscape(data.name) << "\",\n"
       << "\"pageCount\": " << data.pages.size() << ",\n"
       << "\"pageArray\": [\n";
@@ -209,7 +202,7 @@ size_t outputDataToJSON( profileVisualizationData &data, const std::string &base
       out << ",\n";
     out << "{";
     if (!writePage(out, data.pages[i])) {
-      LogAnError(stderr, "%s: unable to serialize JSON page %zu\n", basename.c_str(), i + 1);
+      LogAnError(stderr, "%s: unable to serialize JSON page %zu\n", input.c_str(), i + 1);
       return 0;
     }
     out << "}";

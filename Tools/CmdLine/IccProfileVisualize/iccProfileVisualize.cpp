@@ -1800,8 +1800,10 @@ void processNamedColors(CIccProfile *pIcc, CIccTag *tag, const std::string &sigD
 static
 std::string remove_extension( const std::string& filename )
 {
-  size_t lastdot = filename.find_last_of(".");
-  if (lastdot == std::string::npos || lastdot == 0) {
+  size_t separator = filename.find_last_of("/\\");
+  size_t first = separator == std::string::npos ? 0 : separator + 1;
+  size_t lastdot = filename.find_last_of('.');
+  if (lastdot == std::string::npos || lastdot <= first) {
     return filename;
   }
   return filename.substr(0, lastdot);
@@ -1812,14 +1814,8 @@ std::string remove_extension( const std::string& filename )
 static
 std::string remove_path( const std::string& filename )
 {
-  size_t lastPath = filename.find_last_of("/");
-  if (lastPath == std::string::npos || lastPath == 0) {
-    lastPath = filename.find_last_of("\\");
-  }
-  if (lastPath == std::string::npos || lastPath == 0) {
-    return filename;
-  }
-  return filename.substr(lastPath+1, filename.size() );
+  size_t separator = filename.find_last_of("/\\");
+  return separator == std::string::npos ? filename : filename.substr(separator + 1);
 }
 
 /******************************************************************************/
@@ -1939,7 +1935,7 @@ void printUsage(void)
   printf("\t-json           write data to JSON instead of PDF/TIFF.\n");
   printf("\t-V              print usage and version.\n");
   printf("\t-help           print usage and version.\n");
-  printf("  output will be TIFF and PDF files next to each input profile.\n");
+  printf("  profile.icc produces TIFF and PDF output by default or profile_data.json with -json.\n");
   printf("iccProfileVisualize built with IccProfLib version " ICCPROFLIBVER "\n\n");
 }
 
@@ -2024,7 +2020,7 @@ int main(int argc, char* argv[])
 
       size_t count = 0;
       if (gOutputJSON)
-        count = outputDataToJSON( data, sanitizedFile );
+        count = outputDataToJSON( data, sanitizedFile, basename );
       else
         count = outputDataToPDF( data, basename );
       
