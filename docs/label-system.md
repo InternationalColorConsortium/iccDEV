@@ -309,8 +309,9 @@ workflow-security gates without building an image in that job.
 
 ### Automatic CodeQL
 
-Opening, reopening, editing or marking a PR to `master` ready for review
-starts `ci-codeql-security.yml`. This includes retargeting to `master`.
+Opening, reopening, retargeting to `master` or marking a PR to `master`
+ready for review starts `ci-codeql-security.yml`. Title or body edits skip
+under a separate check name and do not cancel the current analysis.
 Each new head triggers another run. The workflow
 uses the trusted base's queries and helpers. The historical `ci:codeql` and
 `codeql-ready` labels neither trigger nor waive analysis. For a retry,

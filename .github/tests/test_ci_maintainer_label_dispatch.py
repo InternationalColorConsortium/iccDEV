@@ -188,9 +188,14 @@ def test_codeql_runs_on_every_master_pr_without_a_label():
     assert "paths" not in pr and "paths-ignore" not in pr
     assert "pull_request_target" not in triggers
     assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
+    # A title/body edit runs in its own group so it cannot cancel head analysis.
+    assert "!github.event.changes.base && '-edit'" in workflow["concurrency"]["group"]
     analyze = workflow["jobs"]["analyze"]
-    assert "if" not in analyze
-    assert "github.event_name == 'pull_request' && 'CodeQL Security Analysis'" in analyze["name"]
+    # Only non-retarget edits skip, and they skip under a non-required name.
+    assert analyze["if"] == "github.event.action != 'edited' || github.event.changes.base"
+    assert "'CodeQL Security Analysis (edit)'" in analyze["name"]
+    assert "'CodeQL Security Analysis (branch)'" in analyze["name"]
+    assert analyze["name"].endswith("|| 'CodeQL Security Analysis' }}")
     helpers = next(step for step in analyze["steps"]
                    if step["name"] == "Checkout trusted security helpers")
     assert helpers["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"

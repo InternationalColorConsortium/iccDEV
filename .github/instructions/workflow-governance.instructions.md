@@ -276,7 +276,9 @@ Workflow and Python script changes must run the preflight CodeQL
 Actions/Python analysis. Independently, `ci-codeql-security.yml` runs full
 product C/C++ analysis on every PR targeting `master`, including forks and
 documentation-only changes. Keep `CodeQL Security Analysis` and `PR Summary`
-required regardless of labels. Preserve scheduled runs, path-filtered
+required regardless of labels. Title or body edits must skip under a
+non-required name in their own concurrency group, so they neither satisfy nor
+cancel the head analysis. Preserve scheduled runs, path-filtered
 `master` pushes and maintainer `workflow_dispatch`.
 
 ## Full Run Log Audit

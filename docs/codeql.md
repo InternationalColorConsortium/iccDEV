@@ -78,9 +78,10 @@ guarded case, so a passing query test proves both detection and its intended
 scope.
 
 `ci-codeql-security.yml` runs on every PR targeting `master`, including
-forks and documentation-only changes. Opening, reopening, editing, marking
-ready for review or updating the PR head triggers analysis. Edits include
-retargeting a PR to `master`. The branch rules
+forks and documentation-only changes. Opening, reopening, retargeting to
+`master`, marking ready for review or updating the PR head triggers
+analysis. Title or body edits skip as `CodeQL Security Analysis (edit)`
+without cancelling the current analysis. The branch rules
 require `CodeQL Security Analysis` alongside `PR Summary`. The workflow
 also supports manual dispatch, scheduled runs and path-filtered pushes
 to `master`. Those non-PR runs use `CodeQL Security Analysis (branch)`
