@@ -585,7 +585,10 @@ bool CIccProfile::AttachTag(icSignature sig, CIccTag *pTag)
 
   if (pTag->GetType() == icSigColorantTableType &&
       (sig == icSigColorantTableTag || sig == icSigColorantTableOutTag)) {
-    ((CIccTagColorantTable*)pTag)->SetPCS(icGetColorantTablePCS(m_Header, sig));
+    // GetType() is virtual, so confirm the object before setting its PCS.
+    CIccTagColorantTable *pColorants = dynamic_cast<CIccTagColorantTable*>(pTag);
+    if (pColorants)
+      pColorants->SetPCS(icGetColorantTablePCS(m_Header, sig));
   }
 
   IccTagEntry Entry = {};
