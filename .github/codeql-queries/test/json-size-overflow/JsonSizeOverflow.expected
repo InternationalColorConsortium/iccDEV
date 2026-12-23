@@ -1,0 +1,1 @@
+| IccJSON.cpp:44:10:44:38 | (icUInt32Number)... | JSON size is narrowed to icUInt32Number. Check that the count fits before converting it. |

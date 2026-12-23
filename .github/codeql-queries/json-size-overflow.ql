@@ -1,10 +1,7 @@
 /**
- * @name JSON array size cast to narrow integer without bounds check
- * @description nlohmann::json .size() returns size_t (64-bit on LP64). Casting
- *              directly to icUInt32Number, int, or icUInt16Number truncates
- *              the value when a malicious JSON array has more than 2^32 or
- *              2^16 elements, causing undersized allocations and buffer
- *              overflows. Use a bounds check or safe conversion helper.
+ * @name JSON size cast to a narrower integer
+ * @description A direct cast of a JSON size to a narrower integer can
+ *              truncate the count. Verify that it fits the destination type.
  * @kind problem
  * @problem.severity error
  * @precision medium
@@ -16,37 +13,18 @@
 
 import cpp
 
-/**
- * A call to .size() on a nlohmann::json object.
- */
-class JsonSizeCall extends FunctionCall {
-  JsonSizeCall() {
-    this.getTarget().getName() = "size" and
-    (
-      this.getFile().getRelativePath().matches("%IccJSON%") or
-      this.getFile().getRelativePath().matches("%IccConnect%")
-    )
-  }
-}
-
-/**
- * A cast expression that narrows the result of .size().
- */
-class NarrowingCast extends CStyleCast {
-  NarrowingCast() {
-    this.getType().getSize() < 8 and
-    exists(JsonSizeCall sizeCall |
-      this.getExpr() = sizeCall
-    )
-  }
-}
-
-from NarrowingCast cast, JsonSizeCall sizeCall
+from CStyleCast cast, FunctionCall sizeCall, IntegralType dest
 where
-  cast.getExpr() = sizeCall
+  cast.getExpr() = sizeCall and
+  (
+    sizeCall.getFile().getRelativePath().matches("%IccJSON%") or
+    sizeCall.getFile().getRelativePath().matches("%IccConnect%")
+  ) and
+  // Both IccJson aliases resolve to basic_json, including its inline ABI namespace.
+  sizeCall.getTarget().hasQualifiedName("nlohmann", "basic_json", "size") and
+  dest = cast.getType().getUnspecifiedType() and
+  not dest instanceof BoolType and
+  dest.getSize() < sizeCall.getType().getSize()
 select cast,
-  "JSON .size() result (size_t, 64-bit) is narrowed to a " +
-  cast.getType().getName() +
-  " without bounds checking. A malicious JSON array could overflow the " +
-  "target type, causing undersized allocation (CWE-680, CWE-190). " +
-  "Use icJsonSafeU32() or explicit range check."
+  "JSON size is narrowed to " + cast.getType().getName() +
+    ". Check that the count fits before converting it."
