@@ -100,10 +100,12 @@ converts PCSXYZ values to D50 PCSLAB for both `clrt` and `clot`, preserving
 channel order, names and already encoded Lab values (ICC.1:2010 clauses
 8.6, 9.2.18 and 9.2.19; ICC.1:2022 clauses 8.6, 9.2.19 and 9.2.20).
 It refuses V4 output if a required table is missing or has the wrong size.
-Its `profileSequenceDescTag`
-uses aligned `multiLocalizedUnicodeType` descriptions; missing source
-descriptions become the empty `mluc` placeholders specified by ICC.1:2022
-clause 10.19.
+ICC.1 Table 19 permits `2CLR` through `FCLR`. Use V5 output for `1CLR`,
+`ncXXXX` or `LMS ` endpoints, even if they have a legacy colorant table.
+
+The V4 `profileSequenceDescTag` uses aligned `multiLocalizedUnicodeType`
+descriptions; missing source descriptions become the empty `mluc`
+placeholders specified by ICC.1:2022 clause 10.19.
 
 For V5 DeviceLinks with xCLR or ncXXXX endpoints, ICC.2:2023 clause 8.6
 recommends `colorantInfoTag` and `colorantInfoOutTag`. V5 validation does

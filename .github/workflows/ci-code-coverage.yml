@@ -131,6 +131,9 @@ jobs:
               grep -Fxq 'Use iccApplyNamedCmm for NamedColor profiles.' "$log_dir/RunBadTests.log"
               test "$(grep -Fxc "The profile's color spaces do not connect with the previous transform in the chain." \
                 "$log_dir/RunBadTests.log")" -eq 1
+              test "$(grep -Fxc 'DeviceLink endpoints with 1CLR, ncXXXX or LMS require V5 output' \
+                "$log_dir/RunBadTests.log")" -eq 2
+              test ! -e "$testing_dir/BadTests/nchannel.icc"
               test ! -e "$testing_dir/BadTests/out.cube"
               test "$(grep -Fxc -- '--table requires legacy output on stdout' "$log_dir/RunBadTests.log")" -eq 2
               grep -Fxq "Invalid colorData sample for the source color space" "$log_dir/RunBadTests.log"

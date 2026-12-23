@@ -398,6 +398,18 @@ public:
       printf("Invalid destination color space\n");
       return false;
     }
+    if (!m_bWriteV5) {
+      // ICC.1 Table 19 permits 2CLR through FCLR, not every space
+      // recognized by icIsSpaceCLR(). A legacy table cannot change that.
+      const auto needsV5 = [](icColorSpaceSignature space) {
+        return space == icSig1colorData || space == icSigLmsData ||
+               icGetColorSpaceType(space) == icSigNChannelData;
+      };
+      if (needsV5(srcSpace) || needsV5(dstSpace)) {
+        fprintf(stderr, "DeviceLink endpoints with 1CLR, ncXXXX or LMS require V5 output\n");
+        return false;
+      }
+    }
 
     m_pProfile.reset(new CIccProfile());
 

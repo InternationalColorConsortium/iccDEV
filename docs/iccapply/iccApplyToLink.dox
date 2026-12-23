@@ -64,6 +64,8 @@ provide the colorant table required by ICC.1:2022 clause 8.6. A missing table
 causes generation to fail, including when a V5 source has no legacy table.
 Both `clrt` and `clot` use D50 PCSLAB. The writer converts PCSXYZ entries
 and preserves existing Lab entries (ICC.1:2022 clauses 6.4, 9.2.19 and 9.2.20).
+Use V5 for `1CLR`, `ncXXXX` and `LMS ` endpoints. These signatures are in
+ICC.2:2023 Table 15 but not ICC.1:2022 Table 19.
 The V4 `profileSequenceDescTag` normalizes legacy text descriptions to aligned
 `multiLocalizedUnicodeType` values and writes an empty `mluc` placeholder when
 a component profile omits either description, following ICC.1:2022 clause

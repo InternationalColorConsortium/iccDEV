@@ -17,6 +17,7 @@ for input in \
   CalcTest/calcCheckInit.icc \
   CLUT/nonlinear15.icc \
   Named/NamedColorV4.icc \
+  PCC/Lab_float-D93_2deg-MAT.icc \
   V2/v2CmykLut16.icc \
   sRGB_v4_ICC_preference.icc \
   BadTests/cve-2023-46602_gamt.tif \
@@ -355,6 +356,17 @@ iccApplyToLink BadTests/out.cube 1 2 6 mismatch 0 1 0 1 V2/v2CmykLut16.icc 0 CLU
 status=$?
 printf 'iccApplyToLink incompatible spaces exit status: %s (expected 255)\n' "$status"
 if [ "$status" -ne 255 ]; then exit 1; fi
+
+# A three-channel iccMAX nc0003 endpoint is not an ICC.1 3CLR signature.
+iccApplyToLink BadTests/nchannel.icc 0 2 0 nc 0 1 1 1 PCC/Lab_float-D93_2deg-MAT.icc 0
+status=$?
+printf 'iccApplyToLink V4 nc input exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyToLink BadTests/nchannel.icc 0 2 0 nc 0 1 0 1 PCC/Lab_float-D93_2deg-MAT.icc 0
+status=$?
+printf 'iccApplyToLink V4 nc output exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
 
 # This calculator intentionally leaves its inverse gamma input unbounded.
 iccApplyToLink BadTests/out.cube 1 2 6 nonfinite 0 1 0 1 CalcTest/calcCheckInit.icc 2
