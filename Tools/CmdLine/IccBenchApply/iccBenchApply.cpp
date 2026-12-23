@@ -317,7 +317,7 @@ static void ReportMetrics(const char *caseName, const CIccCmm &cmm,
 // CIccPcsStep when it belonged in the per-thread apply object. A hoist that
 // looks correct single-threaded and races under load fails here.
 //
-// Returns false if any count disagreed with the first.
+// Returns false if any count disagreed with the first or attachment failed.
 static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
                            const char *szCaseName)
 {
@@ -329,6 +329,7 @@ static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
   icBenchFill(src.data(), g_nPixels, nSrc, 20260820u);
 
   bool bOk = true;
+  bool bAttachmentFailed = false;
   icUInt32Number sumFirst = 0;
   double rateFirst = 0.0;
   bool bHaveFirst = false;
@@ -381,6 +382,7 @@ static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
       // line into the middle of the record stream. Reporting it as a record
       // keeps the file parseable and keeps the failure visible.
       if (!pT) {
+        bAttachmentFailed = true;
         if (g_bCsv)
           printf("%s,%d,,,,,attach-failed\n", szCaseName, n);
         else
@@ -421,7 +423,7 @@ static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
            "        Per-thread state is being shared. This is a correctness\n"
            "        defect, not a performance one.\n", szCaseName);
   }
-  return bOk;
+  return bOk && !bAttachmentFailed;
 }
 
 // Times the hot leaf functions in isolation.
