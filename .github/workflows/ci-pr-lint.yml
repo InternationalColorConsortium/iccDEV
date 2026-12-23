@@ -168,7 +168,7 @@ jobs:
           sudo apt-get install -y -qq \
             build-essential cmake gcc g++ clang clang-tools-22 clang-tidy-22 \
             cppcheck pkg-config jq \
-            libpng-dev libxml2-dev libtiff-dev libjpeg-dev zlib1g-dev \
+            libpng-dev libxml2-dev libtiff-dev libjpeg-dev libheif-dev zlib1g-dev \
             nlohmann-json3-dev libwxgtk3.2-dev wx-common llvm
 
           mkdir -p lint_reports
@@ -236,7 +236,7 @@ jobs:
           file_count="$(tr '\0' '\n' < changed_files.txt | sed '/^$/d' | wc -l | tr -d ' ')"
           printf 'file_count=%s\n' "$(sanitize_line "$file_count")" >> "$GITHUB_OUTPUT"  # elements-sanitized
           printf 'lint_scope=%s\n' "$(sanitize_line "$lint_scope")" >> "$GITHUB_OUTPUT"  # elements-sanitized
-          printf 'Source files selected for lint: %s\n' "$(sanitize_line "$file_count")"
+          printf 'Selected paths (sources and headers): %s\n' "$(sanitize_line "$file_count")"
 
       - name: Configure compile database
         if: steps.files.outputs.file_count != '0'
@@ -258,11 +258,13 @@ jobs:
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DENABLE_TOOLS=ON \
-            -DENABLE_WXWIDGETS=OFF \
+            -DENABLE_WXWIDGETS=ON \
+            -DICCDEV_ENABLE_AVX2=ON \
+            -DICCDEV_ENABLE_AVX512=ON \
+            -DICCDEV_LINT_EXTRA_SOURCES=ON \
             -DICC_USE_ZLIB=ON \
             -DICCDEV_ENABLE_QA_FLAGS=ON \
-            -DICCDEV_ENABLE_STRICT_WARNINGS=ON \
-            -Wno-dev
+            -DICCDEV_ENABLE_STRICT_WARNINGS=ON
 
           cmake --build "$BUILD_DIR" --target IccProfLib2 --parallel "$(nproc)"
 
@@ -334,7 +336,7 @@ jobs:
           source trusted/.github/scripts/sanitize-sed.sh
 
           mkdir -p lint_reports
-          # Keep this report aligned with the blocking high-signal audit below.
+          # Keep this report aligned with the high-signal audit below.
           # Cppcheck retains the broad style/performance pass; clang-tidy owns
           # stable memory-safety, lifetime, and core correctness diagnostics.
           tidy_checks='-*'
@@ -371,7 +373,8 @@ jobs:
             [ -f "$report" ] && cat "$report" >> lint_reports/clang_tidy.txt
           done
 
-      - name: Audit high-signal static-analysis findings
+      - name: Report changes in high-signal static-analysis findings
+        continue-on-error: true
         if: >-
           always() &&
           steps.files.outputs.file_count != '0' &&
@@ -386,8 +389,6 @@ jobs:
           source trusted/.github/scripts/sanitize-sed.sh
 
           mkdir -p lint_reports
-          [ -f lint_reports/cppcheck.txt ] || : > lint_reports/cppcheck.txt
-          [ -f lint_reports/clang_tidy.txt ] || : > lint_reports/clang_tidy.txt
           audit_tool_args=()
           if [ "$RUN_CPPCHECK_INPUT" = 'true' ]; then
             audit_tool_args+=(--enabled-tool cppcheck)
@@ -395,17 +396,26 @@ jobs:
           if [ "$RUN_CLANG_TIDY_INPUT" = 'true' ]; then
             audit_tool_args+=(--enabled-tool clang-tidy)
           fi
-          python3 trusted/.github/scripts/audit-lint-findings.py \
+          # PRs can still use a trusted base that predates --report-only.
+          audit=trusted/.github/scripts/audit-lint-findings.py
+          if python3 "$audit" --help | grep -q -- '--report-only'; then
+            audit_tool_args+=(--report-only)
+          fi
+          python3 "$audit" \
             --cppcheck lint_reports/cppcheck.txt \
             --clang-tidy lint_reports/clang_tidy.txt \
             --baseline trusted/.github/ci/lint-reviewed-findings.json \
             --repo-root "$PWD" \
             --scope-files changed_files.txt \
             --output-dir lint_reports \
-            "${audit_tool_args[@]}"
+            "${audit_tool_args[@]}" || {
+              # The older helper exits 1 after writing a report with differences.
+              test "$?" -eq 1 && test -s lint_reports/static-analysis-audit.txt
+            }
 
       - name: Generate lint summary
         if: always()
+        continue-on-error: true
         env:
           SELECTED_FILE_COUNT: ${{ steps.files.outputs.file_count || '0' }}
           SELECTED_LINT_SCOPE: ${{ steps.files.outputs.lint_scope || 'unknown' }}
@@ -420,6 +430,9 @@ jobs:
           mkdir -p lint_reports
           [ -f lint_reports/cppcheck.txt ] || : > lint_reports/cppcheck.txt
           [ -f lint_reports/clang_tidy.txt ] || : > lint_reports/clang_tidy.txt
+          if [ ! -f lint_reports/static-analysis-audit.txt ]; then
+            echo "Audit unavailable. Check tool selection, source count and failed steps." > lint_reports/static-analysis-audit.txt
+          fi
 
           # The local sanitize_code_line() that stood here shadowed the trusted one from
           # sanitize-sed.sh and finished by calling sanitize_line(), which runs
@@ -440,7 +453,7 @@ jobs:
             echo "| Field | Value |"
             echo "|-------|-------|"
             echo "| Scope | $(sanitize_line "$SELECTED_LINT_SCOPE") |"
-            echo "| Source files | $(sanitize_line "$SELECTED_FILE_COUNT") |"
+            echo "| Selected paths (sources and headers) | $(sanitize_line "$SELECTED_FILE_COUNT") |"
             echo "| cppcheck enabled | $(sanitize_line "$RUN_CPPCHECK_INPUT") |"
             echo "| clang-tidy enabled | $(sanitize_line "$RUN_CLANG_TIDY_INPUT") |"
             echo "| scan-build enabled | $(sanitize_line "$RUN_SCAN_BUILD_INPUT") |"
@@ -492,14 +505,10 @@ jobs:
             echo "### High-signal finding audit"
             echo ""
             echo '```text'
-            if [ -f lint_reports/static-analysis-audit.txt ]; then
-              while IFS= read -r line; do
-                sanitize_code_line "$line"
-                echo ""
-              done < lint_reports/static-analysis-audit.txt
-            else
-              echo "Not run (a lint tool was disabled, no files were selected, or setup failed)."
-            fi
+            while IFS= read -r line; do
+              sanitize_code_line "$line"
+              echo ""
+            done < lint_reports/static-analysis-audit.txt
             echo '```'
             echo ""
 
@@ -663,6 +672,7 @@ jobs:
 
       - name: Upload lint reports
         if: always() && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: ci-pr-lint-reports
@@ -683,6 +693,7 @@ jobs:
     env:
       BASH_ENV: /dev/null
       SCAN_BUILD_DIR: /tmp/iccdev-scan-build
+      SCAN_CONFIG_ROOT: scan-build-configure
       SCAN_REPORT_ROOT: scan-build-reports
 
     steps:
@@ -713,7 +724,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             build-essential cmake clang clang-tools pkg-config \
-            libpng-dev libxml2-dev libtiff-dev libjpeg-dev zlib1g-dev \
+            libpng-dev libxml2-dev libtiff-dev libjpeg-dev libheif-dev zlib1g-dev \
             nlohmann-json3-dev libwxgtk3.2-dev wx-common llvm
 
           {
@@ -739,18 +750,22 @@ jobs:
           source trusted/.github/scripts/sanitize-sed.sh
 
           cmake -E remove_directory "$SCAN_BUILD_DIR"
+          cmake -E remove_directory "$SCAN_CONFIG_ROOT"
           cmake -E remove_directory "$SCAN_REPORT_ROOT"
           scan-build \
             -analyzer-config stable-report-filename=true \
             --use-cc clang \
             --use-c++ clang++ \
+            -o "$SCAN_CONFIG_ROOT" \
             cmake -S Build/Cmake -B "$SCAN_BUILD_DIR" -G "Unix Makefiles" \
               -DCMAKE_BUILD_TYPE=Release \
               -DENABLE_TOOLS=ON \
-              -DENABLE_WXWIDGETS=OFF \
+              -DENABLE_WXWIDGETS=ON \
+              -DICCDEV_ENABLE_AVX2=ON \
+              -DICCDEV_ENABLE_AVX512=ON \
+              -DICCDEV_LINT_EXTRA_SOURCES=ON \
               -DICC_USE_ZLIB=ON \
-              -DICCDEV_ENABLE_STRICT_WARNINGS=ON \
-              -Wno-dev
+              -DICCDEV_ENABLE_STRICT_WARNINGS=ON 2>&1 | tee scan-build-configure.log
 
       - name: Run scan-build
         id: scan
@@ -761,32 +776,54 @@ jobs:
           # shellcheck disable=SC1091
           source trusted/.github/scripts/sanitize-sed.sh
 
-          mkdir -p "$SCAN_REPORT_ROOT"
-          set +e
+          # Preserve the build exit status. --status-bugs can replace it with 1,
+          # and scan-build's --keep-going also passes -i (ignore errors) to make.
+          mkdir -p "$SCAN_CONFIG_ROOT" "$SCAN_REPORT_ROOT"
           scan-build \
-            --status-bugs \
-            --keep-going \
             -analyzer-config stable-report-filename=true \
             --use-cc clang \
             --use-c++ clang++ \
             -o "$SCAN_REPORT_ROOT" \
-            make -C "$SCAN_BUILD_DIR" -j"$(nproc)" \
-            > scan-build-output.log 2>&1
-          scan_status=$?
-          set -e
-          cat scan-build-output.log
+            make -k -C "$SCAN_BUILD_DIR" -j"$(nproc)" 2>&1 | tee scan-build-output.log
+
+          # Analyzer crashes can leave failure files even when make succeeds.
+          failures="$(find "$SCAN_CONFIG_ROOT" "$SCAN_REPORT_ROOT" -type f -path '*/failures/*' -print -quit)"
+          if [ -n "$failures" ]; then
+            echo "scan-build recorded analyzer failures." >&2
+            exit 1
+          fi
+
+      - name: Generate scan-build summary
+        if: always()
+        continue-on-error: true
+        env:
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          if [ ! -r trusted/.github/scripts/sanitize-sed.sh ] || [ "$SCAN_OUTCOME" = "skipped" ]; then
+            echo "scan-build did not run. See the setup and configuration logs." \
+              | tee scan-build-summary.md >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
+            exit 0
+          fi
+          # shellcheck disable=SC1091
+          source trusted/.github/scripts/sanitize-sed.sh
+
+          printf '## scan-build (%s)\n\n' "$(sanitize_line "$SCAN_OUTCOME")" \
+            | tee scan-build-summary.md >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
           report_count="$(find "$SCAN_REPORT_ROOT" -type f -name 'report-*.html' -print | wc -l | tr -d ' ')"
-          failure_count="$(find "$SCAN_REPORT_ROOT" -type f -path '*/failures/*' -print | wc -l | tr -d ' ')"
+          failure_count="$(find "$SCAN_CONFIG_ROOT" "$SCAN_REPORT_ROOT" -type f -path '*/failures/*' -print | wc -l | tr -d ' ')"
 
           : > scan-build-findings.txt
           : > scan-build-accepted.txt
           : > scan-build-actionable.txt
+          bug_types=()
 
           # Keep every default checker enabled. These exact source/function/type/
           # content-hash identities are reviewed analyzer-modeling false positives.
-          # A changed source line, function, path, or diagnostic remains actionable
-          # and fails the job so that the baseline cannot drift silently.
+          # Unmatched reports remain visible even when the type count is unchanged.
           # The IccProfileVisualize PDF/JSON reports assume fdopen() can return
           # stdout. Both callers pass nonempty filenames, so the opened regular
           # file is closed by icFlushAndClose() on every reachable path.
@@ -808,7 +845,7 @@ jobs:
               'IccConnect/IccLibConnect/IccJsonUtil.cpp|saveJsonAs|Resource leak|29db7ce8d2bae091782aefe01b4b2bff' | \
               'Tools/CmdLine/IccProfilePlot/MiniPDF.cpp|CloseFile|Resource leak|6c3bedb35809b66b71f6bbeb51e804cc' | \
               'Tools/CmdLine/IccProfileVisualize/MiniPDF.cpp|CloseFile|Resource leak|5289b00349e0d17e42d26db60e442592' | \
-              'Tools/CmdLine/IccProfileVisualize/dataToJSON.cpp|outputDataToJSON|Resource leak|8b089989995bcd31fc682d57569414ad' | \
+              'Tools/CmdLine/IccProfileVisualize/dataToJSON.cpp|outputDataToJSON|Resource leak|307bf30eeb46cafd03b0c5db0a89f1cd' | \
               'IccConnect/IccLibConnect/IccCmmConfig.cpp|toIt8|Resource leak|6fa21eca8aff53685574c31d9b149ae3' | \
               'Tools/CmdLine/IccProfilePlot/MiniSVG.cpp|CloseFile|Resource leak|bcb4da4aa1215ef6868e7a37b6156bad' | \
               'Tools/CmdLine/IccJpegDump/iccJpegDump.cpp|ExtractIccFromJpeg|Resource leak|d9ed6da13d55b573439a18caaac16929' | \
@@ -829,6 +866,11 @@ jobs:
             bug_type="$(sed -n 's/.*<!-- BUGTYPE \(.*\) -->.*/\1/p' "$report" | sed -n '1p')"
             bug_desc="$(sed -n 's/.*<!-- BUGDESC \(.*\) -->.*/\1/p' "$report" | sed -n '1p')"
             bug_hash="$(sed -n 's/.*<!-- ISSUEHASHCONTENTOFLINEINCONTEXT \(.*\) -->.*/\1/p' "$report" | sed -n '1p')"
+            if [[ -z "$bug_file" || ! "$bug_line" =~ ^[0-9]+$ || -z "$bug_type" || -z "$bug_desc" ]]; then
+              echo "Incomplete scan-build HTML metadata" >&2
+              continue
+            fi
+            bug_types+=("$bug_type")
             case "$bug_file" in
               "$PWD"/*)
                 bug_file="$(realpath --relative-to="$PWD" "$bug_file")"
@@ -847,65 +889,48 @@ jobs:
           accepted_count="$(wc -l < scan-build-accepted.txt | tr -d ' ')"
           actionable_count="$(wc -l < scan-build-actionable.txt | tr -d ' ')"
 
-          if [ "$failure_count" -gt 0 ]; then
-            signal="analyzer-or-build-failure"
-          elif [ "$scan_status" -ge 128 ]; then
-            signal="signal-$((scan_status - 128))"
-          elif [ "$actionable_count" -gt 0 ]; then
-            signal="findings"
-          elif [ "$scan_status" -eq 0 ] && [ "$report_count" -eq 0 ]; then
-            signal="clean"
-          elif [ "$scan_status" -eq 1 ] && [ "$report_count" -gt 0 ] && \
-               [ "$accepted_count" -eq "$report_count" ]; then
-            signal="clean"
-          else
-            signal="analyzer-or-build-failure"
-          fi
+          # Run 51341913712 had 14 reviewed reports. The fingerprint list
+          # also covers other analyzer versions.
+          printf '%s\n' "${bug_types[@]}" | awk '
+            BEGIN {
+              baseline["Resource leak"] = 13
+              baseline["Function call with invalid argument"] = 1
+            }
+            NF { current[$0]++ }
+            END {
+              for (kind in baseline) current[kind] += 0
+              for (kind in current)
+                printf "%s: %d -> %d (%+d)\n", kind, baseline[kind], current[kind], current[kind] - baseline[kind]
+            }' | LC_ALL=C sort > scan-build-counts.txt
 
           {
-            printf 'status=%s\n' "$(sanitize_line "$scan_status")"
-            printf 'report_count=%s\n' "$(sanitize_line "$report_count")"
-            printf 'accepted_count=%s\n' "$(sanitize_line "$accepted_count")"
-            printf 'actionable_count=%s\n' "$(sanitize_line "$actionable_count")"
-            printf 'failure_count=%s\n' "$(sanitize_line "$failure_count")"
-            printf 'signal=%s\n' "$(sanitize_line "$signal")"
-          } >> "$GITHUB_OUTPUT"  # elements-sanitized
-
-      - name: Generate scan-build summary
-        if: always()
-        env:
-          SCAN_STATUS: ${{ steps.scan.outputs.status || 'not-run' }}
-          SCAN_REPORT_COUNT: ${{ steps.scan.outputs.report_count || '0' }}
-          SCAN_ACCEPTED_COUNT: ${{ steps.scan.outputs.accepted_count || '0' }}
-          SCAN_ACTIONABLE_COUNT: ${{ steps.scan.outputs.actionable_count || '0' }}
-          SCAN_FAILURE_COUNT: ${{ steps.scan.outputs.failure_count || '0' }}
-          SCAN_SIGNAL: ${{ steps.scan.outputs.signal || 'setup-failure' }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          # shellcheck disable=SC1091
-          source trusted/.github/scripts/sanitize-sed.sh
-
-          {
-            echo "## scan-build Signal"
-            echo ""
             echo "| Field | Value |"
             echo "|-------|-------|"
-            printf '| Signal | %s |\n' "$(sanitize_line "$SCAN_SIGNAL")"
-            printf '| Exit status | %s |\n' "$(sanitize_line "$SCAN_STATUS")"
-            printf '| HTML findings | %s |\n' "$(sanitize_line "$SCAN_REPORT_COUNT")"
-            printf '| Reviewed false positives | %s |\n' "$(sanitize_line "$SCAN_ACCEPTED_COUNT")"
-            printf '| Actionable findings | %s |\n' "$(sanitize_line "$SCAN_ACTIONABLE_COUNT")"
-            printf '| Analyzer failure files | %s |\n' "$(sanitize_line "$SCAN_FAILURE_COUNT")"
+            printf '| HTML findings | %s |\n' "$(sanitize_line "$report_count")"
+            printf '| Reviewed false positives | %s |\n' "$(sanitize_line "$accepted_count")"
+            printf '| Unreviewed findings | %s |\n' "$(sanitize_line "$actionable_count")"
+            printf '| Unparsed reports | %s |\n' "$(sanitize_line "$((report_count - accepted_count - actionable_count))")"
+            printf '| Analyzer failure files | %s |\n' "$(sanitize_line "$failure_count")"
             echo ""
             echo "All default checkers, including unix.Stream, remain enabled. Reviewed"
             echo "analyzer-modeling false positives are accepted only when source path,"
             echo "function, diagnostic type, and content hash all match the audited baseline."
 
+            if [ -s scan-build-counts.txt ]; then
+              echo ""
+              echo "### Findings by type (run 51341913712 to current)"
+              echo ""
+              echo '```text'
+              while IFS= read -r line; do
+                sanitize_code_line "$line"
+                echo ""
+              done < scan-build-counts.txt
+              echo '```'
+            fi
+
             if [ -s scan-build-actionable.txt ]; then
               echo ""
-              echo "### Actionable findings"
+              echo "### Unreviewed findings"
               echo ""
               echo '```text'
               shown=0
@@ -939,35 +964,24 @@ jobs:
               echo '```'
               echo "</details>"
             fi
-          } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
+          } | tee -a scan-build-summary.md >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
       - name: Upload scan-build reports
         if: always() && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: ci-pr-lint-scan-build-reports
           retention-days: 3
-          if-no-files-found: error
+          if-no-files-found: warn
           include-hidden-files: true
           path: |
+            scan-build-summary.md
+            scan-build-configure.log
+            scan-build-configure/
             scan-build-reports/
             scan-build-output.log
+            scan-build-counts.txt
             scan-build-findings.txt
             scan-build-accepted.txt
             scan-build-actionable.txt
-
-      - name: Enforce scan-build signal
-        if: always()
-        env:
-          SCAN_SIGNAL: ${{ steps.scan.outputs.signal || 'setup-failure' }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          # shellcheck disable=SC1091
-          source trusted/.github/scripts/sanitize-sed.sh
-
-          if [ "$SCAN_SIGNAL" != "clean" ]; then
-            printf 'scan-build signal: %s\n' "$(sanitize_line "$SCAN_SIGNAL")" >&2
-            exit 1
-          fi

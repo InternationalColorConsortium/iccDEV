@@ -2,6 +2,7 @@
   "reviewed_findings": [
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "096f038040051eb6232c9aeadf96b4e2aa4eb933288540d04043765c2689d212",
       "issue": "#3010",
       "line": 1227,
       "path": "IccProfLib/IccTagMPE.cpp",
@@ -11,6 +12,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "528659fec78c44dc63ac93cb655ca732c92fa934683d23ffd51716df98c75a2a",
       "issue": "#3010",
       "line": 5503,
       "path": "IccProfLib/IccTagLut.cpp",
@@ -20,6 +22,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "f62b0e0d7850dee037a9de8b10a0151ddca8190378408524d0e3cd9e47d49cbc",
       "issue": "#3167",
       "line": 5991,
       "path": "IccProfLib/IccTagLut.cpp",
@@ -29,6 +32,7 @@
     },
     {
       "checker": "clang-analyzer-core.NullPointerArithm",
+      "context_sha256": "025cda35fd1112c547701711be13f36913c113b252f98366cdcf35dd8b5aa42a",
       "issue": "#3188",
       "line": 723,
       "path": "IccProfLib/IccTagBasic.h",
@@ -38,6 +42,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "beed1aa2cf49707f3295fc95d6cec4514403cfe414976b197bd07ead0b9bc69c",
       "issue": "#3010",
       "line": 142,
       "path": "IccProfLib/IccMD5.cpp",
@@ -47,6 +52,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "e3c7b569496d9cf33c3ff99c8abdc22abe58a6865e7b1475b89d5bd06a63aadf",
       "issue": "#3010",
       "line": 150,
       "path": "IccProfLib/IccMD5.cpp",
@@ -56,6 +62,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "de3878fd20643956a9a0f523093af0bd49eb3b72b774f8b1994ca4f8a3176529",
       "issue": "#3010",
       "line": 586,
       "path": "IccProfLib/IccConvertUTF.cpp",
@@ -65,6 +72,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "530cf028f6e2de3b88a827d4d308df675e5d5f0f03697dae25416a164da58136",
       "issue": "#3010",
       "line": 632,
       "path": "IccProfLib/IccConvertUTF.cpp",
@@ -74,6 +82,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "bd6ac7598238300899def68003ca7fb4957efef71fdc23d31c0e2f659912dfbf",
       "issue": "#3010",
       "line": 702,
       "path": "IccProfLib/IccConvertUTF.cpp",
@@ -83,6 +92,7 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "a8cd102ee03f6d368929d61fce844b5623f92143a8e2db7b5eb50090a4cf8f57",
       "issue": "#3010",
       "line": 872,
       "path": "IccProfLib/IccConvertUTF.cpp",
@@ -92,12 +102,23 @@
     },
     {
       "checker": "clang-analyzer-security.ArrayBound",
+      "context_sha256": "b3ace7d0647b640bfc33d5c5a8078843aa1aaafc1e4b67d99cc0c638b6250f88",
       "issue": "#3010",
       "line": 931,
       "path": "IccProfLib/IccConvertUTF.cpp",
       "rationale": "extraBytesToRead comes from a table whose maximum is five and indexes six entries",
       "source_sha256": "346b2203874de9815316662980f3ecc201b03eb568cc78f54cb54cd6ec963912",
       "tool": "clang-tidy"
+    },
+    {
+      "checker": "danglingTempReference",
+      "context_sha256": "930a5e0c532451bc79baa50316e43802a1feebac97bc9ab361f2da1b865ec916",
+      "issue": "#3239",
+      "line": 379,
+      "path": "Tools/CmdLine/IccBenchApply/iccBenchApply.cpp",
+      "rationale": "Both operands are lvalues. The caller owns cmm and the local unique_ptr keeps the threaded CMM alive through every synchronous icBenchRun call.",
+      "source_sha256": "5a16bfa444bd1690ca5c0d0cb3c6b6679d1267c2341d719562b4ac514cd0e246",
+      "tool": "cppcheck"
     }
   ],
   "version": 1

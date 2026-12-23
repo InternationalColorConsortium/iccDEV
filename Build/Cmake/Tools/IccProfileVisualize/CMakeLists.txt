@@ -16,6 +16,13 @@ set(SOURCES
 
 add_executable(${TARGET_NAME} ${SOURCES})
 
+# The CLI outputs PDF and JSON. Compile the standalone SVG writer for lint only.
+option(ICCDEV_LINT_EXTRA_SOURCES "Compile standalone sources for static analysis" OFF)
+if(ICCDEV_LINT_EXTRA_SOURCES)
+  add_library(iccProfileVisualizeSVG OBJECT "${SRC_ROOT}/MiniSVG.cpp")
+  target_link_libraries(iccProfileVisualizeSVG PRIVATE ${TARGET_LIB_ICCPROFLIB})
+endif()
+
 set_target_properties(${TARGET_NAME} PROPERTIES
   OUTPUT_NAME "iccProfileVisualize"
 )
