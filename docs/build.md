@@ -146,14 +146,21 @@ issue and rationale.
 
 The job summary shows baseline and current counts by checker, signed changes,
 moved lines, unreviewed findings and stale entries. A new finding and a stale
-entry can cancel in the count and still appear separately. Finding changes
-raise a warning. Setup and audit errors still fail the job. Manual runs upload
-`ci-pr-lint-reports` even on failure. PR callers use the base revision's helper
-and baseline and publish a sanitized summary only. The separate `scan-build`
-job retains its own checks.
+entry can cancel in the count and still appear separately. Findings are
+advisory. Both jobs attempt a summary even on failure. Manual runs also
+attempt to upload `ci-pr-lint-reports` and `ci-pr-lint-scan-build-reports`.
+Reporting and upload errors are nonblocking. PR callers use the base
+revision's helper and baseline and publish a sanitized summary only.
 
-Run the same advisory audit locally. Omit `--report-only` to exit with status 1
-for unreviewed findings or stale entries.
+The `scan-build` job compares HTML counts by diagnostic type with full run
+[51341913712](https://github.com/InternationalColorConsortium/iccDEV/actions/runs/51341913712).
+It lists unreviewed findings separately, even when counts stay flat. A match
+requires the reviewed path, function, diagnostic type and context hash.
+Build errors and analyzer failures still fail the job. Check the archived
+summary, configuration and build logs, and HTML reports for details.
+
+Run the cppcheck and clang-tidy audit locally. Omit `--report-only` to exit
+with status 1 for unreviewed findings or stale entries.
 
 ```bash
 python3 .github/scripts/audit-lint-findings.py --report-only \
