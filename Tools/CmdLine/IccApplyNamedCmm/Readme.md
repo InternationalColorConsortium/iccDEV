@@ -6,13 +6,17 @@ file is selected.
 
 ## Usage
 
-Run without arguments to print the current command syntax and supported options:
+Print the current command syntax and supported options:
 
 ```sh
-iccApplyNamedCmm
+iccApplyNamedCmm --help
 ```
 
-Example input data files are under `Testing/ApplyDataFiles/`.
+Example input data files are under `Testing/ApplyDataFiles/`. The last
+digit of a packed selector is the rendering intent. Black point compensation
+supports `40`-`42`, not absolute intent. For named colors, use `110`-`113`
+for colorimetric data, `120`-`123` for spectral data or `130`-`133` for
+device coordinates. The profile must provide the requested data.
 
 ## Named Color Overprint Variants
 
@@ -29,7 +33,7 @@ the **overprint suffix** picks the spectral substrate variant
 | `transform` stem `namedColorimetric` — pinned to `nmclPcsDataMbr` (suffix is a no-op) | `"namedColorimetric"` | `"namedColorimetricOnBlack"` | `"namedColorimetricOnGray"` |
 | `transform` stem `namedSpectral` — pinned to the overprint spectral member | `"namedSpectral"` | `"namedSpectralOnBlack"` | `"namedSpectralOnGray"` |
 | `transform` stem `namedDevice` — pinned to `nmclDeviceDataMbr` (no overprint suffix accepted) | `"namedDevice"` | — | — |
-| Legacy CLI intent code (overprint only — stem implicit via `useD2BxB2Dx`) | base intent | `intent + 1000000` | `intent + 2000000` |
+| Legacy CLI overprint (add to the packed selector) | no addition | `+1000000` | `+2000000` |
 
 `named` is the auto / legacy stem: if `useD2BxB2Dx` is true and the
 profile declares a `spectralPCS`, the named transform's output side is

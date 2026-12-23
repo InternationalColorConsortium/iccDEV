@@ -85,6 +85,11 @@ jobs:
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
             if [[ "$script" == RunTests.sh ]]; then
+              grep -Fxq '    110-113 - Named Colorimetric' "$log_dir/RunTests.log"
+              grep -Fxq '    120-123 - Named Spectral' "$log_dir/RunTests.log"
+              grep -Fxq '    130-133 - Named Device' "$log_dir/RunTests.log"
+              test "$(grep -Fxc '     40-42 - Black point compensation (BPC) for intents 0-2 only' \
+                "$log_dir/RunTests.log")" -eq 2
               grep -Fxq '    0 through 20 - digits after the decimal point for .cube LUT samples' \
                 "$log_dir/RunTests.log"
               mkdir -p "$log_dir/CLUT" "$log_dir/JsonCli"

@@ -233,11 +233,12 @@ void Usage(FILE* stream)
   fprintf(stream, "     1 - Relative\n");
   fprintf(stream, "     2 - Saturation\n");
   fprintf(stream, "     3 - Absolute\n");
+  fprintf(stream, "    The last digit selects the intent. Profile support varies.\n");
   fprintf(stream, "     10 + Intent - without D2Bx/B2Dx\n");
   fprintf(stream, "     20 + Intent - Preview\n");
-  fprintf(stream, "     30 - Gamut\n");
+  fprintf(stream, "     30-32 - Gamut (same tag)\n");
   fprintf(stream, "     33 - Gamut Absolute\n");
-  fprintf(stream, "     40 + Intent - with BPC\n");
+  fprintf(stream, "     40-42 - Black point compensation (BPC) for intents 0-2 only\n");
   // Two corrections, both #2262.
   //
   // (1) The acronym was transposed, B-D-R-F.  ICC.2-2023 9.2.14-17 and 9.2.26-29
@@ -277,9 +278,9 @@ void Usage(FILE* stream)
   fprintf(stream, "     80 + Intent - MCS connection (Intent applies to MToS/MToB only)\n");
   fprintf(stream, "     90 + Intent - Colorimetric Only\n");
   fprintf(stream, "    100 + Intent - Spectral Only\n");
-  fprintf(stream, "    110 + Intent - Named Colorimetric\n");
-  fprintf(stream, "    120 + Intent - Named Spectral\n");
-  fprintf(stream, "    130 + Intent - Named Device\n");
+  fprintf(stream, "    110-113 - Named Colorimetric\n");
+  fprintf(stream, "    120-123 - Named Spectral\n");
+  fprintf(stream, "    130-133 - Named Device\n");
   fprintf(stream, "    +1000 - Use Luminance based PCS adjustment\n");
   fprintf(stream, "   +10000 - Use V5 sub-profile if present\n");
   fprintf(stream, "  +100000 - Use HDR-to-SDR (H2Sx) tag if indicated (default;\n");

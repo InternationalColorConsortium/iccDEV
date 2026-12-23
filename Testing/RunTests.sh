@@ -39,6 +39,8 @@ iccApplyNamedCmm Calc/srgbCalcTest.txt 2 0 Calc/srgbCalc++Test.icc 3 sRGB_v4_ICC
 
 echo "==========================================================================="
 echo "Test NamedColor"
+iccApplyNamedCmm --help
+iccApplySearch --help
 iccApplyNamedCmm Named/NamedColorTest.txt 2 0 Named/NamedColor.icc 3 -pcc PCC/Lab_float-D50_2deg.icc sRGB_v4_ICC_preference.icc 1
 
 echo "==========================================================================="

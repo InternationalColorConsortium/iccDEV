@@ -322,11 +322,11 @@ applicable higher flags. Profile support varies.
 | `+10` | Base intent without D2Bx/B2Dx tags |
 | `+20` | Preview |
 | `+30` | Gamut (30–32 use the same tag, 33 requests absolute handling) |
-| `+40` | Black point compensation |
+| `+40` | Black point compensation for intents `0`, `1`, `2` only (`40`-`42`). Absolute intent does not support BPC. |
 | `+50`, `+60`, `+70` | BRDF parameters, direct or MCS parameters |
 | `+80` | MCS connection |
 | `+90`, `+100` | Colorimetric only or spectral only |
-| `+110`, `+120`, `+130` | Named colorimetric, spectral or device |
+| `+110`, `+120`, `+130` | Named colorimetric (`110`-`113`), spectral (`120`-`123`) or device (`130`-`133`) |
 | `+1000` | Use luminance-based PCS adjustment |
 | `+10000` | Use V5 sub-profile if present |
 | `+100000` | Apply the ICC.2 HDR-to-SDR (`H2Sx`) tag if indicated and present (the default) |
