@@ -1,44 +1,39 @@
 # AGENTS.md -- iccDEV
 
-This is the shared starting point for maintainers and agents. `CLAUDE.md` and
-`GEMINI.md` route here. See `.github/copilot-instructions.md` and
-`.github/instructions/*.instructions.md` for path-specific guidance.
+This is the single agent entry point for iccDEV. GitHub Copilot, Claude Code
+and other `AGENTS.md`-aware agents read it directly; `.gemini/settings.json`
+points Gemini CLI here. Repository-wide Copilot rules are in
+`.github/copilot-instructions.md`, and path-specific rules are in
+`.github/instructions/*.instructions.md`.
+
+## Maintainer Authority
 
 Documentation, instructions, prompts, skills, agent files, QA examples and
-past artifacts are reference material drawn from prior experience in the
-issue tracker, pull requests, the Git log and the documentation. They are not
-a rigid operating contract. Maintainers are the decision makers and use
-prudent judgment at every point of control. Pre-PR, pre-push and similar
-checks described here are requests a maintainer may make, not mandatory
-gates. Use `git log -p -- <path>` to check why a recommendation exists.
-Apply judgment to the current request, revision, platform and risk. Adapt
-optional steps, explain coverage gaps and correct stale guidance as you
-learn. Respect explicit user limits, applicable specifications and checks
-enforced by the current build, workflow or branch rules. Review,
-authorization, safety and release controls below and in the referenced
-instructions stay in effect until a maintainer decides otherwise; an agent
-does not waive them.
+past artifacts are reference material drawn from the issue tracker, pull
+requests, the Git log and the documentation, not a rigid operating contract.
+Maintainers are the decision makers and use prudent judgment at every point
+of control. Pre-PR, pre-push and similar checks are requests a maintainer may
+make, not mandatory gates; checks enforced by the current build, workflow or
+branch rules still apply, and the fork pull request security stop is never
+optional. Use `git log -p -- <path>` to see why a
+recommendation exists, fit optional steps to the current request, revision,
+platform and risk, explain coverage gaps and correct stale guidance. Respect
+explicit user limits and applicable specifications. Review, authorization,
+safety and release controls stay in effect until a maintainer decides
+otherwise; an agent does not waive them. Other files link here rather than
+restating this section.
 
 ## Ground Rules
 
 - Check `git --no-pager status --short --branch` before edits.
 - Prefer focused changes with exact direct CLI repros.
-- Keep documentation links Doxygen-safe: use relative Markdown links for
-  generated Markdown pages and `\ref` for generated source files. Use absolute
-  GitHub HTML anchors for repo-only resources; relative HTML anchors can break
-  in the packaged site even when Doxygen emits no warning. Before handing off
-  documentation changes,
-  run the bounded graph-light Doxygen check in
-  `docs/documentation-maintenance.md` and require an empty
-  `docs/generated/doxygen-warnings.log`. Time is valuable: reserve full graph
-  generation for release packaging or graph changes, not routine prose edits.
-  Keep `HAVE_DOT=YES` for checked-in diagrams. Do not add generated output to Git.
+- For documentation changes, follow `docs/documentation-maintenance.md` for
+  Doxygen-safe links and the bounded graph-light check; require an empty
+  `docs/generated/doxygen-warnings.log` and do not add generated output to Git.
 - Use 2-space C++ indentation, K&R braces, `m_` members, and return-value errors.
 - Interpret process status alongside the tool verdict. See `docs/testing.md`.
-- For C or C++ source or header changes, a maintainer may request
-  `.github/scripts/run-codeql-local.sh` on the revision to be pushed, or use
-  the hosted `ci-codeql-security` workflow instead. Infrastructure preflight
-  alone does not run the C++ queries.
+- Fork pull requests never run in CI, and no change may let one run; see
+  `docs/workflow-security-trust-boundaries.md`.
 - Use sanitizer builds for bug hunting; see `.github/instructions/build-system.instructions.md`.
 - Reproduce tool defects with durable inputs and the unpatched command line
   tools. Record the exact command, exit status, and complete output. Judge the
@@ -47,22 +42,11 @@ does not waive them.
   through bisected commits.
 - For legacy packed intent decoding and named-color overprint behavior, run
   `iccApplyNamedCmm` and `iccApplySearch` directly on the relevant profiles.
-- Pre-PR screening is optional and maintainer-directed. When a maintainer
-  requests local chores, use the current maintainer image and local tools for
-  the applicable builds, preflight, scanners and dynamic checks. A suggested
-  hosted screen runs `ci-qa-pr` (`longbuildctest.yml`) and
-  `ci-codeql-security` on the same branch head. A maintainer may instead open
-  a PR directly; `ci-pr-action` and the automatic CodeQL check then validate
-  the PR head. Agents still open a PR only with explicit authorization.
-- Every PR targeting `master` runs `ci-codeql-security` automatically.
-  Same-repository PRs also run the `ci-pr-action` fast lane on each push or
-  rebase. The trusted status labeler refreshes after validation completes.
-  Verify `PR Summary` and `CodeQL Security Analysis` on the current head.
-  Check labels and merge state before reporting readiness. To retry
-  `ci-pr-action`, dispatch the trusted `master` workflow with `pr_number` and
-  `expected_head_sha`. See `docs/label-system.md` for commands and stacked-PR
-  limits. A maintainer decides whether a full-scope run is needed before
-  merge.
+- Optional pre-PR screening, PR-head checks, readiness and handoff follow
+  `docs/pre-pr-security-cycle.md`. Create or reopen a PR only with explicit
+  user authorization; a push, CI request or review request does not authorize
+  one. Before reporting a PR ready, verify `PR Summary` and
+  `CodeQL Security Analysis` on its current head.
 - Keep agent changes within requested files and unavoidable direct consumers.
   Report new scope before editing it. Review the complete diff and run focused
   positive and negative checks before an authorized push, then hand control
@@ -74,8 +58,6 @@ does not waive them.
   `.github/scripts/check-license-notices.py` before review. Abbreviated,
   placeholder, or omitted notices are blocking defects. Preserve third-party
   and generated-file attribution as directed by their provenance.
-- For MCP runtime checks, validate every Docker image variant against its
-  discovered capabilities. Do not hard-code a total tool count.
 - Keep the pure Python `iccdev-mcp` Python 3.10+ package contract separate from
   the compiled `iccdev` CPython 3.11-3.14 wheel contract. For MCP behavior or
   packaging changes, use `.github/skills/mcp-server-qa/SKILL.md` and require
@@ -126,11 +108,10 @@ does not waive them.
 | Manual iOS example app helpers | `examples/ios-apply-preview/README.md`, `examples/ios-benchapply/README.md`, `examples/ios-clut-editor/README.md`, `.github/skills/ios-manual-examples/SKILL.md` |
 | iOS CLUT editor POC | `examples/ios-clut-editor/README.md`, `.github/skills/ios-clut-editor/SKILL.md` |
 | AVX2 CLUT diagnostics and optimization handoff | `docs/avx2-clut-diagnostics.md` |
-| Pull request preparation and handoff | `docs/pre-pr-security-cycle.md` |
+| Pull request screening, readiness and handoff | `docs/pre-pr-security-cycle.md`, `.github/skills/pre-pr-security-cycle/SKILL.md` |
 | Release version bump | `.github/skills/version-bump/SKILL.md`, `.github/prompts/version-bump.prompt.md` |
 | Maintainer local Git/devenv defaults | `docs/linear-stack-workflow.md` |
 | ClusterFuzzLite integration | `.github/ci/cfl/README.md`, `.github/skills/clusterfuzzlite/SKILL.md` |
-| Pre-PR security skill | `.github/skills/pre-pr-security-cycle/SKILL.md` |
 | Stacked PR and fast-lane workflow | `.github/skills/stacked-pr-fast-lane/SKILL.md` |
 | Focused pull request review | `.github/skills/code-review/SKILL.md` |
 | Code-review bug hunting | `.github/prompts/code-review-hunting.prompt.md` |
@@ -226,8 +207,9 @@ inputs -- they are independent gates. Validate with
 
 WASM now ships as a staged Node/npm-style module package. Do not expect or
 restore legacy `wasm/*.html`, `wasm/*.css`, or `wasm/*.js` browser UI assets.
-Use `.github/skills/wasm-build-test/SKILL.md` for the current module smoke and
-profile parity checks.
+The package comes from `Build/Cmake/wasm-package/stage.sh`; validate it with
+`wasm-stage/test_all.js` and `wasm-stage/regression.js` as described in
+`.github/skills/wasm-build-test/SKILL.md`.
 
 ## AVX2 CLUT Diagnostics
 

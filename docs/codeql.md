@@ -77,8 +77,10 @@ Each query fixture must include a reported vulnerable case and an unreported
 guarded case, so a passing query test proves both detection and its intended
 scope.
 
-`ci-codeql-security.yml` runs on every PR targeting `master`, including
-forks and documentation-only changes. Opening, reopening, retargeting to
+`ci-codeql-security.yml` runs on every same-repository PR targeting
+`master`, including documentation-only changes. Fork PRs never run; they
+skip as `CodeQL Security Analysis (fork)`, which cannot satisfy the required
+check (see `workflow-security-trust-boundaries.md`). Opening, reopening, retargeting to
 `master`, marking ready for review or updating the PR head triggers
 analysis. Title or body edits skip as `CodeQL Security Analysis (edit)`
 without cancelling the current analysis. The branch rules

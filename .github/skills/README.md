@@ -1,16 +1,18 @@
 # iccDEV Skills
 
 Skills are task-specific workflows for agents working in this repository. They
-are references drawn from prior work; maintainers decide how they apply. Keep
-them short, operational, and linked to canonical docs instead of duplicating
-long command references.
+are references drawn from prior work; maintainers decide how they apply (see
+the Maintainer Authority section of `AGENTS.md`). Keep them short,
+operational, and linked to canonical docs instead of duplicating long command
+references. This table is the canonical skills index.
 
 | Skill | Use when |
 |-------|----------|
 | `docs-maintenance` | Reducing documentation noise or reorganizing docs. |
 | `ios-manual-examples` | Maintaining local build helpers and docs for manual iOS example apps. |
 | `ios-clut-editor` | Building, reviewing, or maintaining the iOS profile and 3D CLUT editor proof-of-concept app. |
-| `pre-pr-security-cycle` | Reference checklist for maintainer-requested pre-PR screening: code, build/test, SAST/CodeQL, sanitizer/DAST-style checks, fix, repeat, handoff. |
+| `pre-pr-security-cycle` | Optional, maintainer-requested pre-PR screening: build/test, SAST/CodeQL, sanitizer/DAST-style checks, fixes and handoff. |
+| `clusterfuzzlite` | Building, testing, or updating the ClusterFuzzLite libFuzzer integration across ASan, UBSan, and MSan. |
 | `code-review` | Reviewing pull requests with changed-line evidence, including focused MATLAB MEX checks, without duplicate or speculative findings. |
 | `stacked-pr-fast-lane` | Managing related short-window PR stacks and guarded maintainer fast-lane validation. |
 | `sanitizer-repro` | Reproducing ASAN/UBSAN findings or security advisories. |

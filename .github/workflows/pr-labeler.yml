@@ -30,6 +30,10 @@ concurrency:
 jobs:
   apply-path-labels:
     name: Apply path labels
+    # Fork pull requests never run.
+    if: >-
+      github.event_name != 'pull_request_target' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

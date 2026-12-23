@@ -198,7 +198,10 @@ command line tool on a durable input and record its exact output and exit code.
 
 3. Push commits to your fork.
 
-4. Create a Github pull request from your topic branch.
+4. Create a Github pull request from your topic branch. For security, no CI
+workflow runs on a pull request from a fork; it is labeled `Governance` and its
+fork check fails by design. A maintainer reviews the change and, when
+appropriate, validates it on a repository branch.
 
 5. Pull requests will be reviewed by project Committers and Contributors,
 who may discuss, offer constructive feedback, request changes, or approve

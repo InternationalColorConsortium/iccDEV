@@ -1,8 +1,9 @@
 # Documentation Maintenance
 
 Repository documentation, instructions, prompts, skills and agent files are
-references drawn from prior work, not a rigid operating contract. Maintainers
-are the decision makers.
+reference material; maintainers decide how they apply. The canonical
+statement is the Maintainer Authority section of
+<a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/AGENTS.md">AGENTS.md</a>.
 
 Keep a single source for each procedure and link to it from prompts, skills
 and agent files. Check `git log -p -- <path>` for the original rationale and
@@ -41,7 +42,7 @@ revision and environment that produced them.
 | CodeQL queries | `.github/codeql-queries/README.md` |
 | Security issue format | `.github/prompts/SECURITY_ISSUE_FORMAT.md` |
 | Agent routing | `.github/copilot-instructions.md` |
-| Agent instructions | `AGENTS.md` (canonical); root `CLAUDE.md` and `GEMINI.md` mirror it |
+| Agent instructions | `AGENTS.md` (single entry point; `.gemini/settings.json` points Gemini CLI to it) |
 | Build and sanitizer policy | `.github/instructions/build-system.instructions.md` |
 | Source coverage and configuration timing | `docs/code-coverage.md` and `.github/skills/code-coverage-analysis/SKILL.md` |
 | Test and regression policy | `.github/instructions/testing.instructions.md` |
@@ -119,8 +120,9 @@ revision and environment that produced them.
 - Follow `.gitattributes`: use LF for documentation, prompts, skills, MATLAB,
   CMake, YAML/JSON, Dockerfiles, and Unix scripts; preserve CRLF for
   Windows-native PowerShell, batch, and command scripts.
-- When editing `AGENTS.md`, keep the root `CLAUDE.md` and `GEMINI.md` mirrors in
-  sync; they should only route back to `AGENTS.md`, never duplicate its rules.
+- Keep agent rules in `AGENTS.md` only. Do not add per-agent copies such as
+  `CLAUDE.md` or `GEMINI.md`; Claude Code reads `AGENTS.md` when no
+  `CLAUDE.md` exists, and Gemini CLI reads it through `.gemini/settings.json`.
 
 ## Copilot Instruction and Review Model
 
@@ -128,8 +130,8 @@ GitHub supports three complementary repository instruction surfaces:
 
 - `.github/copilot-instructions.md` for concise repository-wide rules.
 - `.github/instructions/**/*.instructions.md` for path-specific rules.
-- the nearest `AGENTS.md` for agent context; the root `CLAUDE.md` and
-  `GEMINI.md` remain thin compatibility mirrors in this repository.
+- the nearest `AGENTS.md` for agent context; it is the only agent
+  instruction file in this repository.
 
 Copilot code review reads these instructions and relevant `.github/skills` from
 the pull request head branch, so instruction changes can be reviewed in the

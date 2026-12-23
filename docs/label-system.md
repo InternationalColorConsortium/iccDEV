@@ -16,7 +16,7 @@ readiness.
 | `.github/agents/maintainer-label-triage.agent.md` | Read-only label-system audit. |
 | `.github/workflows/sync-labels.yml` | Applies `.github/labels.yml` on `master` or manual dispatch. |
 | `.github/workflows/pr-labeler.yml` | Applies path labels to pull requests. |
-| `.github/workflows/ci-fork-automation-gate.yml` | Fails protected automation changes from forks and applies `Governance`. |
+| `.github/workflows/ci-fork-automation-gate.yml` | Fails every fork PR and applies `Governance`. |
 | `.github/workflows/label.yml` | Adds first-pass issue triage labels and welcome guidance. |
 | `.github/workflows/update-labels.yml` | Adds PR CI status labels: `passed`, `failed`, `pending`, `Merge Ready`. |
 | `.github/workflows/ci-maintainer-pr-dispatch.yml` | Dispatches exact-head validation from maintainer CI labels. |
@@ -84,8 +84,8 @@ GH_REPOSITORY=InternationalColorConsortium/iccDEV \
 
 ### Pull Request Path Labels
 
-`pr-labeler.yml` runs on `pull_request_target` so it can label forked pull
-requests. It must not check out or execute PR-controlled code. The workflow
+`pr-labeler.yml` runs on `pull_request_target` for same-repository pull
+requests only. It must not check out or execute PR-controlled code. The workflow
 checks out only `.github/labeler.yml` from the trusted base commit and runs the
 pinned `actions/labeler` action with `sync-labels: true`. The trigger carries
 an explicit `zizmor` exception because the workflow needs repository write
@@ -106,20 +106,11 @@ changed-files-labels-limit: 14
 Maintainers can add labels manually when a large tree-wide change intentionally
 spans many components.
 
-### Fork Automation Review
+### Fork Pull Requests
 
-`ci-fork-automation-gate.yml` uses `pull_request_target` only to inspect fork
-PR file names through the GitHub API. It checks out trusted base helpers, never
-checks out or executes fork content, and applies the existing `Governance`
-label before failing when a fork changes workflows, scripts, hooks, Docker
-files, or build configuration. The workflow does not close pull requests.
-
-The `ci-pr-action` build jobs run on same-repository heads. CodeQL also
-runs on fork PRs targeting `master` after any required approval. Repository
-Actions settings must require approval for all external contributors, and
-maintainers must not approve a fork workflow after the `Governance` label is
-applied until the protected-path change has been reviewed.
-
+Fork PRs never run. `ci-fork-automation-gate.yml` applies `Governance` and
+fails every fork PR; all other PR workflows, including the labelers, skip
+them. See `workflow-security-trust-boundaries.md`.
 ### Issue Triage
 
 `label.yml` runs on issue open, edit, and reopen events. It adds
@@ -273,9 +264,8 @@ trusted `master` ref, while its `PR Summary` status is on the PR head.
 
 Run `gh workflow run longbuildctest.yml --ref BRANCH` for the comprehensive
 `ci-qa-pr` matrix. The Unix, Windows and container CTest jobs run all
-registered CLI tests without selection inputs. A suggested branch screen
-pairs it with `gh workflow run ci-codeql-security.yml --ref BRANCH`; a
-maintainer may skip either and open a PR directly.
+registered CLI tests without selection inputs. For the optional branch
+screen, see `pre-pr-security-cycle.md`.
 
 Container-surface changes benefit from local canonical-image validation. The
 existing `ci-docker.yml` workflow is a separate manual image validation and
