@@ -6,12 +6,20 @@
 #
 # Intent: Exercise expected rejection paths with direct CLI invocations.
 #################################################################################
-# Run from Testing/ after CreateAllProfiles.sh generates Display/sRGB_D65_MAT.icc.
+# Run from Testing/ after CreateAllProfiles.sh generates the input profiles.
 # Each command is a direct invocation. Keep its output and exact exit status.
 set -u
 
 # A missing input can return the same status as a rejected input.
 for input in \
+  BadTests/collapsed-range.cube \
+  BadTests/overflow-sample.cube \
+  CalcTest/calcCheckInit.icc \
+  CLUT/nonlinear15.icc \
+  Named/NamedColorV4.icc \
+  PCC/Lab_float-D93_2deg-MAT.icc \
+  V2/v2CmykLut16.icc \
+  sRGB_v4_ICC_preference.icc \
   BadTests/cve-2023-46602_gamt.tif \
   BadTests/dbz-CIccCamConverter-Hyperbolic-IccCAM_cpp-Line98.icc \
   BadTests/dbz-IccCmm_cpp-Line1466-1468.icc \
@@ -312,5 +320,58 @@ iccApplySearch -cfg JsonCli/case-086.json
 status=$?
 printf 'iccApplySearch 086 mixed intents exit status: %s (expected 255)\n' "$status"
 if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccFromCube BadTests/collapsed-range.cube BadTests/out.icc
+status=$?
+printf 'iccFromCube collapsed range exit status: %s (expected 254)\n' "$status"
+if [ "$status" -ne 254 ]; then exit 1; fi
+
+iccFromCube BadTests/overflow-sample.cube BadTests/out.icc
+status=$?
+printf 'iccFromCube overflow sample exit status: %s (expected 252)\n' "$status"
+if [ "$status" -ne 252 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 trailing 0 1 0 1 sRGB_v4_ICC_preference.icc 1 -ENV:ambL 30
+status=$?
+printf 'iccApplyToLink trailing ENV exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 missing 0 1 0 1 sRGB_v4_ICC_preference.icc 1 -PCC
+status=$?
+printf 'iccApplyToLink missing PCC path exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# Distinguish a reversed DeviceLink from a forward link after a CMYK output (#3220).
+iccApplyToLink BadTests/out.cube 1 2 6 reverse 0 1 0 1 CLUT/nonlinear15.icc 0
+status=$?
+printf 'iccApplyToLink reverse DeviceLink exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 named 0 1 1 1 Named/NamedColorV4.icc 0
+status=$?
+printf 'iccApplyToLink NamedColor exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 mismatch 0 1 0 1 V2/v2CmykLut16.icc 0 CLUT/nonlinear15.icc 0
+status=$?
+printf 'iccApplyToLink incompatible spaces exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+# A three-channel iccMAX nc0003 endpoint is not an ICC.1 3CLR signature.
+iccApplyToLink BadTests/nchannel.icc 0 2 0 nc 0 1 1 1 PCC/Lab_float-D93_2deg-MAT.icc 0
+status=$?
+printf 'iccApplyToLink V4 nc input exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyToLink BadTests/nchannel.icc 0 2 0 nc 0 1 0 1 PCC/Lab_float-D93_2deg-MAT.icc 0
+status=$?
+printf 'iccApplyToLink V4 nc output exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# This calculator intentionally leaves its inverse gamma input unbounded.
+iccApplyToLink BadTests/out.cube 1 2 6 nonfinite 0 1 0 1 CalcTest/calcCheckInit.icc 2
+status=$?
+printf 'iccApplyToLink non-finite sample exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
 
 printf '[OK] Negative CLI coverage commands returned their measured statuses.\n'

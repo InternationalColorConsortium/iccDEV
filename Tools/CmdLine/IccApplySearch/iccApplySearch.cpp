@@ -238,13 +238,13 @@ void Usage(FILE* stream)
   fprintf(stream, "     2 - Saturation\n");
   fprintf(stream, "     3 - Absolute\n");
   fprintf(stream, "     10 + Intent - without D2Bx/B2Dx\n");
-  fprintf(stream, "     40 + Intent - with BPC\n");
+  fprintf(stream, "     40-42 - Black point compensation (BPC) for intents 0-2 only\n");
   fprintf(stream, "     90 + Intent - Colorimetric Only\n");
   fprintf(stream, "    100 + Intent - Spectral Only\n");
   fprintf(stream, " +10000 - Use V5 sub-profile if present\n\n");
 
   fprintf(stream, "  For init_intent:\n");
-  fprintf(stream, "    Use the selectors above except 40 + Intent.\n");
+  fprintf(stream, "    Use the selectors above except 40-42.\n");
   fprintf(stream, "    BPC is a profile-stage option and is rejected for -INIT.\n");
   
   fprintf(stream, "\n");

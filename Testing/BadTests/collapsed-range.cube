@@ -1,0 +1,11 @@
+TITLE "Collapsed domain from the precision-zero writer"
+LUT_3D_SIZE 2
+LUT_3D_INPUT_RANGE 0 0
+0 0 0
+1 0 0
+0 1 0
+1 1 0
+0 0 1
+1 0 1
+0 1 1
+1 1 1

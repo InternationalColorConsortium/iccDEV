@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # See LICENSE.md for the complete license text.
 
-"""Check #3225 and #3227 against traced CLI output in the coverage artifact."""
+"""Check Apply CLI results and generated Cube tables in the coverage artifact."""
 
 import json
 import re
@@ -22,7 +22,8 @@ runs = {}
 for script in ("RunTests", "hybrid-BuildAndTest"):
     for block in (logs / f"{script}.log").read_text().split("\n+ ")[1:]:
         cmd, _, output = block.partition("\n")
-        if cmd.startswith(("iccApplyNamedCmm ", "iccApplySearch ")):
+        if cmd.startswith(("iccApplyNamedCmm ", "iccApplySearch ", "iccDumpProfile -v Cube/",
+                           "iccDumpProfile -v 100 Cube/")):
             require(cmd not in runs, f"Duplicate command: {cmd}")
             runs[cmd] = output + "\n"
 
@@ -149,6 +150,68 @@ with (logs / "nonlinear15.tsv").open("w") as report:
                         f"{cmd}: expected {expected} for {rgb}, got {src} -> {dst}")
 
 print(f"- All {6*(len(points)+len(edges))} pairwise results matched exactly across both modes.")
+
+
+def cube_rows(name, size):
+    lines = (logs / "Cube" / f"generated-{name}.cube").read_text().splitlines()
+    header = f"LUT_3D_SIZE {size}"
+    require(lines.count(header) == 1, f"{name}: expected {header}")
+    table = [line.split() for line in lines[lines.index(header)+1:] if line.strip()]
+    require(len(table) == size**3 and all(len(row) == 3 for row in table),
+            f"{name}: expected {size**3} RGB triplets")
+    return [tuple(map(float, row)) for row in table]
+
+
+for mode in ("linear", "tetra"):
+    for i, actual in enumerate(cube_rows(mode, 5)):
+        r, g, b = (i % 5) / 4, (i // 5 % 5) / 4, (i // 25) / 4
+        expected = (r*g, g*b, b*r) if mode == "linear" else (min(r, g), min(g, b), min(b, r))
+        require(actual == expected, f"{mode} node {i+1}: expected {expected}, got {actual}")
+print("- iccApplyToLink matched all 125 pairwise nodes in each interpolation mode.")
+
+cube = logs / "Cube"
+domain = (cube / "generated-range.cube").read_text().splitlines()
+require("DOMAIN_MIN 0.125 0.125 0.125" in domain and "DOMAIN_MAX 0.25 0.25 0.25" in domain,
+        "Precision zero lost the Cube domain")
+curves = runs["iccDumpProfile -v 100 Cube/generated-range.icc A2B0"]
+require(curves.count("Single Sampled Curve [0.12500000, 0.25000000]") == 3
+        and "Profile is valid for version 5.00" in curves, "Incorrect imported range")
+for side, tag in (("in", "clrt"), ("out", "clot")):
+    dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{side}.icc"]
+    require("Profile is valid for version 4.30" in dump and f"'{tag}'" in dump and "'pseq'" in dump,
+            f"Invalid xCLR {side} DeviceLink or missing {tag}/pseq")
+    dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{side}-v5.icc"]
+    require("Profile is valid for version 5.00" in dump and f"'{tag}'" not in dump,
+            f"Expected a valid V5 xCLR {side} DeviceLink without a legacy {tag} table")
+
+dump = runs["iccDumpProfile -v Cube/generated-xclr-xyz.icc ALL"]
+require("Profile is valid for version 4.30" in dump, "Invalid XYZ-derived V4 DeviceLink")
+# D50 Lab after quantizing the fixture to u1.15 XYZ, then to 16-bit PCSLAB.
+expected_lab = [
+    (0, '"Black"', 0.0, 0.0, 0.0),
+    (1, '"Gray"', 51.8380, -0.0039, 0.0039),
+    (2, '"Red"', 54.2916, 80.8132, 69.8988),
+    (3, '"White"', 100.0, 0.0, 0.0),
+]
+for tag in ("colorantTableTag", "colorantTableOutTag"):
+    block = dump.partition(f"Contents of {tag} tag ")[2].partition("\nContents of ")[0]
+    values = block.partition("BEGIN_COLORANTS 4\n# NAME Lab_L Lab_a Lab_b\n")[2]
+    actual_lab = [(int(i), name, float(lum), float(a), float(b))
+                  for i, name, lum, a, b in (row.split() for row in values.strip().splitlines())]
+    require(actual_lab == expected_lab, f"Wrong XYZ to Lab conversion in {tag}: {actual_lab}")
+print("- Precision zero preserved [0.125, 0.25] on all three axes. V4 and V5 xCLR links validated.")
+
+require((cube / "argbCalc.icc").read_bytes() == (cube / "argbCalc-json.icc").read_bytes(),
+        "aRGB JSON round trip changed the profile")
+samples = cube_rows("argbCalc", 17)
+require(samples == cube_rows("argbCalc-json", 17), "aRGB Cube tables differ after JSON round trip")
+require(all(0 <= v <= 1 for row in samples for v in row), "Invalid aRGB output")
+require(samples[1] == (0.537404, 0.0, 0.054743) and samples[16] == (1.0, 0.0, 0.193129),
+        "Incorrect aRGB inverse gamma or clipping")
+require("Profile is valid for version 5.00" in runs["iccDumpProfile -v Cube/generated-argbCalc.icc"],
+        "aRGB Cube import did not validate")
+print("- #3231 matched all 4,913 aRGB nodes after the JSON round trip and validated the imported link.")
+
 display = "Display/sRGB_D65_MAT.icc"
 lab = rows(f"iccApplyNamedCmm ApplyDataFiles/labValue.txt 3:2:1 0 {display} 1", "RGB", 3, 2, "Lab")
 require(lab[0][1] == ["1.00"] * 3 and lab[1][0][-1] == "-12.00", "Incorrect Lab white or signed input")

@@ -4599,10 +4599,8 @@ CIccCLUT* CIccMBB::NewCLUT(icUInt8Number *pGridPoints, icUInt8Number nPrecision/
   // any grid whose node count overflows 32 bits. Its result was dropped here and
   // the CLUT handed back regardless, so callers received an object with
   // m_pData NULL that nothing distinguished from a working one -- GetData(0)
-  // returned NULL and was written through (#1781). iccApplyToLink works around
-  // this by constructing the CLUT itself and calling SetCLUT(); it should not
-  // have to. Report the failure the way the return type always implied, and drop
-  // the CLUT rather than leaving the tag owning an unusable one.
+  // returned NULL and was written through (#1781). Release the failed CLUT
+  // so callers can check the result and retry with a different grid.
   if (!m_CLUT->Init(pGridPoints)) {
     delete m_CLUT;
     m_CLUT = NULL;

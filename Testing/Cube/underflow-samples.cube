@@ -1,0 +1,10 @@
+TITLE "Samples that round to float32 zero or subnormal"
+LUT_3D_SIZE 2
+1e-50 -1e-50 1e-320
+1 1.5e-45 0
+0 1 0
+1 1 0
+0 0 1
+1 0 1
+0 1 1
+1 1 1

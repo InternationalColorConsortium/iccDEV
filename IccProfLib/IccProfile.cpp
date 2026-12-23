@@ -585,7 +585,10 @@ bool CIccProfile::AttachTag(icSignature sig, CIccTag *pTag)
 
   if (pTag->GetType() == icSigColorantTableType &&
       (sig == icSigColorantTableTag || sig == icSigColorantTableOutTag)) {
-    ((CIccTagColorantTable*)pTag)->SetPCS(icGetColorantTablePCS(m_Header, sig));
+    // GetType() is virtual, so confirm the object before setting its PCS.
+    CIccTagColorantTable *pColorants = dynamic_cast<CIccTagColorantTable*>(pTag);
+    if (pColorants)
+      pColorants->SetPCS(icGetColorantTablePCS(m_Header, sig));
   }
 
   IccTagEntry Entry = {};
@@ -3520,27 +3523,13 @@ icValidateStatus CIccProfile::CheckRequiredTags(std::string &sReport, const CIcc
         break;
 
       case icSigLinkClass:
-        // ICC.2-2023 8.6: one or more of AToB0Tag, DToB0Tag.
+        // ICC.2:2023 8.6 requires AToB0 or DToB0. For xCLR and ncXXXX
+        // endpoints it recommends colorantInfo[Out]Tag. The legacy
+        // colorantTable[Out]Tag requirements apply to ICC.1 links only.
         if (!GetTag(icSigAToB0Tag) && !GetTag(icSigDToB0Tag)){
           sReport += icMsgValidateCriticalError;
           sReport += "Critical tag(s) missing.\n";
           rv = icMaxStatus(rv, icValidateCriticalError);
-        }
-
-        if (icIsSpaceCLR(m_Header.colorSpace)) {
-          if (!GetTag(icSigColorantTableTag)) {
-            sReport += icMsgValidateNonCompliant;
-            sReport += "Required tag(s) missing.\n";
-            rv = icMaxStatus(rv, icValidateNonCompliant);
-          }
-        }
-
-        if (icIsSpaceCLR(m_Header.pcs)) {
-          if (!GetTag(icSigColorantTableOutTag)) {
-            sReport += icMsgValidateNonCompliant;
-            sReport += "Required tag(s) missing.\n";
-            rv = icMaxStatus(rv, icValidateNonCompliant);
-          }
         }
         break;
 

@@ -85,6 +85,13 @@ jobs:
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
             if [[ "$script" == RunTests.sh ]]; then
+              grep -Fxq '    110-113 - Named Colorimetric' "$log_dir/RunTests.log"
+              grep -Fxq '    120-123 - Named Spectral' "$log_dir/RunTests.log"
+              grep -Fxq '    130-133 - Named Device' "$log_dir/RunTests.log"
+              test "$(grep -Fxc '     40-42 - Black point compensation (BPC) for intents 0-2 only' \
+                "$log_dir/RunTests.log")" -eq 2
+              grep -Fxq '    0 through 20 - digits after the decimal point for .cube LUT samples' \
+                "$log_dir/RunTests.log"
               mkdir -p "$log_dir/CLUT" "$log_dir/JsonCli"
               cp "$testing_dir/JsonCli/cli-16bit.txt" "$log_dir/JsonCli/"
               cp "$testing_dir/sRGB_v4_ICC_preference.icc" "$log_dir/"
@@ -100,6 +107,11 @@ jobs:
               )
               cp "$testing_dir"/JsonCli/generated-{search,silver}.json \
                 "$testing_dir/PCC/ReverseBands.icc" "$log_dir/"
+              mkdir -p "$log_dir/Cube"
+              cp "$testing_dir"/Cube/generated-{range,linear,tetra,argbCalc,argbCalc-json}.cube \
+                "$testing_dir"/Cube/generated-{range,xclr-in,xclr-out,xclr-xyz,xclr-in-v5,xclr-out-v5,argbCalc}.icc \
+                "$testing_dir"/Calc/{argbCalc.icc,argbCalc-json.icc,generated-argbCalc.json} \
+                "$log_dir/Cube/"
             fi
             if [[ "$script" == hybrid/BuildAndTest.sh ]]; then
               cp "$testing_dir"/hybrid/Results/cmykGrays{Ref,Est}.txt \
@@ -107,6 +119,22 @@ jobs:
               python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md"
             fi
             if [[ "$script" == RunBadTests.sh ]]; then
+              grep -Fxq 'Non-finite LUT sample at node 2, output channel 2' "$log_dir/RunBadTests.log"
+              grep -Fxq 'Invalid Cube input range for channel 1: expected a positive finite span' \
+                "$log_dir/RunBadTests.log"
+              grep -Fxq 'Environment options must be followed by a profile and rendering intent' \
+                "$log_dir/RunBadTests.log"
+              grep -Fxq 'Missing connection-conditions path after -PCC' "$log_dir/RunBadTests.log"
+              grep -Fxq 'A DeviceLink can only be applied in the source direction.' "$log_dir/RunBadTests.log"
+              grep -Fq "'Named/NamedColorV4.icc' to transform chain (status 19: Unsupported profile class)" \
+                "$log_dir/RunBadTests.log"
+              grep -Fxq 'Use iccApplyNamedCmm for NamedColor profiles.' "$log_dir/RunBadTests.log"
+              test "$(grep -Fxc "The profile's color spaces do not connect with the previous transform in the chain." \
+                "$log_dir/RunBadTests.log")" -eq 1
+              test "$(grep -Fxc 'DeviceLink endpoints with 1CLR, ncXXXX or LMS require V5 output' \
+                "$log_dir/RunBadTests.log")" -eq 2
+              test ! -e "$testing_dir/BadTests/nchannel.icc"
+              test ! -e "$testing_dir/BadTests/out.cube"
               test "$(grep -Fxc -- '--table requires legacy output on stdout' "$log_dir/RunBadTests.log")" -eq 2
               grep -Fxq "Invalid colorData sample for the source color space" "$log_dir/RunBadTests.log"
               grep -Fxq "Invalid sample for the search source color space" "$log_dir/RunBadTests.log"
@@ -286,6 +314,14 @@ jobs:
             if [[ -s "coverage-report/combined/tools/$tool-warnings.txt" ]]; then
               cat "coverage-report/combined/tools/$tool-warnings.txt" >&2
               exit 1
+            fi
+            if [[ "$tool" == iccApplyToLink || "$tool" == iccFromCube ]]; then
+              llvm-cov-22 show "$binary" --show-branches=count \
+                -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+                "$source_dir" > "coverage-report/combined/tools/$tool-branches.txt"
+              llvm-cov-22 report "$binary" --show-functions \
+                -instr-profile="coverage-report/combined/tools/$tool.profdata" \
+                "$source_dir/$tool.cpp" | c++filt > "coverage-report/combined/tools/$tool-functions.txt"
             fi
             llvm-cov-22 export "$binary" \
               -instr-profile="coverage-report/combined/tools/$tool.profdata" \
@@ -467,17 +503,7 @@ jobs:
             printf '### CTests and Testing CLI scripts\n\n'
             printf 'Script exit statuses and output are preserved in the artifact. '
             printf 'Use the raw tool output to assess color correctness.\n\n'
-            printf '#### MPE CLUT (#3225)\n\n'
-            printf 'XML and JSON produced identical profiles and results across all 15 channels.\n\n'
-            printf '| Ascending RGB order | Linear (channel 1) | Tetrahedral (channel 1) |\n|---|---:|---:|\n'
-            awk -F '\t' '$1 == "nonlinear15.icc" && $2 == 0 {linear[$3] = $8}
-              $1 == "nonlinear15.icc" && $2 == 1 {printf "| %s | %s | %s |\n", $3, linear[$3], $8}' \
-              coverage-report/scripts/nonlinear15.tsv
-            printf '\nEach isolated build recorded 15 channel writes per tetrahedron. '
-            cat coverage-report/scripts/{avx2,avx512}/dispatch.txt
-            printf '\n'
-            cat coverage-report/scripts/apply-summary.md
-            printf '\n### Testing script results\n\n'
+            printf '### Testing script results\n\n'
             printf '| Testing script | Exit status |\n'
             printf '|---|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \

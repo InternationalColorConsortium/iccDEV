@@ -57,6 +57,8 @@ then
 	# calcImport.xml is not a standalone XML file
 	# calcVars.xml is not a standalone XML file
 	set +x
+else
+	rm -f generated-argbCalc.json
 fi
 
 echo "====================== CalcTest =========================="
@@ -80,10 +82,11 @@ echo "====================== CLUT =========================="
 cd ../CLUT
 if [ "$1" = "clean" ]
 then
-	rm -f nonlinear15.icc nonlinear15-json.icc generated-pairwise.icc
+	rm -f nonlinear15.icc nonlinear15-json.icc generated-pairwise.icc xclr-input.icc xclr-xyz.icc
 else
 	set -x
 	iccFromXml nonlinear15.xml nonlinear15.icc
+	iccFromXml xclr-input.xml xclr-input.icc
 	set +x
 fi
 
@@ -97,6 +100,20 @@ then
 	iccFromXml CMYK-3DLUTs.xml  CMYK-3DLUTs.icc
 	iccFromXml CMYK-3DLUTs2.xml CMYK-3DLUTs2.icc
 	set +x
+fi
+
+if [ "$1" = "clean" ]
+then
+	rm -f ../Cube/generated-sRGB-v4.cube ../Cube/generated-sRGB-v4.cube.icc \
+		../Cube/generated-sRGB-v4-link.icc ../Cube/generated-sRGB-v5-link.icc \
+		../Cube/generated-domain.icc ../Cube/generated-input-range.icc \
+		../Cube/generated-underflow-samples.icc \
+		../Cube/generated-range.cube ../Cube/generated-range.icc \
+		../Cube/generated-xclr-in.icc ../Cube/generated-xclr-out.icc ../Cube/generated-xclr-xyz.icc \
+		../Cube/generated-xclr-in-v5.icc ../Cube/generated-xclr-out-v5.icc \
+		../Cube/generated-linear.cube ../Cube/generated-tetra.cube \
+		../Cube/generated-argbCalc.cube ../Cube/generated-argbCalc-json.cube \
+		../Cube/generated-argbCalc.icc
 fi
 
 echo "====================== Display =========================="

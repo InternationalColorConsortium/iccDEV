@@ -3,6 +3,20 @@
 `iccFromCube` converts a `.cube` 3D LUT into an ICC.2 DeviceLink profile for
 ICC-managed workflows.
 
+The reader accepts the Adobe Cube LUT Specification 1.0 `DOMAIN_MIN` and
+`DOMAIN_MAX` keywords and the legacy `LUT_3D_INPUT_RANGE` extension. Standard
+Cube rows are interpreted with red varying fastest, then green, then blue.
+The legacy keyword requires two endpoints. After conversion to 32-bit floats,
+each channel must have a positive finite span. The generated ICC.2 curves
+preserve non-default bounds, including values close to the 0-to-1 domain.
+Values are rounded to the nearest ICC.2 `float32Number`, so values too small
+for 32-bit floats become a subnormal or signed zero. Bounds that round to the
+same value fail the span check. NaN, infinite, and out-of-range entries are
+rejected.
+The DaVinci Resolve `LUT_IN_VIDEO_RANGE` and `LUT_OUT_VIDEO_RANGE` extensions
+require video-range scaling that this tool does not implement. They are
+rejected explicitly instead of being accepted and silently ignored.
+
 ## Usage
 
 From the repository root, convert the sample cube to a DeviceLink:

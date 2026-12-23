@@ -146,13 +146,38 @@ signal and sanitizer classification.
 
 For `iccApplyToLink`, `link_type=0` writes an ICC DeviceLink and `option`
 selects profile version (`0` for v4, `1` for v5). `link_type=1` writes a
-`.cube` text LUT and `option` sets decimal places for table rows (`0` through `20`). Other
+`.cube` text LUT and `option` is the number of digits after the decimal point
+for LUT samples (`0` through `20`). Cube range metadata uses independent,
+round-trip-safe significant digits in the standard three-component
+`DOMAIN_MIN`/`DOMAIN_MAX` keywords. Table rows use Adobe Cube 1.0 order: red
+varies fastest, then green, then blue. Other
 `link_type` values are rejected. `lut_size` must be `2` through `255`.
 `first_transform=1` uses the source transform from the first profile; `0` uses
-its destination transform. It accepts the same telemetry/evidence options in
+its destination transform. `interp` selects interpolation while sampling the
+input transforms, not interpolation by later consumers of the output. A stage
+is zero or more four-character `-ENV:` controls, a profile/intent pair, and an
+optional immediately following `-PCC` control; at least one stage is required.
+Environment values must be finite and are supplied as 32-bit CMM environment
+values to the following profile. DeviceLink stages must share one base intent
+from `0` through `3`; the tool records it in the profile header and rejects a
+mixed-intent DeviceLink that the single header field could not describe. Cube
+output has no ICC header and permits mixed intents. Malformed positional and
+stage arguments are diagnosed on standard error. Failed transforms and
+non-finite samples stop generation before the destination is opened.
+The historical `+100`
+luminance and `+1000` V5-subprofile modifier columns are tool-specific and are
+not numerically interchangeable with config-driven Apply tool intent codes.
+It accepts the same telemetry/evidence options in
 any order; human telemetry uses UTC timestamps and goes to stderr, while
 JSONL/evidence record the link output, grid size/node count, elapsed time, and
 node throughput.
+
+`iccFromCube` preserves exact non-default Cube domains and legacy
+`LUT_3D_INPUT_RANGE` input. Each channel needs a positive finite span after
+conversion to 32-bit floats. It rejects `LUT_IN_VIDEO_RANGE` and
+`LUT_OUT_VIDEO_RANGE` because their required video-range scaling is not
+implemented; earlier versions accepted those directives but never read the
+state they set.
 
 ## Image and Specialty Tools
 
@@ -297,11 +322,11 @@ applicable higher flags. Profile support varies.
 | `+10` | Base intent without D2Bx/B2Dx tags |
 | `+20` | Preview |
 | `+30` | Gamut (30–32 use the same tag, 33 requests absolute handling) |
-| `+40` | Black point compensation |
+| `+40` | Black point compensation for intents `0`, `1`, `2` only (`40`-`42`). Absolute intent does not support BPC. |
 | `+50`, `+60`, `+70` | BRDF parameters, direct or MCS parameters |
 | `+80` | MCS connection |
 | `+90`, `+100` | Colorimetric only or spectral only |
-| `+110`, `+120`, `+130` | Named colorimetric, spectral or device |
+| `+110`, `+120`, `+130` | Named colorimetric (`110`-`113`), spectral (`120`-`123`) or device (`130`-`133`) |
 | `+1000` | Use luminance-based PCS adjustment |
 | `+10000` | Use V5 sub-profile if present |
 | `+100000` | Apply the ICC.2 HDR-to-SDR (`H2Sx`) tag if indicated and present (the default) |
@@ -326,6 +351,12 @@ available positionally (#2981).
 carries its own decode of a smaller set of columns, and the weights differ by a
 decade: in `iccApplyToLink` the tens digit is the transform-lookup type, `+100`
 is luminance matching and `+1000` selects the V5 sub-profile.
+Those are the canonical spellings. Existing command corpora also rely on the
+legacy flag semantics: any non-zero hundreds digit enables luminance matching,
+and any positive quotient above that column enables V5-subprofile selection.
+For example, `100`, `200`, and `900` select the same luminance flag, while
+`1000`, `10000`, and `100000` select the same V5-subprofile flag before the
+last three digits are decoded.
 
 The non-negative rule above holds in all three decodes, but it reached the two
 tools separately (#2268) -- before that a negative code whose units digit was

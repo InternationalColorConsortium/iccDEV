@@ -47,7 +47,7 @@
 
 #include <cstdio>
 #include <string>
-#include <climits>
+#include <cstdint>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -65,10 +65,7 @@
 class CubeFile
 {
 public:
-  CubeFile(const char* szFilename)
-  {
-    m_sFilename = szFilename;
-  }
+  explicit CubeFile(const char* szFilename) : m_f(fopen(szFilename, "rb")) {}
   ~CubeFile() { close(); }
 
   void close()
@@ -80,14 +77,8 @@ public:
 
   bool parseHeader()
   {
-    if (!open())
+    if (!m_f)
       return false;
-
-    m_title.clear();
-    m_comments.clear();
-    m_sizeLut3D = 0;
-    m_fMinInput[0] = m_fMinInput[1] = m_fMinInput[2] = 0.0f;
-    m_fMaxInput[0] = m_fMaxInput[1] = m_fMaxInput[2] = 1.0f;
 
     bool bAddBlankLine = false;
     while (!isEOF()) {
@@ -104,9 +95,8 @@ public:
         }
       }
       else if (line[0] == '-' || line[0] == '.' || (line[0] >= '0' && line[0] <= '9')) {
-        //undo getNextLine so it can be 3D table can be parsed
-        int result = fseek(m_f, pos, SEEK_SET);
-        if (result < 0) {
+        // Let the table parser read the first numeric row.
+        if (fseek(m_f, pos, SEEK_SET) != 0) {
           printf("header parsing error\n");
           return false;
         }
@@ -148,22 +138,18 @@ public:
             printf("LUT too large to process\n");
             return false;
         }
-        m_sizeLut3D = (int)temp;
+        m_sizeLut3D = static_cast<icUInt8Number>(temp);
       }
       else if (line.substr(0, 19) == "LUT_3D_INPUT_RANGE ") {
         const char* cursor = line.c_str() + 19;
         icFloatNumber minVal, maxVal;
-        if (!parseNextFloat(cursor, minVal)) {
+        if (!parseNextFloat(cursor, minVal) || !parseNextFloat(cursor, maxVal) ||
+            hasTrailingData(cursor)) {
           printf("Invalid LUT_3D_INPUT_RANGE value\n");
           return false;
         }
         m_fMinInput[0] = m_fMinInput[1] = m_fMinInput[2] = minVal;
-        if (parseNextFloat(cursor, maxVal))
-          m_fMaxInput[0] = m_fMaxInput[1] = m_fMaxInput[2] = maxVal;
-        if (hasTrailingData(cursor)) {
-          printf("Invalid LUT_3D_INPUT_RANGE value\n");
-          return false;
-        }
+        m_fMaxInput[0] = m_fMaxInput[1] = m_fMaxInput[2] = maxVal;
       }
       else if (line.substr(0, 11) == "DOMAIN_MIN ") {
         const char* cursor = line.c_str() + 11;
@@ -199,10 +185,14 @@ public:
           return false;
         }
       }
-      else if (line.substr(0, 18) == "LUT_IN_VIDEO_RANGE")
-        m_bLutInVideoRange = true;
-      else if (line.substr(0, 19) == "LUT_OUT_VIDEO_RANGE")
-        m_bLutOutVideoRange = true;
+      else if (line.substr(0, 18) == "LUT_IN_VIDEO_RANGE") {
+        printf("Unsupported LUT_IN_VIDEO_RANGE: video-range scaling is not implemented\n");
+        return false;
+      }
+      else if (line.substr(0, 19) == "LUT_OUT_VIDEO_RANGE") {
+        printf("Unsupported LUT_OUT_VIDEO_RANGE: video-range scaling is not implemented\n");
+        return false;
+      }
       else {
         // A line of the .cube FILE, not an argv operand -- the stronger vector of
         // the two, because a downloaded LUT is not something the caller typed.
@@ -211,6 +201,16 @@ public:
       }
     }
 
+    // Check the actual float endpoints used by CIccSingleSampledCurve.
+    // Distinct textual bounds can coincide after conversion (#3096).
+    for (int channel = 0; channel < 3; ++channel) {
+      const icFloatNumber span = m_fMaxInput[channel] - m_fMinInput[channel];
+      if (!(span > 0) || !std::isfinite(span)) {
+        printf("Invalid Cube input range for channel %d: expected a positive finite span\n",
+               channel + 1);
+        return false;
+      }
+    }
     return !isEOF();
   }
 
@@ -229,27 +229,25 @@ public:
     return false;
   }
 
-  int sizeLut3D() { return m_sizeLut3D; }
-  bool parse3DTable(icFloatNumber* toLut, icUInt32Number nSizeLut)
+  icUInt8Number sizeLut3D() const { return m_sizeLut3D; }
+  bool parse3DTable(CIccCLUT& lut)
   {
-    if (m_sizeLut3D < 2 || nSizeLut <= 0)
-        return false;
-    
-    if (m_sizeLut3D > 255)
-        return false;
-    
-    uint64_t temp = (uint64_t)m_sizeLut3D * (uint64_t)m_sizeLut3D * (uint64_t)m_sizeLut3D;
-    if (temp > UINT_MAX)
-        return false;
-    icUInt32Number num = (icUInt32Number)temp;
-
-    if ((uint64_t)nSizeLut != temp*3)
+    // The row-to-node mapping below assumes the uniform three-input,
+    // three-output grid that Init() built from LUT_3D_SIZE. Check that shape
+    // against the real sample count so no row can index past the array.
+    const icUInt32Number nGrid = lut.GridPoints();
+    const icUInt32Number num = lut.NumPoints();
+    const icUInt64Number clutSampleCount = (icUInt64Number)num * lut.GetOutputChannels();
+    const icUInt64Number nGridNodes = (icUInt64Number)nGrid * nGrid * nGrid;
+    if (lut.GetInputDim() != 3 || lut.GetOutputChannels() != 3 ||
+        lut.GridPoint(1) != nGrid || lut.GridPoint(2) != nGrid ||
+        clutSampleCount != 3 * nGridNodes) {
+      printf("Unsupported 3DLUT layout\n");
       return false;
-
-    const icUInt32Number nGrid = (icUInt32Number)m_sizeLut3D;
+    }
 
     icUInt32Number n = 0;
-    for (; n < num && !isEOF();) {
+    while (n < num && !isEOF()) {
       std::string line = getNextLine();
 
       //Skip empty and commented lines
@@ -271,21 +269,10 @@ public:
       const icUInt32Number r = n % nGrid;
       const icUInt32Number g = (n / nGrid) % nGrid;
       const icUInt32Number b = n / (nGrid * nGrid);
-      icFloatNumber* pEntry = toLut + 3 * ((r * nGrid + g) * nGrid + b);
+      icFloatNumber* pEntry = lut.GetData(3 * ((r * nGrid + g) * nGrid + b));
 
-      if (!parseNextFloat(cursor, pEntry[0])) {
-        printf("Invalid 3DLUT entry\n");
-        return false;
-      }
-      if (!parseNextFloat(cursor, pEntry[1])) {
-        printf("Invalid 3DLUT entry\n");
-        return false;
-      }
-      if (!parseNextFloat(cursor, pEntry[2])) {
-        printf("Invalid 3DLUT entry\n");
-        return false;
-      }
-      if (hasTrailingData(cursor)) {
+      if (!parseNextFloat(cursor, pEntry[0]) || !parseNextFloat(cursor, pEntry[1]) ||
+          !parseNextFloat(cursor, pEntry[2]) || hasTrailingData(cursor)) {
         printf("Invalid 3DLUT entry\n");
         return false;
       }
@@ -305,27 +292,12 @@ public:
       }
     }
 
-    // This loop needs its own arm, and it is the one place the consume cap does
-    // not simply fall out of an existing failure path.  The other two callers
-    // already treat a given-up stream as failure -- parseHeader() through
-    // `return !isEOF()`, and the table loop above through `n != num` -- but here
-    // an empty line is LEGAL, so a discarded over-long line is indistinguishable
-    // from a blank one and the loop would exit and report success.  It did:
-    // a complete table followed by a 70000-character junk line printed the cap
-    // diagnostic and then "successfully created" at rc=0, writing a profile that
-    // master rejects with "Too many 3DLUT entries" -- an error message on a
-    // successful exit, and a validation LOST to a change meant to add one.
-    //
-    // Refuse instead of guessing.  Whether the discarded line was trailing
-    // garbage or a harmless comment is exactly what the cap threw away, so the
-    // only honest answer is that the file was not read, and main() says so with
-    // "Unable to parse LUT from", naming it.
-    return !m_bStreamUnusable;
+    // Blank lines are legal here. A read error or a discarded overlong
+    // line can also look blank, even after all expected rows were read.
+    return !m_bStreamUnusable && !ferror(m_f);
   }
 
 protected:
-  std::string m_sFilename;
-
   static bool isSpace(char c)
   {
     return std::isspace(static_cast<unsigned char>(c)) != 0;
@@ -342,7 +314,13 @@ protected:
     errno = 0;
     char* end = nullptr;
     double temp = std::strtod(str, &end);
-    if (end == str || errno == ERANGE || !std::isfinite(temp) || temp < -FLT_MAX || temp > FLT_MAX)
+    // Adobe Cube 1.0 values are decimal reals and ICC.2 stores them as
+    // float32Number, so tiny values round to the nearest float (a subnormal
+    // or signed zero). Only overflow is unrepresentable. parseHeader()
+    // rejects bounds whose rounded span collapses (#3096).
+    const bool bUnderflow = errno == ERANGE && std::fabs(temp) <= DBL_MIN;
+    if (end == str || (errno == ERANGE && !bUnderflow) || !std::isfinite(temp) ||
+        temp < -FLT_MAX || temp > FLT_MAX)
       return false;
 
     const char* tokenEnd = end;
@@ -384,23 +362,6 @@ protected:
 
     return *str && *str != '#';
   }
-  
-  bool open()
-  {
-    // Cleared here and nowhere else: this is the one point that means "start of
-    // stream" for both the first open and the fseek-to-0 re-open below.
-    m_bStreamUnusable = false;
-
-    if (!m_f) {
-      m_f = fopen(m_sFilename.c_str(), "rb");
-    }
-    else {
-      int result = fseek(m_f, 0, SEEK_SET);
-      if (result < 0)
-        return false;
-    }
-    return m_f != nullptr;
-  }
 
   std::string getTitle(const char* str)
   {
@@ -411,25 +372,6 @@ protected:
       str++;
     }
     while (*str && (!bNeedQuote || *str != '\"')) {
-      rv += *str++;
-    }
-
-    return rv;
-  }
-
-  const char* getNext(const char* str)
-  {
-    while (*str && *str == ' ') str++;
-    while (*str && *str != ' ') str++;
-    while (*str && *str == ' ') str++;
-
-    return *str ? str : nullptr;
-  }
-
-  std::string toEnd(const char* str)
-  {
-    std::string rv;
-    while (*str && *str != '\"') {
       rv += *str++;
     }
 
@@ -457,7 +399,7 @@ protected:
   // at 124 with a flat RSS -- CPU exhaustion, not an allocation blow-up (CWE-835).
   // getNextLine() bounds what it CONSUMES and raises this flag, which routes that case
   // into the same three `while (!isEOF())` loops the ferror() arm already terminates.
-  bool isEOF() { return m_bStreamUnusable || (m_f ? (feof(m_f)!=0 || ferror(m_f)!=0) : true); }
+  bool isEOF() const { return m_bStreamUnusable || feof(m_f) || ferror(m_f); }
 
 // Longest line iccFromCube keeps the text of.  The .cube format sets no line
 // length limit, but reading a line unbounded would let one pathological line
@@ -530,23 +472,17 @@ protected:
     return rv;
   }
 
-  FILE* m_f=nullptr;
+  FILE* m_f;
+  // The header and table share a single stream and its failure state.
+  bool m_bStreamUnusable = false;
 
-  // Sticky for the lifetime of the open stream, and cleared by open() rather than
-  // by the caller: parseHeader() and parse3DTable() read the same handle in turn,
-  // so a flag reset between them would let the second pass spin on the stream the
-  // first one just gave up on.
-  bool m_bStreamUnusable=false;
-
-  int m_sizeLut3D = 0;
+  icUInt8Number m_sizeLut3D = 0;
   icFloatNumber m_fMinInput[3] = { 0.0f, 0.0f, 0.0f };
   icFloatNumber m_fMaxInput[3] = { 1.0f, 1.0f, 1.0f };
 
   std::string m_title;
   std::string m_comments;
 
-  bool m_bLutInVideoRange = false;
-  bool m_bLutOutVideoRange = false;
 };
 
 int main(int argc, char* argv[])
@@ -641,8 +577,7 @@ int main(int argc, char* argv[])
     return -4;
   }
 
-  bool bSuccess = cube.parse3DTable(pCLUT->GetData(0), pCLUT->NumPoints()*3);
-  if (!bSuccess) {
+  if (!cube.parse3DTable(*pCLUT)) {
     printf("Unable to parse LUT from '%s'\n", srcName.c_str());
     delete pCLUT;
     delete pMpeCLUT;
@@ -685,9 +620,8 @@ int main(int argc, char* argv[])
     pTextTag->SetText("Copyright ICC");
   profile.AttachTag(icSigCopyrightTag, pTextTag);
 
-  //Add profileSequenceDescTag -- required in a DeviceLink profile (ICC.2).  It
-  //was omitted entirely, leaving the link non-conformant (#1379).  Describe the
-  //single cube-derived stage of the link.
+  // ICC.2:2023 8.6 allows optional profile sequence information. Describe
+  // the single Cube-derived stage for consumers that display it (#1379).
   CIccTagProfileSeqDesc* pSeqTag = new CIccTagProfileSeqDesc();
   CIccProfileDescStruct seqDesc;
   seqDesc.m_deviceMfg = 0;

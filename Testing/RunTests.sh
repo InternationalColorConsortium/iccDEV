@@ -39,6 +39,8 @@ iccApplyNamedCmm Calc/srgbCalcTest.txt 2 0 Calc/srgbCalc++Test.icc 3 sRGB_v4_ICC
 
 echo "==========================================================================="
 echo "Test NamedColor"
+iccApplyNamedCmm --help
+iccApplySearch --help
 iccApplyNamedCmm Named/NamedColorTest.txt 2 0 Named/NamedColor.icc 3 -pcc PCC/Lab_float-D50_2deg.icc sRGB_v4_ICC_preference.icc 1
 
 echo "==========================================================================="
@@ -411,12 +413,44 @@ echo "[OK] Selected JSON CLI cases"
 
 echo "==========================================================================="
 echo "Exercise ICC to cube, DeviceLink, and cube to ICC conversions"
+set -x
+iccApplyToLink --help
 iccApplyToLink Cube/generated-sRGB-v4.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
 iccFromCube Cube/generated-sRGB-v4.cube Cube/generated-sRGB-v4.cube.icc
 iccApplyToLink Cube/generated-sRGB-v4-link.icc 0 17 0 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
 iccApplyToLink Cube/generated-sRGB-v5-link.icc 0 17 1 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
 iccFromCube Cube/domain.cube Cube/generated-domain.icc
 iccFromCube Cube/input-range.cube Cube/generated-input-range.icc
+# Samples below the float32 range round to signed zero or a subnormal.
+iccFromCube Cube/underflow-samples.cube Cube/generated-underflow-samples.icc
+# #3096: both bounds would round to zero at the requested sample precision.
+iccApplyToLink Cube/generated-range.cube 1 2 0 range 0.125 0.25 0 1 sRGB_v4_ICC_preference.icc 1
+iccFromCube Cube/generated-range.cube Cube/generated-range.icc
+iccDumpProfile -v 100 Cube/generated-range.icc A2B0
+iccApplyToLink Cube/generated-xclr-in.icc 0 2 0 input 0 1 1 1 CLUT/xclr-input.icc 0
+iccApplyToLink Cube/generated-xclr-out.icc 0 2 0 output 0 1 1 1 CLUT/nonlinear15.icc 0
+iccDumpProfile -v Cube/generated-xclr-in.icc
+iccDumpProfile -v Cube/generated-xclr-out.icc
+# Both V4 DeviceLink tables must contain Lab, even when both endpoints use XYZ.
+iccFromJson CLUT/xclr-xyz.json CLUT/xclr-xyz.icc
+iccApplyToLink Cube/generated-xclr-xyz.icc 0 2 0 xyz 0 1 1 1 CLUT/xclr-xyz.icc 0 CLUT/xclr-xyz.icc 0
+iccDumpProfile -v Cube/generated-xclr-xyz.icc ALL
+# ICC.2:2023 8.6 recommends colorant information for these V5 endpoints.
+iccApplyToLink Cube/generated-xclr-in-v5.icc 0 2 1 input 0 1 1 1 CLUT/xclr-input.icc 0
+iccApplyToLink Cube/generated-xclr-out-v5.icc 0 2 1 output 0 1 1 1 CLUT/nonlinear15.icc 0
+iccDumpProfile -v Cube/generated-xclr-in-v5.icc
+iccDumpProfile -v Cube/generated-xclr-out-v5.icc
+# #3225: compare every red-fastest grid node with the pairwise formula.
+iccApplyToLink Cube/generated-linear.cube 1 5 6 pairwise 0 1 1 0 CLUT/generated-pairwise.icc 0
+iccApplyToLink Cube/generated-tetra.cube 1 5 6 pairwise 0 1 1 1 CLUT/generated-pairwise.icc 0
+# #3231: sample the inverse calculator through XML and a JSON round trip.
+iccToJson Calc/argbCalc.icc Calc/generated-argbCalc.json
+iccFromJson Calc/generated-argbCalc.json Calc/argbCalc-json.icc
+iccApplyToLink Cube/generated-argbCalc.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 Calc/argbCalc.icc 2
+iccApplyToLink Cube/generated-argbCalc-json.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 Calc/argbCalc-json.icc 2
+iccFromCube Cube/generated-argbCalc.cube Cube/generated-argbCalc.icc
+iccDumpProfile -v Cube/generated-argbCalc.icc
+set +x
 echo "[OK] Cube and DeviceLink conversions"
 
 echo "====================== Exiting Testing/RunTests.sh =========================="

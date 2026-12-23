@@ -28,8 +28,9 @@ Testing scripts. With atomic counters, `-threads 0` applies are no faster than
 one thread, so the applies in `hybrid/BuildAndTest.sh` dominate the job time
 for every build type.
 The CLI table gives covered and total lines so the denominator is explicit.
-The Actions summary and evidence artifact contain measured percentages, the
-JUnit result, tool logs, profile maps, and text reports. Download the separate
+The Actions summary and `report.md` show measured coverage, JUnit counts
+and script exit statuses. The evidence artifact also contains tool logs,
+profile maps, detailed QA results and text reports. Download the separate
 `iccdev-code-coverage-html` artifact and open `index.html` to browse annotated
 source coverage. The evidence artifact omits the duplicate HTML tree. A script's
 exit status and coverage show execution; they do not establish tool correctness.
@@ -40,6 +41,16 @@ without script code assigning a separate verdict.
 creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
+
+For #3096 and #3231, `scripts/Cube/` holds the generated tables, aRGB
+profiles and JSON, and exported links. The replay checks both interpolation
+modes at all 125 pairwise grid points, the three imported precision-zero
+domain curves, V4 xCLR links with their required colorant tables, V5 links
+without legacy tables and all 4,913 aRGB triplets after a JSON round trip.
+Check the rejection diagnostics in `RunBadTests.log`.
+Under `combined/tools/`, the `-functions.txt` and `-branches.txt` files for
+`iccApplyToLink` and `iccFromCube` show which code ran. A zero count alone
+cannot establish that a path is unreachable.
 
 For #3225, `scripts/CLUT/` holds the XML and JSON profile pair, the
 pairwise cube conversion, both sample files and ICC checksums. The workflow

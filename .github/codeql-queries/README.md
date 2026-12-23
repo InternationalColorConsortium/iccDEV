@@ -25,7 +25,7 @@ queries for the MCP REST/API package.
 | `ignored-save-profile-result` | CWE-252 | `SaveIccProfile()` result ignored before reporting output success |
 | `json-raw-normalized-value` | CWE-682 | JSON serialization of raw normalized ICC value |
 | `json-recursive-parse` | CWE-674, CWE-400 | Recursive JSON structure without depth limit |
-| `json-size-overflow` | CWE-680, CWE-190 | JSON array size cast to narrow integer without bounds check |
+| `json-size-overflow` | CWE-680, CWE-190 | Direct C-style cast of `nlohmann::basic_json::size()` to a narrower integer, excluding `bool` |
 | `json-size-to-narrow-setsize` | CWE-680, CWE-190 | JSON array count converted to `icUInt32Number`, then implicitly narrowed by `SetSize()` |
 | `localized-text-unsafe-serialization` | CWE-116, CWE-20 | Localized ICC text emitted without XML/JSON hex fallback |
 | `multiplication-overflow-alloc` | CWE-190, CWE-680, CWE-787 | Multiplication overflow before allocation |

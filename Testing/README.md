@@ -124,6 +124,38 @@ iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 0 CLUT/generated-pairwise.i
 iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
 ```
 
+### Cube and DeviceLink checks (#3096, #3231)
+
+Run these commands in `Testing/` after `./CreateAllProfiles.sh`.
+
+```sh
+iccApplyToLink Cube/generated-argbCalc.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 Calc/argbCalc.icc 2
+iccFromCube Cube/generated-argbCalc.cube Cube/generated-argbCalc.icc
+iccDumpProfile -v Cube/generated-argbCalc.icc
+```
+
+Expect 4,913 finite triplets. The second is `0.537404 0.000000 0.054743`.
+The aRGB inverse matrix can produce negative linear components. Its
+`B2A1` calculator limits them to the encoding range before fractional gamma
+([Adobe RGB (1998)](https://www.adobe.com/digitalimag/pdfs/AdobeRGB1998.pdf),
+§§4.3.1.3 and 4.3.4). [ICC.2:2023](https://www.color.org/specification/ICC.2-2023.pdf)
+§11.2.1.1 assigns arithmetic error handling to the calculator author.
+`RunTests.sh` repeats the export after an ICC to JSON to ICC round trip.
+`RunBadTests.sh` uses the unbounded inverse in `CalcTest/calcCheckInit.icc`
+to check that export fails at node 2, channel 2.
+
+At precision zero, `Cube/generated-range.cube` must retain 0.125 and 0.25
+on all three axes. The V4 links from `CLUT/xclr-input.xml` and
+`CLUT/nonlinear15.xml` exercise the input and output colorant tables
+required by [ICC.1:2022](https://media.color.org/icc1-2022.pdf) §8.6.
+`RunTests.sh` uses `CLUT/xclr-xyz.json` at both ends of a V4 link.
+The coverage check compares both `clrt` and `clot` against the expected
+16-bit D50 Lab values for black, gray, red and white. Profile validation
+alone cannot distinguish XYZ words copied unchanged into a Lab table.
+
+Keep the original #3225 fixture's 5.10 header for byte comparison.
+ICC.2:2023 §7.2.6 specifies 5.00 for profiles conforming to that edition.
+
 ### Calculator validation and execution
 
 Run from `Testing/CalcTest/` after generating profiles:
