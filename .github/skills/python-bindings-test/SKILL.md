@@ -41,6 +41,8 @@ that importing the installed package works without runtime setuptools.
 
 For wheel or workflow changes, follow `docs/python-packaging-release.md`
 for the regression tests, installed-wheel suite and independent inventory
-checks. Use `--lane` with the CI identifiers or `--release` for the complete
+checks. For release wheels, verify the macOS build runs before desktop CMake
+and the reusable workflow schedules only Linux and Windows. Use `--lane`
+with the CI identifiers or `--release` for the complete
 downloaded set. Verify checksums and provenance separately. A local check
 does not authorize dispatch or publication.

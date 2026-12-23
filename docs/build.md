@@ -267,11 +267,15 @@ workflows do not run the long simulator matrix; use the
 explicit local simulator commands below when that evidence is needed. Dispatch
 `.github/workflows/ci-apple-mobile-core.yml` for a standalone archive build.
 
-The manual `ci-latest-release` workflow builds the Apple mobile-core artifact
-without rerunning simulator or Xcode smoke tests. For an approved release, it
-validates the SDK manifest and each built archive
-and version header before publishing `iccdev-apple-mobile-core.zip`. SDKs absent
-from the hosted runner are recorded as skips in the archive manifest.
+The manual `ci-latest-release` workflow uses one Apple Silicon `macos-15`
+runner for the arm64 Python wheels, the desktop Clang and MATLAB MEX bundle,
+and the Apple mobile cores, in that order. It uses the same
+`.github/scripts/build-apple-mobile-core.sh` as the standalone workflow.
+The script records unavailable SDKs in the manifest and requires at least
+one built preset. It validates the manifest, archives and version headers
+before upload. The release job repeats validation after download before
+publishing `iccdev-apple-mobile-core.zip`. Neither workflow runs the
+simulator or Xcode app smoke tests.
 
 ### Run the core smoke app on an iPhone, iPad, or Apple Watch
 
@@ -965,11 +969,11 @@ is already available. The package build reuses that environment instead of
 launching another `vcvarsall.bat`, which avoids failures from very long
 developer `PATH` values. Native-backed parity tests use the built iccDEV tools
 for ProfileLib, XML, and JSON parity. `ci-json-python` and `ci-latest-release`
-share `_build-python-wheels.yml`, using Python 3.13 to drive cibuildwheel 3.4.0
-for five platform lanes and 28 CPython 3.11-3.14 wheels. Both callers run the
-installed-wheel `not parity` unit suite without native build artifacts.
-Every wheel target
-requires binary NumPy wheels for those tests. Primary CI retains native parity and isolated
+share `.github/scripts/build-python-wheels.sh`, using Python 3.13 to drive
+cibuildwheel 3.4.0 for five platform lanes and 28 CPython 3.11-3.14 wheels.
+Both callers run the installed-wheel `not parity` unit suite without native
+build artifacts. Every wheel target requires binary NumPy wheels for those
+tests. Primary CI retains native parity and isolated
 sdist tests, fails on empty test collection, and disables wheel artifact
 upload for the shared matrix. Release CI enables explicitly named artifacts and validates every
 expected wheel before release upload. CMake and CPack still own

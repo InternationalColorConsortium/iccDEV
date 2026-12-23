@@ -432,7 +432,7 @@ jobs:
             echo "- Status: Success"
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
   macos:
-    name: "macOS arm64 Clang"
+    name: "macOS arm64 wheels, Clang, MATLAB and Apple mobile cores"
     needs: cache-policy
     # Pin to macos-15: this job builds the macOS MATLAB MEX gateway, and
     # MATLAB's mex toolchain is not qualified for macOS 26 (current
@@ -440,14 +440,42 @@ jobs:
     # _mexFunctionAdapter symbols. macos-15 is the newest MATLAB-supported
     # Apple Silicon runner.
     runs-on: macos-15
-    timeout-minutes: 75
+    # Sequential budgets for wheels (105), desktop/MEX (75) and mobile (60).
+    timeout-minutes: 240
     steps:
-      - name: Checkout master
+      - name: Check out release source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Clone repository and install dependencies
+      # setup.py discovers Build/IccProfLib automatically. Build portable wheels first.
+      - name: Set up wheel build driver
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+
+      - name: Build and test standalone wheels
+        shell: bash --noprofile --norc {0}
+        env:
+          BASH_ENV: /dev/null
+          CIBW_ARCHS: arm64
+          WHEEL_PLATFORM: macos
+          WHEEL_LANE: macos-arm64
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          bash .github/scripts/build-python-wheels.sh
+
+      - name: Upload tested Python wheels
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iccdev-python-macos-arm64
+          path: wheelhouse/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Install macOS and Apple mobile dependencies
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
@@ -492,8 +520,6 @@ jobs:
           export LDFLAGS="-L${libpng_prefix}/lib -L${jpeg_turbo_prefix}/lib"
           cmake -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
                 -DCMAKE_BUILD_TYPE=Release \
-                -DJPEG_LIBRARY="${jpeg_turbo_prefix}/lib/libjpeg.dylib" \
-                -DJPEG_INCLUDE_DIR="${jpeg_turbo_prefix}/include" \
                 -Wno-dev Cmake/
           echo "[OK] CMake configuration complete."
 
@@ -752,8 +778,8 @@ jobs:
           path: staging
           if-no-files-found: error
           include-hidden-files: true
-      - name: Summary Report
-        if: always()
+
+      - name: Build and validate Apple mobile core libraries
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
@@ -761,13 +787,32 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          git config --add safe.directory "$PWD"
+          bash .github/scripts/build-apple-mobile-core.sh
+
+      - name: Upload Apple mobile core libraries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iccdev-apple-mobile-core
+          path: artifacts
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summarize macOS artifacts
+        shell: bash --noprofile --norc {0}
+        env:
+          BASH_ENV: /dev/null
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
           {
-            echo "### macOS Build Summary"
-            echo "- Build Directory: Build/"
-            echo "- Artifacts Uploaded: iccdev-macos-clang"
-            echo "- Status: Success"
+            echo "### macOS arm64 artifacts uploaded"
+            echo "- iccdev-python-macos-arm64"
+            echo "- iccdev-macos-clang"
+            echo "- iccdev-apple-mobile-core"
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
+
   windows:
     name: "Windows MSVC"
     needs: cache-policy
@@ -2284,6 +2329,7 @@ jobs:
     needs: cache-policy
     uses: ./.github/workflows/_build-python-wheels.yml
     with:
+      build-macos: false
       upload-wheels: true
 
   mcp-package:
@@ -2359,15 +2405,6 @@ jobs:
           path: mcp-dist/
           if-no-files-found: error
           retention-days: 7
-
-  apple-mobile-core:
-    name: Build Apple mobile release cores
-    needs: cache-policy
-    permissions:
-      contents: read
-    uses: ./.github/workflows/ci-apple-mobile-core.yml
-    with:
-      release-artifact: true
 
   downstream-plan:
     name: Check downstream OIDC eligibility
@@ -2453,7 +2490,7 @@ jobs:
 
   release:
     name: "Publish Latest Release"
-    needs: [linux, macos, windows, wasm, cpack-linux, doxygen, python-wheels, mcp-package, apple-mobile-core, downstream-plan]
+    needs: [linux, macos, windows, wasm, cpack-linux, doxygen, python-wheels, mcp-package, downstream-plan]
     if: >-
       ${{ !cancelled() &&
           (github.ref == 'refs/heads/master' ||
@@ -2466,8 +2503,7 @@ jobs:
           needs.cpack-linux.result == 'success' &&
           needs.doxygen.result == 'success' &&
           needs.python-wheels.result == 'success' &&
-          needs.mcp-package.result == 'success' &&
-          needs.apple-mobile-core.result == 'success' }}
+          needs.mcp-package.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: >-

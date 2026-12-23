@@ -66,9 +66,11 @@ restating this section.
 - The published unified container is a native `linux/amd64` and `linux/arm64`
   manifest. Build and smoke each platform before publishing a tag; Apple
   Silicon Docker hosts must select `linux/arm64` without emulation.
-- Python CI and rolling-release wheels share `_build-python-wheels.yml`
-  between `ci-json-python` and `ci-latest-release`. Use the matrix and
-  tool versions at the revision under test. Keep installed-wheel
+- Python CI and rolling releases share `.github/scripts/build-python-wheels.sh`.
+  `ci-json-python` uses all five lanes in `_build-python-wheels.yml`.
+  `ci-latest-release` disables its separate macOS lane and builds arm64
+  wheels before desktop CMake, MATLAB MEX and mobile cores on one Mac.
+  Use the matrix and tool versions at the revision under test. Keep installed-wheel
   tests and their binary NumPy dependency aligned across all lanes. Primary CI
   disables shared wheel artifact upload and fails on empty test collection; release
   CI enables explicitly named artifact intake validated by

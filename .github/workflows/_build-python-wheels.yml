@@ -36,6 +36,10 @@ permissions:
 "on":
   workflow_call:
     inputs:
+      build-macos:
+        description: "Allocate a separate Apple Silicon runner for macOS wheels"
+        type: boolean
+        default: true
       upload-wheels:
         description: "Upload tested wheels for the same-run release consumer"
         type: boolean
@@ -55,21 +59,8 @@ jobs:
           - {id: linux-x86_64, os: ubuntu-latest, platform: linux, arch: x86_64, timeout_minutes: 90}
           # GitHub has no ubuntu-latest arm64 label; preserve native wheel tests.
           - {id: linux-aarch64, os: ubuntu-24.04-arm, platform: linux, arch: aarch64, timeout_minutes: 90}
-          - {id: macos-arm64, os: macos-latest, platform: macos, arch: arm64, timeout_minutes: 105}
           - {id: windows-amd64, os: windows-2022, platform: windows, arch: AMD64, timeout_minutes: 90}
           - {id: windows-arm64, os: windows-11-arm, platform: windows, arch: ARM64, timeout_minutes: 90}
-    defaults:
-      run:
-        shell: bash --noprofile --norc {0}
-    env:
-      BASH_ENV: /dev/null
-      CIBW_ARCHS: ${{ matrix.arch }}
-      # Explicit quotes protect version bounds from Windows cmd redirection.
-      CIBW_BEFORE_TEST: >-
-        python -m pip install --only-binary=numpy "pytest>=9.0.3,<10" "numpy>=1.23,<3"
-      CIBW_TEST_COMMAND: >-
-        python -m pytest --rootdir "{project}" --import-mode=importlib
-        "{project}/python/tests" -v --tb=short -m "not parity"
     steps:
       - name: Checkout wheel source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -84,26 +75,64 @@ jobs:
       # preflight: allow-package-install reason=unprivileged-python-wheel-build
       # preflight: allow-pr-script-execution reason=readonly-python-wheel-tests
       - name: Build and test standalone wheels
+        shell: bash --noprofile --norc {0}
         env:
+          BASH_ENV: /dev/null
+          CIBW_ARCHS: ${{ matrix.arch }}
           WHEEL_PLATFORM: ${{ matrix.platform }}
           WHEEL_LANE: ${{ matrix.id }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          unset ICCDEV_BUILD_DIR ICCDEV_ALLOW_DEBUG_PYTHON_LIB || true
-          if [[ "$WHEEL_PLATFORM" == macos && "$(uname -m)" != arm64 ]]; then
-            echo "::error::macOS release wheels require an Apple Silicon host"
-            exit 1
-          fi
-          bash .github/scripts/check-workflow-cache-policy.sh .github/workflows/_build-python-wheels.yml
-          python -m pip install "cibuildwheel==3.4.0" "twine>=5,<8" "pytest>=9.0.3,<10" "PyYAML>=6,<7"
-          python -m pytest --rootdir . --import-mode=importlib .github/tests/test_python_release_wheels.py .github/tests/test_python_test_collection.py .github/tests/test_wasm_workflow.py -q
-          mkdir -p wheelhouse
-          python -m cibuildwheel python --platform "$WHEEL_PLATFORM" --print-build-identifiers > wheelhouse/build-identifiers.txt
-          python -m cibuildwheel python --platform "$WHEEL_PLATFORM" --output-dir wheelhouse
-          python .github/scripts/validate-python-release-wheels.py wheelhouse --identifiers wheelhouse/build-identifiers.txt --lane "$WHEEL_LANE"
-          python -m twine check wheelhouse/*.whl
+          bash .github/scripts/build-python-wheels.sh
+
+      - name: Upload tested Python wheels
+        if: inputs.upload-wheels && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iccdev-python-${{ matrix.id }}
+          path: wheelhouse/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The release builds this lane before native CMake on its one macOS host.
+  macos:
+    if: inputs.build-macos
+    name: "Python wheels (${{ matrix.id }})"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout_minutes }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - {id: macos-arm64, os: macos-latest, platform: macos, arch: arm64, timeout_minutes: 105}
+    steps:
+      - name: Checkout wheel source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up wheel build driver
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+
+      # preflight: allow-package-install reason=unprivileged-python-wheel-build
+      # preflight: allow-pr-script-execution reason=readonly-python-wheel-tests
+      - name: Build and test standalone wheels
+        shell: bash --noprofile --norc {0}
+        env:
+          BASH_ENV: /dev/null
+          CIBW_ARCHS: ${{ matrix.arch }}
+          WHEEL_PLATFORM: ${{ matrix.platform }}
+          WHEEL_LANE: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          bash .github/scripts/build-python-wheels.sh
 
       - name: Upload tested Python wheels
         if: inputs.upload-wheels && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'

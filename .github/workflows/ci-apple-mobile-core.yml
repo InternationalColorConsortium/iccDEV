@@ -4,12 +4,6 @@ name: Apple mobile core libraries
 
 'on':
   workflow_call:
-    inputs:
-      release-artifact:
-        description: Upload the built libraries for the trusted latest-release workflow
-        required: false
-        type: boolean
-        default: false
   workflow_dispatch:
 
 permissions:
@@ -17,13 +11,12 @@ permissions:
 
 concurrency:
   group: apple-core-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ github.workflow != 'ci-latest-release' }}
+  cancel-in-progress: true
 
 jobs:
   build:
     name: Build Apple mobile static cores
-    # Apple mobile presets target arm64 SDKs; use an Apple Silicon host for
-    # release artifacts and standalone builds.
+    # The standalone builder also targets Apple Silicon.
     runs-on: macos-latest
     timeout-minutes: 60
 
@@ -60,151 +53,10 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-
-          # shellcheck source=.github/scripts/sanitize-sed.sh
-          source "$GITHUB_WORKSPACE/.github/scripts/sanitize-sed.sh"
-
-          sdk_manifest="${RUNNER_TEMP}/iccdev-apple-sdks.txt"
-          xcodebuild -showsdks > "$sdk_manifest"
-
-          json_package_arg=""
-          if command -v brew >/dev/null 2>&1 &&
-              json_prefix="$(brew --prefix nlohmann-json 2>/dev/null)" &&
-              [[ -f "${json_prefix}/share/cmake/nlohmann_json/nlohmann_jsonConfig.cmake" ]]; then
-            json_package_arg="-Dnlohmann_json_DIR=${json_prefix}/share/cmake/nlohmann_json"
-          fi
-
-          rm -rf artifacts
-          mkdir -p artifacts
-          cp LICENSE.md artifacts/LICENSE.md
-          cp Build/Cmake/Packaging/THIRD-PARTY-NOTICES.md artifacts/
-          nlohmann_prefix="$(brew --prefix nlohmann-json)"
-          nlohmann_license_root="artifacts/third-party-licenses/nlohmann-json"
-          nlohmann_attribution_root="$nlohmann_license_root/runtime-attributions"
-          mkdir -p "$nlohmann_attribution_root"
-          cp -L "$nlohmann_prefix/LICENSE.MIT" "$nlohmann_license_root/LICENSE.MIT"
-          attribution_count=0
-          while IFS= read -r header; do
-            owners="$(grep '^// SPDX-FileCopyrightText:' "$header" || true)"
-            if [ -n "$owners" ] && grep -Fqv 'Niels Lohmann' <<< "$owners"; then
-              relative="${header#"$nlohmann_prefix/include/"}"
-              destination="$nlohmann_attribution_root/$relative"
-              mkdir -p "$(dirname "$destination")"
-              cp -L "$header" "$destination"
-              attribution_count=$((attribution_count + 1))
-            fi
-          done < <(
-            find "$nlohmann_prefix/include/nlohmann" -type f \
-              \( -name '*.hpp' -o -name '*.h' \) -print | sort
-          )
-          if [ "$attribution_count" -lt 4 ]; then
-            echo "::error::nlohmann-json runtime attribution headers are incomplete"
-            exit 1
-          fi
-          for attribution in \
-            nlohmann/detail/conversions/to_chars.hpp \
-            nlohmann/detail/meta/cpp_future.hpp \
-            nlohmann/detail/output/serializer.hpp \
-            nlohmann/thirdparty/hedley/hedley.hpp; do
-            test -s "$nlohmann_attribution_root/$attribution"
-          done
-          artifact_manifest="artifacts/manifest.txt"
-          : > "$artifact_manifest"
-
-          targets=(
-            "apple-ios-device-core|iphoneos"
-            "apple-ios-device-extended-core|iphoneos"
-            "apple-ios-simulator-core|iphonesimulator"
-            "apple-ios-simulator-extended-core|iphonesimulator"
-            "apple-tvos-device-core|appletvos"
-            "apple-tvos-device-extended-core|appletvos"
-            "apple-tvos-simulator-core|appletvsimulator"
-            "apple-tvos-simulator-extended-core|appletvsimulator"
-            "apple-watchos-device-core|watchos"
-            "apple-watchos-device-extended-core|watchos"
-            "apple-watchos-simulator-core|watchsimulator"
-            "apple-watchos-simulator-extended-core|watchsimulator"
-            "apple-visionos-device-core|xros"
-            "apple-visionos-device-extended-core|xros"
-            "apple-visionos-simulator-core|xrsimulator"
-            "apple-visionos-simulator-extended-core|xrsimulator"
-          )
-
-          built_count=0
-          for target in "${targets[@]}"; do
-            IFS='|' read -r preset sdk <<< "$target"
-            if ! grep -qF -- "-sdk ${sdk}" "$sdk_manifest"; then
-              printf '%s|%s|skipped: SDK unavailable\n' "$preset" "$sdk" >> "$artifact_manifest"
-              continue
-            fi
-
-            if [[ "$preset" == *-extended-core ]] && [[ -n "$json_package_arg" ]]; then
-              cmake --preset "$preset" -S Build/Cmake "$json_package_arg"
-            else
-              cmake --preset "$preset" -S Build/Cmake
-            fi
-            cmake --build "out/${preset}" --parallel "$(sysctl -n hw.ncpu)"
-
-            output_dir="artifacts/${preset}"
-            mkdir -p "$output_dir"
-
-            components=(
-              "IccProfLib|IccProfLib2-static|IccProfLibVer.h"
-            )
-            if [[ "$preset" == *-extended-core ]]; then
-              components+=(
-                "IccXML|IccXML2-static|IccLibXMLVer.h"
-                "IccJSON|IccJSON2-static|IccLibJSONVer.h"
-                "IccConnect|IccConnect2-static|IccLibConnectVer.h"
-              )
-            fi
-            for component in "${components[@]}"; do
-              IFS='|' read -r library_dir library_name version_header_name <<< "$component"
-              library="out/${preset}/${library_dir}/lib${library_name}.a"
-              version_header="out/${preset}/${library_dir}/${version_header_name}"
-              test -f "$library"
-              test -f "$version_header"
-              cp "$library" "$version_header" "$output_dir/"
-            done
-            printf '%s|%s|built\n' "$preset" "$sdk" >> "$artifact_manifest"
-            built_count=$((built_count + 1))
-          done
-
-          if [[ "$built_count" -eq 0 ]]; then
-            echo "No supported Apple mobile SDKs are installed on this runner." >&2
-            exit 1
-          fi
-
-          {
-            echo "### Apple mobile core libraries"
-            echo ""
-            echo "| Preset | SDK | Result |"
-            echo "|---|---|---|"
-            while IFS='|' read -r preset sdk result; do
-              printf '| '
-              sanitize_line "$preset"
-              printf ' | '
-              sanitize_line "$sdk"
-              printf ' | '
-              sanitize_line "$result"
-              echo ' |'
-            done < "$artifact_manifest"
-          } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-
-      - name: Validate Apple mobile core artifact
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          python3 .github/scripts/validate-apple-mobile-core-artifact.py artifacts
+          bash .github/scripts/build-apple-mobile-core.sh
 
       - name: Upload Apple mobile core libraries
-        if: >-
-          ${{ github.event_name == 'workflow_dispatch' &&
-              (github.workflow == 'Apple mobile core libraries' ||
-               (inputs.release-artifact && github.workflow == 'ci-latest-release')) }}
+        if: github.event_name == 'workflow_dispatch' && github.workflow == 'Apple mobile core libraries'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: iccdev-apple-mobile-core

@@ -6,14 +6,18 @@ Do not publish Python artifacts from a pull request branch.
 
 ## Published PyPI wheels and GitHub release assets
 
-Both `ci-json-python.yml` and the manual `ci-latest-release.yml` call
-`.github/workflows/_build-python-wheels.yml` to build CPython 3.11-3.14 wheels
-directly from their checked-out commit. Five matrix lanes produce 28 wheels
-covering Linux x86_64/aarch64 (manylinux and musllinux), macOS arm64, and
-Windows AMD64/ARM64. The shared build driver uses Python 3.13 and pins
-cibuildwheel 3.4.0, including when building older Python
-wheels. Primary Python CI sets `upload-wheels: false`; the release caller sets
-`upload-wheels: true`.
+Both `ci-json-python.yml` and the manual `ci-latest-release.yml` use
+`.github/scripts/build-python-wheels.sh` with Python 3.13 and cibuildwheel
+3.4.0. Five lanes produce 28 CPython 3.11-3.14 wheels covering Linux
+x86_64/aarch64 (manylinux and musllinux), macOS arm64, and Windows AMD64/ARM64.
+
+Primary CI calls `_build-python-wheels.yml` for all five lanes with
+`upload-wheels: false`. Release CI calls it with `build-macos: false` and
+`upload-wheels: true` for the four Linux and Windows lanes. The release
+`macos` job runs the same wheel script first on its single `macos-15` host.
+Keep this step ahead of desktop CMake because `python/setup.py` can discover
+a static library in `Build/IccProfLib` even with `ICCDEV_BUILD_DIR` unset.
+
 No PyPI account, publishing token, or PyPI upload is required for this route.
 
 Wheel jobs compile the portable bundled library without a prebuilt CMake
@@ -124,8 +128,8 @@ The Windows job checks for `iccDumpProfile` and `iccRoundTrip` in
 converters. Check the pytest summary for skipped comparisons. The helper
 also searches legacy `Tools/<target>/<config>` paths.
 
-The shared wheel workflow runs the wiring and collection
-regressions in every lane. Run them locally from the repository root using
+The shared wheel script runs the wiring and collection regressions in every
+lane. Run them locally from the repository root using
 Python 3.13 with cibuildwheel 3.4.0, pytest, PyYAML, and packaging installed so
 the wheel inventory test is collected:
 
@@ -258,6 +262,12 @@ do not retry an already published immutable package version. The compiled
 `iccdev` and pure-Python `iccdev-mcp` packages have separate version fields that
 can be synchronized to the four-part CMake core version. npm `iccdev` uses a
 separate three-part SemVer version.
+
+If GitHub reports that no hosted Mac acquired the job, check the runner
+assignment and step list. A longer execution timeout cannot fix a job that
+never started. Retry manually after capacity recovers. On a nonpublishing
+branch, rerun the macOS job. On a publishing branch, review the release
+and registry state first because GitHub also reruns dependent jobs.
 
 Each publisher requires an eligibility decision from the current workflow run
 attempt. GitHub's **Re-run failed jobs** can reuse a successful planner's
