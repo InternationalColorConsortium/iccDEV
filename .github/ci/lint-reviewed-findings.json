@@ -109,6 +109,16 @@
       "rationale": "extraBytesToRead comes from a table whose maximum is five and indexes six entries",
       "source_sha256": "346b2203874de9815316662980f3ecc201b03eb568cc78f54cb54cd6ec963912",
       "tool": "clang-tidy"
+    },
+    {
+      "checker": "danglingTempReference",
+      "context_sha256": "930a5e0c532451bc79baa50316e43802a1feebac97bc9ab361f2da1b865ec916",
+      "issue": "#3239",
+      "line": 379,
+      "path": "Tools/CmdLine/IccBenchApply/iccBenchApply.cpp",
+      "rationale": "Both operands are lvalues. The caller owns cmm and the local unique_ptr keeps the threaded CMM alive through every synchronous icBenchRun call.",
+      "source_sha256": "5a16bfa444bd1690ca5c0d0cb3c6b6679d1267c2341d719562b4ac514cd0e246",
+      "tool": "cppcheck"
     }
   ],
   "version": 1
