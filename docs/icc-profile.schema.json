@@ -14,8 +14,8 @@
 
     "Signature": {
       "type": "string",
-      "description": "ICC signature in one of four forms: empty string (zero/unset), 4 printable ASCII characters (e.g. 'RGB ', 'XYZ '), 6 characters where the first 2 are any character followed by 4 hex digits (e.g. 'nc1234'), or 8 hex digits (e.g. '00FF0102').",
-      "pattern": "^(|.{4}|.{2}[0-9a-fA-F]{4}|[0-9a-fA-F]{8})$"
+      "description": "ICC signature as an empty string (zero), four characters, a two-character prefix and four hex digits, or eight hex digits with an optional trailing h.",
+      "pattern": "^(|.{4}|.{2}[0-9a-fA-F]{4}|[0-9a-fA-F]{8}h?)$"
     },
 
     "HexString": {
@@ -745,7 +745,7 @@
         "type":           { "type": "string" },
         "inputChannels":  { "type": "integer", "minimum": 1 },
         "outputChannels": { "type": "integer", "minimum": 1 },
-        "Reserved":       { "type": "integer", "minimum": 0, "description": "Element-level reserved word (omitted when zero)" }
+        "Reserved":       { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Element-level reserved word (omitted when zero)" }
       },
       "oneOf": [
         { "allOf": [{ "properties": { "type": { "const": "CurveSetElement"            } } }, { "$ref": "#/$defs/CurveSetElementContent"         }] },
@@ -776,7 +776,7 @@
       "properties": {
         "inputChannels":  { "type": "integer", "minimum": 1 },
         "outputChannels": { "type": "integer", "minimum": 1 },
-        "Reserved":       { "type": "integer", "minimum": 0, "description": "Element-level reserved word (omitted when zero)" }
+        "Reserved":       { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Element-level reserved word (omitted when zero)" }
       }
     },
 
@@ -797,6 +797,16 @@
       "type": "object",
       "description": "A single curve within a CurveSetElement. Discriminated by 'type'.",
       "required": ["type"],
+      "if": { "properties": { "type": { "const": "SampledCalculatorCurve" } } },
+      "then": {
+        "required": ["calculator"],
+        "properties": {
+          "extensionType": { "enum": [0, 1] },
+          "calculator": {
+            "properties": { "inputChannels": { "const": 1 }, "outputChannels": { "const": 1 } }
+          }
+        }
+      },
       "properties": {
         "type": { "type": "string", "enum": ["SegmentedCurve", "SingleSampledCurve", "SampledCalculatorCurve", "DuplicateCurve"] },
         "index": { "type": "integer", "minimum": 0, "description": "Source curve index (DuplicateCurve only)" },
@@ -807,8 +817,8 @@
         "extensionType": { "type": "integer", "description": "Extension behaviour beyond range (0=clip, 1=linear)" },
         "reserved":      { "type": "integer", "minimum": 0, "description": "Reserved field (omitted when zero)" },
         "samples":       { "type": "array", "items": { "type": "number" }, "description": "Sampled values (SingleSampledCurve only)" },
-        "desiredSize":   { "type": "integer", "minimum": 0, "description": "Desired number of sample points (SampledCalculatorCurve only)" },
-        "reserved2":     { "type": "integer", "minimum": 0, "description": "Reserved2 field (SampledCalculatorCurve only, omitted when zero)" },
+        "desiredSize":   { "type": "integer", "minimum": 2, "maximum": 4294967295, "description": "Recommended sample count (SampledCalculatorCurve only)" },
+        "reserved2":     { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Reserved2 field (SampledCalculatorCurve only, omitted when zero)" },
         "calculator":    { "$ref": "#/$defs/CalculatorElementContent", "description": "Embedded calculator (SampledCalculatorCurve only)" }
       }
     },
@@ -897,11 +907,9 @@
         },
         "subElements": {
           "type": "array",
-          "description": "Named embedded MPE elements referenced from mainFunction",
+          "description": "Ordered calculator elements. Inline elements can be referenced by index. Imported definitions require names.",
           "items": {
             "type": "object",
-            "description": "Flat object with 'name' (element name), 'type' (MPE element type), plus type-specific fields",
-            "required": ["name", "type"],
             "properties": {
               "name": { "type": "string", "description": "Element name used in mainFunction references" }
             },
@@ -930,7 +938,7 @@
 
     "TintArrayElementContent": {
       "allOf": [{ "$ref": "#/$defs/MPEBaseContent" }],
-      "description": "TintArrayElement — spectral tinting via a tag array",
+      "description": "TintArrayElement — tint interpolation using a numeric array",
       "required": ["inputChannels", "outputChannels"],
       "properties": {
         "arrayType": { "type": "string", "description": "Tag type name of the embedded array" },
@@ -1011,7 +1019,9 @@
     "TagStructTypeContent": {
       "type": "object",
       "description": "tagStructType — named structure containing member tags",
-      "required": ["structureType"],
+      "required": ["structureType", "memberTags"],
+      "if": { "properties": { "structureType": { "const": "privateStruct" } } },
+      "then": { "required": ["structureSignature"] },
       "properties": {
         "structureType":      { "type": "string", "description": "Named structure type or 'privateStruct'" },
         "structureSignature": { "$ref": "#/$defs/Signature", "description": "Signature when structureType is 'privateStruct'" },
@@ -1036,7 +1046,7 @@
         "sig":      { "$ref": "#/$defs/Signature", "description": "Element signature (private sub-tags only)" },
         "sameAs":   { "type": "string", "description": "Name of element that owns the shared tag (aliased members)" },
         "typeSig":  { "$ref": "#/$defs/Signature", "description": "Raw type signature (PrivateType only)" },
-        "Reserved": { "type": "integer", "minimum": 0 }
+        "Reserved": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
       },
       "oneOf": [
         { "required": ["sameAs"] },
@@ -1048,6 +1058,8 @@
       "type": "object",
       "description": "tagArrayType — typed array of tags",
       "required": ["arrayType", "arrayTags"],
+      "if": { "properties": { "arrayType": { "const": "privateArray" } } },
+      "then": { "required": ["arraySignature"] },
       "properties": {
         "arrayType":      { "type": "string", "description": "Named array type or 'privateArray'" },
         "arraySignature": { "$ref": "#/$defs/Signature", "description": "Signature when arrayType is 'privateArray'" },

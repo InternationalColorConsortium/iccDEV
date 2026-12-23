@@ -586,22 +586,21 @@ public:
     j["firstEntry"]    = (double)m_firstEntry;
     j["lastEntry"]     = (double)m_lastEntry;
     j["extensionType"] = (int)m_extensionType;
-    j["desiredSize"]   = (int)m_nDesiredSize;
+    j["desiredSize"]   = m_nDesiredSize;
+    if (m_nReserved)
+      j["reserved"]    = m_nReserved;
     if (m_nReserved2)
       j["reserved2"]   = (int)m_nReserved2;
-    if (m_pCalc) {
-      IIccExtensionMpe *pExt = m_pCalc->GetExtension();
-      if (pExt && !strcmp(pExt->GetExtClassName(), "CIccMpeJson")) {
-        IccJson jCalc;
-        jCalc["inputChannels"]  = (int)m_pCalc->NumInputChannels();
-        jCalc["outputChannels"] = (int)m_pCalc->NumOutputChannels();
-        static_cast<CIccMpeJson*>(pExt)->ToJson(jCalc);
-        j["calculator"] = jCalc;
-      }
-      else {
-        return false;
-      }
-    }
+    IIccExtensionMpe *pExt = m_pCalc ? m_pCalc->GetExtension() : nullptr;
+    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccMpeJson"))
+      return false;
+
+    IccJson jCalc;
+    jCalc["inputChannels"]  = (int)m_pCalc->NumInputChannels();
+    jCalc["outputChannels"] = (int)m_pCalc->NumOutputChannels();
+    if (!static_cast<CIccMpeJson*>(pExt)->ToJson(jCalc))
+      return false;
+    j["calculator"] = std::move(jCalc);
     return true;
   }
 
@@ -618,26 +617,45 @@ public:
     }
     SetRange(first, last);
 
-    int extensionType = 0, desiredSize = 256, reserved2 = 0;
-    jGetValue(j, "extensionType", extensionType);
-    jGetValue(j, "desiredSize",   desiredSize);
-    jGetValue(j, "reserved2",     reserved2);
-    SetExtensionType((icUInt16Number)extensionType);
-    SetRecommendedSize((icUInt32Number)desiredSize);
-    m_nReserved2 = (icUInt16Number)reserved2;
+    // ICC.2:2023 11.2.2.3 uses a 32-bit sample count and a 16-bit extension.
+    auto readInteger = [&j](const char *key, auto &value) {
+      auto it = j.find(key);
+      return it == j.end() || (it->is_number_integer() && jsonToValue(*it, value));
+    };
+    icUInt32Number desiredSize = 256;
+    icUInt16Number extensionType = icClipSingleSampledCurve;
+    if (!readInteger("desiredSize", desiredSize) || !SetRecommendedSize(desiredSize)) {
+      parseStr += "Invalid desiredSize in SampledCalculatorCurve\n";
+      return false;
+    }
+    if (!readInteger("extensionType", extensionType) || !SetExtensionType(extensionType)) {
+      parseStr += "Invalid extensionType in SampledCalculatorCurve\n";
+      return false;
+    }
+    if (!readInteger("reserved", m_nReserved) || !readInteger("reserved2", m_nReserved2)) {
+      parseStr += "Invalid reserved field in SampledCalculatorCurve\n";
+      return false;
+    }
 
-    if (j.contains("calculator") && j["calculator"].is_object()) {
-      CIccMpeJsonCalculator *pCalc = new(std::nothrow) CIccMpeJsonCalculator();
-      if (!pCalc) { parseStr += "Allocation failed\n"; return false; }
-      if (!pCalc->ParseJson(j["calculator"], parseStr)) {
-        delete pCalc;
-        return false;
-      }
-      if (!SetCalculator(pCalc)) {
-        delete pCalc;
-        parseStr += "SetCalculator failed in SampledCalculatorCurve\n";
-        return false;
-      }
+    if (!j.contains("calculator") || !j["calculator"].is_object()) {
+      parseStr += "Missing calculator object in SampledCalculatorCurve\n";
+      return false;
+    }
+    CIccMpeJsonCalculator *pCalc = new(std::nothrow) CIccMpeJsonCalculator();
+    if (!pCalc) { parseStr += "Allocation failed\n"; return false; }
+    if (!pCalc->ParseJson(j["calculator"], parseStr)) {
+      delete pCalc;
+      return false;
+    }
+    if (pCalc->NumInputChannels() != 1 || pCalc->NumOutputChannels() != 1) {
+      parseStr += "SampledCalculatorCurve requires a calculator with one input and one output\n";
+      delete pCalc;
+      return false;
+    }
+    if (!SetCalculator(pCalc)) {
+      delete pCalc;
+      parseStr += "SetCalculator failed in SampledCalculatorCurve\n";
+      return false;
     }
     return true;
   }
@@ -820,6 +838,9 @@ bool CIccMpeJsonTintArray::ToJson(IccJson &j)
     // when zero, as "Reserved" is.
     if (m_Array->m_nReserved)
       j["arrayReserved"] = (unsigned int)m_Array->m_nReserved;
+  }
+  else {
+    return false;
   }
   return true;
 }

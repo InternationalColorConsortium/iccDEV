@@ -522,9 +522,12 @@ MBB curve type values:
 
 ## Multi-Process Element (MPE) Tags
 
-iccMAX profiles use `multiProcessElementType` tags containing an ordered pipeline
-of processing elements. Each element is a **flat object** with a `"type"` discriminator
-and `"inputChannels"` / `"outputChannels"` counts.
+The JSON name `multiProcessElementType` denotes the ICC `mpet` tag type.
+Its `elements` array preserves processing order. Each element is a flat
+object with a `type`, `inputChannels` and `outputChannels`. ICC.1:2022
+§10.16.1 and ICC.2:2023 §10.2.17 require at least one element. iccDEV
+also reads an explicit empty list as an identity transform when the input
+and output channel counts match.
 
 ```json
 {
@@ -567,7 +570,7 @@ and `"inputChannels"` / `"outputChannels"` counts.
 | `CalculatorElement`          | Programmable calculator (iccMAX)                |
 | `XYZToJabElement`            | CIECAM02 forward conversion                     |
 | `JabToXYZElement`            | CIECAM02 inverse conversion                     |
-| `TintArrayElement`           | Spectral tinting via a tag array                |
+| `TintArrayElement`           | Linear interpolation from one tint to multiple outputs |
 | `EmissionMatrixElement`      | Spectral-to-colorimetric matrix                 |
 | `EmissionCLutElement`        | Spectral CLUT                                   |
 | `EmissionObserverElement`    | Observer spectral weighting                     |
@@ -580,8 +583,13 @@ Each entry in `"curves"` is a curve object with a `"type"` field:
 |-------------------------|--------------------------------------------------------|
 | `SegmentedCurve`        | `segments` array (same format as `segmentedCurveType`) |
 | `SingleSampledCurve`    | `firstEntry`, `lastEntry`, `samples`, `extensionType`  |
-| `SampledCalculatorCurve`| `firstEntry`, `lastEntry`, `desiredSize`, `calculator` |
+| `SampledCalculatorCurve`| `firstEntry`, `lastEntry`, `desiredSize`, `extensionType`, `calculator` |
 | `DuplicateCurve`        | `index` -- source channel index (integer)               |
+
+For a sampled calculator curve, the embedded calculator takes one input
+and produces one output. The recommended sample count is at least two.
+Outside the range, `extensionType` selects clipping (0) or linear
+extrapolation (1) under ICC.2:2023 §11.2.2.3.
 
 ```json
 "curves": [
@@ -791,21 +799,24 @@ Encoding profiles declare a colour space encoding without transformation data.
 
 ## Tag Structures (`tagStructType`)
 
-iccMAX struct tags contain named member tags. Each member in `"memberTags"` is a
-single-key object whose key is the element name and whose value is a flat tag object
-with a `"type"` field (same `type` values as top-level tag data).
+The required `memberTags` array contains one object per member. Each object
+maps a member name to its typed data or a `sameAs` reference to an earlier
+member. ICC.2:2023 §10.2.24 allows distinct member signatures to share
+the same data. This excerpt from `Testing/Encoding/ISO22028-Encoded-sRGB.xml`
+shows the blue primary as two float32 chromaticities, x and y. The implied
+z is `1 - x - y` (ICC.2:2023 §12.2.3.2.1).
 
 ```json
 {
   "colorEncodingParamsTag": {
     "data": {
       "type":          "tagStructType",
-      "structureType": "colorEncodingParamsStruct",
+      "structureType": "colorEncodingParamsStructure",
       "memberTags": [
         {
-          "blueColorantTag": {
-            "type": "XYZArrayType",
-            "XYZ":  [0.1431, 0.0606, 0.7141]
+          "ceptBluePrimaryXYZMbr": {
+            "type": "float32ArrayType",
+            "values": [0.15000000596046448, 0.05999999865889549]
           }
         }
       ]
@@ -819,8 +830,9 @@ with a `"type"` field (same `type` values as top-level tag data).
 ## Tag Arrays (`tagArrayType`)
 
 `arrayType` identifies the array. The required `arrayTags` list preserves
-element order. Each populated element uses the same `type` field and content
-as top-level tag data.
+element order. ICC.2:2023 §10.2.23, Table 72 places the array identifier
+at bytes 8–11 and the element count at bytes 12–15. Each position occupies
+eight bytes starting at byte 16. Populated elements share a tag type.
 
 For example, `Testing/Named/NamedColorSilverOverGray.json` uses
 `namedColorTag` (`nmcl`) with a `namedColorArray` (`ncol`). The first element
@@ -836,15 +848,22 @@ not imply that the profile conforms to the rules for its array type.
 
 ## Signatures
 
-Signature fields (4-character ICC codes) appear in several tag types and the profile
-header. Four formats are accepted:
+Signature fields appear in the profile header and in several tag types.
+Private structs use `structureSignature` and private arrays use
+`arraySignature`. In both fields, `""` represents zero and `"NULL"`
+represents the four literal bytes `4E 55 4C 4C`.
+
+ICC.1:2022 and ICC.2:2023 §10.1 require the reserved word at bytes 4–7
+of each tag to be zero. iccDEV can retain nonzero words from an existing
+profile for inspection. JSON schema validation alone does not establish
+ICC conformance.
 
 | Format        | Example      | Meaning                                    |
 |---------------|--------------|--------------------------------------------|
 | Empty string  | ""           | Zero / unset signature                     |
 | 4 characters  | "RGB "       | Direct four-character code (space-padded)  |
 | 6 characters  | "rs0024"     | Two-char prefix + 4 hex digits             |
-| 8 hex digits  | "73663031"   | Full signature as hex                      |
+| 8 hex digits, optional trailing `h` | "414EB852h" | Full signature as hex |
 
 ---
 
