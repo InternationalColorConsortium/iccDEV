@@ -255,9 +255,9 @@ state if those conditions are not met. A successful CI run alone does not
 guarantee `Merge Ready`.
 
 The labeler never launches validation. Automatic completion refresh and the
-manual fallback avoid waiting for the four-hour schedule. The final
-`ci_scope=full` gate remains the readiness check described in
-`pre-pr-security-cycle.md`.
+manual fallback avoid waiting for the four-hour schedule. A maintainer may
+request the `ci_scope=full` run described in `pre-pr-security-cycle.md`
+before deciding readiness.
 
 For an upper stacked PR whose base is another branch, trusted PR-number
 dispatch rejects the non-`master` base. Branch-only screening can provide
@@ -273,9 +273,11 @@ trusted `master` ref, while its `PR Summary` status is on the PR head.
 
 Run `gh workflow run longbuildctest.yml --ref BRANCH` for the comprehensive
 `ci-qa-pr` matrix. The Unix, Windows and container CTest jobs run all
-registered CLI tests without selection inputs.
+registered CLI tests without selection inputs. A suggested branch screen
+pairs it with `gh workflow run ci-codeql-security.yml --ref BRANCH`; a
+maintainer may skip either and open a PR directly.
 
-Container-surface changes still need local canonical-image validation. The
+Container-surface changes benefit from local canonical-image validation. The
 existing `ci-docker.yml` workflow is a separate manual image validation and
 release action; it publishes only from approved refs.
 

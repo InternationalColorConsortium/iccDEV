@@ -17,8 +17,10 @@ iccDEV maintainer explicitly requests that work.
 
 Maintainer-owned infrastructure should favor conservative review over speed.
 For CI, release, packaging, Docker, MCP, and security-automation changes,
-maintainers should run the smallest complete local security battery that matches
-the changed surface, patch confirmed findings, and retest before pushing.
+maintainers may run the smallest complete local security battery that matches
+the changed surface, patch confirmed findings, and retest before pushing, or
+rely on hosted screening such as `ci-qa-pr` and `ci-codeql-security`.
+Maintainers decide which checks a change needs.
 
 Do not treat scanner output as automatically authoritative. Classify each
 finding as fixed, accepted with a documented rationale, or deferred with an
@@ -254,8 +256,8 @@ It runs the trusted-base `.github/scripts/preflight-safety-checks.sh` and the
 applicable jactionlint, yamllint, ShellCheck, zizmor, CodeQL Actions/Python,
 permissions, and container checks. Workflow changes scan the full workflow
 set, including unchanged callees. The local script owns deterministic policy,
-including output-write sanitization annotations; run it locally before pushing
-maintainer-owned infrastructure changes. Its `--workflow-risk-only` mode gives
+including output-write sanitization annotations; a maintainer may run it
+locally before pushing maintainer-owned infrastructure changes. Its `--workflow-risk-only` mode gives
 the risk workflow the same policy result without copying the detector.
 
 `ci-pr-risk-security-analysis.yml` is an optional manual or reusable, read-only

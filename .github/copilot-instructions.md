@@ -2,8 +2,11 @@
 
 Use `AGENTS.md` for shared guidance and `.github/instructions/*.instructions.md`
 for path-specific examples. Documentation, prompts, skills and agent files are
-references drawn from prior work, not a rigid operating contract; maintainers
-are the decision makers. Adapt QA steps to the request and current checkout.
+reference material from prior issues, pull requests, Git history and docs,
+not a rigid operating contract. Maintainers are the decision makers and use
+prudent judgment at every point of control; pre-PR and pre-push checks are
+requests a maintainer may make, not mandatory gates. Adapt QA steps to the
+request and current checkout.
 Check past recommendations against Git history and the active workflow.
 
 ## Path-Specific Instructions
@@ -122,19 +125,22 @@ fuzzer runtime boundary, and replay the pinned #2687 artifact before fuzzing.
 - Follow `CONTRIBUTING.md`: discuss the change in an issue first, keep the PR
   focused, and do not modify maintainer-owned infrastructure unless a
   maintainer requested it.
-- Before opening, updating, or finalizing a PR, use the pre-PR security cycle:
-  `docs/pre-pr-security-cycle.md` and
-  `.github/skills/pre-pr-security-cycle/SKILL.md`.
+- The pre-PR security cycle (`docs/pre-pr-security-cycle.md` and
+  `.github/skills/pre-pr-security-cycle/SKILL.md`) is a reference checklist.
+  Use it when a maintainer requests pre-PR or pre-push screening. A suggested
+  hosted screen runs `ci-qa-pr` (`longbuildctest.yml`) and
+  `ci-codeql-security` on the branch head; a maintainer may also open a PR
+  directly.
 - Create or reopen a PR only with explicit user authorization. A branch push,
   CI request, or review request does not authorize PR creation.
 - For maintainer branch grooming, set repository-local Git defaults from
   `docs/linear-stack-workflow.md` so pulls rebase, non-fast-forward merges fail,
   repository hooks run, and the final `base..HEAD` range remains merge-free.
-- Run the smallest complete validation for the changed surface. For workflow,
-  Docker, release, CMake, parser, or security automation changes, follow the
-  additional checks required by the path-specific instructions and pre-PR
-  security cycle.
-- PR handoffs must state the branch and commit, changed surface, local and
+- Run the smallest complete validation for the changed surface that the
+  maintainer requests. The path-specific instructions and pre-PR security
+  cycle list checks that proved useful for workflow, Docker, release, CMake,
+  parser, and security automation changes.
+- PR handoffs should state the branch and commit, changed surface, local and
   hosted validation, known skips or deferrals, and merge-readiness. Cite
   workflow URLs or run IDs rather than copying raw logs.
 - For PRs targeting `master`, verify successful `PR Summary` and

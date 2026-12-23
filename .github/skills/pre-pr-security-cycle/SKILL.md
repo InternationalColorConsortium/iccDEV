@@ -1,8 +1,9 @@
 ---
 name: pre-pr-security-cycle
 description: >
-  Maintainer workflow for the pre-PR secure loop: code, build/test,
-  SAST/CodeQL, dynamic sanitizer checks, fixes, and concise handoff.
+  Reference checklist for maintainer-requested pre-PR screening: code,
+  build/test, SAST/CodeQL, dynamic sanitizer checks, fixes, and concise
+  handoff. Maintainers decide which steps apply.
 allowed-tools:
   - bash
   - read
@@ -14,9 +15,14 @@ allowed-tools:
 
 # Pre-PR Security Cycle
 
-Use this skill before opening, updating, or finalizing an iccDEV PR that touches
-C/C++, CMake, CI, release packaging, sanitizer policy, CodeQL, or other
-security automation.
+Use this skill when a maintainer requests pre-PR or pre-push screening for an
+iccDEV change, most often one touching C/C++, CMake, CI, release packaging,
+sanitizer policy, CodeQL, or other security automation. The steps are
+reference material from prior issues, pull requests and the Git log, not
+mandatory gates. Maintainers are the decision makers: they may request local
+chores, the maintainer image, selected CI workflows, or open a PR directly.
+Suggested hosted screening runs `ci-qa-pr` (`longbuildctest.yml`) and
+`ci-codeql-security` on the branch head.
 
 ## Scope
 
@@ -34,6 +40,8 @@ security automation.
 
 ## Loop
 
+Apply the steps the maintainer requests; skip or reorder the rest.
+
 1. Implement the smallest complete change.
 2. Build and run the nearest deterministic tests.
 3. Run SAST for the changed surface.
@@ -41,15 +49,16 @@ security automation.
    surface.
 5. Fix confirmed findings.
 6. Repeat only the checks affected by the fix.
-7. On the pushed pre-PR branch, run the applicable build workflows and
-   `ci-codeql-security` on the same head. Wait
-   for terminal results on that head.
+7. If hosted pre-PR screening is requested, push the branch and run
+   `ci-qa-pr` (`longbuildctest.yml`), other applicable build workflows and
+   `ci-codeql-security` on the same head. Wait for terminal results on that
+   head.
 8. Review the complete diff and directly affected consumers before pushing.
    Follow `../../../AGENTS.md` for scope and review limits.
-9. Open the PR only after explicit user authorization and applicable checks.
-    Run `ci-pr-action` with `ci_scope=full` on the PR head for final
-    cross-platform builds, profile checks, and direct command line tool runs;
-    it does not replace local or pre-PR screening. A push or rebase on an
+9. Agents open a PR only with explicit user authorization; a maintainer may
+    open one at any stage. `ci-pr-action` with `ci_scope=full` on the PR
+    head provides final cross-platform builds, profile checks, and direct
+    command line tool runs. A push or rebase on an
     open same-repository PR targeting `master` starts the bounded fast lane
     automatically. Completion refreshes status labels. Every PR targeting
     `master` also runs CodeQL automatically. Verify `PR Summary` and
@@ -74,8 +83,8 @@ reporting.
 
 ## SAST Selection
 
-| Change | Required static checks |
-|--------|------------------------|
+| Change | Suggested static checks |
+|--------|-------------------------|
 | Workflow YAML | Workflow governance prompt, YAML parse, `jactionlint`, `zizmor`, CodeQL Actions analysis, expression-in-run scan |
 | Python script | Python syntax check and CodeQL Python analysis |
 | Shell script | ShellCheck and `zizmor`; CodeQL Actions covers inline workflow `run:` blocks, not standalone shell scripts |

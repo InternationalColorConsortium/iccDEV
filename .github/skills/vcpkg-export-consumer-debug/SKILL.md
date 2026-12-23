@@ -171,7 +171,7 @@ execute_process(
 
 ## Validation
 
-Run local checks on Windows before pushing:
+Suggested local checks on Windows before pushing:
 
 ```powershell
 git diff --check

@@ -5,15 +5,19 @@ This is the shared starting point for maintainers and agents. `CLAUDE.md` and
 `.github/instructions/*.instructions.md` for path-specific guidance.
 
 Documentation, instructions, prompts, skills, agent files, QA examples and
-past artifacts are references drawn from prior work in Git history, not a
-rigid operating contract. Maintainers are the decision makers. Use
-`git log -p -- <path>` to check why a recommendation exists. Apply judgment to
-the current request, revision, platform and risk. Adapt optional steps,
-explain coverage gaps and correct stale guidance as you learn. Respect
-explicit user limits, applicable specifications and checks enforced by the
-current build or workflow. Review, authorization, safety and release controls
-below and in the referenced instructions stay in effect until a maintainer
-decides otherwise; an agent does not waive them.
+past artifacts are reference material drawn from prior experience in the
+issue tracker, pull requests, the Git log and the documentation. They are not
+a rigid operating contract. Maintainers are the decision makers and use
+prudent judgment at every point of control. Pre-PR, pre-push and similar
+checks described here are requests a maintainer may make, not mandatory
+gates. Use `git log -p -- <path>` to check why a recommendation exists.
+Apply judgment to the current request, revision, platform and risk. Adapt
+optional steps, explain coverage gaps and correct stale guidance as you
+learn. Respect explicit user limits, applicable specifications and checks
+enforced by the current build, workflow or branch rules. Review,
+authorization, safety and release controls below and in the referenced
+instructions stay in effect until a maintainer decides otherwise; an agent
+does not waive them.
 
 ## Ground Rules
 
@@ -31,10 +35,10 @@ decides otherwise; an agent does not waive them.
   Keep `HAVE_DOT=YES` for checked-in diagrams. Do not add generated output to Git.
 - Use 2-space C++ indentation, K&R braces, `m_` members, and return-value errors.
 - Interpret process status alongside the tool verdict. See `docs/testing.md`.
-- Before pushing C or C++ source or header changes, run
-  `.github/scripts/run-codeql-local.sh` on the revision being pushed and
-  review the findings. Infrastructure preflight alone does not run the C++
-  queries.
+- For C or C++ source or header changes, a maintainer may request
+  `.github/scripts/run-codeql-local.sh` on the revision to be pushed, or use
+  the hosted `ci-codeql-security` workflow instead. Infrastructure preflight
+  alone does not run the C++ queries.
 - Use sanitizer builds for bug hunting; see `.github/instructions/build-system.instructions.md`.
 - Reproduce tool defects with durable inputs and the unpatched command line
   tools. Record the exact command, exit status, and complete output. Judge the
@@ -43,14 +47,13 @@ decides otherwise; an agent does not waive them.
   through bisected commits.
 - For legacy packed intent decoding and named-color overprint behavior, run
   `iccApplyNamedCmm` and `iccApplySearch` directly on the relevant profiles.
-- For maintainer pre-PR validation, use the current maintainer image and local
-  tools for applicable builds, preflight, scanners, and dynamic checks. On the
-  pushed pre-PR branch, run the applicable build and `ci-codeql-security` on
-  the same head. Record
-  terminal results before opening an explicitly authorized PR. Run
-  `ci-pr-action` on the PR head for final cross-platform builds, profile
-  checks, and direct command line tool coverage; it does not replace the local
-  or pre-PR screening.
+- Pre-PR screening is optional and maintainer-directed. When a maintainer
+  requests local chores, use the current maintainer image and local tools for
+  the applicable builds, preflight, scanners and dynamic checks. A suggested
+  hosted screen runs `ci-qa-pr` (`longbuildctest.yml`) and
+  `ci-codeql-security` on the same branch head. A maintainer may instead open
+  a PR directly; `ci-pr-action` and the automatic CodeQL check then validate
+  the PR head. Agents still open a PR only with explicit authorization.
 - Every PR targeting `master` runs `ci-codeql-security` automatically.
   Same-repository PRs also run the `ci-pr-action` fast lane on each push or
   rebase. The trusted status labeler refreshes after validation completes.
@@ -58,8 +61,8 @@ decides otherwise; an agent does not waive them.
   Check labels and merge state before reporting readiness. To retry
   `ci-pr-action`, dispatch the trusted `master` workflow with `pr_number` and
   `expected_head_sha`. See `docs/label-system.md` for commands and stacked-PR
-  limits. The automatic fast lane does not replace the final full-scope
-  PR gate.
+  limits. A maintainer decides whether a full-scope run is needed before
+  merge.
 - Keep agent changes within requested files and unavoidable direct consumers.
   Report new scope before editing it. Review the complete diff and run focused
   positive and negative checks before an authorized push, then hand control

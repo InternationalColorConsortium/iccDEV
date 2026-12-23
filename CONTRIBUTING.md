@@ -167,7 +167,7 @@ auto-enables only on GCC 15+ / Clang 14+. CI exercises both:
 |----------|----------|
 | `ci-regression-checks` (ASAN+UBSAN) | Maintainer container Clang |
 
-Reproduce GCC 15 locally before pushing:
+Optionally reproduce GCC 15 locally before pushing:
 
 ```bash
 docker build -f Dockerfile -t iccdev-ubuntu-test:latest .

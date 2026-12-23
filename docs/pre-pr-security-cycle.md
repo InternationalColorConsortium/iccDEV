@@ -1,27 +1,32 @@
 # Pre-PR Security Cycle
 
-Use this maintainer workflow before opening or finalizing a PR that touches
-C/C++, CMake, CI, release packaging, sanitizer settings, or security automation.
-Use the agent scope and review rule in
+This is reference material for screening a branch before a PR, drawn from
+prior issues, pull requests, the Git log and documentation. Every step is a
+request a maintainer may make, not a mandatory gate. Maintainers are the
+decision makers and use prudent judgment at each point of control: they may
+ask for local chores, the maintainer image, selected CI workflows, all of
+these or none before opening a PR directly. The checklist is most useful for
+changes to C/C++, CMake, CI, release packaging, sanitizer settings, or
+security automation. Use the agent scope and review rule in
 [AGENTS.md](https://github.com/InternationalColorConsortium/iccDEV/blob/master/AGENTS.md).
 
 ## Validation Stages
 
-1. In a clean worktree, use the current maintainer image and applicable local
-   tools to build, run focused and full relevant tests, preflight, scanners,
-   and dynamic checks. Record the image digest and source revision when an
-   image supplies the tooling.
-2. Push the prepared pre-PR branch and screen its exact head with the applicable
-   build workflows and `ci-codeql-security`.
-   Wait for terminal results and record the run IDs, head SHA, failures, and
-   skips. Repair failures on the branch and repeat affected checks on its
-   new head before requesting review.
-3. Open the PR only after the applicable checks pass and the user explicitly
-   authorizes PR creation. A push or workflow dispatch does not authorize it.
-4. On the PR head, use `ci-pr-action` with `ci_scope=full` for final
+1. When requested, use the current maintainer image and applicable local
+   tools in a clean worktree to build, run focused and full relevant tests,
+   preflight, scanners, and dynamic checks. Record the image digest and
+   source revision when an image supplies the tooling.
+2. Suggested hosted screen: push the branch and run `ci-qa-pr`
+   (`gh workflow run longbuildctest.yml --ref BRANCH`) and
+   `ci-codeql-security` on its exact head. Record the run IDs, head SHA,
+   failures, and skips. Repair failures on the branch and repeat affected
+   checks on its new head before requesting review.
+3. A maintainer may open the PR at any stage, including directly without
+   pre-PR screening. Agents open or reopen a PR only with explicit user
+   authorization; a push or workflow dispatch does not authorize it.
+4. On the PR head, `ci-pr-action` with `ci_scope=full` provides final
    cross-platform builds, profile checks, and direct command line tool runs.
-   This final PR gate does not replace the local checks or comprehensive
-   pre-PR screening. An iterative push or rebase on an open same-repository
+   An iterative push or rebase on an open same-repository
    PR targeting `master` starts the bounded fast lane automatically; the
    status labeler refreshes after validation completes. Every PR targeting
    `master` also runs CodeQL automatically. Verify `PR Summary` and
@@ -33,6 +38,8 @@ Use the agent scope and review rule in
 
 ## Focused Checks
 
+The following checks have proved useful for each changed surface. Select
+the ones the maintainer requests or that fit the risk.
 1. Scope the smallest change and keep unrelated cleanups out of the branch.
    For maintainer branch grooming, apply the repository-local Git defaults in
    `linear-stack-workflow.md` so pulls rebase, non-fast-forward merges fail, and
@@ -99,17 +106,18 @@ linters, cache and security canaries, injection/trust checks, ShellCheck when
 focused MATLAB dynamic tests in `docs/matlab-bindings.md`. Use plain
 `--fast-lane` for changed-only checks across other workflow/script surfaces.
 
-Before finalizing maintainer-owned workflow or security changes, run the full
-preflight without `--fast-lane`, or use the hosted preflight and risk-analysis
-gates. `--require-tools` remains available when every optional local scanner
-must be present.
+Before finalizing maintainer-owned workflow or security changes, a maintainer
+may request the full preflight without `--fast-lane`, or rely on the hosted
+preflight and risk-analysis gates. `--require-tools` remains available when
+every optional local scanner must be present.
 
 ## SAST, DAST, and CodeQL Boundaries
 
-CodeQL is required for workflow and Python script changes through preflight, and
-for C/C++ or CMake-relevant security changes through the full CodeQL workflow.
+Preflight runs CodeQL for workflow and Python script changes, and the
+automatic `ci-codeql-security` check covers C/C++ on every PR to `master`.
+Local CodeQL is an optional earlier signal when a maintainer requests it.
 The local fast lane intentionally defers CodeQL to the full local or hosted
-gate; it is an iteration aid, not the final security signal.
+run; it is an iteration aid, not the final security signal.
 Pair it with workflow-governance checks, jactionlint, yamllint, ShellCheck, and
 container scanners because no single tool covers the full CI threat model.
 
@@ -120,7 +128,7 @@ release-asset validation as the dynamic phase.
 
 ## Minimal Evidence
 
-Record only evidence that changes the merge decision:
+Record only evidence that informs the maintainer's merge decision:
 
 - exact command or workflow name;
 - exit status or GitHub conclusion;
