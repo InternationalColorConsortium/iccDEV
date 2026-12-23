@@ -55,6 +55,10 @@ bool CheckName(const std::string &filename, const char *what, std::string &parse
 CIccIO *OpenValidated(const std::string &filename, const char *what,
                       std::string &parseStr, size_t &fileLen);
 
+// Check the import policy, open the file and validate its reported length.
+// On success the caller owns the stream and fileLen holds the checked length,
+// which can be zero for a host stream. On failure append a diagnostic to
+// parseStr and return nullptr without setting fileLen.
 inline CIccIO *Open(const std::string &filename, const char *what,
                     std::string &parseStr, size_t &fileLen)
 {

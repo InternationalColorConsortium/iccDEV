@@ -872,6 +872,7 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
     std::string format   = "text";
     jGetString(j, "format", format);
 
+    IccJson jArr = IccJson::array();
     size_t fileLen;
     CIccIO *pIO = IccJsonImport::Open(filename, "TintArrayElement", parseStr, fileLen);
     if (!pIO) {
@@ -892,7 +893,6 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
       }
       buf[fileLen] = '\0';
 
-      IccJson jArr = IccJson::array();
       const char *p   = buf;
       const char *end = buf + fileLen;
       while (p < end) {
@@ -906,24 +906,15 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
         p = next;
       }
       delete[] buf;
-
-      IccJson jValues;
-      jValues["values"] = std::move(jArr);
-      if (!pTagJson->ParseJson(jValues, parseStr)) { delete pTag; return false; }
     }
     else if (format == "binary") {
       icUInt32Number nVals = (icUInt32Number)(fileLen / sizeof(icFloat32Number));
-      IccJson jArr = IccJson::array();
       for (icUInt32Number i = 0; i < nVals; i++) {
         icFloat32Number v = 0.0f;
         if (!pIO->ReadFloat32Float(&v)) break;
         jArr.push_back((double)v);
       }
       delete pIO;
-
-      IccJson jValues;
-      jValues["values"] = std::move(jArr);
-      if (!pTagJson->ParseJson(jValues, parseStr)) { delete pTag; return false; }
     }
     else {
       delete pIO;
@@ -931,6 +922,10 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
       delete pTag;
       return false;
     }
+
+    IccJson jValues;
+    jValues["values"] = std::move(jArr);
+    if (!pTagJson->ParseJson(jValues, parseStr)) { delete pTag; return false; }
   }
   else {
     // Inline: the tag's ParseJson reads "values" from j
@@ -2172,7 +2167,15 @@ bool CIccMpeJsonCalculator::ParseImportWithBudget(const IccJson &j, std::string 
     }
   }
 
-  // Process variable declarations
+  // Load dependencies before processing the declarations in this file.
+  return ParseVariables(j, importPath, parseStr) &&
+         ParseMacros(j, parseStr) &&
+         ParseSubElements(j, importPath, parseStr);
+}
+
+bool CIccMpeJsonCalculator::ParseVariables(const IccJson &j, const std::string &importPath,
+                                           std::string &parseStr)
+{
   if (j.contains("variables") && j["variables"].is_array()) {
     for (const IccJson &jVar : j["variables"]) {
       std::string name;
@@ -2252,8 +2255,11 @@ bool CIccMpeJsonCalculator::ParseImportWithBudget(const IccJson &j, std::string 
       m_declVarMap[name] = var;
     }
   }
+  return true;
+}
 
-  // Process macro definitions
+bool CIccMpeJsonCalculator::ParseMacros(const IccJson &j, std::string &parseStr)
+{
   if (j.contains("macros") && j["macros"].is_array()) {
     for (const IccJson &jMacro : j["macros"]) {
       std::string name, body;
@@ -2310,8 +2316,12 @@ bool CIccMpeJsonCalculator::ParseImportWithBudget(const IccJson &j, std::string 
       }
     }
   }
+  return true;
+}
 
-  // Process sub-elements
+bool CIccMpeJsonCalculator::ParseSubElements(const IccJson &j, const std::string &importPath,
+                                             std::string &parseStr)
+{
   if (j.contains("subElements") && j["subElements"].is_array()) {
     for (const IccJson &jElem : j["subElements"]) {
       std::string name;

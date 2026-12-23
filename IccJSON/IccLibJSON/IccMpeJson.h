@@ -338,6 +338,11 @@ protected:
   MpePtrList     m_mpeList;
   MacroMap       m_macroMap;
   TempDeclVarMap m_macroLocalMap;
+
+private:
+  bool ParseVariables(const IccJson &j, const std::string &importPath, std::string &parseStr);
+  bool ParseMacros(const IccJson &j, std::string &parseStr);
+  bool ParseSubElements(const IccJson &j, const std::string &importPath, std::string &parseStr);
 };
 
 // ---------------------------------------------------------------------------
