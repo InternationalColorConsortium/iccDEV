@@ -427,6 +427,11 @@ iccApplyToLink Cube/generated-xclr-in.icc 0 2 0 input 0 1 1 1 CLUT/xclr-input.ic
 iccApplyToLink Cube/generated-xclr-out.icc 0 2 0 output 0 1 1 1 CLUT/nonlinear15.icc 0
 iccDumpProfile -v Cube/generated-xclr-in.icc
 iccDumpProfile -v Cube/generated-xclr-out.icc
+# ICC.2:2023 8.6 recommends colorant information for these V5 endpoints.
+iccApplyToLink Cube/generated-xclr-in-v5.icc 0 2 1 input 0 1 1 1 CLUT/xclr-input.icc 0
+iccApplyToLink Cube/generated-xclr-out-v5.icc 0 2 1 output 0 1 1 1 CLUT/nonlinear15.icc 0
+iccDumpProfile -v Cube/generated-xclr-in-v5.icc
+iccDumpProfile -v Cube/generated-xclr-out-v5.icc
 # #3225: compare every red-fastest grid node with the pairwise formula.
 iccApplyToLink Cube/generated-linear.cube 1 5 6 pairwise 0 1 1 0 CLUT/generated-pairwise.icc 0
 iccApplyToLink Cube/generated-tetra.cube 1 5 6 pairwise 0 1 1 1 CLUT/generated-pairwise.icc 0

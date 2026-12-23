@@ -45,8 +45,9 @@ and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 For #3096 and #3231, `scripts/Cube/` holds the generated tables, aRGB
 profiles and JSON, and exported links. The replay checks both interpolation
 modes at all 125 pairwise grid points, the three imported precision-zero
-domain curves, both V4 xCLR tables and all 4,913 aRGB triplets after a JSON
-round trip. Check the rejection diagnostics in `RunBadTests.log`.
+domain curves, V4 xCLR links with their required colorant tables, V5 links
+without legacy tables and all 4,913 aRGB triplets after a JSON round trip.
+Check the rejection diagnostics in `RunBadTests.log`.
 Under `combined/tools/`, the `-functions.txt` and `-branches.txt` files for
 `iccApplyToLink` and `iccFromCube` show which code ran. A zero count alone
 cannot establish that a path is unreachable.

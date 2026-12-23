@@ -180,7 +180,10 @@ for side, tag in (("in", "clrt"), ("out", "clot")):
     dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{side}.icc"]
     require("Profile is valid for version 4.30" in dump and f"'{tag}'" in dump and "'pseq'" in dump,
             f"Invalid xCLR {side} DeviceLink or missing {tag}/pseq")
-print("- #3096 preserved [0.125, 0.25] on all three axes at precision zero. Both xCLR links validated.")
+    dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{side}-v5.icc"]
+    require("Profile is valid for version 5.00" in dump and f"'{tag}'" not in dump,
+            f"Expected a valid V5 xCLR {side} DeviceLink without a legacy {tag} table")
+print("- Precision zero preserved [0.125, 0.25] on all three axes. V4 and V5 xCLR links validated.")
 
 require((cube / "argbCalc.icc").read_bytes() == (cube / "argbCalc-json.icc").read_bytes(),
         "aRGB JSON round trip changed the profile")

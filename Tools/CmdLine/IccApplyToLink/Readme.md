@@ -97,6 +97,10 @@ uses aligned `multiLocalizedUnicodeType` descriptions; missing source
 descriptions become the empty `mluc` placeholders specified by ICC.1:2022
 clause 10.19.
 
+For V5 DeviceLinks with xCLR or ncXXXX endpoints, ICC.2:2023 clause 8.6
+recommends `colorantInfoTag` and `colorantInfoOutTag`. V5 validation does
+not require the legacy V4 tables.
+
 Malformed command-line arguments are diagnosed on standard error. Successful
 generation and legacy progress output remain on standard output.
 

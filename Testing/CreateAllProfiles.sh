@@ -109,6 +109,7 @@ then
 		../Cube/generated-domain.icc ../Cube/generated-input-range.icc \
 		../Cube/generated-range.cube ../Cube/generated-range.icc \
 		../Cube/generated-xclr-in.icc ../Cube/generated-xclr-out.icc \
+		../Cube/generated-xclr-in-v5.icc ../Cube/generated-xclr-out-v5.icc \
 		../Cube/generated-linear.cube ../Cube/generated-tetra.cube \
 		../Cube/generated-argbCalc.cube ../Cube/generated-argbCalc-json.cube \
 		../Cube/generated-argbCalc.icc
