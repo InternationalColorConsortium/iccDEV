@@ -37,7 +37,7 @@ Copyright:  (c) see Software License
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-#include "IccIoJson.h"
+#include "IccJsonImport.h"
 #include "IccJsonConfig.h"
 #include "IccFileUtil.h"
 #include <new>
@@ -103,7 +103,7 @@ static bool IsImportDeviceName(const std::string &filename)
          digit == "\xC2\xB9" || digit == "\xC2\xB2" || digit == "\xC2\xB3";
 }
 
-CIccIO *IccJsonOpenImportFile(const std::string &filename, const char *szWhat,
+bool IccJsonImport::CheckName(const std::string &filename, const char *szWhat,
                               std::string &parseStr)
 {
   // The JSON is attacker-controlled in library, service and WASM use, so file
@@ -111,7 +111,7 @@ CIccIO *IccJsonOpenImportFile(const std::string &filename, const char *szWhat,
   if (!g_IccJsonAllowFileImports) {
     parseStr += std::string(szWhat) + " file imports are disabled; '" +
                 icSanitizeConsoleText(filename) + "' not read\n";
-    return nullptr;
+    return false;
   }
   // ':' covers a Windows drive-relative name ("D:file") and an alternate data
   // stream ("file:stream").
@@ -124,20 +124,35 @@ CIccIO *IccJsonOpenImportFile(const std::string &filename, const char *szWhat,
       IsImportDeviceName(filename)) {
     parseStr += std::string("Unsafe ") + szWhat + " file path '" +
                 icSanitizeConsoleText(filename) + "'\n";
-    return nullptr;
+    return false;
   }
+  return true;
+}
+
+CIccIO *IccJsonOpenImportFile(const std::string &filename, const char *szWhat,
+                              std::string &parseStr)
+{
+  size_t fileLen;
+  return IccJsonImport::Open(filename, szWhat, parseStr, fileLen);
+}
+
+CIccIO *IccJsonImport::OpenValidated(const std::string &filename, const char *szWhat,
+                                     std::string &parseStr, size_t &fileLen)
+{
   CIccIO *pIO = IccJsonOpenFileIO(filename.c_str(), "rb");
   if (!pIO) {
     parseStr += std::string("Cannot open ") + szWhat + " file '" +
                 icSanitizeConsoleText(filename) + "'\n";
     return nullptr;
   }
-  if ((icUInt64Number)pIO->GetLength() > (icUInt64Number)IccJsonMaxImportBytes()) {
+  const size_t length = pIO->GetLength();
+  if (length > IccJsonMaxImportBytes()) {
     delete pIO;
     parseStr += std::string(szWhat) + " file '" + icSanitizeConsoleText(filename) +
                 "' is too large\n";
     return nullptr;
   }
+  fileLen = length;
   return pIO;
 }
 

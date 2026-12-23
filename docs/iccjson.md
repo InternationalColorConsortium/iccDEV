@@ -17,11 +17,11 @@ iccFromJson src_profile.json dest_profile.icc [-noid] [-allow-file-imports]
   are disabled by default. `-no-file-imports` explicitly enforces that default
   for applications invoking the CLI.
 
-Imported calculator definitions, CLUT data and tint-array data must use bare
-filenames in the working directory. Paths, drive or stream names, embedded NULs
-and Windows device names such as `CON`, `NUL.txt` and `COM1` are refused on every
-platform, before calling a host-provided file opener. A refused import fails
-the conversion.
+Calculator definitions, CLUT data and tint-array data must use bare filenames.
+The default opener reads them from the working directory. Every platform
+rejects paths, drive or stream names, embedded NULs and Windows device names
+such as `CON`, `NUL.txt` and `COM1` before calling a host-provided opener.
+A refused import fails the conversion.
 
 ## Input Size Limit
 
@@ -35,10 +35,15 @@ Builds that need a different bounded limit can configure
 at CMake configuration time, and the compiled-in value is what the diagnostic
 reports.
 
-The same bound applies to each sidecar file. Each calculator's import tree also
-shares one cumulative byte budget across sibling and nested imports; repeated
-reads of the same file count again. The budget counts actual bytes read, even
-when a host-provided stream reports no length, and resets for the next parse.
+The opener checks each sidecar's reported length against the configured limit.
+CLUT files also have a 64 MiB limit, so the smaller limit applies. CLUT and
+tint-array readers use the reported length to size their reads.
+
+Each calculator parse shares one budget of `ICC_JSON_MAX_FILE_MB` MiB across
+sibling and nested imports. Reading a file again counts again. The reader
+counts the bytes it receives even if a host stream reports no length. At
+the limit it checks for one more byte. End of stream is accepted. An extra
+byte fails the conversion and is never appended to the JSON text.
 
 Note that `iccToJson` can still emit documents larger than the bound, because
 its output grows roughly linearly with `-indent`. Measured on the profile built

@@ -39,7 +39,7 @@
  */
 #include "IccTagJson.h"
 #include "IccMpeJson.h"
-#include "IccIoJson.h"
+#include "IccJsonImport.h"
 #include "IccUtil.h"
 #include "IccUtilJson.h"
 #include "IccFileUtil.h"
@@ -2713,33 +2713,33 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
     else if (encoding == "int16") fileType = icConvert16Bit;
     else if (encoding == "float") fileType = icConvertFloat;
 
-    CIccIO *file = IccJsonOpenImportFile(filename, "CLUT", parseStr);
+    size_t fileLen;
+    CIccIO *file = IccJsonImport::Open(filename, "CLUT", parseStr, fileLen);
     if (!file) {
       delete pCLUT; return nullptr;
     }
 
     // Size cap so a multi-GB file doesn't OOM the library.
     static const size_t kMaxClutFileBytes = 64ULL * 1024 * 1024;
-    if (file->GetLength() > kMaxClutFileBytes) {
-      parseStr += "CLUT file '" + icSanitizeConsoleText(filename) + "' exceeds 64 MB limit\n";
+    if (fileLen > kMaxClutFileBytes) {
+      parseStr += "CLUT file '" + icSanitizeConsoleText(filename) + "' exceeds 64 MiB limit\n";
       delete file; delete pCLUT; return nullptr;
     }
 
     bool ok = false;
 
     if (format == "text") {
-      size_t num = file->GetLength();
-      char *buf = (char *)malloc(num + 1);
+      char *buf = (char *)malloc(fileLen + 1);
       if (!buf) {
         parseStr += "Memory error reading '" + filename + "'\n";
         delete file; delete pCLUT; return nullptr;
       }
-      if (file->Read8(buf, num) != num) {
+      if (file->Read8(buf, fileLen) != fileLen) {
         parseStr += "Read error on '" + filename + "'\n";
         free(buf); delete file; delete pCLUT; return nullptr;
       }
-      buf[num] = '\0';
-      icUInt32Number n = icParseCLUTTextBuf(buf, num, pData, nTotal, fileType);
+      buf[fileLen] = '\0';
+      icUInt32Number n = icParseCLUTTextBuf(buf, fileLen, pData, nTotal, fileType);
       free(buf);
       if (n != nTotal) {
         parseStr += "Error! - Entry count in '" + filename + "' does not match CLUT size.\n";
@@ -2751,8 +2751,7 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
       bool little_endian = (endian == "little");
 
       if (fileType == icConvert8Bit) {
-        size_t num = file->GetLength();
-        if (num != nTotal) {
+        if (fileLen != nTotal) {
           parseStr += "Error! - Binary file '" + filename + "' size does not match CLUT.\n";
           delete file; delete pCLUT; return nullptr;
         }
@@ -2767,7 +2766,7 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
         ok = true;
       }
       else if (fileType == icConvert16Bit) {
-        size_t num = file->GetLength() / sizeof(icUInt16Number);
+        const size_t num = fileLen / sizeof(icUInt16Number);
         if (num < nTotal) {
           parseStr += "Error! - Binary file '" + filename + "' too small for CLUT.\n";
           delete file; delete pCLUT; return nullptr;
@@ -2791,7 +2790,7 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
         ok = true;
       }
       else { // float32
-        size_t num = file->GetLength() / sizeof(icFloat32Number);
+        const size_t num = fileLen / sizeof(icFloat32Number);
         if (num < nTotal) {
           parseStr += "Error! - Binary file '" + filename + "' too small for CLUT.\n";
           delete file; delete pCLUT; return nullptr;
