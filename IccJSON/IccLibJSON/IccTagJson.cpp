@@ -3606,6 +3606,9 @@ bool CIccTagJsonArray::ParseJson(const IccJson &j, std::string &parseStr)
     return false;
   }
 
+  // SetSize only grows the array. A null slot must not retain an old tag.
+  Cleanup();
+
   // Resolve array type
   std::string arrayTypeName;
   jGetString(j, "arrayType", arrayTypeName);
@@ -3643,12 +3646,14 @@ bool CIccTagJsonArray::ParseJson(const IccJson &j, std::string &parseStr)
   for (icUInt32Number i = 0; i < nSize; i++) {
     const IccJson &elemObj = elems[i];
 
-    // Flat object with "type" discriminator
-    std::string typeName;
-    jGetString(elemObj, "type", typeName);
-    if (typeName.empty()) {
-      parseStr += "Warning: array element " + std::to_string(i) + " has no type, skipping\n";
+    // Only the exact placeholder emitted by ToJson denotes an empty slot.
+    if (elemObj.size() == 1 && elemObj.contains("type") && elemObj["type"].is_null())
       continue;
+
+    std::string typeName;
+    if (!jGetString(elemObj, "type", typeName) || typeName.empty()) {
+      parseStr += "Invalid type for array element " + std::to_string(i) + "\n";
+      return false;
     }
 
     icTagTypeSignature typeSig = CIccTagCreator::GetTagTypeNameSig(typeName.c_str());

@@ -818,26 +818,19 @@ with a `"type"` field (same `type` values as top-level tag data).
 
 ## Tag Arrays (`tagArrayType`)
 
-iccMAX array tags contain an ordered list of typed tag objects in `"arrayTags"`.
-Each element is a flat object with a `"type"` field (same `type` values as
-top-level tag data).
+`arrayType` identifies the array. The required `arrayTags` list preserves
+element order. Each populated element uses the same `type` field and content
+as top-level tag data.
 
-```json
-{
-  "spectralViewingConditionsTag": {
-    "data": {
-      "type":      "tagArrayType",
-      "arrayType": "namedColorArray",
-      "arrayTags": [
-        {
-          "type": "utf8Type",
-          "text": "D50"
-        }
-      ]
-    }
-  }
-}
-```
+For example, `Testing/Named/NamedColorSilverOverGray.json` uses
+`namedColorTag` (`nmcl`) with a `namedColorArray` (`ncol`). The first element
+is a `tintZeroStructure` (`tnt0`). Subsequent elements are
+`namedColorStructure` (`nmcl`) entries (ICC.2:2023, 9.2.104 and 13.2.1).
+
+iccDEV represents an empty binary position (offset and size both zero) as
+`{"type": null}`. The object must contain only that field. A missing type
+or a null type with a payload is an error. Preserving the position does
+not imply that the profile conforms to the rules for its array type.
 
 ---
 

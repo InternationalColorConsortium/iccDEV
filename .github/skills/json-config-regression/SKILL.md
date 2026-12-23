@@ -23,7 +23,8 @@ for `iccApplyNamedCmm`, `iccApplyProfiles`, or `iccApplySearch`.
 - Reject malformed struct members and propagate failed nested `ParseJson()`
   or `fromJson()` calls.
 - Propagate a member's `ToJson()` failure through enclosing structs, arrays
-  and profiles. Reserve a `null` type for an empty array slot.
+  and profiles. Only `{"type": null}` represents an empty array slot.
+  Reject a missing type or a null type with additional fields.
 - Reset stale state before parse and honor reset/fromJson flags.
 - Keep raw-input size bounds finite, and keep the profile reader and the `-cfg`
   reader on the same bound. When changing one, check it against what `iccToJson`

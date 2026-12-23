@@ -96,8 +96,8 @@ These findings should be LOW/informational, not CRITICAL.
 Check the return values of `Read()`, `Begin()`, `ParseXml()`, `ParseJson()`,
 `fromJson()`, `ToXml()` and `ToJson()`. Compare XML and JSON at each nested
 read and write. Trace a failing member through its enclosing structs, arrays
-and profile to the CLI. Check for a dropped member or a placeholder that the
-specification reserves for an empty slot.
+and profile to the CLI. Check that array indices survive conversion and
+that a failed child never becomes an empty slot.
 
 ```bash
 grep -rn 'Read(' IccProfLib/ | grep -v 'if.*Read\|!.*Read\|==.*Read'

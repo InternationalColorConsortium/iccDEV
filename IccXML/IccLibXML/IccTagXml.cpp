@@ -6412,7 +6412,7 @@ bool CIccTagXmlArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
     arrayBlanks = "  ";
   }
   else {
-    // ParseXml reads unregistered signatures alongside ArrayTags (#3178).
+    // Without a named wrapper, ParseXml looks for ArraySignature beside ArrayTags.
     const char *sig = m_sigArrayType ? icGetSigStr(buf, bufSize, m_sigArrayType) : "00000000h";
     xml += blanks + "<ArraySignature>" + icFixXml(fix, sig) + "</ArraySignature>\n";
     xml += blanks + "<ArrayTags>\n";
@@ -6457,6 +6457,11 @@ bool CIccTagXmlArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
         return false;
       }
     }
+    else {
+      // ArrayTags is positional and has no marker for an empty slot.
+      printf("Unable to serialize empty array slot at index %d in XML\n", i);
+      return false;
+    }
   }
   xml += blanks + "</ArrayTags>";
   if (found)
@@ -6493,6 +6498,8 @@ bool CIccTagXmlArray::ParseXml(xmlNode *pNode, std::string &parseStr)
     return false;
   }
 
+  // SetSize only grows the array. Discard any previous contents first.
+  Cleanup();
   std::string nodeName = (icChar*)pNode->name;
   icArraySignature sigArray = CIccArrayCreator::GetArraySig(nodeName.c_str());
 
@@ -6570,7 +6577,7 @@ bool CIccTagXmlArray::ParseXml(xmlNode *pNode, std::string &parseStr)
             m_TagVals[n].ptr = pTag;
           else {
             parseStr += "Tag Array Index ";
-            parseStr += n;
+            parseStr += std::to_string(n);
             parseStr += " already filled!\n";
             delete pTag;
             return false;
@@ -6594,7 +6601,7 @@ bool CIccTagXmlArray::ParseXml(xmlNode *pNode, std::string &parseStr)
   for (n=0; n<(int)m_nSize; n++) {
     if (!m_TagVals[n].ptr) {
       parseStr += "Undefined Array Tag at index ";
-      parseStr += n;
+      parseStr += std::to_string(n);
       parseStr += "\n";
       return false;
     }

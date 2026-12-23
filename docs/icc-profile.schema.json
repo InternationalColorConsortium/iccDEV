@@ -505,8 +505,8 @@
       "properties": {
         "start":    { "type": "number" },
         "end":      { "type": "number" },
-        "steps":    { "type": "integer", "minimum": 1 },
-        "Reserved": { "type": "integer", "minimum": 0 },
+        "steps":    { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "Reserved": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "data":     { "type": "array", "items": { "type": "number" } }
       }
     },
@@ -518,10 +518,10 @@
       "properties": {
         "StdObserver":      { "type": "string", "description": "Observer name, e.g. 'CIE 1931 (two degree) standard observer'" },
         "IlluminantXYZ":    { "$ref": "#/$defs/XYZTriplet" },
-        "ObserverFuncs":    { "type": "array", "items": { "$ref": "#/$defs/SpectralDataArray" } },
+        "ObserverFuncs":    { "$ref": "#/$defs/SpectralDataArray", "description": "Three observer functions sharing one range. The data array contains 3 × steps samples." },
         "StdIlluminant":    { "type": "string", "description": "Illuminant name, e.g. 'Illuminant D50'" },
         "ColorTemperature": { "type": "number" },
-        "IlluminantSPD":    { "type": "array", "items": { "$ref": "#/$defs/SpectralDataArray" } },
+        "IlluminantSPD":    { "$ref": "#/$defs/SpectralDataArray", "description": "Illuminant spectral power distribution with one sample per step." },
         "SurroundXYZ":      { "$ref": "#/$defs/XYZTriplet" }
       }
     },
@@ -1047,14 +1047,19 @@
     "TagArrayTypeContent": {
       "type": "object",
       "description": "tagArrayType — typed array of tags",
-      "required": ["arrayType"],
+      "required": ["arrayType", "arrayTags"],
       "properties": {
         "arrayType":      { "type": "string", "description": "Named array type or 'privateArray'" },
         "arraySignature": { "$ref": "#/$defs/Signature", "description": "Signature when arrayType is 'privateArray'" },
         "arrayTags": {
           "type": "array",
-          "description": "Each item is a flat object with 'type' discriminator plus type-specific fields",
-          "items": { "$ref": "#/$defs/TagTypeData" }
+          "description": "Ordered tag objects. An object containing only a null type preserves an empty slot.",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/TagTypeData" },
+              { "const": { "type": null } }
+            ]
+          }
         }
       }
     },

@@ -37,8 +37,8 @@ labels using `docs/label-system.md` and
    a named ICC encoding or formula plus an executable expected-value oracle;
    generic floating-point suspicion is not completed technical triage.
 8. For parser and writer alerts, trace the failed child operation to the CLI
-   in both XML and JSON. Distinguish ICC-defined empty placeholders from
-   malformed children that were dropped or replaced. For fixed-width fields,
+   in both XML and JSON. Distinguish an empty array position in the input
+   from a child dropped or replaced during export. For fixed-width fields,
    record the required decoded width. For nested XML fields, record whether
    the search begins at the parent's children or only scans its siblings.
 
