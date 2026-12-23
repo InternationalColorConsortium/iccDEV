@@ -27,6 +27,50 @@ def load_workflow(name):
     )
 
 
+FORK_GUARDS = (
+    "github.event.pull_request.head.repo.full_name == github.repository",
+    "github.event.workflow_run.head_repository.full_name == github.repository",
+)
+
+
+def test_no_pull_request_job_starts_for_a_fork():
+    # The trusted-base gate is the only job allowed to act on fork PRs; it
+    # labels and rejects them without checking out fork code.
+    allowed = {("ci-fork-automation-gate.yml", "reject-fork-automation")}
+    pr_events = {"pull_request", "pull_request_target", "workflow_run"}
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        triggers = workflow.get("on", workflow.get(True)) or {}
+        if isinstance(triggers, str):
+            triggers = {triggers: None}
+        events = pr_events.intersection(triggers)
+        if not events:
+            continue
+        jobs = workflow["jobs"]
+        required = []
+        if events - {"workflow_run"}:
+            required.append(FORK_GUARDS[0])
+        if "workflow_run" in events:
+            required.append(FORK_GUARDS[1])
+        guarded = {}
+
+        def is_guarded(name):
+            if name not in guarded:
+                condition = str(jobs[name].get("if", ""))
+                needs = jobs[name].get("needs", [])
+                needs = [needs] if isinstance(needs, str) else needs
+                guarded[name] = all(g in condition for g in required) or (
+                    bool(needs) and "always()" not in condition
+                    and any(is_guarded(need) for need in needs)
+                )
+            return guarded[name]
+
+        for name in jobs:
+            if (path.name, name) in allowed:
+                continue
+            assert is_guarded(name), f"{path.name}:{name} can start for a fork PR"
+
+
 def test_maintainer_label_dispatch_is_trusted_and_one_shot():
     workflow = load_workflow("ci-maintainer-pr-dispatch.yml")
     triggers = workflow.get("on", workflow.get(True))
@@ -177,35 +221,35 @@ def test_untrusted_or_stale_label_is_rejected_without_mutation(
     assert calls == []
 
 
-def test_codeql_alias_is_managed_and_maintainer_gated():
-    labels = yaml.safe_load((ROOT / ".github/labels.yml").read_text())
-    assert "ci:codeql" in {label["name"] for label in labels}
+def test_codeql_runs_on_every_master_pr_without_a_label():
     workflow = load_workflow("ci-codeql-security.yml")
+    triggers = workflow.get("on", workflow.get(True))
+    pr = triggers["pull_request"]
+    assert pr["branches"] == ["master"]
+    assert set(pr["types"]) == {
+        "opened", "reopened", "synchronize", "ready_for_review", "edited",
+    }
+    assert "paths" not in pr and "paths-ignore" not in pr
+    assert "pull_request_target" not in triggers
+    assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
+    # A title/body edit runs in its own group so it cannot cancel head analysis.
+    assert "!github.event.changes.base && '-edit'" in workflow["concurrency"]["group"]
     analyze = workflow["jobs"]["analyze"]
-    assert "codeql-ready" in analyze["if"]
-    assert "ci:codeql" in analyze["if"]
-    guard = next(step for step in analyze["steps"]
-                 if step.get("name") == "Verify maintainer-applied CodeQL label")
-    assert "admin|maintain|write" in guard["run"]
-    mock = r'''
-git() { return 0; }
-gh() {
-  if [[ "$*" == "api repos/example/repo/collaborators/xsscx/permission --jq .permission" ]]; then
-    printf '%s\n' "$ACTOR_PERMISSION"
-  else
-    return 2
-  fi
-}
-'''
-    for permission, expected in (("write", 0), ("read", 1)):
-        env = dict(os.environ, BASH_ENV="/dev/null", GH_TOKEN="test-token",
-                   GH_REPOSITORY="example/repo", LABEL_ACTOR="xsscx",
-                   ACTOR_PERMISSION=permission)
-        result = subprocess.run(
-            ["bash", "--noprofile", "--norc", "-c", mock + guard["run"]],
-            env=env, capture_output=True, text=True,
-        )
-        assert result.returncode == expected, result.stdout + result.stderr
+    # Fork PRs never run; only non-retarget edits skip. Both skip under
+    # non-required names.
+    assert analyze["if"] == (
+        "(github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository) && "
+        "(github.event.action != 'edited' || github.event.changes.base)"
+    )
+    assert "'CodeQL Security Analysis (fork)'" in analyze["name"]
+    assert "'CodeQL Security Analysis (edit)'" in analyze["name"]
+    assert "'CodeQL Security Analysis (branch)'" in analyze["name"]
+    assert analyze["name"].endswith("|| 'CodeQL Security Analysis' }}")
+    helpers = next(step for step in analyze["steps"]
+                   if step["name"] == "Checkout trusted security helpers")
+    assert helpers["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    assert helpers["with"]["persist-credentials"] is False
 
 
 def test_dispatch_pr_number_resolves_the_exact_head_for_every_scope():

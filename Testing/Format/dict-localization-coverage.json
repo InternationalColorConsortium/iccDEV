@@ -26,7 +26,11 @@
                 "text": "Dictionary localization coverage",
                 "language": "en",
                 "country": "US"
-              }
+              },
+              { "language": "en", "country": "GB", "text": "T]]>" },
+              { "language": "en", "country": "CA", "textHex": "410142" },
+              { "language": "de", "country": "DE", "textHex": "410042" },
+              { "language": "fr", "country": "FR", "text": "Café & <色> 🎨" }
             ]
           }
         }
@@ -166,14 +170,16 @@
                     "text": "Author label",
                     "language": "en",
                     "country": "US"
-                  }
+                  },
+                  { "language": "en", "country": "GB", "textHex": "410042" }
                 ],
                 "localizedValues": [
                   {
                     "text": "Coverage label",
                     "language": "en",
                     "country": "US"
-                  }
+                  },
+                  { "language": "en", "country": "GB", "textHex": "410142" }
                 ]
               },
               {

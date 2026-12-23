@@ -377,7 +377,7 @@ public:
       case icConvertFloat:
       default:
         for (i=0; i<m_nSamples; i++) {
-          snprintf(buf, bufSize, " %13.8f", pData[i]);
+          snprintf(buf, bufSize, " " icXmlFloatFmt, pData[i]);
           row += buf;
         }
         break;

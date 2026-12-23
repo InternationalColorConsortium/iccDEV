@@ -24,7 +24,7 @@ on:
   schedule:
     - cron: '0 */4 * * *'
   pull_request_target:  # zizmor: ignore[dangerous-triggers] trusted labeler; never checks out PR head
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_run:  # zizmor: ignore[dangerous-triggers] metadata-only default-branch label refresh
     workflows: [ci-pr-action, ci-codeql-security]
     types: [completed]
@@ -51,13 +51,13 @@ concurrency:
 jobs:
   label-status:
     name: PR status labeler
+    # Fork pull requests never run.
     if: >-
       (github.event_name != 'workflow_run' ||
        github.event.workflow_run.head_repository.full_name == github.repository) &&
-      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master') &&
-      (github.event.action != 'labeled' ||
-       github.event.label.name == 'ci:codeql' ||
-       github.event.label.name == 'codeql-ready')
+      (github.event_name != 'pull_request_target' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -130,7 +130,8 @@ jobs:
             echo "Processing PR from event: #$EVENT_PR"
           else
             # Schedule, dispatch, or completion with no PR number scans open PRs.
-            OPEN_PRS=$(gh pr list --repo "$GH_REPO" --state open --json number -q '.[].number' | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+            OPEN_PRS=$(gh api --paginate "repos/${GH_REPO}/pulls?state=open&per_page=100" \
+              --jq '.[].number' | tr '\n' ' ' | sed 's/[[:space:]]*$//')
             if [[ ! "$OPEN_PRS" =~ ^[0-9[:space:]]*$ ]]; then
               echo "Invalid PR list returned by gh" >&2
               exit 1
@@ -205,13 +206,31 @@ jobs:
               ] | join("|")'
           }
 
+          read_codeql_checks() {
+            local head="$1"
+            gh api --paginate --slurp \
+              "repos/${GH_REPO}/commits/$head/check-runs?per_page=100&filter=all&check_name=CodeQL%20Security%20Analysis" \
+                | jq -r '
+                  [.[] | .check_runs[]
+                    | select(.name == "CodeQL Security Analysis" and
+                             .app.slug == "github-actions" and
+                             (.id | type) == "number" and
+                             (.check_suite.id | type) == "number")
+                    | [.id, .status, (.conclusion // ""), .check_suite.id]]
+                  | sort_by(.[0]) | reverse | .[] | .[1:] | map(tostring) | join("|")'
+          }
+
           evaluate_pr() {
             local pr="$1"
 
-            local pr_data is_cross head is_draft merge_state current_labels require_codeql
+            local pr_data is_cross head base is_draft merge_state current_labels
             pr_data=$(gh pr view "$pr" --repo "$GH_REPO" \
-              --json isCrossRepository,headRefOid,isDraft,mergeStateStatus,labels)
+              --json isCrossRepository,headRefOid,baseRefName,isDraft,mergeStateStatus,labels,state)
             is_cross=$(jq -r '.isCrossRepository' <<< "$pr_data")
+            if [[ $(jq -r '.state' <<< "$pr_data") != "OPEN" ]]; then
+              echo "$pr|skipped|PR is no longer open" >> "$RESULTS_FILE"
+              return
+            fi
             if [[ "$is_cross" == "true" ]]; then
               echo "$pr|skipped|Cross-repository PR" >> "$RESULTS_FILE"
               return
@@ -238,7 +257,7 @@ jobs:
             fi
 
             # A commit status alone is not proof of validation. Require the
-            # the exact status description, a same-repository run URL, and a
+            # exact status description, a same-repository run URL, and a
             # completed successful ci-pr-action dispatch using the trusted
             # master workflow. GITHUB_TOKEN statuses can have a null creator;
             # a named non-Actions creator is rejected. Match the status time to
@@ -279,7 +298,7 @@ jobs:
             is_draft=$(jq -r '.isDraft' <<< "$pr_data")
             merge_state=$(jq -r '.mergeStateStatus // "UNKNOWN"' <<< "$pr_data")
             current_labels=$(jq -r '[.labels[].name | select(. == "passed" or . == "failed" or . == "pending" or . == "Merge Ready")] | sort | join(",")' <<< "$pr_data")
-            require_codeql=$(jq -r '[.labels[].name] | any(. == "ci:codeql" or . == "codeql-ready")' <<< "$pr_data")
+            base=$(jq -er '.baseRefName | select(type == "string" and length > 0)' <<< "$pr_data")
 
             # Query Check Runs API (Actions uses this, not statuses)
             local check_conclusion
@@ -291,14 +310,19 @@ jobs:
                 else
                   [$runs[]
                     | select(.name as $name
-                        | ["PR status labeler", "label-status", "apply-labels", "mark-codeql-ready"]
+                        | ["PR status labeler", "label-status", "apply-labels"]
                         | index($name) | not)
+                    # filter=latest can include superseded suites on the same head.
+                    # Only the verified PR analysis below determines CodeQL status.
+                    | select((.app.slug == "github-actions" and
+                        (.name == "CodeQL Security Analysis" or
+                         .name == "CodeQL Security Analysis (branch)")) | not)
                     | if .status != "completed" then "pending"
                       else (.conclusion // "pending") end]
                   | if length == 0 then "none"
                     elif any(. == "failure" or . == "timed_out" or . == "cancelled" or . == "action_required") then "failure"
                     elif any(. == "pending" or . == "null" or . == null) then "pending"
-                    elif ($runs | any(.name == "PR Summary" and .status == "completed" and .conclusion == "success") | not) then "missing-summary"
+                    elif ($runs | any(.name == "PR Summary" and .app.slug == "github-actions" and .status == "completed" and .conclusion == "success") | not) then "missing-summary"
                     elif all(. == "success" or . == "skipped" or . == "neutral") then "success"
                     else "unknown" end
                 end' 2>/dev/null) || {
@@ -306,27 +330,14 @@ jobs:
               check_conclusion="unknown"
             }
 
-            # A maintainer's CodeQL control label makes that same-head check
-            # mandatory until the label is removed. A label event can arrive
-            # before CodeQL starts, so missing and unfinished checks stay pending.
-            # Ignore skipped label-triggered runs. A same-named check from
-            # another workflow is not CodeQL evidence; verify each check's
-            # suite against the expected workflow and exact head first.
+            # Only master PRs run the required analysis. Match its latest
+            # check to this PR and head so a pre-PR dispatch on the same
+            # commit cannot satisfy the requirement.
             local codeql_conclusion=not-required
-            if [[ "$require_codeql" == "true" ]]; then
+            if [[ "$base" == "master" ]]; then
               local codeql_candidates codeql_status codeql_result codeql_suite_id codeql_run_matches
               codeql_conclusion=missing
-              codeql_candidates=$(gh api --paginate --slurp \
-                "repos/${GH_REPO}/commits/$head/check-runs?per_page=100&filter=all&check_name=CodeQL%20Security%20Analysis" \
-                | jq -r '
-                  [.[] | .check_runs[]
-                    | select(.name == "CodeQL Security Analysis" and
-                             .app.slug == "github-actions" and
-                             .conclusion != "skipped" and
-                             (.id | type) == "number" and
-                             (.check_suite.id | type) == "number")
-                    | [.id, .status, (.conclusion // ""), .check_suite.id]]
-                  | sort_by(.[0]) | reverse | .[] | .[1:] | map(tostring) | join("|")' 2>/dev/null) || {
+              codeql_candidates=$(read_codeql_checks "$head" 2>/dev/null) || {
                 echo "CodeQL check-run query failed for PR $pr; keeping validation pending" >&2
                 codeql_conclusion="unknown"
               }
@@ -335,10 +346,12 @@ jobs:
                   [[ -n "$codeql_suite_id" ]] || continue
                   codeql_run_matches=$(gh api \
                     "repos/${GH_REPO}/actions/runs?check_suite_id=${codeql_suite_id}&per_page=100" \
-                    | jq -r --arg head "$head" --argjson suite "$codeql_suite_id" \
+                    | jq -r --arg head "$head" --argjson pr "$pr" --argjson suite "$codeql_suite_id" \
                       '[.workflow_runs[] | select(.check_suite_id == $suite and
                         .path == ".github/workflows/ci-codeql-security.yml" and
-                        .head_sha == $head)] | length' 2>/dev/null) || {
+                        .event == "pull_request" and .head_sha == $head and
+                        any(.pull_requests[]?; .number == $pr and .base.ref == "master" and
+                          .head.sha == $head))] | length' 2>/dev/null) || {
                     echo "CodeQL workflow identity query failed for PR $pr; keeping validation pending" >&2
                     codeql_conclusion="unknown"
                     break
@@ -366,7 +379,7 @@ jobs:
               combined="failure"
             elif [[ "$state" == "unknown" || "$check_conclusion" == "pending" ||
                     "$check_conclusion" == "unknown" ||
-                    ( "$require_codeql" == "true" && "$codeql_conclusion" != "success" ) ]]; then
+                    ( "$base" == "master" && "$codeql_conclusion" != "success" ) ]]; then
               combined="pending"
             elif [[ "$check_conclusion" == "success" ]] &&
                  [[ "$state" == "success" || "$status_count" -eq 0 ]]; then
@@ -408,7 +421,7 @@ jobs:
             esac
 
             if [[ -n "$added" ]]; then
-              local desired_labels latest_status_data latest_pr_data latest_head latest_require_codeql
+              local desired_labels latest_status_data latest_pr_data latest_head latest_base
               desired_labels=$(jq -nr --arg labels "$added" '$labels | split(",") | sort | join(",")')
               if [[ "$current_labels" == "$desired_labels" ]]; then
                 added=""; removed=""
@@ -426,23 +439,35 @@ jobs:
                   echo "$pr|pending|Status changed during evaluation; labels unchanged" >> "$RESULTS_FILE"
                   return
                 fi
-                # A CodeQL control label can also change on the same head
-                # without changing PR Summary. Check the requirement again
-                # immediately before applying labels from this evaluation.
+                # A new PR run can start without changing the head or commit status.
+                if [[ "$base" == "master" ]]; then
+                  local latest_codeql
+                  if ! latest_codeql=$(read_codeql_checks "$head") || [[ "$latest_codeql" != "$codeql_candidates" ]]; then
+                    echo "$pr|pending|CodeQL checks changed or unavailable; labels unchanged" >> "$RESULTS_FILE"
+                    return
+                  fi
+                fi
+                # Retargeting a PR can change the CodeQL requirement on the
+                # same head without changing PR Summary.
                 if ! latest_pr_data=$(gh pr view "$pr" --repo "$GH_REPO" \
-                  --json headRefOid,labels 2>/dev/null) ||
+                  --json headRefOid,baseRefName,state,isDraft,mergeStateStatus 2>/dev/null) ||
                    ! latest_head=$(jq -r '.headRefOid // empty' <<< "$latest_pr_data") ||
-                   ! latest_require_codeql=$(jq -r '[.labels[].name] | any(. == "ci:codeql" or . == "codeql-ready")' \
-                     <<< "$latest_pr_data"); then
+                   ! latest_base=$(jq -r '.baseRefName // empty' <<< "$latest_pr_data"); then
                   echo "$pr|pending|PR requirements unavailable during evaluation; labels unchanged" >> "$RESULTS_FILE"
+                  return
+                fi
+                if [[ $(jq -r '.state' <<< "$latest_pr_data") != "OPEN" ]] ||
+                   { [[ "$merge_ready" == "true" ]] &&
+                     ! jq -e '.isDraft == false and .mergeStateStatus == "CLEAN"' <<< "$latest_pr_data" >/dev/null; }; then
+                  echo "$pr|pending|PR readiness changed during evaluation; labels unchanged" >> "$RESULTS_FILE"
                   return
                 fi
                 if [[ "$latest_head" != "$head" ]]; then
                   echo "$pr|pending|HEAD changed during evaluation; labels unchanged" >> "$RESULTS_FILE"
                   return
                 fi
-                if [[ "$latest_require_codeql" != "$require_codeql" ]]; then
-                  echo "$pr|pending|CodeQL requirement changed during evaluation; labels unchanged" >> "$RESULTS_FILE"
+                if [[ "$latest_base" != "$base" ]]; then
+                  echo "$pr|pending|Base changed during evaluation; labels unchanged" >> "$RESULTS_FILE"
                   return
                 fi
                 gh pr edit "$pr" --repo "$GH_REPO" \

@@ -1,13 +1,15 @@
 # IccProfileVisualize
 
-`IccProfileVisualize` renders icc profile tables and LUTs as images and PDF plots.
+`iccProfileVisualize` renders ICC profile tables and LUTs as images and PDF plots.
 
 ## Usage
 
-Run without arguments to print the current command syntax and supported options:
+Run without arguments for help. Use `-json` to write the visualization data
+for `profile.icc` to `profile_data.json` in the same directory.
 
 ```sh
-IccProfileVisualize
+iccProfileVisualize
+iccProfileVisualize -json profile.icc
 ```
 
 

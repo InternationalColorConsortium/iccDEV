@@ -353,6 +353,11 @@ scripts check for the inputs it produces.
   array coverage. `metadata-numeric-coverage` pins the issue #3092
   `u16Fixed16ArrayType` XML factory extension and unsigned writer path with
   values above 32767 and the fractional measurement flare from #3218.
+  `dict-localization-coverage` exercises length-delimited `mluc` records
+  (#1199, ICC.1:2022 Table 54 and ICC.2:2023 Table 62). Embedded U+0000
+  must preserve the following text. XML `HexTextData` and JSON `textHex`
+  hold UTF-8 bytes for control characters. The sequence `]]>` needs
+  hex in the XML writer and stays plain text in JSON.
   `format-feature-coverage` covers 64-bit integers above 32 bits.
 - [`Named`](Named) contains named-color profiles with tints, spectral
   reflectance, fluorescence, and sparse notation.

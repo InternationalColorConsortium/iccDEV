@@ -17,8 +17,8 @@ iccDEV maintainer explicitly requests that work.
 
 Maintainer-owned infrastructure should favor conservative review over speed.
 For CI, release, packaging, Docker, MCP, and security-automation changes,
-maintainers should run the smallest complete local security battery that matches
-the changed surface, patch confirmed findings, and retest before pushing.
+maintainers choose local or hosted screening as described in
+`docs/pre-pr-security-cycle.md`.
 
 Do not treat scanner output as automatically authoritative. Classify each
 finding as fixed, accepted with a documented rationale, or deferred with an
@@ -86,30 +86,13 @@ out or execute PR-controlled content. Use trusted workflow metadata only, pass
 IDs through `env:`, and mutate PR state with least-privilege `issues: write` or
 `pull-requests: write` permissions.
 
-## Fork Agent-Configuration Boundary
+## Fork Pull Requests
 
-Treat custom instructions, agent instructions, and agent skills from fork PR
-heads as untrusted.
-
-The trusted-base `Fork Automation Gate` must reject fork changes to
-`.github/copilot-instructions.md`, `.github/instructions/**`,
-`.github/skills/**`, `.github/prompts/**`, `.github/agents/**`, `.agents/**`,
-and every `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`. Check both the current and
-previous path to catch renames.
-
-For `pull_request` workflows that must build or test PR code, keep repo-local
-workflow helpers trusted: check out `.github/scripts` from
-`${{ github.event.pull_request.base.sha || github.sha }}` into a separate
-trusted path and source helpers from that path, not from the PR workspace. Any
-intentional PR-controlled `.github/scripts` or `.github/tests` execution must be
-read-only, test-only, and marked on the step with
-`# preflight: allow-pr-script-execution reason=<short-reason>`.
-
-Do not use YAML anchors, aliases, or merge keys in workflow files. They make
-review non-local and can outpace static analyzers when the GitHub Actions parser
-changes. Keep repeated policy explicit unless it is moved into a trusted reusable
-workflow.
-
+Fork PRs never run. Every PR-triggered job must require a same-repository
+head, and `ci-fork-automation-gate.yml` fails every fork PR without checking
+anything out. Follow the canonical policy in
+`docs/workflow-security-trust-boundaries.md`; treat fork-head instructions,
+agent files and skills as untrusted.
 ## SIGPIPE Avoidance
 
 Under `set -o pipefail`, avoid `echo "$value" | grep -q pattern`. Prefer:
@@ -254,8 +237,8 @@ It runs the trusted-base `.github/scripts/preflight-safety-checks.sh` and the
 applicable jactionlint, yamllint, ShellCheck, zizmor, CodeQL Actions/Python,
 permissions, and container checks. Workflow changes scan the full workflow
 set, including unchanged callees. The local script owns deterministic policy,
-including output-write sanitization annotations; run it locally before pushing
-maintainer-owned infrastructure changes. Its `--workflow-risk-only` mode gives
+including output-write sanitization annotations; a maintainer may run it
+locally before pushing maintainer-owned infrastructure changes. Its `--workflow-risk-only` mode gives
 the risk workflow the same policy result without copying the detector.
 
 `ci-pr-risk-security-analysis.yml` is an optional manual or reusable, read-only
@@ -272,10 +255,15 @@ needed; it is not an automatic or required merge gate.
 Shell scripts have no CodeQL extractor; keep ShellCheck for standalone shell
 scripts while CodeQL Actions covers inline workflow `run:` blocks.
 
-Use tiered CodeQL coverage. Workflow and Python script changes must run the
-pre-flight CodeQL Actions/Python analysis. C/C++/CMake/query/config changes use
-the full CodeQL database workflow through scheduled runs, the `codeql-ready` PR
-label, or explicit maintainer `workflow_dispatch`.
+Workflow and Python script changes must run the preflight CodeQL
+Actions/Python analysis. Independently, `ci-codeql-security.yml` runs full
+product C/C++ analysis on every same-repository PR targeting `master`,
+including documentation-only changes; fork PRs skip as
+`CodeQL Security Analysis (fork)`. Keep `CodeQL Security Analysis` and `PR Summary`
+required regardless of labels. Title or body edits must skip under a
+non-required name in their own concurrency group, so they neither satisfy nor
+cancel the head analysis. Preserve scheduled runs, path-filtered
+`master` pushes and maintainer `workflow_dispatch`.
 
 ## Full Run Log Audit
 

@@ -24,35 +24,41 @@ flowchart LR
 | PR code | Build/test with read-only credentials and `persist-credentials: false`. |
 | Helpers | Source `.github/scripts` and sanitizers from `${{ github.event.pull_request.base.sha || github.sha }}`, not the PR checkout. |
 | Privileged automation | `pull_request_target`, releases, package pruning, and labelers must not execute PR-head content before mutation. |
-| Fork PRs | `ci-pr-action` runs only for same-repository heads. Fork automation and agent-policy changes are handled by the trusted-base `Fork Automation Gate`. |
+| Fork PRs | Never run. Every PR-triggered job requires a same-repository head; the `Fork Automation Gate` fails every fork PR. |
 | Exceptions | Mark reviewed exceptions with `preflight: allow-* reason=<short-reason>` so maintainers see them in logs and summaries. |
 
-## Fork Automation Boundary
+## Fork Pull Requests Never Run
 
-`ci-fork-automation-gate.yml` runs on `pull_request_target`, checks out only
-the base commit's sanitizer helpers, and obtains changed file names through the
-GitHub API. It never checks out, sources, or executes fork content.
+This is the canonical fork policy; other files link here. It follows
+GitHub's guidance on
+<a href="https://docs.github.com/en/actions/reference/security/secure-use">secure use of GitHub Actions</a>
+and
+<a href="https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/">preventing pwn requests</a>.
 
-For a fork PR, changes to workflows, repository scripts, actions, hooks,
-Docker files, `.github/ci/docker/`, `iccdev-mcp/docker/`, CMake/build configuration,
-any `CMakeLists.txt` or `.cmake` file, root `scripts/`, or agent-policy surfaces
-fail the gate and receive the existing `Governance` label. Agent-policy surfaces
-are `.github/copilot-instructions.md`, `.github/instructions/**`,
-`.github/skills/**`, `.github/prompts/**`, `.github/agents/**`, `.agents/**`,
-and every `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`. The guarded PR jobs above
-do not execute fork code. `ci-matlab` is manual-dispatch only. Renames are
-checked at both paths, and PRs beyond GitHub's 3,000-file enumeration limit
-fail closed.
+- Every job triggered by `pull_request`, `pull_request_target` or
+  `workflow_run` runs only when the head repository is this repository
+  (`github.event.pull_request.head.repo.full_name == github.repository`, or
+  `github.event.workflow_run.head_repository.full_name` for `workflow_run`),
+  directly or through a guarded `needs` dependency without `always()`.
+  `.github/tests/test_ci_maintainer_label_dispatch.py` fails if any job
+  can start for a fork PR.
+- The single exception is `ci-fork-automation-gate.yml`. It runs on
+  `pull_request_target` for every base branch, checks out nothing, reads no
+  PR-controlled content, applies `Governance` and fails.
+- Skipped fork jobs never satisfy a required check: CodeQL skips under
+  `CodeQL Security Analysis (fork)` and `PR Summary` is never posted, so a fork
+  PR cannot meet the `master` branch rules.
+- Manual `workflow_dispatch` paths that accept a PR number reject a fork head
+  before any checkout.
+- Repository Actions settings keep fork PR approval at
+  **all external contributors** as a second layer. Do not approve fork
+  workflow runs.
+- External contributions reach CI only after a maintainer reviews them and
+  recreates the change on a same-repository branch.
 
-Treat instruction and skill content from fork PR heads as untrusted review
-guidance. The gate protects protected-path changes but does not make external
-review systems load the trusted base.
-
-Repository Actions settings must keep the approval policy at **all external
-contributors**. Do not approve a fork workflow run after the `Governance`
-label is applied; the label requires maintainer review of the protected-path
-change.
-
+Treat instruction and skill content from fork PR heads as untrusted. Copilot
+code review reads head-branch guidance, so review agent-policy changes against
+the trusted base.
 ## Clean Preflight Expectations
 
 Enumerate the current workflow surface instead of recording a branch-local

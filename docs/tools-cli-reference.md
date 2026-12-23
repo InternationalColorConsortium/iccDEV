@@ -14,7 +14,7 @@ single index for common command shapes and shared option tables.
 | `iccDumpProfile` | Dump and validate ICC profile contents | `iccDumpProfile -v profile.icc ALL` |
 | `iccDumpProfile` | Emit gated QA evidence flags | `iccDumpProfile --qa-flags --evidence-json --diag -v 100 profile.icc` |
 | `iccProfilePlot` | Emit data-first profile graphs and CLUT rasters | `iccProfilePlot profile.icc list` |
-| `iccProfileVisualize` | Dump profile LUT data as images and PDF graphs | `iccProfileVisualize profile.icc` |
+| `iccProfileVisualize` | Render LUTs as images and PDF graphs or export visualization data to JSON | `iccProfileVisualize -json profile.icc` |
 | `iccProfileVisualizePlot` | Render profile visualizations to PDF and TIFF | `iccProfileVisualizePlot profile.icc` |
 
 ## Applying Profiles

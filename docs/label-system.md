@@ -16,11 +16,11 @@ readiness.
 | `.github/agents/maintainer-label-triage.agent.md` | Read-only label-system audit. |
 | `.github/workflows/sync-labels.yml` | Applies `.github/labels.yml` on `master` or manual dispatch. |
 | `.github/workflows/pr-labeler.yml` | Applies path labels to pull requests. |
-| `.github/workflows/ci-fork-automation-gate.yml` | Fails protected automation changes from forks and applies `Governance`. |
+| `.github/workflows/ci-fork-automation-gate.yml` | Fails every fork PR and applies `Governance`. |
 | `.github/workflows/label.yml` | Adds first-pass issue triage labels and welcome guidance. |
 | `.github/workflows/update-labels.yml` | Adds PR CI status labels: `passed`, `failed`, `pending`, `Merge Ready`. |
 | `.github/workflows/ci-maintainer-pr-dispatch.yml` | Dispatches exact-head validation from maintainer CI labels. |
-| `.github/workflows/ci-codeql-security.yml` | Runs full CodeQL when `ci:codeql` or `codeql-ready` is applied. |
+| `.github/workflows/ci-codeql-security.yml` | Runs full CodeQL automatically on every PR targeting `master`. |
 
 ## Label Classes
 
@@ -29,7 +29,8 @@ readiness.
 | Issue triage | `needs-triage`, `needs-repro`, `requires:more-information` | Maintainers |
 | Issue kind | `bug`, `feature`, `question`, `security` | Maintainers |
 | PR status | `passed`, `failed`, `pending`, `Merge Ready` | CI |
-| PR CI control | `ci:run-auto`, `ci:full`, `ci:fast-lane`, `ci:no-windows`, `ci:warnings-fail`, `ci:skip`, `ci:codeql`, `codeql-ready` | Maintainers |
+| PR CI control | `ci:run-auto`, `ci:full`, `ci:fast-lane`, `ci:no-windows`, `ci:warnings-fail`, `ci:skip` | Maintainers |
+| Historical CodeQL labels | `ci:codeql`, `codeql-ready` | Informational only |
 | Dependency maintenance | `bump-sha-pins` | Maintainers |
 | Scope | `Source`, `Documentation`, `Configuration`, `CI`, `Build`, `Testing`, `Tools`, `JSON`, `Python`, `WASM`, `vcpkg`, and related area labels | Path labeler and maintainers |
 | Governance | `Governance`, `Labels`, `security`, `SAST`, `CodeQL`, `Sanitizers`, `Release` | Maintainers |
@@ -49,7 +50,9 @@ or complete an intentional migration.
 
 Record a live-versus-managed inventory before a taxonomy change using
 `docs/label-inventory-audit.md`. Label synchronization first fetches the live
-inventory and updates only missing or drifted managed labels. Issue triage does
+inventory and updates only missing or drifted managed labels. It matches
+names case-insensitively, preserves their live spelling and stops before any
+writes if either inventory cannot be read. Issue triage does
 not synchronize the taxonomy: it only applies labels that the taxonomy-sync
 workflow has already provisioned. Batch taxonomy edits in one change to avoid
 repeated label API writes.
@@ -81,8 +84,8 @@ GH_REPOSITORY=InternationalColorConsortium/iccDEV \
 
 ### Pull Request Path Labels
 
-`pr-labeler.yml` runs on `pull_request_target` so it can label forked pull
-requests. It must not check out or execute PR-controlled code. The workflow
+`pr-labeler.yml` runs on `pull_request_target` for same-repository pull
+requests only. It must not check out or execute PR-controlled code. The workflow
 checks out only `.github/labeler.yml` from the trusted base commit and runs the
 pinned `actions/labeler` action with `sync-labels: true`. The trigger carries
 an explicit `zizmor` exception because the workflow needs repository write
@@ -103,19 +106,11 @@ changed-files-labels-limit: 14
 Maintainers can add labels manually when a large tree-wide change intentionally
 spans many components.
 
-### Fork Automation Review
+### Fork Pull Requests
 
-`ci-fork-automation-gate.yml` uses `pull_request_target` only to inspect fork
-PR file names through the GitHub API. It checks out trusted base helpers, never
-checks out or executes fork content, and applies the existing `Governance`
-label before failing when a fork changes workflows, scripts, hooks, Docker
-files, or build configuration. The workflow does not close pull requests.
-
-Normal PR build jobs are restricted to same-repository heads. Repository
-Actions settings must require approval for all external contributors, and
-maintainers must not approve a fork workflow after the `Governance` label is
-applied until the protected-path change has been reviewed.
-
+Fork PRs never run. `ci-fork-automation-gate.yml` applies `Governance` and
+fails every fork PR; all other PR workflows, including the labelers, skip
+them. See `workflow-security-trust-boundaries.md`.
 ### Issue Triage
 
 `label.yml` runs on issue open, edit, and reopen events. It adds
@@ -134,8 +129,8 @@ process.
 
 ### PR CI Status Labels
 
-`update-labels.yml` evaluates open PRs on PR events, completion of the
-PR validation workflows, schedule, and manual dispatch. It keeps `passed`,
+`update-labels.yml` evaluates open same-repository PRs on PR events, completion
+of PR validation workflows, schedule, and manual dispatch. It keeps `passed`,
 `failed`, and `pending` mutually exclusive. A completed successful
 `PR Summary` check run or verified Actions commit status on the current PR
 head is required. The status fallback supports validation dispatched from the
@@ -143,6 +138,10 @@ trusted `master` workflow: its check run belongs to `master`, while its
 explicit status belongs to the validated PR SHA. Lightweight checks, a stale
 status, or an unverified status cannot substitute. Missing, skipped, or
 neutral validation remains `pending`; failed validation remains `failed`.
+For PRs targeting `master`, the latest verified `CodeQL Security Analysis`
+from `ci-codeql-security.yml` for that PR and head must succeed. The labeler
+ignores superseded analyses and separate branch runs when combining checks.
+Adding or removing a label cannot change that requirement.
 The labeler reads the current-head check runs and statuses without launching
 validation, skips unchanged writes, and rechecks the PR head before mutation.
 Failed API reads or writes do not produce a success label.
@@ -157,10 +156,9 @@ required checks remain authoritative.
 ### PR CI Scope
 
 `ci-maintainer-pr-dispatch.yml` handles the one-shot maintainer-applied CI
-control labels on an open same-repository PR targeting `master`. The separate
-`ci-codeql-security.yml` handles `ci:codeql` and `codeql-ready`. Each workflow
-checks the label actor's
-current write, maintain, or admin permission and rechecks the event head.
+control labels on an open same-repository PR targeting `master`. It checks
+the label actor's current write, maintain, or admin permission and rechecks
+the event head.
 Validation dispatches use the trusted `master` workflow definition with the
 PR number and exact expected head SHA; the downstream workflow resolves that
 PR through GitHub's API before testing its source. A stale request fails
@@ -171,8 +169,7 @@ without publishing success for the new head.
 | `ci:run-auto` | Dispatch path-scoped `ci-pr-action` validation. |
 | `ci:full` | Dispatch the long-cycle `ci-pr-action` matrix. |
 | `ci:fast-lane`, `ci:no-windows`, `ci:warnings-fail` | Dispatch bounded fast-lane validation with the selected settings. |
-| `ci:skip` | Record a pending `PR Summary` and dispatch no validation. It never satisfies the required success context or `Merge Ready`. |
-| `ci:codeql`, `codeql-ready` | Trigger the separate full CodeQL workflow on the open PR under the maintainer label guard. Keep the applied label until its current-head check succeeds or the maintainer removes the request. |
+| `ci:skip` | Record a pending `PR Summary` and dispatch no validation. CodeQL still runs independently. The PR remains ineligible for `Merge Ready`. |
 
 The dispatcher records pending status, then dispatches a focused trusted
 `master`-ref status-label refresh for the exact PR head, including for
@@ -204,7 +201,7 @@ bounded `fast-lane` settings alongside `ci-rebase-safety`. The fast lane
 publishes `PR Summary` for the exact PR head. A completed validation run
 triggers the trusted status labeler automatically. The labeler runs from the
 default branch, reads API metadata only, and never checks out or executes PR
-head content. It also refreshes after CodeQL and PR Docker validation.
+head content. It also refreshes after CodeQL completes.
 
 For a missing automatic run or an explicit retry, dispatch the trusted
 `master` workflow using the PR number and exact current head SHA. The
@@ -249,9 +246,9 @@ state if those conditions are not met. A successful CI run alone does not
 guarantee `Merge Ready`.
 
 The labeler never launches validation. Automatic completion refresh and the
-manual fallback avoid waiting for the four-hour schedule. The final
-`ci_scope=full` gate remains the readiness check described in
-`pre-pr-security-cycle.md`.
+manual fallback avoid waiting for the four-hour schedule. A maintainer may
+request the `ci_scope=full` run described in `pre-pr-security-cycle.md`
+before deciding readiness.
 
 For an upper stacked PR whose base is another branch, trusted PR-number
 dispatch rejects the non-`master` base. Branch-only screening can provide
@@ -267,21 +264,22 @@ trusted `master` ref, while its `PR Summary` status is on the PR head.
 
 Run `gh workflow run longbuildctest.yml --ref BRANCH` for the comprehensive
 `ci-qa-pr` matrix. The Unix, Windows and container CTest jobs run all
-registered CLI tests without selection inputs.
+registered CLI tests without selection inputs. For the optional branch
+screen, see `pre-pr-security-cycle.md`.
 
-Container-surface changes still need local canonical-image validation. The
+Container-surface changes benefit from local canonical-image validation. The
 existing `ci-docker.yml` workflow is a separate manual image validation and
 release action; it publishes only from approved refs.
 
 ### Required Check Policy
 
-Branch rules require stable aggregate contexts rather than mode-specific build
-job names. This lets full, fast-lane, auto, governance, and docs runs use one
-fail-closed policy:
+The `master` branch rules require both GitHub Actions checks for every PR,
+including documentation-only changes.
 
 | Required context | Purpose |
 |------------------|---------|
 | `PR Summary` | Aggregates selected validation lanes for the exact PR head; `synchronize` runs the bounded fast lane. |
+| `CodeQL Security Analysis` | Runs product C/C++ analysis independently of the selected `ci-pr-action` lanes. |
 
 Do not require individual Unix, GCC 15.2, tool-test, or Windows job names in
 branch rules. The selected `ci-pr-action` jobs are aggregated by `PR Summary`.
@@ -290,30 +288,26 @@ lane, while final full validation remains explicit. A maintainer records the
 applicable final-lane evidence for the rebased head before merge. The summary must treat
 failed or cancelled detection, setup, and input-validation prerequisites as
 failures; only intentionally skipped mode-specific jobs are acceptable.
+The macOS Clang Debug job is temporarily paused for runner timeouts
+(#3237). The native matrix still includes macOS Clang Release LTO.
 
 `ci-pr-action` runs automatically only for pull requests targeting `master`.
 Its PR-number workflow dispatch also accepts only open, same-repository pull
 requests targeting `master`. Integration branches are outside this workflow's
-required-check contract: their rulesets must not require these aggregate PR
-contexts and should use branch-owned validation when needed. WASM parity
-remains a `master`-only required context.
+required-check contract. Use branch-owned validation for them when needed.
 
 In the default `ci-pr-action` path, container-surface changes select
 workflow-security gates without building an image in that job.
 
-### CodeQL Ready
+### Automatic CodeQL
 
-`ci-codeql-security.yml` uses `ci:codeql` or the existing `codeql-ready`
-label to trigger full CodeQL for an open same-repository PR when a maintainer
-applies it. The status labeler requires the selected CodeQL result on the
-current head before `Merge Ready`. Labelling a merged PR
-does not rerun CodeQL: the push trigger already analyzes `master`, and a
-label-triggered run would use the PR base commit's trusted query set while
-publishing its results against `master`. Closed unmerged PRs are also ignored:
-they are not active review targets and must be reopened before CodeQL can run.
-Use a CodeQL trigger label when a change touches
-C/C++, CMake, CodeQL query logic, parser hardening, or security-sensitive
-automation and the fast preflight checks are not enough.
+Opening, reopening, retargeting to `master` or marking a PR to `master`
+ready for review starts `ci-codeql-security.yml`. Title or body edits skip
+under a separate check name and do not cancel the current analysis.
+Each new head triggers another run. The workflow
+uses the trusted base's queries and helpers. The historical `ci:codeql` and
+`codeql-ready` labels neither trigger nor waive analysis. For a retry,
+rerun the PR's CodeQL workflow for its current head.
 
 ## Maintainer Change Process
 

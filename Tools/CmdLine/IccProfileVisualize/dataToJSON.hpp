@@ -40,7 +40,8 @@
 
 /******************************************************************************/
 
-size_t outputDataToJSON( profileVisualizationData &data, const std::string &basename );
+size_t outputDataToJSON( profileVisualizationData &data, const std::string &input,
+                         const std::string &basename );
 
 /******************************************************************************/
 

@@ -18,7 +18,8 @@ gh run view <RUN_ID> --repo InternationalColorConsortium/iccDEV --log-failed
 
 | Workflow | Platform | Compiler | Key Differences |
 |----------|----------|----------|-----------------|
-| `ci-pr-action.yml` | ubuntu-latest orchestrator; delegated runners | Varies by selected lane | GCC tool gates; macOS build; path-scoped Debug ASAN/UBSAN on initial PR actions; optional Windows validation |
+| `ci-pr-action.yml` | ubuntu-latest orchestrator and delegated runners | Varies by selected lane | GCC tool gates, macOS Release LTO (Debug temporarily paused under #3237), path-scoped Debug ASAN/UBSAN on initial PR actions and optional Windows validation |
+| `ci-codeql-security.yml` | ubuntu-latest | Clang | Independent required `CodeQL Security Analysis` check on all PRs targeting `master` |
 | `ci-pr-unix.yml` | ubuntu-latest, macos-latest | System GCC/Clang by default; GCC 15/Clang 22 selectable on Linux | Versioned compilers come from runner packages or signed APT repositories |
 | `ci-pr-win.yml` | windows-latest, windows-2022 | MSVC, ClangCL, MinGW UCRT64 | MSVC and ClangCL use Debug. MinGW uses Release on windows-2022. |
 | `ci-sanitizer-tests.yml` | ubuntu-latest, windows-2025-vs2026 | N/A (shell tests) | Bash and PowerShell sanitizer-helper regressions |

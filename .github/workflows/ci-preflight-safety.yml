@@ -195,6 +195,8 @@ jobs:
             --import-mode=importlib \
             .github/tests/test_apple_mobile_release_artifact.py \
             .github/tests/test_audit_lint_findings.py \
+            .github/tests/test_ci_maintainer_label_dispatch.py \
+            .github/tests/test_ci_status_labeler_dispatch.py \
             .github/tests/test_codeql_report.py \
             .github/tests/test_downstream_oidc_gate.py \
             .github/tests/test_downstream_oidc_workflow.py \

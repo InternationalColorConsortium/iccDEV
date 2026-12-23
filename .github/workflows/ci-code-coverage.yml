@@ -5,6 +5,11 @@ permissions:
 
 on:
   workflow_dispatch:
+    inputs:
+      registry:
+        description: Exercise checksum-pinned ICC Registry profiles separately
+        type: boolean
+        default: false
 
 jobs:
   coverage:
@@ -31,8 +36,8 @@ jobs:
           bash .github/scripts/ci-safe-apt-update.sh
           bash .github/scripts/ci-ensure-llvm-22.sh clang-22 llvm-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
-            binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev \
-            libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev
+            binutils cmake gdb jq libxml2-utils ninja-build libjpeg-dev libpng-dev \
+            libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
 
       - name: Build instrumented CLI tools
         run: |
@@ -53,6 +58,7 @@ jobs:
             --output-junit "$GITHUB_WORKSPACE/coverage-report/ctest-results.xml"
 
       - name: Exercise Testing CLI scripts for coverage
+        id: offline
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -65,41 +71,73 @@ jobs:
           mkdir -p out/linux-clang-coverage/coverage-raw/scripts \
             coverage-report/scripts
           export PATH="$GITHUB_WORKSPACE/out/coverage-install/bin:$PATH"
-          export LLVM_PROFILE_FILE="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/scripts/%p-%m.profraw"
+          raw="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/scripts"
+          export LLVM_PROFILE_FILE="$raw/%p-%m.profraw"
           log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
-          printf 'script\tstatus\n' > "$log_dir/status.tsv"
+          printf 'script\tstatus\telapsed_ms\tlog_bytes\n' > "$log_dir/status.tsv"
+          # Linux uptime has 10 ms resolution and ignores wall-clock adjustments.
+          uptime_ms() {
+            local up
+            read -r up _ < /proc/uptime
+            printf '%d\n' "$(( 10#${up/./} * 10 ))"
+          }
           iccHeifDump .github/ci/test-data/heif/valid-prof.heic
+          cp .github/ci/test-data/heif/valid-prof.heic "$testing_dir/CLI/"
           for script in CreateAllProfiles.sh RunTests.sh RunBadTests.sh \
             HDR/mkprofiles.sh Display/RunProtoTests.sh hybrid/BuildAndTest.sh \
-            CalcTest/checkInvalidProfiles.sh mcs/updateprev.sh mcs/updateprevWithBkgd.sh; do
+            CalcTest/checkInvalidProfiles.sh mcs/updateprev.sh mcs/updateprevWithBkgd.sh \
+            formats apply plots carriers; do
             log_name=${script%.sh}
-            (
-              cd "$testing_dir/$(dirname "$script")" || exit 1
-              status=0
-              "./${script##*/}" || status=$?
-              printf '%s\t%d\n' "$script" "$status" >> "$log_dir/status.tsv"
-              if ((status != 0)); then
-                printf 'Testing script %s failed with exit status %d.\n' \
-                  "$script" "$status" >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
-              fi
+            log="$log_dir/${log_name//\//-}.log"
+            if [[ "$script" == *.sh ]]; then
+              export LLVM_PROFILE_FILE="$raw/%p-%m.profraw"
+              command_line=("./${script##*/}")
+            else
+              export LLVM_PROFILE_FILE="$raw/$script-%p-%m.profraw"
+              command_line=(timeout 120 ./RunTests.sh "--coverage-$script")
+            fi
+            start=$(uptime_ms)
+            status=0
+            (cd "$testing_dir/$(dirname "$script")" && "${command_line[@]}") 2>&1 | tee "$log" || status=$?
+            printf '%s\t%d\t%d\t%d\n' "$script" "$status" "$(( $(uptime_ms) - start ))" \
+              "$(wc -c < "$log")" >> "$log_dir/status.tsv"
+            if ((status != 0)); then
+              printf 'Testing script %s failed with exit status %d.\n' \
+                "$script" "$status" >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
               exit "$status"
-            ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
+            fi
             if [[ "$script" == RunTests.sh ]]; then
-              # Both conversions used to zero the same flare and still exit successfully (#3218).
               mkdir -p "$log_dir/Format"
               cp "$testing_dir"/Format/generated-metadata-numeric-{xml,json,via-json,via-xml}.icc \
                 "$testing_dir"/Format/generated-metadata-numeric-{from-xml.json,from-json.xml} \
+                "$testing_dir"/Format/generated-dict-localization-{xml,json,via-json,via-xml}.icc \
+                "$testing_dir"/Format/generated-dict-localization-{from-xml.json,from-json.xml} \
                 "$log_dir/Format/"
               (
                 cd "$log_dir/Format"
+                # Check authored values too. Both conversions can lose the same data (#1199, #3218).
+                jq -e --slurpfile expected "$testing_dir/Format/dict-localization-coverage.json" '
+                  def localized: [.IccProfile.Tags[][].data |
+                    select(.type == "multiLocalizedUnicodeType" or .type == "dictType")];
+                  (localized | length) == 3 and localized == ($expected[0] | localized)
+                ' generated-dict-localization-from-xml.json
+                test "$(xmllint --xpath '
+                  //LocalizedText[@LanguageCountry="enGB"]/HexTextData[normalize-space()="545d5d3e"] and
+                  //LocalizedText[@LanguageCountry="enCA"]/HexTextData[normalize-space()="410142"] and
+                  //LocalizedText[@LanguageCountry="deDE"]/HexTextData[normalize-space()="410042"]
+                ' generated-dict-localization-from-json.xml)" = true
                 jq -e '[.IccProfile.Tags[].measurementTag.data.flare // empty] == [655 / 65536]' \
                   generated-metadata-numeric-from-xml.json
                 test "$(xmllint --xpath 'round(/IccProfile/Tags/measurementTag/measurementType/Flare * 65536)' \
                   generated-metadata-numeric-from-json.xml)" = 655
                 for path in json via-json via-xml; do
+                  cmp generated-dict-localization-xml.icc "generated-dict-localization-$path.icc"
                   cmp generated-metadata-numeric-xml.icc "generated-metadata-numeric-$path.icc"
                 done
               )
+              # Both the profile description and the dictionary must print past the embedded NUL.
+              test "$(grep -Fxc '"A\x00B"' "$log_dir/RunTests.log")" -eq 2
+              test "$(grep -Fxc '"A\x01B"' "$log_dir/RunTests.log")" -eq 2
               test "$(grep -Fxc 'Flare 0.99945068359375% (0x0000028F)' "$log_dir/RunTests.log")" -eq 2
               grep -Fxq '    110-113 - Named Colorimetric' "$log_dir/RunTests.log"
               grep -Fxq '    120-123 - Named Spectral' "$log_dir/RunTests.log"
@@ -108,6 +146,10 @@ jobs:
                 "$log_dir/RunTests.log")" -eq 2
               grep -Fxq '    0 through 20 - digits after the decimal point for .cube LUT samples' \
                 "$log_dir/RunTests.log"
+              grep -Ex ' +[1-9][0-9]* thread sweep[(]s[)] passed, 0 case[(]s[)] skipped[.]' "$log" || {
+                echo "Missing or incomplete iccBenchApply suite" >&2
+                exit 1
+              }
               mkdir -p "$log_dir/CLUT" "$log_dir/JsonCli"
               cp "$testing_dir/JsonCli/cli-16bit.txt" "$log_dir/JsonCli/"
               cp "$testing_dir/sRGB_v4_ICC_preference.icc" "$log_dir/"
@@ -162,6 +204,14 @@ jobs:
                 grep -Fxq "Input color space '$space' does not match the search source 'RGB '" \
                   "$log_dir/RunBadTests.log"
               done
+              grep -Fx "Invalid thread count '257': expected 1..256" "$log"
+              grep -Fx 'Missing profile sequence: expected at least one profile and rendering intent' "$log"
+              for sig in abc abcde; do
+                grep -Fx "Invalid environment signature '-ENV:$sig': expected exactly four characters after -ENV:" \
+                  "$log"
+              done
+              [[ $(grep -Fxc -- '-PCC must immediately follow a profile and rendering intent' "$log") == 2 ]]
+              grep -Fx 'Out-of-range cube output at node 2 of 8, channel 1' "$log"
               # A missing input also exits 1. Require the profile read failure.
               grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
                 echo "Missing named-color profile read diagnostic" >&2
@@ -170,7 +220,226 @@ jobs:
             fi
           done
 
+          cd "$testing_dir"
+          cmp Format/generated-spectral-observers.icc Format/generated-observer.icc
+          cmp Named/NamedColorV4.icc Format/generated-named.icc
+          cmp Cube/generated-rgb-v5-link.icc Format/generated-link.icc
+          cp Cube/generated-{rgb,wide,env-pcc}.cube Format/generated-{link,cube,wide}.xml "$log_dir/Cube/"
+          python3 - <<'PY' | tee "$log_dir/Cube/precision.md"
+          from decimal import Decimal
+          from pathlib import Path
+          import struct
+          import xml.etree.ElementTree as ET
+
+          # Compare the serialized numbers exactly, without binary64 subtraction noise.
+          def numbers(text):
+              values = tuple(map(Decimal, text.split()))
+              if not all(x.is_finite() for x in values):
+                  raise SystemExit("Non-finite Cube or CLUT component")
+              return values
+
+          def cube(name, size):
+              lines = Path("Cube/generated-" + name + ".cube").read_text(encoding="ascii").splitlines()
+              data = [line for line in lines if line.strip() and not line.startswith("#")]
+              if data[1] != f"LUT_3D_SIZE {size}":
+                  raise SystemExit(f"{name}: unexpected Cube size")
+              if size == 20:
+                  for line, key, bound in zip(data[2:4], ("DOMAIN_MIN", "DOMAIN_MAX"), (-cube_limit, cube_limit)):
+                      if line.split()[0] != key or numbers(line.split(maxsplit=1)[1]) != (bound,) * 3:
+                          raise SystemExit(f"{name}: invalid {key}")
+                  data = data[2:]
+              rows = [numbers(line) for line in data[2:]]
+              if len(rows) != size**3 or any(len(row) != 3 for row in rows):
+                  raise SystemExit(f"{name}: expected {size**3} RGB triples")
+              return rows
+
+          def compare(name, rows, size, tolerance):
+              root = ET.parse("Format/generated-" + name + ".xml")
+              if [root.findtext("Header/" + key) for key in ("DataColourSpace", "PCS")] != ["RGB ", "RGB "]:
+                  raise SystemExit(f"{name}: expected RGB to RGB")
+              if size == 20:
+                  curves = root.find(".//CurveSetElement")
+                  curve = curves.find("SingleSampledCurve")
+                  bounds = tuple(Decimal(curve.get(k)) for k in ("FirstEntry", "LastEntry"))
+                  if (bounds != (-xml_limit, xml_limit) or numbers(curve.text) != (0, 1) or
+                          [c.get("Index") for c in curves.findall("DuplicateCurve")] != ["0", "0"]):
+                      raise SystemExit("Wide ICC input curves lost the Cube domain")
+              clut = root.find(".//CLutElement")
+              values = numbers(clut.findtext("TableData"))
+              if clut.findtext("GridPoints").split() != [str(size)] * 3 or len(values) != 3 * len(rows):
+                  raise SystemExit(f"{name}: invalid CLUT dimensions")
+              maximum = Decimal(0)
+              for n, row in enumerate(rows):
+                  # Cube 1.0 §7.2 varies red first. ICC.2 §11.2.3 varies blue first.
+                  r, g, b = n % size, n // size % size, n // (size * size)
+                  start = 3 * ((r * size + g) * size + b)
+                  for channel, value in enumerate(row):
+                      error = abs(values[start + channel] - value)
+                      if error > tolerance:
+                          raise SystemExit(f"{name}: RGB node {r},{g},{b} channel {channel+1} "
+                                           f"error {error} > {tolerance}")
+                      maximum = max(maximum, error)
+              print(f"| {name} | {len(rows)} | {len(values)} | {maximum:E} | {tolerance:E} |")
+
+          # Cube prints the promoted double. XML prints the original binary32 value.
+          endpoint = struct.unpack("f", struct.pack("f", 9.9e36))[0]
+          cube_limit = Decimal(format(endpoint, ".17g"))
+          xml_limit = Decimal(format(endpoint, ".9g"))
+          ordinary = cube("rgb", 17)
+          wide = cube("wide", 20)
+          # This chain clips the lower and upper halves of each wide axis to opposite corners.
+          for n, row in enumerate(wide):
+              r, g, b = (16 if n // stride % 20 >= 10 else 0 for stride in (1, 20, 400))
+              if row != ordinary[r + 17 * (g + 17 * b)]:
+                  raise SystemExit(f"Wide Cube node {n+1} differs from corner {r},{g},{b}")
+          if len(set(wide)) != 8 or len(set(cube("env-pcc", 2))) != 8:
+              raise SystemExit("Expected eight distinct RGB corners")
+
+          print("| RGB CLUT | Nodes | Components | Max absolute error | Limit |")
+          print("|---|---:|---:|---:|---:|")
+          compare("link", ordinary, 17, Decimal("6e-7"))
+          compare("cube", ordinary, 17, Decimal("1e-7"))
+          compare("wide", wide, 20, Decimal("1e-7"))
+          PY
+          jq -e 'type == "object"' Format/generated-named.json > /dev/null
+          grep -Fx 'Profile is valid for version 4.40' "$log_dir/formats.log"
+          grep -F 'Profile has warning(s) for version 5.00' "$log_dir/formats.log"
+          grep -F 'Warning! - spectralViewingConditionsTag::>illuminantXYZ' "$log_dir/formats.log"
+          grep -F 'Warning! - spectralViewingConditionsTag::>surroundXYZ' "$log_dir/formats.log"
+          [[ $(grep -c '^Warning!' "$log_dir/formats.log") == 2 ]]
+          grep -Fx '  pixels_per_apply=257' "$log_dir/apply.log"
+          # shellcheck disable=SC2016
+          awk '$NF == "OK" && $(NF-1) ~ /^0x[0-9a-f]+$/ {
+              thread = $(NF-4); count[thread]++; sum[thread] = $(NF-1)
+            }
+            END {exit !(count["t=1"] == 1 && count["t=2"] == 1 && sum["t=1"] == sum["t=2"])}' "$log_dir/apply.log"
+          for pdf in plots/named_luts.pdf plots/plot_luts.pdf; do
+            pdfinfo "$pdf" | grep -E '^Pages: +3$'
+          done
+          jq -se 'length == 2 and all(.[]; .format == "iccProfileVisualizationData" and
+            .pageCount == (.pageArray | length) and
+            all(.pageArray[]; type == "object" and length == 1))' plots/*_data.json
+          jq -e '.pageCount == 2 and all(.pageArray[][]; (.unconnected_points | length) == 20)' plots/named_data.json
+          jq -e '.pageCount == 44 and ([.pageArray[][] | select(.type == "imageData")] |
+            length == 8 and all(.[]; (.hexData | length) == .width*.height*.channels*.depth/4))' plots/srgb_data.json
+          grep '^{"title"' "$log_dir/plots.log" | jq -e '(.series | length) > 0'
+          cmp sRGB_v4_ICC_preference.icc carriers/png.icc
+          cmp sRGB_v4_ICC_preference.icc carriers/jpg.icc
+          grep -F 'proflib_parse=ok' "$log_dir/carriers.log"
+          printf '%s  %s\n' de9b36ccc513fdc79860d5dff523aed9cf67411789e4c20ae866146cbaf75a4e \
+            carriers/heif/item-1-property-1-prof.icc | sha256sum -c -
+
+          # A valid initialized chain cannot request an allocation failure via its profile.
+          # Simulate a failed scratch-buffer initialization, separately from normal CLI inputs.
+          export LLVM_PROFILE_FILE="$raw/faults-%p-%m.profraw"
+          probe=(timeout 30 gdb -nx -q -batch --return-child-result
+            -ex 'set debuginfod enabled off' -ex start)
+          fail_init=(-ex continue -ex 'return (bool)0' -ex continue --args)
+          breakpoint='tbreak CIccApplyCmm::InitPixel()'
+          start=$(uptime_ms)
+          fault_log="$log_dir/faults.log"
+          profile=sRGB_v4_ICC_preference.icc
+          status=0
+          "${probe[@]}" -ex "$breakpoint" "${fail_init[@]}" \
+            iccApplyToLink Cube/rejected-init.cube 1 2 6 QA 0 1 1 1 "$profile" 0 "$profile" 0 \
+            2>&1 | tee "$fault_log" || status=$?
+          [[ $status == 1 && ! -e Cube/rejected-init.cube ]]
+          grep -Fx 'Transform failed at LUT node 1 (status 10: Memory allocation error)' "$fault_log"
+          status=0
+          "${probe[@]}" -ex "$breakpoint" "${fail_init[@]}" \
+            iccBenchApply -csv -pixels 257 -repeats 1 -threads 1 0 "$profile" 0 2>&1 | tee -a "$fault_log" || status=$?
+          [[ $status == 1 ]]
+          grep -Fx 'chain,1,,,,,apply-failed' "$fault_log"
+
+          # Fail only the worker, after the first setting has populated the output buffer.
+          status=0
+          "${probe[@]}" -ex "$breakpoint if \$_thread > 1" "${fail_init[@]}" \
+            iccBenchApply -csv -pixels 257 -repeats 1 -threads 1,2 0 "$profile" 0 \
+            2>&1 | tee -a "$fault_log" || status=$?
+          [[ $status == 1 ]]
+          grep -E '^chain,1,[^,]+,[^,]+,[^,]+,0x[0-9a-f]{8},ok$' "$fault_log"
+          grep -Fx 'chain,2,,,,,apply-failed' "$fault_log"
+          [[ $(grep -c '^chain,' "$fault_log") == 3 ]]
+          printf 'faults\t0\t%d\t%d\n' "$(( $(uptime_ms) - start ))" "$(wc -c < "$fault_log")" >> "$log_dir/status.tsv"
+
+      - name: Exercise pinned ICC Registry profiles
+        id: registry
+        if: inputs.registry
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
+          export PATH="$GITHUB_WORKSPACE/out/coverage-install/bin:$PATH"
+          # Keep the network-dependent measurements outside the combined totals.
+          raw="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/registry"
+          export LLVM_PROFILE_FILE="$raw/%m.profraw"
+          log="$GITHUB_WORKSPACE/coverage-report/registry"
+          manifest="$GITHUB_WORKSPACE/.github/ci/test-data/profile-registry.sha256"
+          mkdir "$raw" "$log"
+          cd "$(mktemp -d "$GITHUB_WORKSPACE/out/registry.XXXXXXXX")"
+          cp "$manifest" "$log/"
+          reference="$GITHUB_WORKSPACE/.github/ci/test-data/profile-registry-lab.tsv"
+          printf 'profile\tL1\ta1\tb1\tL2\ta2\tb2\n' > "$log/lab.tsv"
+          started=$(cut -d. -f1 /proc/uptime)
+          printf "'7CLR' ; Data Format\nicEncodePercent ; Encoding\n50 40 40 0 0 0 0\n0 0 0 50 0 0 0\n" > seven.txt
+          printf 'profile\tdump_verdict\tpawg_exit\tpawg_warn\tpawg_fail\tapply_rows\n' > "$log/results.tsv"
+          while read -r hash profile; do
+            printf 'Checking %s\n' "$profile"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ && "$profile" =~ ^[A-Za-z0-9_-]+\.icc$ ]]
+            if [[ "$profile" == Coated_Fogra39L_VIGC_300.icc ]]; then
+              cp "$GITHUB_WORKSPACE/Testing/Issues/987/$profile" .
+            else
+              wget --no-hsts --https-only --timeout=30 --tries=2 -q -O "$profile" \
+                "https://registry.color.org/profile-registry/profiles/$profile"
+            fi
+            printf '%s  %s\n' "$hash" "$profile" | sha256sum -c -
+            iccDumpProfile -v 25 "$profile" desc > "$log/$profile.dump"
+            verdict=$(grep -E '^Profile (is valid|has warning|violates ICC specification)' "$log/$profile.dump")
+            status=0
+            iccPawgReport --json "$profile" > "$log/$profile.json" || status=$?
+            # Exit 1 must be a completed assessment with reported failures.
+            jq -e --argjson status "$status" '
+              .load == "parsed by IccProfLib" and .summary.total > 0 and
+              (.summary.fail | type == "number") and
+              ((.summary.fail == 0 and $status == 0) or (.summary.fail > 0 and $status == 1))' \
+              "$log/$profile.json" > /dev/null
+            counts=$(jq -r '[.summary.warn, .summary.fail] | @tsv' "$log/$profile.json")
+            data="$GITHUB_WORKSPACE/Testing/hybrid/Data/cmykGrays.txt"
+            if [[ "$profile" == APTEC_CMYKOGV_Coated_LinearCTV_2025.icc ]]; then
+              data=seven.txt
+            fi
+            iccApplyNamedCmm "$data" 3 1 "$profile" 1 > "$log/$profile.apply"
+            grep -Eq "^'Lab '[[:space:]]*; Data Format$" "$log/$profile.apply"
+            # Preserve the printed values in manifest order, two Lab triples per profile.
+            grep -Eq '^icEncodeFloat[[:space:]]*; Encoding$' "$log/$profile.apply"
+            awk -v name="$profile" '
+              NR > 2 && NF && $1 !~ /^;/ {
+                if ($4 != ";") exit 1
+                if (!rows++) printf "%s", name
+                printf "\t%s\t%s\t%s", $1, $2, $3
+              }
+              END {print ""; if (rows != 2) exit 1}' "$log/$profile.apply" >> "$log/lab.tsv"
+            printf '%s\t%s\t%d\t%s\t2\n' "$profile" "$verdict" "$status" "$counts" >> "$log/results.tsv"
+          done < "$manifest"
+          [[ $(wc -l < "$log/results.tsv") == 30 ]]
+          diff -u "$reference" "$log/lab.tsv"
+          iccRoundTrip Coated_Fogra39L_VIGC_300.icc > "$log/roundtrip.log"
+          [[ $(awk '/^Mean DeltaE:/ {print $3}' "$log/roundtrip.log") == $'0.38\n0.32' ]]
+          grep -E '^Total +\( *201613\)$' "$log/roundtrip.log"
+          # Require raw measurements before marking the optional sweep complete.
+          shopt -s nullglob
+          measured=("$raw"/*.profraw)
+          (( ${#measured[@]} > 0 ))
+          printf '%d\n' "$(( $(cut -d. -f1 /proc/uptime) - started ))" > "$log/elapsed-seconds.txt"
+
       - name: Match raw profiles and report measured coverage
+        id: measured
+        # A failed optional download must not suppress the offline results.
+        if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
+        env:
+          REGISTRY_RESULT: ${{ steps.registry.outcome }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -190,27 +459,27 @@ jobs:
             coverage-report/combined/tools
           : > coverage-report/ctest/profile-binary-ids.tsv
           : > coverage-report/combined/profile-binary-ids.tsv
-          for raw in "${ctest_profiles[@]}"; do
+          : > coverage-report/combined/objects.tsv
+          registry_profiles=()
+          if [[ "$REGISTRY_RESULT" == success ]]; then
+            registry_profiles=(out/linux-clang-coverage/coverage-raw/registry/*.profraw)
+            : > coverage-report/registry/profile-binary-ids.tsv
+          fi
+          for raw in "${ctest_profiles[@]}" "${script_profiles[@]}" "${registry_profiles[@]}"; do
             binary_id=$(llvm-profdata-22 show --binary-ids "$raw" |
               awk '/^Binary IDs:/ {getline; print $1; exit}')
             if [[ -z "$binary_id" ]]; then
               printf 'Missing binary ID: %s\n' "$raw" >&2
               exit 1
             fi
-            printf '%s\t%s\n' "$binary_id" "$raw" \
-              >> coverage-report/ctest/profile-binary-ids.tsv
-            printf '%s\t%s\n' "$binary_id" "$raw" \
-              >> coverage-report/combined/profile-binary-ids.tsv
-          done
-          for raw in "${script_profiles[@]}"; do
-            binary_id=$(llvm-profdata-22 show --binary-ids "$raw" |
-              awk '/^Binary IDs:/ {getline; print $1; exit}')
-            if [[ -z "$binary_id" ]]; then
-              printf 'Missing binary ID: %s\n' "$raw" >&2
-              exit 1
-            fi
-            printf '%s\t%s\n' "$binary_id" "$raw" \
-              >> coverage-report/combined/profile-binary-ids.tsv
+            case "$raw" in
+              */registry/*)
+                printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/registry/profile-binary-ids.tsv
+                continue ;;
+              */scripts/*) ;;
+              *) printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/ctest/profile-binary-ids.tsv ;;
+            esac
+            printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/combined/profile-binary-ids.tsv
           done
 
           for phase in ctest combined; do
@@ -227,6 +496,9 @@ jobs:
               if [[ -z "$binary_id" ]]; then
                 printf 'Missing ELF build ID: %s\n' "$library" >&2
                 exit 1
+              fi
+              if [[ "$phase" == combined ]]; then
+                printf '%s\t%s\t%s\t%s\n' "$name" "$binary_id" "$library" "$source_dir" >> "$phase_dir/objects.tsv"
               fi
               inputs="$phase_dir/$name-inputs.txt"
               awk -F '\t' -v id="$binary_id" \
@@ -281,11 +553,10 @@ jobs:
               cat "$phase_dir/$name.txt"
             done
             jq -rs '
-              def rate($key):
-                (map(.data[0].totals[$key].covered) | add) * 100 /
-                (map(.data[0].totals[$key].count) | add);
-              [rate("regions"), rate("functions"), rate("lines"),
-               rate("branches")] | @tsv
+              def counts($key):
+                [(map(.data[0].totals[$key].covered) | add), (map(.data[0].totals[$key].count) | add)];
+              [counts("regions"), counts("functions"), counts("lines"), counts("branches")] |
+              (map(.[0] * 100 / .[1]) + map(join("/"))) | @tsv
             ' "$phase_dir"/*-summary.json > "$phase_dir/aggregate.tsv"
           done
 
@@ -312,6 +583,8 @@ jobs:
               printf 'Missing ELF build ID: %s\n' "$binary" >&2
               exit 1
             fi
+            printf '%s\t%s\t%s\t%s\n' "$tool" "$binary_id" "$binary" "$source_dir" \
+              >> coverage-report/combined/objects.tsv
             inputs="coverage-report/combined/tools/$tool-inputs.txt"
             awk -F '\t' -v id="$binary_id" \
               '$1 == id {print $2}' \
@@ -375,6 +648,7 @@ jobs:
               >> coverage-report/combined/tools.tsv
           done
 
+          python3 .github/scripts/coverage-gains.py
           for binary in out/linux-clang-coverage/Tools/*/icc*; do
             [[ -f "$binary" && -x "$binary" ]] || continue
             tool=${binary##*/}
@@ -408,6 +682,7 @@ jobs:
           } > coverage-report/html/index.html
 
       - name: Measure isolated SIMD paths for MPE CLUT interpolation
+        if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -484,6 +759,9 @@ jobs:
           done
 
       - name: Publish measured coverage summary
+        if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
+        env:
+          REGISTRY_RESULT: ${{ steps.registry.outcome }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -512,27 +790,51 @@ jobs:
               printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n", $1,$2,$3,$4,$5,$6,$7;
               else printf "| %s | %s | - | - | - | - | %s |\n", $1,$2,$7}' \
               coverage-report/ctest/libraries.tsv
-            awk -F '\t' '{f = "| **Linked core aggregate** | | **%.2f%%** | **%.2f%%** | "
-              f = f "**%.2f%%** | **%.2f%%** | |\n\n"
-              printf f, $1,$2,$3,$4}' \
+            awk -F '\t' '{f = "| **Linked core aggregate** | | %s **%.2f%%** | %s **%.2f%%** | "
+              f = f "%s **%.2f%%** | %s **%.2f%%** | |\n\n"
+              printf f, $5,$1,$6,$2,$7,$3,$8,$4}' \
               coverage-report/ctest/aggregate.tsv
             printf '### CTests and Testing CLI scripts\n\n'
             printf 'Script exit statuses and output are preserved in the artifact. '
-            printf 'Use the raw tool output to assess color correctness.\n\n'
-            printf '### Testing script results\n\n'
-            printf '| Testing script | Exit status |\n'
-            printf '|---|---:|\n'
-            awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \
+            printf 'Coverage measures execution. Separate checks verify selected outputs.\n\n'
+            cat coverage-report/combined/line-gains.md
+            printf '| Testing script or group | Exit status | ms | Log bytes |\n'
+            printf '|---|---:|---:|---:|\n'
+            awk -F '\t' 'NR > 1 {printf "| %s | %d | %d | %d |\n", $1,$2,$3,$4}' \
               coverage-report/scripts/status.tsv
-            printf '\n'
+            printf '\n### Cube precision\n\n'
+            cat coverage-report/scripts/Cube/precision.md
+            printf '\nDirect DeviceLink (link), reimported Cube (cube) and wide-domain reimport (wide). '
+            printf 'Validated all wide-domain nodes against the eight clipped RGB corners.\n\n'
+            printf 'Non-finite and out-of-range Cube exports stopped at node 2 and left no output file. '
+            printf 'All benchmark cases ran. The 257-pixel checksums matched across one and two threads. '
+            printf 'Checked three byte-identical ICC round trips, JSON, PDF pages and embedded profiles. '
+            printf 'GDB simulated buffer initialization failure for Cube export and both benchmark settings. '
+            printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
+            if [[ "$REGISTRY_RESULT" == success ]]; then
+              printf '### ICC Registry (separate)\n\n'
+              printf 'Elapsed time including downloads was %d seconds. ' \
+                "$(cat coverage-report/registry/elapsed-seconds.txt)"
+              awk -F '\t' 'NR > 1 {
+                violations += ($2 ~ /violates/); warnings += ($2 ~ /warning/); failures += ($3 == 1); rows += $6
+              } END {
+                printf "%d pinned profiles and %d output rows. ", NR-1,rows
+                printf "Dump verdicts include %d warnings-only and %d noncompliant profiles. ", warnings,violations
+                printf "%d profiles reported PAWG failures. See registry/results.tsv.\n\n", failures
+              }' coverage-report/registry/results.tsv
+              printf 'Matched all 58 Lab triples at four decimals and both FOGRA39 means at two decimals.\n\n'
+            elif [[ "$REGISTRY_RESULT" == failure ]]; then
+              printf '### ICC Registry failed\n\nPartial registry data is excluded. All coverage below is offline.\n\n'
+            fi
+            printf '### Combined libraries\n\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
             printf '|---|---:|---:|---:|---:|---:|---|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n",
               $1,$2,$3,$4,$5,$6,$7}' \
               coverage-report/combined/libraries.tsv
-            awk -F '\t' '{f = "| **Four-library aggregate** | | **%.2f%%** | **%.2f%%** | "
-              f = f "**%.2f%%** | **%.2f%%** | |\n\n"
-              printf f, $1,$2,$3,$4}' \
+            awk -F '\t' '{f = "| **Four-library aggregate** | | %s **%.2f%%** | %s **%.2f%%** | "
+              f = f "%s **%.2f%%** | %s **%.2f%%** | |\n\n"
+              printf f, $5,$1,$6,$2,$7,$3,$8,$4}' \
               coverage-report/combined/aggregate.tsv
             printf 'CLI metrics cover each executable source directory. '
             printf 'Linked libraries and shared sources outside that directory '
@@ -549,6 +851,7 @@ jobs:
           cat coverage-report/report.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
 
       - name: Upload HTML coverage report
+        if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: iccdev-code-coverage-html
@@ -567,6 +870,7 @@ jobs:
             coverage-report/ctest/
             coverage-report/combined/
             coverage-report/scripts/
+            coverage-report/registry/
             out/linux-clang-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: error
           retention-days: 14

@@ -88,13 +88,21 @@ public:
         return false;
       }
       std::string line = getNextLine();
+      // Adobe Cube 1.0 sections 5.5 and 5.7 allow spaces and tabs.
+      // Normalize the keyword separator without changing quoted titles.
+      line.erase(0, line.find_first_not_of(" \t"));
+      if (!line.empty() && line[0] != '#') {
+        size_t sep = line.find_first_of(" \t");
+        if (sep != std::string::npos)
+          line[sep] = ' ';
+      }
 
       if (line.empty()) {
         if (m_comments.size()) {
           bAddBlankLine = true;
         }
       }
-      else if (line[0] == '-' || line[0] == '.' || (line[0] >= '0' && line[0] <= '9')) {
+      else if (line[0] == '+' || line[0] == '-' || line[0] == '.' || (line[0] >= '0' && line[0] <= '9')) {
         // Let the table parser read the first numeric row.
         if (fseek(m_f, pos, SEEK_SET) != 0) {
           printf("header parsing error\n");
@@ -366,6 +374,8 @@ protected:
   std::string getTitle(const char* str)
   {
     std::string rv;
+    while (*str && isSpace(*str))
+      str++;
     bool bNeedQuote = false;
     if (*str == '\"') {
       bNeedQuote = true;
@@ -401,11 +411,7 @@ protected:
   // into the same three `while (!isEOF())` loops the ferror() arm already terminates.
   bool isEOF() const { return m_bStreamUnusable || feof(m_f) || ferror(m_f); }
 
-// Longest line iccFromCube keeps the text of.  The .cube format sets no line
-// length limit, but reading a line unbounded would let one pathological line
-// drive an unbounded allocation, so a cap stays -- sized so that real titles,
-// comment blocks and table rows all fit well inside it rather than sitting just
-// above the longest row seen in practice.
+// Limit the text retained for a line, including long legacy titles and comments.
 #define MAX_LINE_LEN 8192u
 
 // Longest line iccFromCube will CONSUME, as opposed to keep the text of (#2442).
@@ -414,13 +420,8 @@ protected:
 // over-long line is not returned as the next call's "line" (#1843) -- which means
 // MAX_LINE_LEN on its own places no bound at all on how long the loop below runs.
 //
-// The .cube format sets no line length limit, so this number is a contract, not an
-// implementation detail, and it is chosen to be unreachable by any real file rather
-// than to be tight: a table row is three floats and roughly thirty characters, and
-// the longest line in the tracked corpus is under 100.  Eight times the store cap
-// leaves that whole margin intact -- every line short of 64 KiB still behaves
-// exactly as it did, tail-dropped and then rejected by the parser -- while still
-// terminating a stream that never emits a newline at all.
+// Adobe Cube 1.0 section 5.3 limits lines to 250 bytes. Keep the larger
+// historical limits for existing files with longer titles or comments.
 #define MAX_LINE_CONSUME_LEN (8u * MAX_LINE_LEN)
 
   std::string getNextLine()
@@ -433,7 +434,7 @@ protected:
     // previous loop stopped once it had taken MAX_LINE_LEN characters *without*
     // consuming the rest of the line, so the tail came back as the following
     // call's "line" and was then parsed as a keyword or a table row in its own
-    // right.  A 300-character comment was enough to make a legal .cube fail with
+    // right.  A 300-character comment was enough to make an otherwise readable .cube fail with
     // "Unknown keyword 'xxx...'" (#1843).  Characters past the cap are dropped
     // from the returned text instead of being re-read: that leaves an over-long
     // table row short of its three floats, so it is rejected explicitly by

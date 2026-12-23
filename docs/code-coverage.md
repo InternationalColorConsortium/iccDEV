@@ -41,6 +41,15 @@ without script code assigning a separate verdict.
 creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
+The same table records elapsed milliseconds (10 ms resolution) and log bytes.
+
+## Interpolation and CLI output
+
+For #1199, `scripts/Format/` holds both localized text exports and the
+four ICC profiles from import and reimport. Compare the JSON records with
+the authored fixture and check the XML hex values for `T]]>`, U+0001 and
+U+0000. The four profiles must match byte for byte. In `RunTests.log`,
+both the description and the dictionary must show `A\x00B` and `A\x01B`.
 
 For #3218, `scripts/Format/` holds the two metadata profiles, the exported
 XML and JSON, and both profiles after reimport. The job checks the numeric
@@ -78,14 +87,76 @@ with `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
 Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 `scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated
 source in `interpolation.txt`. Each tetrahedral calculation writes 15
-channels. Only linear mode uses SIMD. The report names the actual kernel
-on the runner and excludes these profiles from the baseline totals.
+channels. Only linear mode uses SIMD. Each build records its runtime kernel
+in `dispatch.txt`. The evidence artifact keeps the interpolation and CLI
+results. Isolated builds do not contribute to combined coverage.
 
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
 stops if a status changes. The workflow also checks that `iccToXml` rejected
 the malformed named-color profile while reading it. A missing file produces
 the same exit status.
+
+## Incremental coverage
+
+The benchmark suite must run every case without skips. After the nine
+standard scripts, the workflow runs four optional modes of
+`RunTests.sh` in the same staged tree. The default coverage job runs all four.
+Each group has a two-minute limit.
+
+| Group | Checks |
+|---|---|
+| `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Expect two spectral luminance warnings and a valid format-feature dump. |
+| `--coverage-apply` | Match one- and two-thread sRGB to CMYK checksums at 257 pixels. This activates both workers and splits the batch 129/128. |
+| `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
+| `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
+
+The two-profile perceptual chain generates RGB DeviceLinks and a 17³ Cube.
+The job matches every red-fastest Cube row to the blue-fastest ICC CLUT
+entry. It compares the printed decimal values with absolute limits of
+6e-7 for the direct link and 1e-7 after reimport. The 20³ grid checks for
+intermediate float32 overflow at ±9.9e36. For this chain, each half-axis clips to
+one endpoint. Verify all 8,000 triples against the corresponding corners
+of the ordinary grid, the reimported CLUT and its input curves.
+`scripts/Cube/` contains the Cube text, CLUT XML and maximum errors.
+
+`combined/line-gains.tsv` gives the line denominator, baseline covered lines
+and successive gains for each ELF object. The baseline includes direct tests
+and the standard scripts, including the HEIF inspection. Each new line counts
+once per object in the first group to reach it. The CLI sum can count shared
+source in multiple executables. Compare covered and total counts on the
+same build and inputs. Rounded percentages can hide a one-branch change.
+
+The scripts exercise a valid `-ENV` and `-PCC` chain and reject a missing
+profile, misplaced options, invalid signature lengths and unsupported
+benchmark thread counts. Out-of-range and non-finite results must leave no
+Cube file. The separate `faults` row measures GDB simulations of a failed
+`CIccApplyCmm::InitPixel()` during Cube export and benchmark warm-up.
+The exporter must leave no file and the benchmark must omit timings and
+checksums for each failed setting.
+
+### Optional ICC Registry sweep
+
+Select `registry` on manual dispatch to measure 29 profiles from the
+[ICC Profile Registry](https://registry.color.org/profile-registry/).
+The job verifies each SHA-256 in `.github/ci/test-data/profile-registry.sha256`,
+reuses the matching issue 987 fixture and downloads the remainder into a
+temporary directory. Only reports and the manifest enter the artifact.
+Characterization text is outside this profile set.
+
+The job compares both float Lab rows for every profile with
+`.github/ci/test-data/profile-registry-lab.tsv`. These four-decimal
+regression values agreed locally and in run 51196511194. For VIGC 300 it
+also checks both mean Delta E values (0.38 and 0.32) and the PRMG total
+(201613).
+
+`registry/lab.tsv` holds the measured triples. `registry/results.tsv` holds
+row counts, dump verdicts and PAWG outcomes. PAWG exit 1 requires a
+completed report with failures. `registry/coverage/` contains cumulative
+LLVM summaries for the objects exercised by the sweep and `totals.json`
+across all objects. Registry gains stay outside combined totals and HTML.
+If the optional step fails, the job fails and publishes offline measurements
+without partial registry data.
 
 ## Ubuntu 26.04 local reproduction
 
@@ -95,7 +166,7 @@ measure before configuring CMake.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev
+sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake gdb jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
 checkout=$(mktemp -d "$HOME/iccdev-coverage.XXXXXXXX")
 git clone https://github.com/InternationalColorConsortium/iccDEV.git "$checkout"
 cd "$checkout"
@@ -119,6 +190,9 @@ local to this checkout.
 1. **Exercise Testing CLI scripts for coverage** installs the tools, runs
    the scripts in a fresh copy of `Testing/` and writes `scripts/status.tsv`
    under `coverage-report/`.
+   Set `export REGISTRY_RESULT=skipped` for offline runs. For the optional
+   sweep, run **Exercise pinned ICC Registry profiles** next and set
+   `export REGISTRY_RESULT=success` only if it completes successfully.
 2. **Match raw profiles and report measured coverage** builds the profile
    lists and annotated HTML reports.
 3. **Measure isolated SIMD paths for MPE CLUT interpolation** builds only
@@ -138,8 +212,14 @@ The merge command uses the input list generated by the matching step.
 Do not merge every `.profraw` file into one profile: that produced mismatched
 function data and changed the measured totals in local verification.
 
-Add a script, CTest, or test file only as `docs/testing.md` allows. Keep a
-directed CTest only when it adds measured coverage. Replay this workflow with
+Add a script, CTest, or test file only as `docs/testing.md` allows.
+For fixtures and changes to `CreateAllProfiles.sh`, `RunTests.sh` or
+`RunBadTests.sh`, replay the workflow locally with and without the change.
+Keep the binaries and CTest inputs fixed. Use fresh copies of `Testing/`
+and separate raw profiles for each run. Compare combined covered counts
+by library and executable and retain only changes with a net gain.
+
+For a directed CTest, replay this workflow with
 the candidate excluded (`ctest -E`), then run the candidate alone after its
 fixture setup tests (`ctest -R <name> -FA '.*'`). Count a fixture setup test
 with the test that requires it. Merge each profile set by

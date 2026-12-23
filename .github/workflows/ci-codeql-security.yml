@@ -4,9 +4,9 @@
 #                 All rights reserved.
 #                 https://color.org
 #
-## Intent: Maintainer-triggered, master-push and scheduled product C++ analysis.
-##         Uploads standard, core-custom and JSON-custom SARIF; query fixtures
-##         are tested separately by ci-codeql-query-tests.
+## Intent: Product C++ analysis for every master PR, selected master pushes,
+##         scheduled runs and manual dispatch. Uploads three SARIF reports.
+##         Query fixtures are tested separately by ci-codeql-query-tests.
 #
 ## Last Updated: 2026-04-09 by David Hoyt
 #
@@ -27,7 +27,11 @@ permissions:
     branches:
       - master
     types:
-      - labeled
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - edited  # Analyze retargets to master. Other edits skip under a separate name.
   push:
     branches:
       - master
@@ -47,21 +51,28 @@ permissions:
     - cron: '0 6 * * 1'
   workflow_dispatch:
 concurrency:
-  group: "codeql-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}"
+  # A title or body edit must not cancel the analysis of the current head.
+  group: >-
+    codeql-${{ github.workflow }}-${{ github.event_name }}-${{
+    github.event.pull_request.number || github.ref_name }}${{
+    github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
   cancel-in-progress: true
 
 jobs:
   analyze:
+    # Fork pull requests never run. Only a retarget changes the analyzed base.
+    # Fork PRs and other edits skip under distinct names so a skipped check
+    # cannot satisfy the required one.
     if: >-
-      github.event_name != 'pull_request' ||
-      (
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.state == 'open' &&
-        github.event.action == 'labeled' &&
-        (github.event.label.name == 'codeql-ready' ||
-         github.event.label.name == 'ci:codeql')
-      )
-    name: CodeQL Security Analysis
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.action != 'edited' || github.event.changes.base)
+    # Keep manual runs on the same SHA distinct from the required PR check.
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'CodeQL Security Analysis (branch)' ||
+      github.event.pull_request.head.repo.full_name != github.repository && 'CodeQL Security Analysis (fork)' ||
+      github.event.action == 'edited' && !github.event.changes.base && 'CodeQL Security Analysis (edit)' ||
+      'CodeQL Security Analysis' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -70,34 +81,6 @@ jobs:
       security-events: write  # Required to upload SARIF code scanning results.
 
     steps:
-      # preflight: allow-token-exposure reason=maintainer-codeql-label-authentication
-      - name: Verify maintainer-applied CodeQL label
-        if: github.event_name == 'pull_request'
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          GH_TOKEN: ${{ github.token }}
-          GH_REPOSITORY: ${{ github.repository }}
-          LABEL_ACTOR: ${{ github.actor }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          if [[ ! "$LABEL_ACTOR" =~ ^[A-Za-z0-9-]+$ ]]; then
-            echo "Invalid CodeQL label actor" >&2
-            exit 1
-          fi
-          actor_permission="$(gh api \
-            "repos/${GH_REPOSITORY}/collaborators/${LABEL_ACTOR}/permission" \
-            --jq '.permission')"
-          case "$actor_permission" in
-            admin|maintain|write) ;;
-            *)
-              echo "CodeQL label actor lacks repository write permission" >&2
-              exit 1
-              ;;
-          esac
-
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

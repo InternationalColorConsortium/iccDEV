@@ -107,7 +107,8 @@ static void Usage()
   printf("  -perxform          per-xform breakdown, including PCS steps\n");
   printf("  -leaf              isolated hot leaf functions\n");
   printf("  -metrics           report exact benchmark memory and workload metrics\n");
-  printf("  -threads L         comma list of thread counts, e.g. 1,2,8\n");
+  printf("  -threads L         comma list of thread counts 1..%d, e.g. 1,2,8\n",
+         CIccThreadedCmm::GetMaxThreads());
   printf("  -suite             run the built-in case table; takes no chain\n");
   printf("  -csv               machine-readable output\n");
   printf("\nNo timing threshold is ever asserted. This tool records.\n");
@@ -310,6 +311,15 @@ static void ReportMetrics(const char *caseName, const CIccCmm &cmm,
     fflush(stream);
 }
 
+static void PrintBenchHeader()
+{
+  if (g_bCsv)
+    printf("case,threads,mpx_per_sec,min,max,checksum,status\n");
+  else
+    printf("\n  %-16s %-6s %9s %8s  %-10s %s\n",
+           "case", "thr", "Mpx/s", "scale", "checksum", "status");
+}
+
 // Runs the chain at each requested thread count.
 //
 // The checksum must be identical at every count. That is the assertion, not a
@@ -317,7 +327,7 @@ static void ReportMetrics(const char *caseName, const CIccCmm &cmm,
 // CIccPcsStep when it belonged in the per-thread apply object. A hoist that
 // looks correct single-threaded and races under load fails here.
 //
-// Returns false if any count disagreed with the first or attachment failed.
+// Every requested setting must complete and match the first checksum.
 static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
                            const char *szCaseName)
 {
@@ -337,25 +347,8 @@ static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
   for (size_t i = 0; i < threads.size(); i++) {
     const int n = threads[i];
 
-    BenchStats st;
-    icUInt32Number sum;
-
-    // #2254: emit the row's identity BEFORE the measurement, not after it. The
-    // suite's per-case cost spans two orders of magnitude at a fixed pixel
-    // budget -- 33.77 Mpx/s for monochrome against 0.18 for mpe-calc on the same
-    // host -- so on a slow or instrumented build one case can run for tens of
-    // minutes. With nothing on stdout until it finished, that was reported as a
-    // hang: the last line printed was the previous case, and the running one was
-    // invisible. The completed row is byte-identical to before; only the moment
-    // the first half of it appears has changed. CSV is untouched, since a
-    // half-written record is not a record.
+    // Announce the case before timing. Keep progress out of CSV records.
     if (g_bCsv) {
-      // CSV cannot carry a half-written row, so the progress goes to stderr --
-      // the same channel the empty-suite diagnostic uses, and for the same
-      // reason. CI drives the suite with -csv, which is precisely where a case
-      // that runs for tens of minutes is least visible, so gating the progress
-      // on !g_bCsv would have left the reported symptom in place exactly where
-      // it was reported from.
       fprintf(stderr, "running %s t=%d\n", szCaseName, n);
       fflush(stderr);
     }
@@ -364,37 +357,35 @@ static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
       fflush(stdout);
     }
 
-    if (n == 1) {
-      st = icBenchRun(
-        [&]() { cmm.Apply(dst.data(), src.data(), g_nPixels); },
-        g_nPixels, g_nRepeats);
-      sum = icBenchChecksum(dst.data(), dst.size());
-    }
-    else {
-      // bDeleteCmm=false because this tool owns theCmm and reuses it across
-      // every thread count. ~CIccThreadedCmm does "if (m_bDeleteCmm) delete
-      // m_pCmm" (IccCmmThread.cpp:256-260), so passing true would free the CMM
-      // after the first threaded iteration and the next one would use freed
-      // memory.
-      CIccThreadedCmm *pT = CIccThreadedCmm::Attach(&cmm, n, false);
-      // The CSV arm is new with #2254. This branch used to print the human row
-      // unconditionally, so an Attach failure under -csv injected a padded text
-      // line into the middle of the record stream. Reporting it as a record
-      // keeps the file parseable and keeps the failure visible.
-      if (!pT) {
+    std::unique_ptr<CIccThreadedCmm> threaded;
+    if (n > 1) {
+      // The caller owns the underlying CMM across all thread settings.
+      threaded.reset(CIccThreadedCmm::Attach(&cmm, n, false));
+      if (!threaded) {
         bAttachmentFailed = true;
         if (g_bCsv)
           printf("%s,%d,,,,,attach-failed\n", szCaseName, n);
         else
-          printf(" (Attach failed; skipped)\n");
+          printf(" (Attach failed)\n");
         continue;
       }
-      st = icBenchRun(
-        [&]() { pT->Apply(dst.data(), src.data(), g_nPixels); },
-        g_nPixels, g_nRepeats);
-      sum = icBenchChecksum(dst.data(), dst.size());
-      delete pT;
     }
+
+    CIccCmm &active = threaded ? *threaded : cmm;
+    icStatusCMM status = icCmmStatOk;
+    const BenchStats st = icBenchRun([&]() {
+      // Retain the first failure, including a failed warm-up.
+      if (status == icCmmStatOk)
+        status = active.Apply(dst.data(), src.data(), g_nPixels);
+    }, g_nPixels, g_nRepeats);
+    if (status != icCmmStatOk) {
+      if (g_bCsv)
+        printf("%s,%d,,,,,apply-failed\n", szCaseName, n);
+      else
+        printf(" (Apply failed: %s)\n", CIccCmm::GetStatusText(status));
+      return false;
+    }
+    const icUInt32Number sum = icBenchChecksum(dst.data(), dst.size());
 
     if (!bHaveFirst) {
       sumFirst   = sum;
@@ -418,11 +409,8 @@ static bool RunThreadSweep(CIccCmm &cmm, const std::vector<int> &threads,
     }
   }
 
-  if (!bOk) {
-    printf("\n  FAIL: %s produced different output at different thread counts.\n"
-           "        Per-thread state is being shared. This is a correctness\n"
-           "        defect, not a performance one.\n", szCaseName);
-  }
+  if (!bOk)
+    fprintf(stderr, "FAIL: %s checksums differ across thread settings.\n", szCaseName);
   return bOk && !bAttachmentFailed;
 }
 
@@ -548,11 +536,7 @@ static int RunSuite()
   bool bAllOk = true;
   int  nRan = 0, nSkipped = 0;
 
-  if (g_bCsv)
-    printf("case,threads,mpx_per_sec,min,max,checksum,status\n");
-  else
-    printf("\n  %-16s %-6s %9s %8s  %-10s %s\n",
-           "case", "thr", "Mpx/s", "scale", "checksum", "status");
+  PrintBenchHeader();
 
   for (size_t c = 0; c < cases.size(); c++) {
     const BenchCase &bc = cases[c];
@@ -637,8 +621,10 @@ static int RunSuite()
     theCmm.IterateXforms(&reporter);
     ReportMetrics(bc.name.c_str(), theCmm, reporter.m_xforms.size());
 
-    if (!RunThreadSweep(theCmm, g_threads, bc.name.c_str()))
+    if (!RunThreadSweep(theCmm, g_threads, bc.name.c_str())) {
       bAllOk = false;
+      continue;
+    }
     nRan++;
 
     // CIccCmm::Begin() returns early when m_pApply is set -- the idempotency
@@ -653,46 +639,44 @@ static int RunSuite()
       std::vector<icFloatNumber> dst((size_t)g_nPixels * nD);
       icBenchFill(src.data(), g_nPixels, nS, 20260820u);
 
-      theCmm.Apply(dst.data(), src.data(), g_nPixels);
+      stat = theCmm.Apply(dst.data(), src.data(), g_nPixels);
+      if (stat != icCmmStatOk) {
+        fprintf(stderr, "FAIL: %s Apply before second Begin(): %s\n",
+                bc.name.c_str(), CIccCmm::GetStatusText(stat));
+        bAllOk = false;
+        continue;
+      }
       const icUInt32Number sumBefore = icBenchChecksum(dst.data(), dst.size());
 
-      const icStatusCMM again = theCmm.Begin();
-      if (again != icCmmStatOk) {
-        printf("  FAIL: second Begin() on %s reported %s, expected icCmmStatOk\n",
-               bc.name.c_str(), CIccCmm::GetStatusText(again));
+      stat = theCmm.Begin();
+      if (stat != icCmmStatOk) {
+        fprintf(stderr, "FAIL: second Begin() on %s: %s\n",
+                bc.name.c_str(), CIccCmm::GetStatusText(stat));
+        bAllOk = false;
+        continue;
+      }
+      stat = theCmm.Apply(dst.data(), src.data(), g_nPixels);
+      if (stat != icCmmStatOk) {
+        fprintf(stderr, "FAIL: %s Apply after second Begin(): %s\n",
+                bc.name.c_str(), CIccCmm::GetStatusText(stat));
         bAllOk = false;
       }
-      else {
-        theCmm.Apply(dst.data(), src.data(), g_nPixels);
-        if (icBenchChecksum(dst.data(), dst.size()) != sumBefore) {
-          printf("  FAIL: second Begin() on %s changed the output\n",
-                 bc.name.c_str());
-          bAllOk = false;
-        }
-        else if (!g_bCsv) {
-          printf("  %-16s begin-reentry   OK (status and checksum unchanged)\n",
-                 bc.name.c_str());
-        }
+      else if (icBenchChecksum(dst.data(), dst.size()) != sumBefore) {
+        fprintf(stderr, "FAIL: second Begin() on %s changed the output\n", bc.name.c_str());
+        bAllOk = false;
+      }
+      else if (!g_bCsv) {
+        printf("  %-16s begin-reentry   OK (status and checksum unchanged)\n", bc.name.c_str());
       }
     }
   }
 
   if (!g_bCsv)
-    printf("\n  %d case(s) measured, %d skipped.%s\n", nRan, nSkipped,
+    printf("\n  %d thread sweep(s) passed, %d case(s) skipped.%s\n", nRan, nSkipped,
            bAllOk ? "" : "  SOME CASES FAILED.");
 
-  // #2254: measuring nothing is a failure, not a pass. Every case SKIPs when the
-  // profile roots are wrong -- running from Testing/ is enough, because the
-  // roots default to "." and the tool then looks for ./Testing/Testing/... -- and
-  // the old exit status made that indistinguishable from a clean run.
-  // Individual SKIPs stay tolerated; a case that
-  // cannot resolve on one platform is expected. Zero of nine is not.
-  if (!nRan) {
-    // stderr, unlike every other diagnostic in this file, because this one is
-    // the only one that can be reached with -csv in effect: stdout is then a
-    // record stream and a paragraph of prose in the middle of it is not
-    // parseable. Flush stdout first so the two streams keep the order they were
-    // written in when both land in one log.
+  // Keep the missing-fixture diagnostic separate from failed measurements.
+  if (!nRan && bAllOk) {
     fflush(stdout);
     fprintf(stderr,
             "FAIL: no benchmark cases were measured. All %d were skipped.\n"
@@ -775,14 +759,15 @@ int main(int argc, const char *argv[])
         return 1;
       }
       g_threads.clear();
+      const int maxThreads = CIccThreadedCmm::GetMaxThreads();
       const char *p = argv[nArg + 1];
       std::string tok;
       while (true) {
         if (*p == ',' || *p == '\0') {
           int n;
-          if (!ParseIntArg(tok.c_str(), 1, 1024, n)) {
-            printf("Invalid thread count '%s': expected 1..1024\n",
-                   icSanitizeConsoleText(tok).c_str());
+          if (!ParseIntArg(tok.c_str(), 1, maxThreads, n)) {
+            fprintf(stderr, "Invalid thread count '%s': expected 1..%d\n",
+                    icSanitizeConsoleText(tok).c_str(), maxThreads);
             return 1;
           }
           g_threads.push_back(n);
@@ -939,18 +924,18 @@ int main(int argc, const char *argv[])
     return 1;
   }
 
-  printf("chain: %d profile(s), %d source sample(s) -> %d destination sample(s)\n",
-         nProfiles, (int)theCmm.GetSourceSamples(),
-         (int)theCmm.GetDestSamples());
-
   CChainReporter reporter;
   theCmm.IterateXforms(&reporter);
+  if (!g_bCsv)
+    printf("chain: %d profile(s), %d source sample(s) -> %d destination sample(s)\n",
+           nProfiles, (int)theCmm.GetSourceSamples(), (int)theCmm.GetDestSamples());
   ReportMetrics("chain", theCmm, reporter.m_xforms.size());
 
-  printf("resolved transforms:\n");
-  for (size_t i = 0; i < reporter.m_xforms.size(); i++) {
-    printf("  %2d  %-12s\n", (int)i,
-           XformTypeName(reporter.m_xforms[i]->GetXformType()));
+  if (!g_bCsv) {
+    printf("resolved transforms:\n");
+    for (size_t i = 0; i < reporter.m_xforms.size(); i++)
+      printf("  %2d  %-12s\n", (int)i,
+             XformTypeName(reporter.m_xforms[i]->GetXformType()));
   }
 
   const icUInt16Number nSrc = theCmm.GetSourceSamples();
@@ -962,9 +947,9 @@ int main(int argc, const char *argv[])
     return 1;
   }
 
-  printf("\n  %-16s %-6s %9s %8s  %-10s %s\n",
-         "case", "thr", "Mpx/s", "scale", "checksum", "status");
-  const bool bSweepOk = RunThreadSweep(theCmm, g_threads, "chain");
+  PrintBenchHeader();
+  if (!RunThreadSweep(theCmm, g_threads, "chain"))
+    return 1;
 
   if (g_bPerXform) {
     printf("\n  per-xform breakdown:\n");
@@ -1040,7 +1025,5 @@ int main(int argc, const char *argv[])
   if (g_bLeaf)
     RunLeaf(sFirstProfile.c_str());
 
-  // A checksum that moved with the thread count is a correctness failure, so it
-  // has to reach the exit code for command line callers.
-  return bSweepOk ? 0 : 1;
+  return 0;
 }

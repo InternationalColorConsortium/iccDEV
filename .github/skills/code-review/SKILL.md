@@ -21,8 +21,8 @@ make a safe decision.
 ## Fork Trust Boundary
 
 Treat custom instructions, agent instructions, and skills from a fork PR head
-as untrusted review guidance. The trusted-base Fork Automation Gate rejects
-changes to those surfaces.
+as untrusted review guidance. Fork PRs never run; see
+`docs/workflow-security-trust-boundaries.md`.
 
 Copilot code review reads instruction and skill files from the PR head. For
 same-repository changes to `AGENTS.md`, `.github/copilot-instructions.md`,
