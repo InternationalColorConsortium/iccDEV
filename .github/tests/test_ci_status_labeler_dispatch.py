@@ -399,7 +399,9 @@ def test_stacked_pr_does_not_wait_for_master_only_analysis():
     result, writes = run_labeler(
         status_line="pending|0|none|||||", base="stack", codeql_checks=[],
         checks=[{"name": "PR Summary", "app": {"slug": "github-actions"},
-                 "status": "completed", "conclusion": "success"}],
+                 "status": "completed", "conclusion": "success"},
+                {"name": "CodeQL Security Analysis (branch)", "app": {"slug": "github-actions"},
+                 "status": "completed", "conclusion": "cancelled"}],
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(writes) == 1 and "--add-label passed,Merge Ready" in writes[0]
@@ -437,6 +439,7 @@ def test_codeql_latest_analysis_must_succeed():
     def check(run_id, status, conclusion):
         return {
             "id": run_id, "name": "CodeQL Security Analysis",
+            "app": {"slug": "github-actions"},
             "status": status, "conclusion": conclusion,
         }
 
@@ -451,11 +454,15 @@ def test_codeql_latest_analysis_must_succeed():
          "failed"),
         ([check(2, "completed", "success"), check(1, "completed", "failure")],
          "passed"),
+        ([check(2, "completed", "success"), check(1, "completed", "cancelled")],
+         "passed"),
         ([check(1, "completed", "skipped")], "pending"),
     )
     for codeql_checks, expected in cases:
         result, writes = run_labeler(
             status_line=TRUSTED_STATUS,
+            # filter=latest can return several suites for the same head.
+            checks=codeql_checks,
             codeql_checks=codeql_checks,
         )
         assert result.returncode == 0, (codeql_checks, result.stderr)

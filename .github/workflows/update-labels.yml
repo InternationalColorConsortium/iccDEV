@@ -309,6 +309,11 @@ jobs:
                     | select(.name as $name
                         | ["PR status labeler", "label-status", "apply-labels"]
                         | index($name) | not)
+                    # filter=latest can include superseded suites on the same head.
+                    # Only the verified PR analysis below determines CodeQL status.
+                    | select((.app.slug == "github-actions" and
+                        (.name == "CodeQL Security Analysis" or
+                         .name == "CodeQL Security Analysis (branch)")) | not)
                     | if .status != "completed" then "pending"
                       else (.conclusion // "pending") end]
                   | if length == 0 then "none"

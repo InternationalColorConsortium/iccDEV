@@ -147,9 +147,10 @@ trusted `master` workflow: its check run belongs to `master`, while its
 explicit status belongs to the validated PR SHA. Lightweight checks, a stale
 status, or an unverified status cannot substitute. Missing, skipped, or
 neutral validation remains `pending`; failed validation remains `failed`.
-For PRs targeting `master`, the labeler also requires a successful
-`CodeQL Security Analysis` check from `ci-codeql-security.yml` on the
-current head. Adding or removing a label cannot change that requirement.
+For PRs targeting `master`, the latest verified `CodeQL Security Analysis`
+from `ci-codeql-security.yml` for that PR and head must succeed. The labeler
+ignores superseded analyses and separate branch runs when combining checks.
+Adding or removing a label cannot change that requirement.
 The labeler reads the current-head check runs and statuses without launching
 validation, skips unchanged writes, and rechecks the PR head before mutation.
 Failed API reads or writes do not produce a success label.
