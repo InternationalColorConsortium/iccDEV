@@ -1,0 +1,52 @@
+{
+  "IccProfile": {
+    "Header": {
+      "ProfileVersion": "5.00",
+      "ProfileDeviceClass": "prtr",
+      "DataColourSpace": "4CLR",
+      "PCS": "XYZ ",
+      "CreationDateTime": "2026-12-21T00:00:00",
+      "ProfileFileSignature": "acsp",
+      "RenderingIntent": "Perceptual",
+      "PCSIlluminant": [0.9642, 1, 0.8249],
+      "ProfileCreator": "ICC "
+    },
+    "Tags": [
+      {"profileDescriptionTag": {"data": {
+        "type": "multiLocalizedUnicodeType",
+        "localizedStrings": [{"language": "en", "country": "US", "text": "Four-channel XYZ colorants"}]
+      }}},
+      {"copyrightTag": {"data": {
+        "type": "multiLocalizedUnicodeType",
+        "localizedStrings": [{"language": "en", "country": "US", "text": "Copyright 2026 International Color Consortium"}]
+      }}},
+      {"mediaWhitePointTag": {"data": {"type": "XYZArrayType", "XYZ": [[0.9642, 1, 0.8249]]}}},
+      {"colorantTableTag": {"data": {
+        "type": "colorantTableType",
+        "pcsEncoding": "XYZ",
+        "colorantTable": [
+          {"name": "Black", "pcs": [0, 0, 0]},
+          {"name": "Gray", "pcs": [0.19284, 0.2, 0.16498]},
+          {"name": "Red", "pcs": [0.43607, 0.22249, 0.01392]},
+          {"name": "White", "pcs": [0.9642, 1, 0.8249]}
+        ]
+      }}},
+      {"AToB0Tag": {"data": {
+        "type": "multiProcessElementType", "inputChannels": 4, "outputChannels": 3,
+        "elements": [{
+          "type": "MatrixElement", "inputChannels": 4, "outputChannels": 3,
+          "matrix": [0, 0.19284, 0.43607, 0.9642, 0, 0.2, 0.22249, 1, 0, 0.16498, 0.01392, 0.8249],
+          "constants": [0, 0, 0]
+        }]
+      }}},
+      {"BToA0Tag": {"data": {
+        "type": "multiProcessElementType", "inputChannels": 3, "outputChannels": 4,
+        "elements": [{
+          "type": "MatrixElement", "inputChannels": 3, "outputChannels": 4,
+          "matrix": [0, -1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1],
+          "constants": [1, 0, 0, 0]
+        }]
+      }}}
+    ]
+  }
+}

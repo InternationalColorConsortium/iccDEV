@@ -431,6 +431,10 @@ iccApplyToLink Cube/generated-xclr-in.icc 0 2 0 input 0 1 1 1 CLUT/xclr-input.ic
 iccApplyToLink Cube/generated-xclr-out.icc 0 2 0 output 0 1 1 1 CLUT/nonlinear15.icc 0
 iccDumpProfile -v Cube/generated-xclr-in.icc
 iccDumpProfile -v Cube/generated-xclr-out.icc
+# Both V4 DeviceLink tables must contain Lab, even when both endpoints use XYZ.
+iccFromJson CLUT/xclr-xyz.json CLUT/xclr-xyz.icc
+iccApplyToLink Cube/generated-xclr-xyz.icc 0 2 0 xyz 0 1 1 1 CLUT/xclr-xyz.icc 0 CLUT/xclr-xyz.icc 0
+iccDumpProfile -v Cube/generated-xclr-xyz.icc ALL
 # ICC.2:2023 8.6 recommends colorant information for these V5 endpoints.
 iccApplyToLink Cube/generated-xclr-in-v5.icc 0 2 1 input 0 1 1 1 CLUT/xclr-input.icc 0
 iccApplyToLink Cube/generated-xclr-out-v5.icc 0 2 1 output 0 1 1 1 CLUT/nonlinear15.icc 0

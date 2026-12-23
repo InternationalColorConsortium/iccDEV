@@ -183,6 +183,22 @@ for side, tag in (("in", "clrt"), ("out", "clot")):
     dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{side}-v5.icc"]
     require("Profile is valid for version 5.00" in dump and f"'{tag}'" not in dump,
             f"Expected a valid V5 xCLR {side} DeviceLink without a legacy {tag} table")
+
+dump = runs["iccDumpProfile -v Cube/generated-xclr-xyz.icc ALL"]
+require("Profile is valid for version 4.30" in dump, "Invalid XYZ-derived V4 DeviceLink")
+# D50 Lab after quantizing the fixture to u1.15 XYZ, then to 16-bit PCSLAB.
+expected_lab = [
+    (0, '"Black"', 0.0, 0.0, 0.0),
+    (1, '"Gray"', 51.8380, -0.0039, 0.0039),
+    (2, '"Red"', 54.2916, 80.8132, 69.8988),
+    (3, '"White"', 100.0, 0.0, 0.0),
+]
+for tag in ("colorantTableTag", "colorantTableOutTag"):
+    block = dump.partition(f"Contents of {tag} tag ")[2].partition("\nContents of ")[0]
+    values = block.partition("BEGIN_COLORANTS 4\n# NAME Lab_L Lab_a Lab_b\n")[2]
+    actual_lab = [(int(i), name, float(lum), float(a), float(b))
+                  for i, name, lum, a, b in (row.split() for row in values.strip().splitlines())]
+    require(actual_lab == expected_lab, f"Wrong XYZ to Lab conversion in {tag}: {actual_lab}")
 print("- Precision zero preserved [0.125, 0.25] on all three axes. V4 and V5 xCLR links validated.")
 
 require((cube / "argbCalc.icc").read_bytes() == (cube / "argbCalc-json.icc").read_bytes(),

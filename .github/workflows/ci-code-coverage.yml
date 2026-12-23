@@ -109,7 +109,7 @@ jobs:
                 "$testing_dir/PCC/ReverseBands.icc" "$log_dir/"
               mkdir -p "$log_dir/Cube"
               cp "$testing_dir"/Cube/generated-{range,linear,tetra,argbCalc,argbCalc-json}.cube \
-                "$testing_dir"/Cube/generated-{range,xclr-in,xclr-out,xclr-in-v5,xclr-out-v5,argbCalc}.icc \
+                "$testing_dir"/Cube/generated-{range,xclr-in,xclr-out,xclr-xyz,xclr-in-v5,xclr-out-v5,argbCalc}.icc \
                 "$testing_dir"/Calc/{argbCalc.icc,argbCalc-json.icc,generated-argbCalc.json} \
                 "$log_dir/Cube/"
             fi

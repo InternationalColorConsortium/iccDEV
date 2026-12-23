@@ -147,8 +147,13 @@ to check that export fails at node 2, channel 2.
 At precision zero, `Cube/generated-range.cube` must retain 0.125 and 0.25
 on all three axes. The V4 links from `CLUT/xclr-input.xml` and
 `CLUT/nonlinear15.xml` exercise the input and output colorant tables
-required by [ICC.1:2022](https://www.color.org/specification/ICC.1-2022-05.pdf)
-§8.6. Keep the original #3225 fixture's 5.10 header for byte comparison.
+required by [ICC.1:2022](https://media.color.org/icc1-2022.pdf) §8.6.
+`RunTests.sh` uses `CLUT/xclr-xyz.json` at both ends of a V4 link.
+The coverage check compares both `clrt` and `clot` against the expected
+16-bit D50 Lab values for black, gray, red and white. Profile validation
+alone cannot distinguish XYZ words copied unchanged into a Lab table.
+
+Keep the original #3225 fixture's 5.10 header for byte comparison.
 ICC.2:2023 §7.2.6 specifies 5.00 for profiles conforming to that edition.
 
 ### Calculator validation and execution

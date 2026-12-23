@@ -93,10 +93,14 @@ mAB output, and ICC.2:2023 clauses 8.6, 9.2.1, 11.2.2.2, and 11.2.3 for the V5
 MPE output. The tool currently labels its V4 output as version 4.3; ICC.1:2022
 itself identifies version 4.4 for that specification edition. Cube text output
 is not defined by either ICC specification.
-For V4 DeviceLinks with xCLR endpoints, the endpoint profiles must provide the
-corresponding colorant tables required by ICC.1:2022 clause 8.6. The tool
-refuses V4 output if a required table is absent, including when the source is
-a V5 profile without a legacy colorant table. Its `profileSequenceDescTag`
+
+For V4 DeviceLinks, each xCLR endpoint must supply a legacy colorant table
+with one entry per channel, even when the endpoint profile is V5. The tool
+converts PCSXYZ values to D50 PCSLAB for both `clrt` and `clot`, preserving
+channel order, names and already encoded Lab values (ICC.1:2010 clauses
+8.6, 9.2.18 and 9.2.19; ICC.1:2022 clauses 8.6, 9.2.19 and 9.2.20).
+It refuses V4 output if a required table is missing or has the wrong size.
+Its `profileSequenceDescTag`
 uses aligned `multiLocalizedUnicodeType` descriptions; missing source
 descriptions become the empty `mluc` placeholders specified by ICC.1:2022
 clause 10.19.

@@ -515,7 +515,8 @@ public:
           printf("V4 DeviceLink with xCLR input requires a colorantTableTag in the first profile\n");
           return false;
         }
-        m_pProfile->AttachTag(icSigColorantTableTag, pTagColor->NewCopy());
+        if (!copyColorantTable(pTagColor, icSigColorantTableTag, nSrcSamples))
+          return false;
       }
 
       if (icIsSpaceCLR(dstSpace)) {
@@ -530,7 +531,8 @@ public:
           printf("V4 DeviceLink with xCLR output requires a colorant table in the last profile\n");
           return false;
         }
-        m_pProfile->AttachTag(icSigColorantTableOutTag, pTagColor->NewCopy());
+        if (!copyColorantTable(pTagColor, icSigColorantTableOutTag, nDstSamples))
+          return false;
       }
 
       CIccTagLutAtoB* pTagLut = new CIccTagLutAtoB();
@@ -659,6 +661,42 @@ public:
   }
 
 protected:
+  bool copyColorantTable(const CIccTag* pTag, icTagSignature sig, icUInt16Number nChannels)
+  {
+    const auto* source = dynamic_cast<const CIccTagColorantTable*>(pTag);
+    if (!source || source->GetSize() != nChannels ||
+        (source->GetPCS() != icSigLabData && source->GetPCS() != icSigXYZData)) {
+      fprintf(stderr, "V4 DeviceLink requires one Lab or XYZ colorant per %s channel\n",
+              sig == icSigColorantTableTag ? "input" : "output");
+      return false;
+    }
+
+    std::unique_ptr<CIccTagColorantTable> table(new (std::nothrow) CIccTagColorantTable(*source));
+    if (!table || table->GetSize() != nChannels) {
+      fprintf(stderr, "Unable to copy DeviceLink colorant table\n");
+      return false;
+    }
+
+    // ICC.1:2022 9.2.19-20 require PCSLAB for both DeviceLink tables.
+    // AttachTag sets the encoding but does not convert the stored words.
+    if (source->GetPCS() == icSigXYZData) {
+      for (icUInt16Number i = 0; i < nChannels; i++) {
+        auto& entry = (*table)[i];
+        icFloatNumber pcs[3] = {icU16toF(entry.data[0]), icU16toF(entry.data[1]), icU16toF(entry.data[2])};
+        CIccPCSUtil::XyzToLab(pcs, pcs);
+        for (int j = 0; j < 3; j++)
+          entry.data[j] = icFtoU16(pcs[j]);
+      }
+    }
+
+    if (!m_pProfile->AttachTag(sig, table.get())) {
+      fprintf(stderr, "Unable to attach DeviceLink colorant table\n");
+      return false;
+    }
+    table.release();
+    return true;
+  }
+
   bool m_bWriteV5 = true;
   std::string m_title;
 
