@@ -56,17 +56,14 @@
 
 /******************************************************************************/
 
-// we want to preserve CRLF and tab, but not control characters
-inline std::string icSanitizeTagText(const char* szText)
+// Preserve CR, LF and tab. A length-delimited mluc can contain U+0000.
+inline std::string icSanitizeTagText(const char* text, size_t length)
 {
   static const char hex[] = "0123456789ABCDEF";
   std::string result;
 
-  if (!szText)
-    return result;
-
-  for (const unsigned char *p = (const unsigned char*)szText; *p; p++) {
-    unsigned char ch = *p;
+  for (size_t i = 0; i < length; i++) {
+    unsigned char ch = static_cast<unsigned char>(text[i]);
 
     switch (ch) {
     case '\n':
@@ -90,9 +87,14 @@ inline std::string icSanitizeTagText(const char* szText)
   return result;
 }
 
+inline std::string icSanitizeTagText(const char* szText)
+{
+  return icSanitizeTagText(szText, szText ? std::strlen(szText) : 0);
+}
+
 inline std::string icSanitizeTagText(const std::string& text)
 {
-  return icSanitizeTagText(text.c_str());
+  return icSanitizeTagText(text.data(), text.size());
 }
 
 /******************************************************************************/
