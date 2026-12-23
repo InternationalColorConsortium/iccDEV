@@ -28,6 +28,10 @@ iccApplyToLink dst_link_file link_type lut_size option title range_min range_max
 | `interp` | `0` linear interpolation; `1` tetrahedral interpolation while sampling the input profile transforms. It does not prescribe interpolation by a later consumer of the generated link. |
 | `rendering_intent` | Base intent `0`-`3` plus decimal-coded modifiers, read as independent columns: the tens digit is the transform-lookup type (`icXformLutType`, reachable values `0`-`9`; `+10` drops the D2Bx/B2Dx tags and `+40` adds black-point compensation), `+100` requests luminance matching, and `+1000` uses a V5 sub-profile if present. A negative code is rejected (#2268). |
 
+A DeviceLink can only be applied in the source direction. If it is the
+first profile, set `first_transform` to `1`. For NamedColor profiles, use
+`iccApplyNamedCmm` instead.
+
 All stages used to create a DeviceLink must select the same base intent from
 `0` through `3`. The tool records that intent in the generated profile header,
 as required by ICC.1:2022 clauses 7.2.15 and 8.6 and ICC.2:2023 clauses 7.2.17

@@ -6,7 +6,7 @@
 #
 # Intent: Exercise expected rejection paths with direct CLI invocations.
 #################################################################################
-# Run from Testing/ after CreateAllProfiles.sh generates Display/sRGB_D65_MAT.icc.
+# Run from Testing/ after CreateAllProfiles.sh generates the input profiles.
 # Each command is a direct invocation. Keep its output and exact exit status.
 set -u
 
@@ -15,6 +15,9 @@ for input in \
   BadTests/collapsed-range.cube \
   BadTests/overflow-sample.cube \
   CalcTest/calcCheckInit.icc \
+  CLUT/nonlinear15.icc \
+  Named/NamedColorV4.icc \
+  V2/v2CmykLut16.icc \
   sRGB_v4_ICC_preference.icc \
   BadTests/cve-2023-46602_gamt.tif \
   BadTests/dbz-CIccCamConverter-Hyperbolic-IccCAM_cpp-Line98.icc \
@@ -336,6 +339,22 @@ iccApplyToLink BadTests/out.cube 1 2 6 missing 0 1 0 1 sRGB_v4_ICC_preference.ic
 status=$?
 printf 'iccApplyToLink missing PCC path exit status: %s (expected 1)\n' "$status"
 if [ "$status" -ne 1 ]; then exit 1; fi
+
+# Distinguish a reversed DeviceLink from a forward link after a CMYK output (#3220).
+iccApplyToLink BadTests/out.cube 1 2 6 reverse 0 1 0 1 CLUT/nonlinear15.icc 0
+status=$?
+printf 'iccApplyToLink reverse DeviceLink exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 named 0 1 1 1 Named/NamedColorV4.icc 0
+status=$?
+printf 'iccApplyToLink NamedColor exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 mismatch 0 1 0 1 V2/v2CmykLut16.icc 0 CLUT/nonlinear15.icc 0
+status=$?
+printf 'iccApplyToLink incompatible spaces exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
 
 # This calculator intentionally leaves its inverse gamma input unbounded.
 iccApplyToLink BadTests/out.cube 1 2 6 nonfinite 0 1 0 1 CalcTest/calcCheckInit.icc 2

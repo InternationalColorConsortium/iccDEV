@@ -709,7 +709,8 @@ void Usage(FILE* stream)
 
   fprintf(stream, "  For first_transform:\n");
   fprintf(stream, "    0 - use destination transform from first profile\n");
-  fprintf(stream, "    1 - use source transform from first profile\n\n");
+  fprintf(stream, "    1 - use source transform from first profile (required for a DeviceLink)\n");
+  fprintf(stream, "  For NamedColor profiles, use iccApplyNamedCmm instead.\n\n");
 
   fprintf(stream, "  For interp:\n");
   fprintf(stream, "    0 - linear interpolation while sampling the input transforms\n");
@@ -1327,33 +1328,36 @@ int main(int argc, icChar* argv[])
         return -1;
       }
 
-      //Read profile from path and add it to theCmm
-      CIccProfile* pXformProfile = ReadIccProfile(argv[nCount], bUseSubProfile); //We need all tags in profile for providing information to link
-      // No negative test here: nIntent reached this point through the sign guard
-      // and the range check above, so it is 0..3 and the icUnknownIntent arm
-      // this used to carry could never be taken.  Kept as a plain cast rather
-      // than a dead ternary for the reason given at the range check (#2268).
-      stat = theCmm.AddXform(pXformProfile, (icRenderingIntent)nIntent, nInterp, pPccProfile,
-                              (icXformLutType)nType, bUseD2BxB2DxTags, &Hint);
+      std::unique_ptr<CIccProfile> profile(ReadIccProfile(argv[nCount], bUseSubProfile));
+      if (profile && profile->m_Header.deviceClass == icSigNamedColorClass) {
+        stat = icCmmStatUnsupportedProfileClass;
+        fprintf(stderr, "Error - Unable to add '%s' to transform chain (status %d: %s)\n"
+                        "Use iccApplyNamedCmm for NamedColor profiles.\n",
+                icSanitizeConsoleText(argv[nCount]).c_str(), stat, CIccCmm::GetStatusText(stat));
+        releasePccList(pccList);
+        return -1;
+      }
+
+      // AddXform consumes the profile even on failure. Its next color transform
+      // is a source transform only when the preceding one was an output (#3220).
+      const bool reverseLink = profile && profile->m_Header.deviceClass == icSigLinkClass &&
+                               !theCmm.IsLastOutPut() &&
+                               (nType == icXformLutColor || nType == icXformLutColorimetric);
+      stat = theCmm.AddXform(profile.release(), (icRenderingIntent)nIntent, nInterp, pPccProfile,
+                             (icXformLutType)nType, bUseD2BxB2DxTags, &Hint);
       if (stat) {
-        // AddXform can fail for reasons that have nothing to do with the
-        // profile itself.  In particular icCmmStatBadSpaceLink (2) means the
-        // profile's source color space does not connect to the output space
-        // of the previous transform in the chain (CIccCmm alternates the
-        // input/output direction of successive profiles based on the
-        // first_transform argument, so the connecting spaces depend on chain
-        // position and direction, not just the profile).  The old message
-        // here ("Invalid Profile(N)") reported any failure as an invalid
-        // profile, which misled users when a structurally valid profile was
-        // simply chained incompatibly - see issue #1322.  Decode the status
-        // with CIccCmm::GetStatusText so the real cause is visible.
-        printf("Error - Unable to add '%s' to transform chain (status %d: %s)\n", icSanitizeConsoleText(argv[nCount]).c_str(), stat, CIccCmm::GetStatusText(stat));
-        if (stat == icCmmStatBadSpaceLink) {
-          printf("The profile's color spaces do not connect with the previous transform in the chain.\n");
+        if (stat == icCmmStatBadSpaceLink && reverseLink) {
+          fprintf(stderr, "Error - Unable to add '%s' to transform chain (status %d)\n"
+                          "A DeviceLink can only be applied in the source direction.\n",
+                  icSanitizeConsoleText(argv[nCount]).c_str(), stat);
         }
-        // AddXform already owns/frees pXformProfile on failure (#1327); the
-        // tool still owns the accumulated -PCC profiles, so release them before
-        // bailing out instead of leaking them (#1336).
+        else {
+          printf("Error - Unable to add '%s' to transform chain (status %d: %s)\n",
+                 icSanitizeConsoleText(argv[nCount]).c_str(), stat, CIccCmm::GetStatusText(stat));
+          if (stat == icCmmStatBadSpaceLink && theCmm.GetNumXforms()) {
+            printf("The profile's color spaces do not connect with the previous transform in the chain.\n");
+          }
+        }
         releasePccList(pccList);
         return -1;
       }

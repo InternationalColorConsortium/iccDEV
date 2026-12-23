@@ -120,6 +120,12 @@ jobs:
               grep -Fxq 'Environment options must be followed by a profile and rendering intent' \
                 "$log_dir/RunBadTests.log"
               grep -Fxq 'Missing connection-conditions path after -PCC' "$log_dir/RunBadTests.log"
+              grep -Fxq 'A DeviceLink can only be applied in the source direction.' "$log_dir/RunBadTests.log"
+              grep -Fq "'Named/NamedColorV4.icc' to transform chain (status 19: Unsupported profile class)" \
+                "$log_dir/RunBadTests.log"
+              grep -Fxq 'Use iccApplyNamedCmm for NamedColor profiles.' "$log_dir/RunBadTests.log"
+              test "$(grep -Fxc "The profile's color spaces do not connect with the previous transform in the chain." \
+                "$log_dir/RunBadTests.log")" -eq 1
               test ! -e "$testing_dir/BadTests/out.cube"
               test "$(grep -Fxc -- '--table requires legacy output on stdout' "$log_dir/RunBadTests.log")" -eq 2
               grep -Fxq "Invalid colorData sample for the source color space" "$log_dir/RunBadTests.log"
