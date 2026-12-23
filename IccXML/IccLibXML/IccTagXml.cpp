@@ -2228,33 +2228,24 @@ bool CIccTagXmlFloatNum<T, A, Tsig>::ParseXml(xmlNode *pNode, std::string &parse
       }
       free(fbuf);
     }
-    else if (Tsig==icSigFloat16ArrayType && sizeof(T)==sizeof(icFloat16Number)) {
+    else if (Tsig==icSigFloat16ArrayType) {
+      // Each file sample occupies two bytes even when stored as float32 in memory.
+      if (!len || len % sizeof(icFloat16Number)) {
+        parseStr += "Expected complete float16 samples in binary array file\n";
+        delete file;
+        return false;
+      }
       icUInt32Number n;
-      if (!icXmlValidateFileCount(len / sizeof(icFloat16Number), n, parseStr, filename)) {
+      if (!icXmlValidateFileCount(len / sizeof(icFloat16Number), n, parseStr, filename) ||
+          !this->SetSize(n)) {
         delete file;
         return false;
       }
-      this->SetSize(n);
-      if (file->Read16(&this->m_Num[0], n)!=n) {
-        delete file;
-        return false;
-      }
+      const size_t count = sizeof(T)==sizeof(icFloat16Number)
+                         ? file->Read16(this->m_Num, n)
+                         : file->ReadFloat16Float(this->m_Num, n);
       delete file;
-      return true;
-    }
-    else if (Tsig==icSigFloat16ArrayType && sizeof(T)==sizeof(icFloat32Number)) {
-      icUInt32Number n;
-      if (!icXmlValidateFileCount(len / sizeof(icFloat32Number), n, parseStr, filename)) {
-        delete file;
-        return false;
-      }
-      this->SetSize(n);
-      if (file->ReadFloat16Float(&this->m_Num[0], n)!=n) {
-        delete file;
-        return false;
-      }
-      delete file;
-      return true;
+      return count == n;
     }
     else if (Tsig==icSigFloat32ArrayType && sizeof(T)==sizeof(icFloat32Number)) {
       icUInt32Number n;

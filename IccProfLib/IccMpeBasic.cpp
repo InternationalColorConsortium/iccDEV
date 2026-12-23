@@ -4282,6 +4282,20 @@ void CIccMpeTintArray::Describe(std::string &sDescription, int nVerboseness)
   }
 }
 
+// ICC.2:2023 4.2.2 excludes infinities and NaNs in stored float16 values.
+// A finite float32 input can overflow when rounded to binary16.
+bool CIccMpeTintArray::HasFiniteFloat16Samples(CIccTagNumArray *pArray)
+{
+  auto *samples = dynamic_cast<CIccTagFloat16*>(pArray);
+  if (samples) {
+    for (icUInt32Number i = 0; i < samples->GetSize(); ++i) {
+      if ((icFtoF16((*samples)[i]) & 0x7c00u) == 0x7c00u)
+        return false;
+    }
+  }
+  return true;
+}
+
 /**
  ******************************************************************************
  * Name: CIccMpeTintArray::Read
@@ -4339,7 +4353,7 @@ bool CIccMpeTintArray::Read(icUInt32Number size, CIccIO *pIO)
     return false;
 
   const icUInt32Number nVals = array->GetNumValues();
-  if (nVals / nOutputChannels < 2 || nVals % nOutputChannels)
+  if (nVals / nOutputChannels < 2 || nVals % nOutputChannels || !HasFiniteFloat16Samples(array))
     return false;
 
   m_nReserved = reserved;
@@ -4381,7 +4395,8 @@ bool CIccMpeTintArray::Write(CIccIO *pIO)
   if (auto *a = dynamic_cast<CIccTagFloat32*>(m_Array))
     return writeHeader(icValueTypeFloat32) && pIO->Write32(&(*a)[0], count) == count;
   if (auto *a = dynamic_cast<CIccTagFloat16*>(m_Array))
-    return writeHeader(icValueTypeFloat16) && pIO->WriteFloat16Float(&(*a)[0], count) == count;
+    return HasFiniteFloat16Samples(a) && writeHeader(icValueTypeFloat16) &&
+           pIO->WriteFloat16Float(&(*a)[0], count) == count;
   if (auto *a = dynamic_cast<CIccTagUInt16*>(m_Array))
     return writeHeader(icValueTypeUInt16) && pIO->Write16(&(*a)[0], count) == count;
   if (auto *a = dynamic_cast<CIccTagUInt8*>(m_Array))
@@ -4518,6 +4533,14 @@ icValidateStatus CIccMpeTintArray::Validate(std::string sigPath, std::string &sR
       sReport += icMsgValidateCriticalError;
       sReport += sSigPathName;
       sReport += " -  Array size must be multiple of output channels!\n";
+      bBad = true;
+    }
+
+    if (!HasFiniteFloat16Samples(m_Array)) {
+      CIccInfo Info;
+      sReport += icMsgValidateCriticalError;
+      sReport += Info.GetSigPathName(mpeSigPath);
+      sReport += " - Tint array sample cannot be encoded as finite float16.\n";
       bBad = true;
     }
 

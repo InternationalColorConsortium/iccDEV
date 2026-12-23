@@ -966,7 +966,13 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
   }
   pTag->m_nReserved = (icUInt32Number)arrayReserved;
 
-  SetArray(static_cast<CIccTagNumArray*>(pTag));
+  auto *array = static_cast<CIccTagNumArray*>(pTag);
+  if (!HasFiniteFloat16Samples(array)) {
+    parseStr += "Tint array sample cannot be encoded as finite float16.\n";
+    delete pTag;
+    return false;
+  }
+  SetArray(array);
   return true;
 }
 

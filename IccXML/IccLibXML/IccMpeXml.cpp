@@ -2118,7 +2118,13 @@ bool CIccMpeXmlTintArray::ParseXml(xmlNode *pNode, std::string &parseStr)
           delete pTag;
           return false;
         }
-        SetArray((CIccTagNumArray*)pTag);
+        auto *array = static_cast<CIccTagNumArray*>(pTag);
+        if (!HasFiniteFloat16Samples(array)) {
+          parseStr += "Tint array sample cannot be encoded as finite float16.\n";
+          delete pTag;
+          return false;
+        }
+        SetArray(array);
       }
       else {
         parseStr += "Unable to Parse \"";
