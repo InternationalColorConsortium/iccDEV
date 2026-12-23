@@ -34,6 +34,8 @@ git log -p -- python/iccdev/cli.py python/tests/test_xml_json_parity.py
 
 ## Wheel or release failure
 
-Check the failing lane and Python ABI in `_build-python-wheels.yml` at the
-tested revision. See `docs/python-packaging-release.md` for workflow tests,
-artifact validation and release controls.
+Check the failing lane and Python ABI at the tested revision. For macOS
+release wheels, inspect the `macos` job in `ci-latest-release.yml`. Other
+wheel jobs use `_build-python-wheels.yml`. Both run
+`.github/scripts/build-python-wheels.sh`. See `docs/python-packaging-release.md`
+for workflow tests, artifact validation and release controls.

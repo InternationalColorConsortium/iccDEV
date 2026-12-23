@@ -111,8 +111,10 @@ cmm.begin()
 
 Follow `docs/python-packaging-release.md` for the shared workflow, independent
 wheel inventory validation, checksums, provenance and publication controls.
-Check `_build-python-wheels.yml` at the revision under test for matrix and
-driver versions. Keep `python/pyproject.toml` and `python/iccdev/__init__.py`
-versions in sync. Keep generated distributions, vendored build outputs and
+Check `_build-python-wheels.yml` for wheel lanes and
+`.github/scripts/build-python-wheels.sh` for the cibuildwheel pin.
+The release `macos` job runs that script before desktop CMake.
+Keep `python/pyproject.toml` and `python/iccdev/__init__.py` versions in sync.
+Keep generated distributions, vendored build outputs and
 virtual environments out of commits. Only publish authorized release builds
 through the protected release workflow.

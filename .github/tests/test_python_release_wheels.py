@@ -64,6 +64,14 @@ def shared_wheel_job():
     return load_workflow("_build-python-wheels.yml")["jobs"]["wheels"]
 
 
+def wheel_lanes():
+    jobs = load_workflow("_build-python-wheels.yml")["jobs"]
+    return [lane for job in jobs.values() for lane in job["strategy"]["matrix"]["include"]]
+
+
+WHEEL_SCRIPT = (ROOT / ".github/scripts/build-python-wheels.sh").read_text(encoding="ascii")
+
+
 def test_live_pypi_installation_guidance():
     python_readme = (ROOT / "python/README.md").read_text(encoding="ascii")
     user_guide = (ROOT / "docs/using-iccdev.md").read_text(encoding="ascii")
@@ -328,11 +336,27 @@ def test_release_workflow_connects_all_wheel_artifacts():
     assert call["needs"] == "cache-policy"
     build = shared_wheel_job()
     release = jobs["release"]
+    assert call["with"]["build-macos"] is False
     lanes = build["strategy"]["matrix"]["include"]
-    assert len(lanes) == 5
+    assert len(lanes) == 4
+    assert {lane["platform"] for lane in lanes} == {"linux", "windows"}
+    mac = jobs["macos"]
+    assert [name for name, job in jobs.items()
+            if job.get("runs-on", "").startswith("macos-")] == ["macos"]
+    mac_steps = {step["name"]: step for step in mac["steps"]}
+    assert list(mac_steps).index("Build and test standalone wheels") < list(mac_steps).index("CMake Configure")
+    mac_build = mac_steps["Build and test standalone wheels"]
+    assert mac_build["env"]["WHEEL_PLATFORM"] == "macos"
+    assert mac_build["env"]["CIBW_ARCHS"] == "arm64"
+    assert mac_build["env"]["WHEEL_LANE"] == "macos-arm64"
+    mac_upload = mac_steps["Upload tested Python wheels"]
+    assert mac_upload["with"]["name"] == "iccdev-python-macos-arm64"
+    assert mac_upload["with"]["path"] == "wheelhouse/"
+    assert mac_upload["with"]["if-no-files-found"] == "error"
     assert build["permissions"] == {"contents": "read"}
     assert "python-wheels" in release["needs"]
     expected = {"iccdev-python-" + lane["id"] for lane in lanes}
+    expected.add(mac_upload["with"]["name"])
     downloads = {
         step["with"]["name"] for step in release["steps"]
         if step.get("uses", "").startswith("actions/download-artifact@")
@@ -360,14 +384,15 @@ def test_release_workflow_connects_all_wheel_artifacts():
     assert '--lane "$id"' in steps["Package release archives"]["run"]
     assert "validate-python-release-wheels.py release-assets --release" in steps["Package release archives"]["run"]
     assert steps["Attest release archive provenance"]["with"]["subject-checksums"] == "release-assets/SHA256SUMS"
-    assert '"pytest>=9.0.3,<10"' in build["env"]["CIBW_BEFORE_TEST"]
-    assert "--only-binary=numpy" in build["env"]["CIBW_BEFORE_TEST"]
-    wheel_step = next(step for step in build["steps"]
-                      if step.get("name") == "Build and test standalone wheels")
-    assert '"pytest>=9.0.3,<10"' in wheel_step["run"]
+    shared_steps = {step["name"]: step for step in build["steps"]}
+    assert mac_steps["Set up wheel build driver"] == shared_steps["Set up wheel build driver"]
+    wheel_step = shared_steps["Build and test standalone wheels"]
     assert wheel_step["env"]["WHEEL_LANE"] == "${{ matrix.id }}"
-    assert '--lane "$WHEEL_LANE"' in wheel_step["run"]
-    assert '"$WHEEL_PLATFORM" == macos && "$(uname -m)" != arm64' in wheel_step["run"]
+    assert mac_build["run"] == wheel_step["run"]
+    assert "bash .github/scripts/build-python-wheels.sh" in wheel_step["run"]
+    assert '"pytest>=9.0.3,<10"' in WHEEL_SCRIPT
+    assert '--lane "$WHEEL_LANE"' in WHEEL_SCRIPT
+    assert '"$WHEEL_PLATFORM" == macos && "$(uname -m)" != arm64' in WHEEL_SCRIPT
 
 
 def test_primary_uses_identical_wheel_builder_without_uploads():
@@ -375,6 +400,12 @@ def test_primary_uses_identical_wheel_builder_without_uploads():
     call = jobs["python-wheels"]
     assert call["uses"] == "./.github/workflows/_build-python-wheels.yml"
     assert call["with"]["upload-wheels"] is False
+    workflow = load_workflow("_build-python-wheels.yml")
+    default = workflow["on"]["workflow_call"]["inputs"]["build-macos"]["default"]
+    assert call["with"].get("build-macos", default) is True
+    mac = workflow["jobs"]["macos"]
+    assert mac["if"] == "inputs.build-macos"
+    assert mac["steps"] == workflow["jobs"]["wheels"]["steps"]
     for name in ("linux", "macos", "windows"):
         assert jobs[name]["with"]["run-wheel-smoke"] is False
 
@@ -406,21 +437,22 @@ def test_shared_uploads_are_opt_in_and_exclude_pr_events():
 
 
 def test_shared_macos_wheel_lanes_use_supported_native_hosts():
+    mac = load_workflow("_build-python-wheels.yml")["jobs"]["macos"]
     lanes = {
         lane["id"]: (lane["os"], lane["arch"], lane["timeout_minutes"])
-        for lane in shared_wheel_job()["strategy"]["matrix"]["include"]
+        for lane in mac["strategy"]["matrix"]["include"]
         if lane["platform"] == "macos"
     }
     assert lanes == {
         "macos-arm64": ("macos-latest", "arm64", 105),
     }
-    assert shared_wheel_job()["timeout-minutes"] == "${{ matrix.timeout_minutes }}"
+    assert mac["timeout-minutes"] == "${{ matrix.timeout_minutes }}"
 
 
 def test_macos_execution_timeouts_cover_runner_latency():
     release = load_workflow("ci-latest-release.yml")["jobs"]
     assert release["macos"]["runs-on"] == "macos-15"
-    assert release["macos"]["timeout-minutes"] == 75
+    assert release["macos"]["timeout-minutes"] == 240
 
     apple = load_workflow("ci-apple-mobile-core.yml")["jobs"]["build"]
     assert apple["runs-on"] == "macos-latest"
@@ -471,7 +503,7 @@ def test_shared_matrix_builds_every_declared_wheel_identifier():
             cwd=repo_root, env=environment, check=True, capture_output=True, text=True,
         )
         declared.update(result.stdout.split())
-    for lane in shared_wheel_job()["strategy"]["matrix"]["include"]:
+    for lane in wheel_lanes():
         result = subprocess.run(
             [sys.executable, "-m", "cibuildwheel", "python", "--platform", lane["platform"],
              "--archs", lane["arch"], "--print-build-identifiers"],
@@ -498,9 +530,13 @@ def test_numpy_dependency_matches_available_wheel_targets(lane_id):
     # NumPy publishes binary wheels for every CPython 3.11+ target, so no lane
     # overrides the shared test dependency installer.
     assert "CIBW_BEFORE_TEST" not in step["env"]
-    lane = next(lane for lane in build["strategy"]["matrix"]["include"] if lane["id"] == lane_id)
+    lane = next(lane for lane in wheel_lanes() if lane["id"] == lane_id)
     assert "before_test" not in lane
-    arguments = shlex.split(build["env"]["CIBW_BEFORE_TEST"])
+    installer = next(line for line in WHEEL_SCRIPT.splitlines() if line.startswith("export CIBW_BEFORE_TEST="))
+    command, = shlex.split(installer.split("=", 1)[1])
+    arguments = shlex.split(command)
+    assert "--only-binary=numpy" in arguments
+    assert "pytest>=9.0.3,<10" in arguments
     numpy = Requirement(next(arg for arg in arguments if arg.startswith("numpy>=")))
     assert numpy.marker is None
 

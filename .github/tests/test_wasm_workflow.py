@@ -912,7 +912,9 @@ def test_wasm_workflow_regression_runs_in_shared_wheel_gate():
         step for step in steps if step["name"] == "Build and test standalone wheels"
     )
 
-    assert ".github/tests/test_wasm_workflow.py" in test_step["run"]
+    script = ".github/scripts/build-python-wheels.sh"
+    assert f"bash {script}" in test_step["run"]
+    assert ".github/tests/test_wasm_workflow.py" in (ROOT / script).read_text(encoding="ascii")
 
 
 def test_release_uses_opt_in_npm_trusted_publishing():

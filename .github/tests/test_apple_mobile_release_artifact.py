@@ -128,20 +128,28 @@ def test_latest_release_consumes_validated_apple_artifact() -> None:
     apple = yaml.safe_load(
         (ROOT / ".github/workflows/ci-apple-mobile-core.yml").read_text(encoding="utf-8")
     )
-    assert release["jobs"]["apple-mobile-core"]["with"]["release-artifact"] is True
-    assert "apple-mobile-core" in release["jobs"]["release"]["needs"]
+    jobs = release["jobs"]
+    assert "apple-mobile-core" not in jobs
+    assert "macos" in jobs["release"]["needs"]
+    assert "needs.macos.result == 'success'" in jobs["release"]["if"]
     assert any(
         step.get("with", {}).get("name") == "iccdev-apple-mobile-core"
-        for step in release["jobs"]["release"]["steps"]
+        for step in jobs["release"]["steps"]
     )
-    assert "release-artifact" in apple["on"]["workflow_call"]["inputs"]
-    build_step = next(
-        step for step in apple["jobs"]["build"]["steps"]
-        if step.get("name") == "Build available Apple mobile core libraries"
-    )
-    assert "cp LICENSE.md artifacts/LICENSE.md" in build_step["run"]
-    assert "cp Build/Cmake/Packaging/THIRD-PARTY-NOTICES.md artifacts/" in build_step["run"]
-    assert 'cp -L "$nlohmann_prefix/LICENSE.MIT"' in build_step["run"]
+    script = ".github/scripts/build-apple-mobile-core.sh"
+    for job in (jobs["macos"], apple["jobs"]["build"]):
+        steps = job["steps"]
+        build = next(i for i, step in enumerate(steps) if f"bash {script}" in step.get("run", ""))
+        upload = next(i for i, step in enumerate(steps)
+                      if step.get("with", {}).get("name") == "iccdev-apple-mobile-core")
+        assert build < upload
+        assert steps[upload]["with"]["path"] == "artifacts"
+        assert steps[upload]["with"]["if-no-files-found"] == "error"
+    command = (ROOT / script).read_text(encoding="utf-8")
+    assert "cp LICENSE.md artifacts/LICENSE.md" in command
+    assert "cp Build/Cmake/Packaging/THIRD-PARTY-NOTICES.md artifacts/" in command
+    assert 'cp -L "$nlohmann_prefix/LICENSE.MIT"' in command
+    assert "python3 .github/scripts/validate-apple-mobile-core-artifact.py artifacts" in command
 
 
 @pytest.mark.parametrize(
