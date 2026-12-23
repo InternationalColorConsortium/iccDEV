@@ -15,17 +15,18 @@ labels using `docs/label-system.md` and
 4. Verify label synchronization reads the live inventory once and updates only
    missing or drifted managed labels.
 5. Report affected consumers, expected API writes, and any manual migration
-   required. Status labels must require a successful current-head `PR Summary`,
-   skip unchanged writes, and never treat ancestry checks as validation.
+   required. Before marking a `master` PR as passed, the labeler must verify
+   both `PR Summary` and `CodeQL Security Analysis` on the current head.
+   Skip unchanged writes and never treat ancestry checks as validation.
    Verify any PR CI control label is declared in the manifest, restricted to
    same-repository PRs, and dispatched only by a write-authorized maintainer.
    A same-repository `master`-target PR push or rebase starts the bounded
-   `ci-pr-action` fast lane; completion refreshes status labels. Verify
-   exact-head `PR Summary`, labels, and merge state. If automatic validation
-   or refresh is absent, report the trusted-`master` PR-number dispatch and
-   manual labeler fallback. The labeler never launches CI. Audit every
-   maintainer `ci:*` label route: `ci:codeql`/`codeql-ready` runs CodeQL,
-   and `ci:skip` cannot mark ready.
+   `ci-pr-action` fast lane. Completion refreshes status labels. Verify
+   the checks, labels and merge state. If `ci-pr-action` or the refresh is
+   absent, report the trusted-`master` PR-number dispatch and manual labeler
+   fallback. The labeler never launches CI. Check that CodeQL runs on all
+   PRs targeting `master` independently of `ci:codeql` and `codeql-ready`.
+   Verify that `ci:skip` cannot mark a PR ready.
 6. For issues labeled `CodeQL`, distinguish an alert-only report from completed
    technical triage. Keep `needs-triage` when there is no parser-to-tool
    reachability evidence or false-positive rationale. Accept a false-positive

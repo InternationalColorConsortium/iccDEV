@@ -13,6 +13,16 @@ manual migration or deletion plan:
 expected label API writes:
 ```
 
+## Issue #3237 snapshot, 2026-12-23
+
+On `ci-qa-pr-issue-3227`, all 47 managed names matched the 147 live labels
+case-insensitively. GitHub stores `CI` as `ci` and `question` as `Question`.
+Retain those spellings and the 100 unmanaged labels. Only three descriptions
+change. `ci:codeql` and `codeql-ready` are informational now that
+`ci-codeql-security.yml` runs automatically. `Merge Ready` describes the
+CI, draft and merge-state checks in `update-labels.yml` without implying
+review approval. No label migration or deletion is needed.
+
 ## Issue #3046 snapshot, 2026-11-08
 
 ```text

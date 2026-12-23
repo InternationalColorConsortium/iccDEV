@@ -51,11 +51,13 @@ security automation.
     cross-platform builds, profile checks, and direct command line tool runs;
     it does not replace local or pre-PR screening. A push or rebase on an
     open same-repository PR targeting `master` starts the bounded fast lane
-    automatically; completion refreshes status labels. Verify the current
-    head, `PR Summary`, labels, and merge state. If the automatic run is
-    absent, dispatch the trusted `master` workflow with `pr_number` and
-    `expected_head_sha`, then refresh labels manually. Follow
-    `../../../docs/label-system.md` for commands and stacked-PR limits.
+    automatically. Completion refreshes status labels. Every PR targeting
+    `master` also runs CodeQL automatically. Verify `PR Summary` and
+    `CodeQL Security Analysis` on the current head, then check labels and
+    merge state. If `ci-pr-action` is absent, dispatch its trusted `master`
+    workflow with `pr_number` and `expected_head_sha`, then refresh labels
+    manually. See `../../../docs/label-system.md` for commands and stacked-PR
+    limits.
 10. Report the current head, checks and results, and unresolved issues
     concisely.
 

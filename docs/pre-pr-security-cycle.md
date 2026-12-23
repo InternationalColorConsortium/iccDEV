@@ -23,11 +23,13 @@ Use the agent scope and review rule in
    This final PR gate does not replace the local checks or comprehensive
    pre-PR screening. An iterative push or rebase on an open same-repository
    PR targeting `master` starts the bounded fast lane automatically; the
-   status labeler refreshes after validation completes. Verify the current
-   head, `PR Summary`, labels, and merge state. If an automatic run is absent,
-   dispatch the trusted `master` workflow with the PR number and exact head
-   SHA, then refresh the labeler manually; see `label-system.md` for commands
-   and the stacked-PR limitation.
+   status labeler refreshes after validation completes. Every PR targeting
+   `master` also runs CodeQL automatically. Verify `PR Summary` and
+   `CodeQL Security Analysis` on the current head, then check labels and
+   merge state.
+   If `ci-pr-action` is absent, dispatch its trusted `master` workflow
+   with the PR number and exact head SHA, then refresh the labeler manually.
+   See `label-system.md` for commands and the stacked-PR limitation.
 
 ## Focused Checks
 

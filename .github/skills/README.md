@@ -17,7 +17,7 @@ long command references.
 | `json-config-regression` | Editing JSON/profile config parsing or tests. |
 | `iis-isapi-qa` | Building, deploying, and validating the Windows IIS ISAPI HTTP and browser assessment surface. |
 | `code-coverage-analysis` | Reviewing deterministic LLVM coverage, coverage workflow signal, or local build-configuration timing variance. |
-| `maintainer-label-system` | Maintaining label taxonomy, path labeler rules, issue triage, PR status labels, and CodeQL label routing. |
+| `maintainer-label-system` | Maintaining label taxonomy, path labeler rules, issue triage, PR status labels and required-check verification. |
 | `matlab-bindings-test` | Building and validating the MATLAB MEX gateway, IccJSON conversion, profiles, examples, dependencies, and lifecycle tests. |
 | `python-bindings-test` | Building and validating the Python/Cython bindings and package-facing tests. |
 | `mcp-server-qa` | Checking MCP/REST behavior, optional native backends, Docker capabilities, and installed release distributions. |

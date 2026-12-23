@@ -59,10 +59,11 @@ success as merge approval.
 ## Automatic Validation and Manual Retry
 
 For an open same-repository PR targeting `master`, each push or rebase starts
-the bounded `ci-pr-action` fast lane and `ci-rebase-safety`. A trusted
-completion event refreshes status labels after validation. Verify the PR's
-current head and `PR Summary` status before calling it ready. If the automatic
-run is absent, retry from the trusted `master` workflow definition:
+the bounded `ci-pr-action` fast lane, `ci-rebase-safety` and
+`ci-codeql-security`. A trusted completion event refreshes status labels
+after validation. Verify `PR Summary` and `CodeQL Security Analysis` on the
+current head before calling it ready. If `ci-pr-action` is absent, retry
+from the trusted `master` workflow definition:
 
 ```bash
 gh pr view <pr-number> --repo InternationalColorConsortium/iccDEV \
@@ -97,8 +98,9 @@ from the dispatch URL, watch it to terminal success, then verify the PR's
 `mergeStateStatus`. `Merge Ready` requires `passed`, a non-draft PR, and
 `CLEAN` merge state; report the actual state when it is absent. Save the
 validation run ID, API-resolved PR head SHA, selected/skipped jobs, and
-`PR Summary` status. A trusted manual dispatch run's `headSha` is `master`;
-use its explicit commit status to identify the validated PR head.
+the `PR Summary` and `CodeQL Security Analysis` results. A trusted manual
+dispatch run's `headSha` is `master`. Use its explicit commit status to
+identify the validated PR head.
 A manually dispatched check may not appear in `gh pr checks`; inspect its
 run ID.
 Run `ci_scope=full` separately for the final PR-head readiness gate.

@@ -137,8 +137,10 @@ fuzzer runtime boundary, and replay the pinned #2687 artifact before fuzzing.
 - PR handoffs must state the branch and commit, changed surface, local and
   hosted validation, known skips or deferrals, and merge-readiness. Cite
   workflow URLs or run IDs rather than copying raw logs.
-- Do not call a PR ready or green while the required `PR Summary` check is
-  pending or failing. After a rebase, `ci-rebase-safety` supplies only the
+- For PRs targeting `master`, verify successful `PR Summary` and
+  `CodeQL Security Analysis` checks on the current head before reporting
+  readiness. CodeQL runs automatically regardless of labels or changed
+  paths. After a rebase, `ci-rebase-safety` supplies only the
   separate `Rebase Safety` context. Dispatch final validation for the current
   head to obtain `PR Summary` and record applicable manual final-run evidence;
   the expensive core, preflight, risk, sanitizer, JSON, MCP, and MATLAB lanes

@@ -51,13 +51,15 @@ decides otherwise; an agent does not waive them.
   `ci-pr-action` on the PR head for final cross-platform builds, profile
   checks, and direct command line tool coverage; it does not replace the local
   or pre-PR screening.
-- An open same-repository PR targeting `master` runs `ci-pr-action` fast lane
-  on each push or rebase. The trusted status labeler refreshes after validation
-  completes. Verify its exact current head, `PR Summary`, labels, and merge
-  state before reporting readiness. For a manual retry, dispatch the trusted
-  `master` workflow with `pr_number` and `expected_head_sha`; use
-  `docs/label-system.md` for commands and stacked-PR limits. The automatic
-  fast lane does not replace the final full-scope PR gate.
+- Every PR targeting `master` runs `ci-codeql-security` automatically.
+  Same-repository PRs also run the `ci-pr-action` fast lane on each push or
+  rebase. The trusted status labeler refreshes after validation completes.
+  Verify `PR Summary` and `CodeQL Security Analysis` on the current head.
+  Check labels and merge state before reporting readiness. To retry
+  `ci-pr-action`, dispatch the trusted `master` workflow with `pr_number` and
+  `expected_head_sha`. See `docs/label-system.md` for commands and stacked-PR
+  limits. The automatic fast lane does not replace the final full-scope
+  PR gate.
 - Keep agent changes within requested files and unavoidable direct consumers.
   Report new scope before editing it. Review the complete diff and run focused
   positive and negative checks before an authorized push, then hand control

@@ -19,7 +19,7 @@ Use this skill when adding, removing, or auditing labels and label automation.
 
 1. The branch or PR being changed.
 2. Whether the change is taxonomy-only, path-label automation, issue triage,
-   PR status labeling, or CodeQL label routing.
+   PR status labeling, or verification of required checks.
 3. Any labels that must remain stable for existing issues, PRs, or workflows.
 
 ## Workflow
@@ -46,16 +46,16 @@ Use this skill when adding, removing, or auditing labels and label automation.
 8. If PR status labels change, preserve mutual exclusion among `passed`,
    `failed`, and `pending`. Require a completed successful `PR Summary` check
    run on the current head or a verified explicit commit status from a
-   successful trusted `master` dispatch; lightweight checks are not validation.
-   Skip unchanged labels, recheck the head before writes, and expose write
+   successful trusted `master` dispatch. For `master` PRs also verify
+   `CodeQL Security Analysis` from `ci-codeql-security.yml` on the current
+   head. Skip unchanged labels, recheck the head before writes, and expose write
    failures.
 9. If PR CI control labels change, keep them maintainer-only and restricted
    to open same-repository PRs targeting `master`. Recheck the actor's current
    repository permission and event head, then dispatch `ci-pr-action` from
    the trusted `master` workflow with PR number and expected head SHA.
    `ci:run-auto`, `ci:full`, `ci:fast-lane`, and bounded option labels select
-   their documented scopes. The separate `ci-codeql-security` workflow handles
-   `ci:codeql` and `codeql-ready` and runs full CodeQL;
+   their documented scopes. CodeQL runs independently of those scopes.
    `ci:skip` must not publish successful `PR Summary`. Clear one-shot labels
    only after their authorized dispatch or skip action succeeds.
    A same-repository `synchronize` event starts the bounded fast lane; a
@@ -102,7 +102,8 @@ For workflow governance changes, also run:
   unavailable to fork PR fast lanes.
 - `bump-sha-pins` is documented as a maintainer follow-up label for pinned
   GitHub Action, Docker, or container SHA refreshes.
-- `ci:codeql` and `codeql-ready` route to the full CodeQL workflow.
+- Every PR targeting `master` runs full CodeQL automatically. The historical
+  `ci:codeql` and `codeql-ready` labels neither trigger nor waive it.
 - `ci:skip` cannot satisfy the protected `PR Summary` context.
 - Documentation, skills, and prompts point to the same canonical files.
 - The label-triage agent and inventory artifact match the managed manifest.

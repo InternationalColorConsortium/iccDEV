@@ -272,10 +272,12 @@ needed; it is not an automatic or required merge gate.
 Shell scripts have no CodeQL extractor; keep ShellCheck for standalone shell
 scripts while CodeQL Actions covers inline workflow `run:` blocks.
 
-Use tiered CodeQL coverage. Workflow and Python script changes must run the
-pre-flight CodeQL Actions/Python analysis. C/C++/CMake/query/config changes use
-the full CodeQL database workflow through scheduled runs, the `codeql-ready` PR
-label, or explicit maintainer `workflow_dispatch`.
+Workflow and Python script changes must run the preflight CodeQL
+Actions/Python analysis. Independently, `ci-codeql-security.yml` runs full
+product C/C++ analysis on every PR targeting `master`, including forks and
+documentation-only changes. Keep `CodeQL Security Analysis` and `PR Summary`
+required regardless of labels. Preserve scheduled runs, path-filtered
+`master` pushes and maintainer `workflow_dispatch`.
 
 ## Full Run Log Audit
 
