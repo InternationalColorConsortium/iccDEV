@@ -15,6 +15,10 @@ Coverage measures execution. Check results in the raw tool output.
 Keep the published summary focused on measured coverage and test status.
 Keep PR-specific tables and correctness checks in the detailed artifacts.
 
+For #3218, check both returned `meas` dumps in `RunTests.log` for
+`0x0000028F` and the numeric flare in both `scripts/Format/` exports.
+The four ICC files should be identical.
+
 For #3225, match `scripts/nonlinear15.tsv` to the traced modes and first
 output field in `RunTests.log`. Check the six 15-hit calculations in each
 `interpolation.txt` and read `dispatch.txt` for CPU fallback.

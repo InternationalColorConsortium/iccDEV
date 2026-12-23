@@ -197,9 +197,19 @@ JSON-derived profile through XML.
 ```sh
 iccToJson Build/metadata-xml.icc Build/metadata-returned.json
 iccFromJson Build/metadata-returned.json Build/metadata-via-json.icc
+iccDumpProfile Build/metadata-via-json.icc meas
 iccToXml Build/metadata-json.icc Build/metadata-returned.xml
 iccFromXml Build/metadata-returned.xml Build/metadata-via-xml.icc
+iccDumpProfile Build/metadata-via-xml.icc meas
 ```
+
+Both dumps should show `Flare 0.99945068359375% (0x0000028F)` (#3218).
+The `meas` tag stores flare in bytes 28–31 as an unsigned 16.16 fraction
+(ICC.1:2022 Table 52 and ICC.2:2023 Table 59). XML `Flare` and JSON
+`flare` use that fraction, so 1.0 means 100% and encodes as `0x00010000`.
+Older documents can contain `Flare 0`, `Flare 100`, `Max Flare` or a raw
+word such as `Unknown Flare '655'`. The readers interpret `Flare 100` as
+100%. A binary word of `0x00000001` always means 1/65536.
 
 For a color-transform round trip on the same display profile, run
 `iccRoundTrip Build/metadata-xml.icc`.
@@ -342,7 +352,8 @@ scripts check for the inputs it produces.
   parser and writer symmetry, including date-time, CICP, UTF-16, and numeric
   array coverage. `metadata-numeric-coverage` pins the issue #3092
   `u16Fixed16ArrayType` XML factory extension and unsigned writer path with
-  values above 32767, and also covers 64-bit integers above 32 bits.
+  values above 32767 and the fractional measurement flare from #3218.
+  `format-feature-coverage` covers 64-bit integers above 32 bits.
 - [`Named`](Named) contains named-color profiles with tints, spectral
   reflectance, fluorescence, and sparse notation.
 - [`PCC`](PCC) contains abstract Profile Connection Condition profiles for

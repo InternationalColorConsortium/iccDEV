@@ -85,6 +85,22 @@ jobs:
               exit "$status"
             ) 2>&1 | tee "$log_dir/${log_name//\//-}.log"
             if [[ "$script" == RunTests.sh ]]; then
+              # Both conversions used to zero the same flare and still exit successfully (#3218).
+              mkdir -p "$log_dir/Format"
+              cp "$testing_dir"/Format/generated-metadata-numeric-{xml,json,via-json,via-xml}.icc \
+                "$testing_dir"/Format/generated-metadata-numeric-{from-xml.json,from-json.xml} \
+                "$log_dir/Format/"
+              (
+                cd "$log_dir/Format"
+                jq -e '[.IccProfile.Tags[].measurementTag.data.flare // empty] == [655 / 65536]' \
+                  generated-metadata-numeric-from-xml.json
+                test "$(xmllint --xpath 'round(/IccProfile/Tags/measurementTag/measurementType/Flare * 65536)' \
+                  generated-metadata-numeric-from-json.xml)" = 655
+                for path in json via-json via-xml; do
+                  cmp generated-metadata-numeric-xml.icc "generated-metadata-numeric-$path.icc"
+                done
+              )
+              test "$(grep -Fxc 'Flare 0.99945068359375% (0x0000028F)' "$log_dir/RunTests.log")" -eq 2
               grep -Fxq '    110-113 - Named Colorimetric' "$log_dir/RunTests.log"
               grep -Fxq '    120-123 - Named Spectral' "$log_dir/RunTests.log"
               grep -Fxq '    130-133 - Named Device' "$log_dir/RunTests.log"

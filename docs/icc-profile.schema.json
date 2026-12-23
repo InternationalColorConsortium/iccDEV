@@ -189,6 +189,7 @@
         { "allOf": [{ "properties": { "type": { "const": "measurementType"              } } }, { "$ref": "#/$defs/MeasurementTypeContent"               }] },
         { "allOf": [{ "properties": { "type": { "const": "viewingConditionsType"        } } }, { "$ref": "#/$defs/ViewingConditionsTypeContent"         }] },
         { "allOf": [{ "properties": { "type": { "const": "spectralDataInfoType"         } } }, { "$ref": "#/$defs/SpectralDataInfoTypeContent"          }] },
+        { "allOf": [{ "properties": { "type": { "const": "spectralRangeType"            } } }, { "$ref": "#/$defs/SpectralRangeTypeContent"             }] },
         { "allOf": [{ "properties": { "type": { "const": "spectralViewingConditionsType"} } }, { "$ref": "#/$defs/SpectralViewingConditionsTypeContent" }] },
         { "allOf": [{ "properties": { "type": { "const": "multiLocalizedUnicodeType"    } } }, { "$ref": "#/$defs/MultiLocalizedUnicodeTypeContent"     }] },
         { "allOf": [{ "properties": { "type": { "const": "namedColor2Type"              } } }, { "$ref": "#/$defs/NamedColor2TypeContent"               }] },
@@ -451,8 +452,9 @@
         "standardObserver": { "type": "integer" },
         "backing":          { "$ref": "#/$defs/XYZTriplet" },
         "geometry":         { "type": "integer" },
-        "flare":            { "type": "number" },
-        "illuminant":       { "type": "integer" }
+        "flare":            { "type": "number", "minimum": 0, "maximum": 65535.9999847412109375, "description": "Measurement flare as a u16Fixed16Number fraction. 1.0 means 100% (ICC.1 Table 52, ICC.2 Table 59)." },
+        "illuminant":       { "type": "integer" },
+        "measurementCondition": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Optional ICC.2 Table 61 word. Zero means unknown and 1 through 4 denote M0 through M3." }
       }
     },
 
@@ -467,14 +469,32 @@
       }
     },
 
+    "SpectralDataInfoRange": {
+      "type": "array",
+      "description": "Start and end wavelengths in nm followed by the step count.",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "integer", "minimum": 0, "maximum": 65535 }]
+    },
+
     "SpectralDataInfoTypeContent": {
       "type": "object",
       "description": "spectralDataInfoType",
       "required": ["spectralColorSig", "spectralRange"],
       "properties": {
         "spectralColorSig": { "$ref": "#/$defs/Signature" },
-        "spectralRange":    { "$ref": "#/$defs/SpectralRange" },
-        "biSpectralRange":  { "$ref": "#/$defs/SpectralRange" }
+        "spectralRange":    { "$ref": "#/$defs/SpectralDataInfoRange" },
+        "biSpectralRange":  { "$ref": "#/$defs/SpectralDataInfoRange" }
+      }
+    },
+
+    "SpectralRangeTypeContent": {
+      "type": "object",
+      "required": ["SpectralRange"],
+      "properties": {
+        "SpectralRange":   { "$ref": "#/$defs/SpectralRange" },
+        "BiSpectralRange": { "$ref": "#/$defs/SpectralRange" },
+        "Reserved":        { "type": "integer", "minimum": 0, "maximum": 4294967295 }
       }
     },
 

@@ -1256,10 +1256,11 @@ typedef icSignature icAcsSignature;
  * Other enums
  */
 
-/** Measurement Flare, used in the measurmentType tag */
-typedef enum {
+/** measurementType flare is a u16Fixed16Number (ICC.1 Table 52, ICC.2 Table 59).
+ *  Keep the public enum and allow every value of its underlying type. */
+typedef enum : icU16Fixed16Number {
     icFlare0                            = 0x00000000,  /* 0% flare */
-    icFlare100                          = 0x00000001,  /* 100% flare */
+    icFlare100                          = 0x00010000,  /* 100% flare */
 
 /* Convenience Enum Definitions - Not defined in ICC specification */
   icMaxEnumFlare                        = 0xFFFFFFFF,

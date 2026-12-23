@@ -2346,7 +2346,8 @@ bool CIccTagXmlMeasurement::ToXml(std::string &xml, std::string blanks/* = ""*/)
   snprintf(buf, bufSize, "<Geometry>%s</Geometry>\n",info.GetMeasurementGeometryName(m_Data.geometry));
   xml += blanks + buf;
 
-  snprintf(buf, bufSize, "<Flare>%s</Flare>\n",info.GetMeasurementFlareName(m_Data.flare));
+  char flare[32];
+  snprintf(buf, bufSize, "<Flare>%s</Flare>\n", icXmlU16Fixed16Str(flare, sizeof(flare), m_Data.flare));
   xml += blanks + buf;
 
   snprintf(buf, bufSize, "<StandardIlluminant>%s</StandardIlluminant>\n",info.GetIlluminantName(m_Data.illuminant));
@@ -2369,6 +2370,26 @@ bool CIccTagXmlMeasurement::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
   memset(&m_Data, 0, sizeof(m_Data));
   m_nMeasurementCondition = 0;
+
+  xmlNode *pFlare = icXmlFindNode(pNode, "Flare");
+  if (!pFlare || icXmlFindNode(pFlare->next, "Flare")) {
+    parseStr += "Expected one Flare value in measurementType\n";
+    return false;
+  }
+  std::string flare;
+  for (xmlNode *part = pFlare->children; part; part = part->next) {
+    if (part->type == XML_COMMENT_NODE)
+      continue;
+    if ((part->type != XML_TEXT_NODE && part->type != XML_CDATA_SECTION_NODE) || !part->content) {
+      parseStr += "Invalid measurementType Flare content\n";
+      return false;
+    }
+    flare += (const icChar*)part->content;
+  }
+  if (!icXmlParseMeasurementFlare(flare.c_str(), m_Data.flare)) {
+    parseStr += "Invalid measurementType Flare\n";
+    return false;
+  }
 
   // Element text, so trim before the strict parse: a pretty-printed document
   // has blanks around the value.
@@ -2426,11 +2447,6 @@ bool CIccTagXmlMeasurement::ParseXml(xmlNode *pNode, std::string &parseStr)
   pNode = icXmlFindNode(pNode, "Geometry");
   if (pNode){
     m_Data.geometry = icGeNamedtMeasurementGeometryValue(pNode->children ? (icChar*)pNode->children->content : "");     
-  }
-
-  pNode = icXmlFindNode(pNode, "Flare");
-  if (pNode){
-    m_Data.flare = icGetNamedMeasurementFlareValue(pNode->children ? (icChar*)pNode->children->content : ""); 
   }
 
   pNode = icXmlFindNode(pNode, "StandardIlluminant");

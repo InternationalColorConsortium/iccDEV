@@ -6,6 +6,8 @@
       "DataColourSpace": "RGB ",
       "PCS": "XYZ ",
       "CreationDateTime": "2026-11-17T12:34:56",
+      "ProfileFileSignature": "acsp",
+      "PrimaryPlatform": "",
       "RenderingIntent": "Relative",
       "PCSIlluminant": [0.9642, 1.0, 0.8249],
       "ProfileCreator": "ICC "
@@ -28,7 +30,7 @@
       {"blueTRCTag": {"data": {"type": "parametricCurveType", "functionType": 4,
         "params": [2.4, 0.9478673, 0.0521327, 0.0773994, 0.04045, 0.0, 0.0]}}},
       {"measurementTag": {"data": {"type": "measurementType", "standardObserver": 1,
-        "backing": [0.9642, 1.0, 0.8249], "geometry": 1, "flare": "Flare 0",
+        "backing": [0.9642, 1.0, 0.8249], "geometry": 1, "flare": 0.0099945068359375,
         "illuminant": 1}}},
       {"technologyTag": {"data": {"type": "signatureType", "signature": "CRT "}}},
       {"PrivateTag_1": {"sig": "sdi1", "data": {"type": "spectralDataInfoType",

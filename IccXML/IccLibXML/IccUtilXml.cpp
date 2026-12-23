@@ -1683,18 +1683,24 @@ icMeasurementGeometry icGeNamedtMeasurementGeometryValue(const icChar* str)
   return icGeometryUnknown;
 }
 
-icMeasurementFlare icGetNamedMeasurementFlareValue(const icChar * str)
+bool icXmlParseMeasurementFlare(const icChar *str, icMeasurementFlare &flare)
 {
-  if (!strcmp(str, "Flare 0"))
-	  return icFlare0;
- 
-  if (!strcmp(str, "Flare 100"))
-	  return icFlare100;
-  
-  if (!strcmp(str, "Max Flare"))
-	  return icMaxEnumFlare;
+  icFloat64Number value;
+  if (icXmlParseFloat64(str, value))
+    return icEncodeMeasurementFlare(value, flare);
 
-  return icFlare0;
+  std::string name(str ? str : "");
+  const char *space = " \t\r\n";
+  const auto first = name.find_first_not_of(space);
+  if (first == std::string::npos)
+    return false;
+  return icParseMeasurementFlareName(name.substr(first, name.find_last_not_of(space) - first + 1), flare);
+}
+
+icMeasurementFlare icGetNamedMeasurementFlareValue(const icChar *str)
+{
+  icMeasurementFlare flare;
+  return icXmlParseMeasurementFlare(str, flare) ? flare : icFlare0;
 }
 
 // icGetIlluminantValue is now implemented in IccProfLib/IccUtil.cpp

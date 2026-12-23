@@ -33,13 +33,16 @@ Reuse the existing inputs and direct CLI commands. Do not add a script,
 CTest, or other test file without explicit maintainer direction; do not wrap
 a CLI failure in shell code that can hide its output or exit status.
 
-From the repository root, inspect the unsigned 16.16 tag produced from each authored fixture.
+From the repository root, inspect the unsigned 16.16 array and measurement
+flare from each fixture. Both `meas` dumps should show `0x0000028F` (#3218).
 
 ```bash
 Build/Tools/IccFromJson/iccFromJson Testing/Format/metadata-numeric-coverage.json /tmp/metadata-numeric-json.icc
 Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc ufix
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-json.icc meas
 Build/Tools/IccFromXml/iccFromXml Testing/Format/metadata-numeric-coverage.xml /tmp/metadata-numeric-xml.icc
 Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-xml.icc ufix
+Build/Tools/IccDumpProfile/iccDumpProfile /tmp/metadata-numeric-xml.icc meas
 ```
 
 Run the tracked configurations from the repository root to print the IT8
