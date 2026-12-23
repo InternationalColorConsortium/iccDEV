@@ -31,6 +31,10 @@ decides otherwise; an agent does not waive them.
   Keep `HAVE_DOT=YES` for checked-in diagrams. Do not add generated output to Git.
 - Use 2-space C++ indentation, K&R braces, `m_` members, and return-value errors.
 - Interpret process status alongside the tool verdict. See `docs/testing.md`.
+- Before pushing C or C++ source or header changes, run
+  `.github/scripts/run-codeql-local.sh` on the revision being pushed and
+  review the findings. Infrastructure preflight alone does not run the C++
+  queries.
 - Use sanitizer builds for bug hunting; see `.github/instructions/build-system.instructions.md`.
 - Reproduce tool defects with durable inputs and the unpatched command line
   tools. Record the exact command, exit status, and complete output. Judge the

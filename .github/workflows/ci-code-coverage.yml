@@ -486,19 +486,7 @@ jobs:
             printf '### CTests and Testing CLI scripts\n\n'
             printf 'Script exit statuses and output are preserved in the artifact. '
             printf 'Use the raw tool output to assess color correctness.\n\n'
-            printf '#### MPE CLUT (#3225)\n\n'
-            printf 'XML and JSON produced identical profiles and results across all 15 channels.\n\n'
-            printf '| Ascending RGB order | Linear (channel 1) | Tetrahedral (channel 1) |\n|---|---:|---:|\n'
-            awk -F '\t' '$1 == "nonlinear15.icc" && $2 == 0 {linear[$3] = $8}
-              $1 == "nonlinear15.icc" && $2 == 1 {printf "| %s | %s | %s |\n", $3, linear[$3], $8}' \
-              coverage-report/scripts/nonlinear15.tsv
-            printf '\nEach isolated build recorded 15 channel writes per tetrahedron. '
-            cat coverage-report/scripts/{avx2,avx512}/dispatch.txt
-            printf '\n'
-            cat coverage-report/scripts/apply-summary.md
-            printf '\nSee combined/tools/ for Cube and DeviceLink function and branch counts. '
-            printf 'Zero hits identify untested paths in this build.\n'
-            printf '\n### Testing script results\n\n'
+            printf '### Testing script results\n\n'
             printf '| Testing script | Exit status |\n'
             printf '|---|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %s |\n", $1,$2}' \

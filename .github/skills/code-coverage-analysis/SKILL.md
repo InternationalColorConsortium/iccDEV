@@ -12,6 +12,9 @@ commands and `llvm-cov` objects. Record the SHA and preserve CLI output,
 exit codes and sanitizer diagnostics.
 
 Coverage measures execution. Check results in the raw tool output.
+Keep the published summary focused on measured coverage and test status.
+Keep PR-specific tables and correctness checks in the detailed artifacts.
+
 For #3225, match `scripts/nonlinear15.tsv` to the traced modes and first
 output field in `RunTests.log`. Check the six 15-hit calculations in each
 `interpolation.txt` and read `dispatch.txt` for CPU fallback.

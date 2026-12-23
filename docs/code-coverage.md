@@ -28,8 +28,9 @@ Testing scripts. With atomic counters, `-threads 0` applies are no faster than
 one thread, so the applies in `hybrid/BuildAndTest.sh` dominate the job time
 for every build type.
 The CLI table gives covered and total lines so the denominator is explicit.
-The Actions summary and evidence artifact contain measured percentages, the
-JUnit result, tool logs, profile maps, and text reports. Download the separate
+The Actions summary and `report.md` show measured coverage, JUnit counts
+and script exit statuses. The evidence artifact also contains tool logs,
+profile maps, detailed QA results and text reports. Download the separate
 `iccdev-code-coverage-html` artifact and open `index.html` to browse annotated
 source coverage. The evidence artifact omits the duplicate HTML tree. A script's
 exit status and coverage show execution; they do not establish tool correctness.
