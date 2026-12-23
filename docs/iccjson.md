@@ -24,11 +24,6 @@ rejects paths, drive or stream names, embedded NULs and Windows device names
 such as `CON`, `NUL.txt` and `COM1` before calling a host-provided opener.
 A refused import fails the conversion.
 
-If a struct member or a present array element cannot be serialized,
-`iccToJson` exits with an error before opening the destination. Only an
-empty array slot gets a JSON `null` type. Individual top-level tags can
-still be omitted during export.
-
 ## Input Size Limit
 
 `iccFromJson` and the JSON configuration readers bound the raw file before
@@ -97,6 +92,11 @@ iccToJson input.icc input.json
 iccFromJson input.json output.icc
 iccDumpProfile output.icc
 ```
+
+If a struct member or a present array element cannot be serialized,
+`iccToJson` exits with an error before opening the destination. Only an
+empty array slot gets a JSON `null` type. Individual top-level tags can
+still be omitted during export.
 
 ### MATLAB bindings
 
