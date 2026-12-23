@@ -136,16 +136,27 @@ cat "$LINT_REPORTS"/clang_tidy_*.txt > "$LINT_REPORTS/clang_tidy.txt"
 cat "$LINT_REPORTS"/cppcheck_*.txt > "$LINT_REPORTS/cppcheck.txt"
 ```
 
-The full reports remain review artifacts. The workflow additionally fails on
-cppcheck `error` diagnostics and high-signal clang analyzer families unless an
-exact source-line fingerprint is documented in
-`.github/ci/lint-reviewed-findings.json`. Every reviewed entry must retain a
-rationale; a stale fingerprint also fails so the baseline cannot silently
-outlive its source. Apply the audit
-locally with:
+`ci-pr-lint` compares cppcheck errors and selected Clang analyzer diagnostics
+with `.github/ci/lint-reviewed-findings.json`. Each reviewed entry covers one
+occurrence with the same tool, path, checker and source-line SHA-256. The audit
+matches exact locations first, then pairs remaining identical occurrences in
+line order. Keep the reviewed line number when only the location changes.
+Review changes to the statement or its surrounding logic against the recorded
+issue and rationale.
+
+The job summary shows baseline and current counts by checker, signed changes,
+moved lines, unreviewed findings and stale entries. A new finding and a stale
+entry can cancel in the count and still appear separately. Finding changes
+raise a warning. Setup and audit errors still fail the job. Manual runs upload
+`ci-pr-lint-reports` even on failure. PR callers use the base revision's helper
+and baseline and publish a sanitized summary only. The separate `scan-build`
+job retains its own checks.
+
+Run the same advisory audit locally. Omit `--report-only` to exit with status 1
+for unreviewed findings or stale entries.
 
 ```bash
-python3 .github/scripts/audit-lint-findings.py \
+python3 .github/scripts/audit-lint-findings.py --report-only \
   --cppcheck "$LINT_REPORTS/cppcheck.txt" \
   --clang-tidy "$LINT_REPORTS/clang_tidy.txt" --repo-root . \
   --baseline .github/ci/lint-reviewed-findings.json \

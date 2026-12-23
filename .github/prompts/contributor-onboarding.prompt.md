@@ -75,12 +75,10 @@ LD_LIBRARY_PATH=IccProfLib:IccXML \
 
 ### Maintainer static analysis
 
-Install `clang-tidy`, `clang-tools`, and `cppcheck` on Ubuntu before running
-the reusable lint configuration. `docs/build.md#maintainer-static-analysis`
-contains the canonical local reproduction: it generates a compile database and
-separate cppcheck and clang-tidy reports for IccProfLib, IccXML, IccJSON,
-IccConnect, and Tools. Treat the reports as diagnostics, prioritizing memory
-safety, parser, and type-punning findings over modernization-only warnings.
+Follow `docs/build.md#maintainer-static-analysis` for Ubuntu tool versions
+and the local cppcheck and clang-tidy audit. Review changes by checker and
+inspect unreviewed findings even when the total stays flat. A moved match
+alone needs no baseline edit.
 
 ### Windows
 

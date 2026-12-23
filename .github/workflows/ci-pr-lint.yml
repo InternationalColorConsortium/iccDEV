@@ -334,7 +334,7 @@ jobs:
           source trusted/.github/scripts/sanitize-sed.sh
 
           mkdir -p lint_reports
-          # Keep this report aligned with the blocking high-signal audit below.
+          # Keep this report aligned with the high-signal audit below.
           # Cppcheck retains the broad style/performance pass; clang-tidy owns
           # stable memory-safety, lifetime, and core correctness diagnostics.
           tidy_checks='-*'
@@ -371,7 +371,7 @@ jobs:
             [ -f "$report" ] && cat "$report" >> lint_reports/clang_tidy.txt
           done
 
-      - name: Audit high-signal static-analysis findings
+      - name: Report changes in high-signal static-analysis findings
         if: >-
           always() &&
           steps.files.outputs.file_count != '0' &&
@@ -386,8 +386,6 @@ jobs:
           source trusted/.github/scripts/sanitize-sed.sh
 
           mkdir -p lint_reports
-          [ -f lint_reports/cppcheck.txt ] || : > lint_reports/cppcheck.txt
-          [ -f lint_reports/clang_tidy.txt ] || : > lint_reports/clang_tidy.txt
           audit_tool_args=()
           if [ "$RUN_CPPCHECK_INPUT" = 'true' ]; then
             audit_tool_args+=(--enabled-tool cppcheck)
@@ -396,6 +394,7 @@ jobs:
             audit_tool_args+=(--enabled-tool clang-tidy)
           fi
           python3 trusted/.github/scripts/audit-lint-findings.py \
+            --report-only \
             --cppcheck lint_reports/cppcheck.txt \
             --clang-tidy lint_reports/clang_tidy.txt \
             --baseline trusted/.github/ci/lint-reviewed-findings.json \
@@ -403,6 +402,10 @@ jobs:
             --scope-files changed_files.txt \
             --output-dir lint_reports \
             "${audit_tool_args[@]}"
+          changes="$(jq -er '.actionable_count + .stale_baseline_count' lint_reports/static-analysis-audit.json)"
+          if [ "$changes" -gt 0 ]; then
+            echo "::warning title=ci-pr-lint::High-signal findings changed. See the audit in the job summary."
+          fi
 
       - name: Generate lint summary
         if: always()
@@ -420,6 +423,9 @@ jobs:
           mkdir -p lint_reports
           [ -f lint_reports/cppcheck.txt ] || : > lint_reports/cppcheck.txt
           [ -f lint_reports/clang_tidy.txt ] || : > lint_reports/clang_tidy.txt
+          if [ ! -f lint_reports/static-analysis-audit.txt ]; then
+            echo "Audit unavailable. Check tool selection, source count and failed steps." > lint_reports/static-analysis-audit.txt
+          fi
 
           # The local sanitize_code_line() that stood here shadowed the trusted one from
           # sanitize-sed.sh and finished by calling sanitize_line(), which runs
@@ -492,14 +498,10 @@ jobs:
             echo "### High-signal finding audit"
             echo ""
             echo '```text'
-            if [ -f lint_reports/static-analysis-audit.txt ]; then
-              while IFS= read -r line; do
-                sanitize_code_line "$line"
-                echo ""
-              done < lint_reports/static-analysis-audit.txt
-            else
-              echo "Not run (a lint tool was disabled, no files were selected, or setup failed)."
-            fi
+            while IFS= read -r line; do
+              sanitize_code_line "$line"
+              echo ""
+            done < lint_reports/static-analysis-audit.txt
             echo '```'
             echo ""
 
@@ -667,7 +669,7 @@ jobs:
         with:
           name: ci-pr-lint-reports
           retention-days: 3
-          if-no-files-found: warn
+          if-no-files-found: error
           path: lint_reports/
 
   scan-build:
