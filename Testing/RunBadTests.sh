@@ -13,6 +13,7 @@ set -u
 # A missing input can return the same status as a rejected input.
 for input in \
   BadTests/collapsed-range.cube \
+  BadTests/overflow-sample.cube \
   CalcTest/calcCheckInit.icc \
   sRGB_v4_ICC_preference.icc \
   BadTests/cve-2023-46602_gamt.tif \
@@ -320,6 +321,11 @@ iccFromCube BadTests/collapsed-range.cube BadTests/out.icc
 status=$?
 printf 'iccFromCube collapsed range exit status: %s (expected 254)\n' "$status"
 if [ "$status" -ne 254 ]; then exit 1; fi
+
+iccFromCube BadTests/overflow-sample.cube BadTests/out.icc
+status=$?
+printf 'iccFromCube overflow sample exit status: %s (expected 252)\n' "$status"
+if [ "$status" -ne 252 ]; then exit 1; fi
 
 iccApplyToLink BadTests/out.cube 1 2 6 trailing 0 1 0 1 sRGB_v4_ICC_preference.icc 1 -ENV:ambL 30
 status=$?

@@ -304,7 +304,13 @@ protected:
     errno = 0;
     char* end = nullptr;
     double temp = std::strtod(str, &end);
-    if (end == str || errno == ERANGE || !std::isfinite(temp) || temp < -FLT_MAX || temp > FLT_MAX)
+    // Adobe Cube 1.0 values are decimal reals and ICC.2 stores them as
+    // float32Number, so tiny values round to the nearest float (a subnormal
+    // or signed zero). Only overflow is unrepresentable. parseHeader()
+    // rejects bounds whose rounded span collapses (#3096).
+    const bool bUnderflow = errno == ERANGE && std::fabs(temp) <= DBL_MIN;
+    if (end == str || (errno == ERANGE && !bUnderflow) || !std::isfinite(temp) ||
+        temp < -FLT_MAX || temp > FLT_MAX)
       return false;
 
     const char* tokenEnd = end;
@@ -312,8 +318,6 @@ protected:
       return false;
 
     value = (icFloatNumber)temp;
-    if (temp != 0.0 && value == 0.0f)
-      return false;
     str = end;
     return true;
   }

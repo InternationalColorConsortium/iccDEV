@@ -107,6 +107,7 @@ then
 	rm -f ../Cube/generated-sRGB-v4.cube ../Cube/generated-sRGB-v4.cube.icc \
 		../Cube/generated-sRGB-v4-link.icc ../Cube/generated-sRGB-v5-link.icc \
 		../Cube/generated-domain.icc ../Cube/generated-input-range.icc \
+		../Cube/generated-underflow-samples.icc \
 		../Cube/generated-range.cube ../Cube/generated-range.icc \
 		../Cube/generated-xclr-in.icc ../Cube/generated-xclr-out.icc \
 		../Cube/generated-xclr-in-v5.icc ../Cube/generated-xclr-out-v5.icc \

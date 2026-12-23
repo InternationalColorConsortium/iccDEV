@@ -419,6 +419,8 @@ iccApplyToLink Cube/generated-sRGB-v4-link.icc 0 17 0 ci-code-coverage 0.0 1.0 0
 iccApplyToLink Cube/generated-sRGB-v5-link.icc 0 17 1 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
 iccFromCube Cube/domain.cube Cube/generated-domain.icc
 iccFromCube Cube/input-range.cube Cube/generated-input-range.icc
+# Samples below the float32 range round to signed zero or a subnormal.
+iccFromCube Cube/underflow-samples.cube Cube/generated-underflow-samples.icc
 # #3096: both bounds would round to zero at the requested sample precision.
 iccApplyToLink Cube/generated-range.cube 1 2 0 range 0.125 0.25 0 1 sRGB_v4_ICC_preference.icc 1
 iccFromCube Cube/generated-range.cube Cube/generated-range.icc
