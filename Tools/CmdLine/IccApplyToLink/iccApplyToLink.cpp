@@ -273,24 +273,40 @@ public:
     }
 
     // Keep the destination intact until the entire transform has succeeded.
-    // The grid is at most 255^3 RGB triplets, independent of text precision.
-    m_samples.reset(new (std::nothrow) icFloatNumber[3 * m_grid * m_grid * m_grid]);
+    // Size the table in 64 bits: LUT_3D_SIZE is at most 255, so it holds at
+    // most 3 * 255^3 floats, independent of text precision.
+    const icUInt64Number nGrid = m_grid;
+    const icUInt64Number nSampleCount = 3 * nGrid * nGrid * nGrid;
+    m_samples.reset(new (std::nothrow) icFloatNumber[(size_t)nSampleCount]);
     if (!m_samples) {
       fprintf(stderr, "Unable to allocate the %d-point Cube table\n", m_grid);
       return false;
     }
+    m_capacity = (size_t)nSampleCount;
     m_count = 0;
+    m_bOverrun = false;
     return true;
   }
 
   virtual void setNextNode(icFloatNumber* pPixel)
   {
+    // Never write past the table begin() allocated.
+    if (m_capacity - m_count < 3) {
+      m_bOverrun = true;
+      return;
+    }
     memcpy(m_samples.get() + m_count, pPixel, 3 * sizeof(icFloatNumber));
     m_count += 3;
   }
 
   virtual bool finish(const CIccCmm& cmm)
   {
+    // LUT_3D_SIZE promises exactly one row per grid node.
+    if (m_bOverrun || m_count != m_capacity) {
+      printf("Cube table does not match LUT_3D_SIZE %d\n", m_grid);
+      return false;
+    }
+
     m_f = icOpenRegularWriteBinaryFile(m_filename.c_str());
     if (!m_f) {
       printf("Unable to open '%s'\n", icSanitizeConsoleText(m_filename.c_str()).c_str());
@@ -351,7 +367,9 @@ public:
 
 protected:
   std::unique_ptr<icFloatNumber[]> m_samples;
+  size_t m_capacity = 0;
   size_t m_count = 0;
+  bool m_bOverrun = false;
   int m_precision = 4;
   std::string m_title;
 

@@ -232,9 +232,19 @@ public:
   icUInt8Number sizeLut3D() const { return m_sizeLut3D; }
   bool parse3DTable(CIccCLUT& lut)
   {
-    // Init() allocated this RGB CLUT from the validated 2..255 grid.
+    // The row-to-node mapping below assumes the uniform three-input,
+    // three-output grid that Init() built from LUT_3D_SIZE. Check that shape
+    // against the real sample count so no row can index past the array.
     const icUInt32Number nGrid = lut.GridPoints();
     const icUInt32Number num = lut.NumPoints();
+    const icUInt64Number clutSampleCount = (icUInt64Number)num * lut.GetOutputChannels();
+    const icUInt64Number nGridNodes = (icUInt64Number)nGrid * nGrid * nGrid;
+    if (lut.GetInputDim() != 3 || lut.GetOutputChannels() != 3 ||
+        lut.GridPoint(1) != nGrid || lut.GridPoint(2) != nGrid ||
+        clutSampleCount != 3 * nGridNodes) {
+      printf("Unsupported 3DLUT layout\n");
+      return false;
+    }
 
     icUInt32Number n = 0;
     while (n < num && !isEOF()) {
