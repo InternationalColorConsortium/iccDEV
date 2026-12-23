@@ -81,10 +81,17 @@ The reusable `ci-pr-lint` workflow uses cppcheck for broad diagnostics and
 clang-tidy for stable core, memory-safety, and lifetime diagnostics across
 `IccProfLib`, `IccXML`, `IccJSON`, `IccConnect`, and `Tools`. It creates
 separate component reports plus a combined report.
+The selected file count includes headers. Cppcheck reads the compile database
+for each component, and scan-build follows the targets built by Make. Static
+and shared libraries can compile the same source twice. Check the
+`Run cppcheck` step for each component's progress. The Ubuntu x86-64 jobs
+enable HEIF, wxWidgets, AVX2 and AVX-512. They also compile the standalone
+SVG writer without linking it into `iccProfileVisualize`.
+
 Install the additional local tooling on Ubuntu:
 
 ```bash
-sudo apt install -y clang-tools-22 clang-tidy-22 cppcheck
+sudo apt install -y clang-tools-22 clang-tidy-22 cppcheck libheif-dev libwxgtk3.2-dev wx-common
 ```
 
 Run the same full-source lint configuration from the repository root:
@@ -98,11 +105,13 @@ cmake -S Build/Cmake -B "$LINT_BUILD" \
   -DCMAKE_C_COMPILER=clang \
   -DCMAKE_CXX_COMPILER=clang++ \
   -DENABLE_TOOLS=ON \
-  -DENABLE_WXWIDGETS=OFF \
+  -DENABLE_WXWIDGETS=ON \
+  -DICCDEV_ENABLE_AVX2=ON \
+  -DICCDEV_ENABLE_AVX512=ON \
+  -DICCDEV_LINT_EXTRA_SOURCES=ON \
   -DICC_USE_ZLIB=ON \
   -DICCDEV_ENABLE_QA_FLAGS=ON \
-  -DICCDEV_ENABLE_STRICT_WARNINGS=ON \
-  -Wno-dev
+  -DICCDEV_ENABLE_STRICT_WARNINGS=ON
 cmake --build "$LINT_BUILD" --target IccProfLib2 --parallel "$(nproc)"
 mkdir -p "$LINT_REPORTS"
 find IccProfLib IccXML IccJSON IccConnect Tools -type f \
@@ -137,12 +146,14 @@ cat "$LINT_REPORTS"/cppcheck_*.txt > "$LINT_REPORTS/cppcheck.txt"
 ```
 
 `ci-pr-lint` compares cppcheck errors and selected Clang analyzer diagnostics
-with `.github/ci/lint-reviewed-findings.json`. Each reviewed entry covers one
-occurrence with the same tool, path, checker and source-line SHA-256. The audit
-matches exact locations first, then pairs remaining identical occurrences in
-line order. Keep the reviewed line number when only the location changes.
-Review changes to the statement or its surrounding logic against the recorded
-issue and rationale.
+with `.github/ci/lint-reviewed-findings.json`. The audit counts each tool,
+checker and source location once, even if columns or messages differ.
+For a moved statement, the source-line SHA-256 and `context_sha256` must
+identify one location in the file. The context is the statement and up to
+five lines on either side, joined with LF and no extra trailing newline.
+Entries without context match only at the original line. Changed or ambiguous
+matches stay unreviewed. Keep the reviewed line number when only the location
+changes.
 
 The job summary shows baseline and current counts by checker, signed changes,
 moved lines, unreviewed findings and stale entries. A new finding and a stale

@@ -168,7 +168,7 @@ jobs:
           sudo apt-get install -y -qq \
             build-essential cmake gcc g++ clang clang-tools-22 clang-tidy-22 \
             cppcheck pkg-config jq \
-            libpng-dev libxml2-dev libtiff-dev libjpeg-dev zlib1g-dev \
+            libpng-dev libxml2-dev libtiff-dev libjpeg-dev libheif-dev zlib1g-dev \
             nlohmann-json3-dev libwxgtk3.2-dev wx-common llvm
 
           mkdir -p lint_reports
@@ -236,7 +236,7 @@ jobs:
           file_count="$(tr '\0' '\n' < changed_files.txt | sed '/^$/d' | wc -l | tr -d ' ')"
           printf 'file_count=%s\n' "$(sanitize_line "$file_count")" >> "$GITHUB_OUTPUT"  # elements-sanitized
           printf 'lint_scope=%s\n' "$(sanitize_line "$lint_scope")" >> "$GITHUB_OUTPUT"  # elements-sanitized
-          printf 'Source files selected for lint: %s\n' "$(sanitize_line "$file_count")"
+          printf 'Selected paths (sources and headers): %s\n' "$(sanitize_line "$file_count")"
 
       - name: Configure compile database
         if: steps.files.outputs.file_count != '0'
@@ -258,11 +258,13 @@ jobs:
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DENABLE_TOOLS=ON \
-            -DENABLE_WXWIDGETS=OFF \
+            -DENABLE_WXWIDGETS=ON \
+            -DICCDEV_ENABLE_AVX2=ON \
+            -DICCDEV_ENABLE_AVX512=ON \
+            -DICCDEV_LINT_EXTRA_SOURCES=ON \
             -DICC_USE_ZLIB=ON \
             -DICCDEV_ENABLE_QA_FLAGS=ON \
-            -DICCDEV_ENABLE_STRICT_WARNINGS=ON \
-            -Wno-dev
+            -DICCDEV_ENABLE_STRICT_WARNINGS=ON
 
           cmake --build "$BUILD_DIR" --target IccProfLib2 --parallel "$(nproc)"
 
@@ -394,15 +396,22 @@ jobs:
           if [ "$RUN_CLANG_TIDY_INPUT" = 'true' ]; then
             audit_tool_args+=(--enabled-tool clang-tidy)
           fi
-          python3 trusted/.github/scripts/audit-lint-findings.py \
-            --report-only \
+          # PRs can still use a trusted base that predates --report-only.
+          audit=trusted/.github/scripts/audit-lint-findings.py
+          if python3 "$audit" --help | grep -q -- '--report-only'; then
+            audit_tool_args+=(--report-only)
+          fi
+          python3 "$audit" \
             --cppcheck lint_reports/cppcheck.txt \
             --clang-tidy lint_reports/clang_tidy.txt \
             --baseline trusted/.github/ci/lint-reviewed-findings.json \
             --repo-root "$PWD" \
             --scope-files changed_files.txt \
             --output-dir lint_reports \
-            "${audit_tool_args[@]}"
+            "${audit_tool_args[@]}" || {
+              # The older helper exits 1 after writing a report with differences.
+              test "$?" -eq 1 && test -s lint_reports/static-analysis-audit.txt
+            }
 
       - name: Generate lint summary
         if: always()
@@ -444,7 +453,7 @@ jobs:
             echo "| Field | Value |"
             echo "|-------|-------|"
             echo "| Scope | $(sanitize_line "$SELECTED_LINT_SCOPE") |"
-            echo "| Source files | $(sanitize_line "$SELECTED_FILE_COUNT") |"
+            echo "| Selected paths (sources and headers) | $(sanitize_line "$SELECTED_FILE_COUNT") |"
             echo "| cppcheck enabled | $(sanitize_line "$RUN_CPPCHECK_INPUT") |"
             echo "| clang-tidy enabled | $(sanitize_line "$RUN_CLANG_TIDY_INPUT") |"
             echo "| scan-build enabled | $(sanitize_line "$RUN_SCAN_BUILD_INPUT") |"
@@ -715,7 +724,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             build-essential cmake clang clang-tools pkg-config \
-            libpng-dev libxml2-dev libtiff-dev libjpeg-dev zlib1g-dev \
+            libpng-dev libxml2-dev libtiff-dev libjpeg-dev libheif-dev zlib1g-dev \
             nlohmann-json3-dev libwxgtk3.2-dev wx-common llvm
 
           {
@@ -751,10 +760,12 @@ jobs:
             cmake -S Build/Cmake -B "$SCAN_BUILD_DIR" -G "Unix Makefiles" \
               -DCMAKE_BUILD_TYPE=Release \
               -DENABLE_TOOLS=ON \
-              -DENABLE_WXWIDGETS=OFF \
+              -DENABLE_WXWIDGETS=ON \
+              -DICCDEV_ENABLE_AVX2=ON \
+              -DICCDEV_ENABLE_AVX512=ON \
+              -DICCDEV_LINT_EXTRA_SOURCES=ON \
               -DICC_USE_ZLIB=ON \
-              -DICCDEV_ENABLE_STRICT_WARNINGS=ON \
-              -Wno-dev 2>&1 | tee scan-build-configure.log
+              -DICCDEV_ENABLE_STRICT_WARNINGS=ON 2>&1 | tee scan-build-configure.log
 
       - name: Run scan-build
         id: scan

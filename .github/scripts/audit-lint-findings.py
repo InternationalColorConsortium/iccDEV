@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import sys
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
@@ -103,7 +103,7 @@ def is_high_signal(finding: dict[str, object]) -> bool:
 
 
 def parse_report(path: Path, tool: str, pattern: re.Pattern[str], repo_root: Path) -> list[dict[str, object]]:
-    findings: list[dict[str, object]] = []
+    unique: dict[tuple[object, ...], dict[str, object]] = {}
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as error:
@@ -115,35 +115,42 @@ def parse_report(path: Path, tool: str, pattern: re.Pattern[str], repo_root: Pat
             continue
         finding: dict[str, object] = match.groupdict()
         finding["tool"] = tool
+        if not is_high_signal(finding):
+            continue
         finding["line"] = int(str(finding["line"]))
         finding["column"] = int(str(finding["column"]))
         finding["path"] = normalize_path(str(finding["path"]), repo_root)
         finding["source_sha256"] = source_hash(
             repo_root, str(finding["path"]), int(finding["line"])
         )
-        if is_high_signal(finding):
-            findings.append(finding)
-
-    unique: dict[tuple[object, ...], dict[str, object]] = {}
-    for finding in findings:
-        key = (
-            finding["tool"],
-            finding["path"],
-            finding["line"],
-            finding["column"],
-            finding["checker"],
-            finding["message"],
-        )
-        unique[key] = finding
+        # Columns and messages may differ across builds of the same location.
+        unique.setdefault(location_key(finding), finding)
     return list(unique.values())
 
 
-def fingerprint(record: dict[str, object]) -> tuple[object, ...]:
-    return record["tool"], record["path"], record["checker"], record["source_sha256"]
-
-
 def location_key(record: dict[str, object]) -> tuple[object, ...]:
-    return (*fingerprint(record), record["line"])
+    return record["tool"], record["path"], record["checker"], record["source_sha256"], record["line"]
+
+
+def reviewed_location(record: dict[str, object], repo_root: Path) -> tuple[object, ...] | None:
+    # Older baselines only establish the original location. Never guess which
+    # identical assignment moved from the order of diagnostics in a report.
+    if "context_sha256" not in record:
+        return location_key(record)
+    try:
+        lines = (repo_root / str(record["path"])).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return None
+    matches = []
+    for index, line in enumerate(lines):
+        if hashlib.sha256(line.encode("utf-8")).hexdigest() != record["source_sha256"]:
+            continue
+        context = "\n".join(lines[max(0, index - 5):index + 6])
+        if hashlib.sha256(context.encode("utf-8")).hexdigest() == record["context_sha256"]:
+            matches.append(index + 1)
+    if len(matches) != 1:
+        return None
+    return location_key({**record, "line": matches[0]})
 
 
 def load_baseline(path: Path) -> list[dict[str, object]]:
@@ -162,6 +169,8 @@ def load_baseline(path: Path) -> list[dict[str, object]]:
             raise ValueError(f"baseline entry {index} has an invalid line")
         if not re.fullmatch(r"[0-9a-f]{64}", str(record["source_sha256"])):
             raise ValueError(f"baseline entry {index} has an invalid source hash")
+        if "context_sha256" in record and not re.fullmatch(r"[0-9a-f]{64}", str(record["context_sha256"])):
+            raise ValueError(f"baseline entry {index} has an invalid context hash")
     keys = [location_key(record) for record in records]
     if len(keys) != len(set(keys)):
         raise ValueError("baseline contains duplicate finding identities")
@@ -283,26 +292,18 @@ def main() -> int:
         print(f"[FAIL] {error}", file=sys.stderr)
         return 2
 
-    # Reserve exact locations first. The LUT readers have identical assignments,
-    # so each remaining reviewed occurrence can cover only one moved diagnostic.
-    reviewed = {location_key(row): row for row in baseline}
+    remaining = defaultdict(list)
+    for record in baseline:
+        remaining[reviewed_location(record, repo_root)].append(record)
+
     accepted = []
-    unmatched = []
-    for finding in findings:
-        if reviewed.pop(location_key(finding), None) is not None:
-            accepted.append(finding)
-        else:
-            unmatched.append(finding)
-
-    remaining = defaultdict(deque)
-    for record in sorted(reviewed.values(), key=lambda row: row["line"]):
-        remaining[fingerprint(record)].append(record)
-
     actionable = []
-    for finding in sorted(unmatched, key=lambda row: row["line"]):
-        matches = remaining.get(fingerprint(finding))
-        if matches:
-            finding["baseline_line"] = matches.popleft()["line"]
+    for finding in findings:
+        matches = remaining.get(location_key(finding), [])
+        if len(matches) == 1:
+            reviewed_line = matches.pop()["line"]
+            if finding["line"] != reviewed_line:
+                finding["baseline_line"] = reviewed_line
             accepted.append(finding)
         else:
             actionable.append(finding)

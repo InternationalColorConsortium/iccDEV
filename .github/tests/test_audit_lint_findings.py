@@ -33,13 +33,23 @@ class AuditLintFindingsTests(unittest.TestCase):
         scope_entries: list[str] | None = None,
         finding_tool: str = "clang-tidy",
         enabled_tools: list[str] | None = None,
+        contexts: tuple[str, ...] = (),
+        reviewed_contexts: tuple[str, ...] = (),
     ) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "IccProfLib" / "case.cpp"
             source.parent.mkdir(parents=True)
             source_line = "values[index] = 1;"
-            source.write_text((source_line + "\n") * max(finding_lines, default=1), encoding="ascii")
+
+            def block(label: str) -> str:
+                padding = "\n" * 5
+                return f"// {label}{padding}{source_line}{padding}"
+
+            content = (source_line + "\n") * max(finding_lines, default=1)
+            if contexts:
+                content = "".join(block(label) + "\n" for label in contexts)
+            source.write_text(content, encoding="ascii")
             digest = hashlib.sha256(source_line.encode("ascii")).hexdigest()
 
             if finding_tool == "cppcheck":
@@ -49,8 +59,8 @@ class AuditLintFindingsTests(unittest.TestCase):
                 checker = "clang-analyzer-security.ArrayBound"
                 severity = "warning"
             finding = "".join(
-                f"{source}:{line}:1: {severity}: out of bounds in café [{checker}]\n"
-                for line in finding_lines
+                f"{source}:{line}:{column}: {severity}: out of bounds in café [{checker}]\n"
+                for column, line in enumerate(finding_lines, 1)
             )
 
             cppcheck = root / "cppcheck.txt"
@@ -65,7 +75,7 @@ class AuditLintFindingsTests(unittest.TestCase):
             )
             baseline = root / "baseline.json"
             reviewed = []
-            for line in reviewed_lines:
+            for index, line in enumerate(reviewed_lines):
                 reviewed.append(
                     {
                         "tool": finding_tool,
@@ -77,6 +87,9 @@ class AuditLintFindingsTests(unittest.TestCase):
                         "rationale": "test baseline",
                     }
                 )
+                if reviewed_contexts:
+                    context = block(reviewed_contexts[index])
+                    reviewed[-1]["context_sha256"] = hashlib.sha256(context.encode("ascii")).hexdigest()
             baseline.write_text(json.dumps({"reviewed_findings": reviewed}), encoding="ascii")
             if change_source:
                 source.write_text("values[index] = 2;\n", encoding="ascii")
@@ -116,7 +129,7 @@ class AuditLintFindingsTests(unittest.TestCase):
             return result
 
     def test_reviewed_finding_passes(self) -> None:
-        result = self.run_audit()
+        result = self.run_audit(finding_lines=(1, 1))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1 reviewed, 0 unreviewed, 0 stale", result.stdout)
 
@@ -132,11 +145,24 @@ class AuditLintFindingsTests(unittest.TestCase):
         self.assertEqual(self.audit["checker_counts"][0]["delta"], 0)
 
     def test_identical_statements_move_independently(self) -> None:
-        result = self.run_audit(reviewed_lines=(3, 7), finding_lines=(1, 5))
+        result = self.run_audit(
+            reviewed_lines=(8, 19), finding_lines=(6, 17),
+            contexts=("A", "B"), reviewed_contexts=("B", "A"),
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.audit["moved_count"], 2)
-        self.assertEqual([row["baseline_line"] for row in self.audit["accepted"]], [3, 7])
+        self.assertEqual([row["baseline_line"] for row in self.audit["accepted"]], [19, 8])
         self.assertIn("ArrayBound: 2 -> 2 (+0)", self.summary)
+
+    def test_different_or_ambiguous_context_does_not_consume_review(self) -> None:
+        for contexts in (("B", "A"), ("A", "A")):
+            with self.subTest(contexts=contexts):
+                result = self.run_audit(
+                    reviewed_lines=(6,), finding_lines=(6,), report_only=True,
+                    contexts=contexts, reviewed_contexts=("A",),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("0 reviewed, 1 unreviewed, 1 stale", result.stdout)
 
     def test_report_only_preserves_changes_and_exact_matches(self) -> None:
         result = self.run_audit(reviewed_lines=(2,), finding_lines=(1, 2), report_only=True)
