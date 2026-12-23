@@ -7973,6 +7973,15 @@ icValidateStatus CIccTagMeasurement::Validate(std::string sigPath, std::string &
     rv = icMaxStatus(rv, icValidateNonCompliant);
   }
 
+  // The measurementType tables give 100% as a reference, not a reserved
+  // range above it. The 0..1 requirement in ICC.2 12.2.4.2.2 is for 'mflr'.
+  if (m_Data.flare > icFlare100) {
+    sReport += icMsgValidateWarning;
+    sReport += sSigPathName;
+    sReport += " - Measurement flare exceeds 100%.\n";
+    rv = icMaxStatus(rv, icValidateWarning);
+  }
+
   // ICC.2 Table 60 adds encodings 9h-16h to ICC.1's 0h-8h.
   bool bIcc2 = pProfile && pProfile->m_Header.version >= icVersionNumberV5;
 

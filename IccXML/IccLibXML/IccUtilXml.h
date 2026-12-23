@@ -175,6 +175,7 @@ icTagSignature icGetTagNameSig(const icChar *szTagName);
 // icGetRenderingIntentValue, icGetDateTimeValue, icGetNamedStandardObserverValue,
 // and icGetIlluminantValue are now in IccUtil.h
 icMeasurementGeometry icGeNamedtMeasurementGeometryValue(const icChar *str);
+bool icXmlParseMeasurementFlare(const icChar *str, icMeasurementFlare &flare);
 icMeasurementFlare icGetNamedMeasurementFlareValue(const icChar *str);
 const icChar* icGetStandardObserverName(icStandardObserver str);
 icUInt64Number icGetDeviceAttrValue(xmlNode *pNode);

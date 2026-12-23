@@ -198,6 +198,12 @@ iccToXml Format/generated-metadata-numeric-json.icc Format/generated-metadata-nu
 iccToXml Format/generated-response-curve-json.icc Format/generated-response-curve-from-json.xml
 iccToXml Format/generated-sequence-metadata-json.icc Format/generated-sequence-metadata-from-json.xml
 
+echo "Check measurement flare after XML and JSON conversion (#3218)"
+iccFromJson Format/generated-metadata-numeric-from-xml.json Format/generated-metadata-numeric-via-json.icc
+iccFromXml Format/generated-metadata-numeric-from-json.xml Format/generated-metadata-numeric-via-xml.icc
+iccDumpProfile Format/generated-metadata-numeric-via-json.icc meas
+iccDumpProfile Format/generated-metadata-numeric-via-xml.icc meas
+
 echo "==========================================================================="
 echo "Exercise calculator, spectral, tone-map, and multichannel JSON elements"
 iccToJson Calc/srgbCalcTest.icc Format/generated-srgb-calc.json

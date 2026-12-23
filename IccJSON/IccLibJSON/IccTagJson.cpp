@@ -706,13 +706,12 @@ bool CIccTagJsonCicp::ParseJson(const IccJson &j, std::string &parseStr)
 
 bool CIccTagJsonMeasurement::ToJson(IccJson &j)
 {
-  CIccInfo info;
   j["standardObserver"]  = (int)m_Data.stdObserver;
   // icFtoD64/icDtoF64, not the float helpers: a float keeps 24 significant
   // bits, so a s15Fixed16Number above 256 in magnitude lost its low bits (#3179).
   j["backing"]           = IccJson::array({ icFtoD64(m_Data.backing.X), icFtoD64(m_Data.backing.Y), icFtoD64(m_Data.backing.Z) });
   j["geometry"]          = (int)m_Data.geometry;
-  j["flare"]             = info.GetMeasurementFlareName(m_Data.flare);
+  j["flare"]             = icUFtoD64(m_Data.flare);
   j["illuminant"]        = (int)m_Data.illuminant;
   if (m_nMeasurementCondition)  // ICC.2 Table 61, written only when present
     j["measurementCondition"] = m_nMeasurementCondition;
@@ -721,13 +720,22 @@ bool CIccTagJsonMeasurement::ToJson(IccJson &j)
 
 bool CIccTagJsonMeasurement::ParseJson(const IccJson &j, std::string &parseStr)
 {
+  const auto flare = j.find("flare");
+  bool valid = false;
+  if (flare != j.end() && flare->is_number())
+    valid = icEncodeMeasurementFlare(flare->get<double>(), m_Data.flare);
+  else if (flare != j.end() && flare->is_string())
+    valid = icParseMeasurementFlareName(flare->get_ref<const std::string &>(), m_Data.flare);
+  if (!valid) {
+    parseStr += "Invalid measurementType flare\n";
+    return false;
+  }
+
   int stdObserver = 0, geometry = 0, illuminant = 0;
-  std::string flare;
   double backing[3] = {0, 0, 0};
   jGetValue(j, "standardObserver", stdObserver);
   jGetArray(j, "backing", backing, 3);
   jGetValue(j, "geometry",  geometry);
-  jGetString(j, "flare",    flare);
   jGetValue(j, "illuminant",illuminant);
   m_Data.stdObserver = (icStandardObserver)stdObserver;
   // Kept at double precision to the encoder (#3179).
@@ -735,10 +743,6 @@ bool CIccTagJsonMeasurement::ParseJson(const IccJson &j, std::string &parseStr)
   m_Data.backing.Y   = icDtoF64(backing[1]);
   m_Data.backing.Z   = icDtoF64(backing[2]);
   m_Data.geometry    = (icMeasurementGeometry)geometry;
-  if (flare == "Flare 100")
-    m_Data.flare = icFlare100;
-  else
-    m_Data.flare = icFlare0;
   m_Data.illuminant  = (icIlluminant)illuminant;
   // Refused, as the XML reader refuses it, rather than dropped when malformed.
   icUInt32Number condition = 0;

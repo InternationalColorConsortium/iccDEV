@@ -42,6 +42,12 @@ creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 
+For #3218, `scripts/Format/` holds the two metadata profiles, the exported
+XML and JSON, and both profiles after reimport. The job checks the numeric
+flare in both documents, compares all four profiles byte for byte and
+requires both `meas` dumps in `RunTests.log` to show `0x0000028F`.
+Comparing files alone would miss both readers replacing the value with zero.
+
 For #3096 and #3231, `scripts/Cube/` holds the generated tables, aRGB
 profiles and JSON, and exported links. The replay checks both interpolation
 modes at all 125 pairwise grid points, the three imported precision-zero

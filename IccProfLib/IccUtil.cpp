@@ -55,6 +55,7 @@
 #include <cstdlib>
 #include <memory.h>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <time.h>
@@ -2336,22 +2337,42 @@ const icChar *CIccInfo::GetPathEntrySigName(icUInt32Number sig)
 
 const icChar *CIccInfo::GetMeasurementFlareName(icMeasurementFlare val)
 {
-  switch (val) { // Directly switch on the enum without casting to int
-  case icFlare0:
-    return "Flare 0"; // Properly handle the 0% flare
+  std::snprintf(m_szStr, sizeof(m_szStr), "Flare %.15g%% (0x%08X)",
+                icUFtoD64(val) * 100.0, (unsigned int)val);
+  return m_szStr;
+}
 
-  case icFlare100:
-    return "Flare 100"; // Properly handle the 100% flare
+bool icEncodeMeasurementFlare(icFloat64Number value, icMeasurementFlare &flare)
+{
+  // Refuse values that the general fixed-point encoder would silently clamp.
+  if (!std::isfinite(value) || value < 0.0 || value > icUFtoD64(icMaxFlare))
+    return false;
+  flare = static_cast<icMeasurementFlare>(icDtoUF64(value));
+  return true;
+}
 
-  default:
-    // Handle icMaxEnumFlare explicitly here if needed
-    if (val == icMaxEnumFlare) {
-      return "Max Flare"; // Special handling for the max sentinel value
-    }
-    // General default case for truly unexpected values
-          std::snprintf(m_szStr, sizeof(m_szStr), "Unknown Flare '%d'", (int)val);
-    return m_szStr;
+// Older XML and JSON writers used display names, including a signed decimal
+// rendering of the raw word for all other values (#3218).
+bool icParseMeasurementFlareName(const std::string &name, icMeasurementFlare &flare)
+{
+  if (name == "Flare 0")
+    flare = icFlare0;
+  else if (name == "Flare 100")
+    flare = icFlare100;
+  else if (name == "Max Flare")
+    flare = icMaxFlare;
+  else {
+    const char prefix[] = "Unknown Flare '";
+    if (name.size() <= sizeof(prefix) || name.compare(0, sizeof(prefix) - 1, prefix) || name.back() != '\'')
+      return false;
+    icInt32Number raw;
+    const char *end = name.data() + name.size() - 1;
+    const auto result = std::from_chars(name.data() + sizeof(prefix) - 1, end, raw);
+    if (result.ec != std::errc() || result.ptr != end)
+      return false;
+    flare = static_cast<icMeasurementFlare>(static_cast<icUInt32Number>(raw));
   }
+  return true;
 }
 
 

@@ -53,7 +53,7 @@
       <StandardObserver>CIE 1931 (two degree) standard observer</StandardObserver>
       <MeasurementBacking X="0.9642" Y="1.0" Z="0.8249"/>
       <Geometry>Geometry 0-45 or 45-0</Geometry>
-      <Flare>Flare 0</Flare>
+      <Flare>0.0099945068359375</Flare>
       <StandardIlluminant>Illuminant D50</StandardIlluminant>
     </measurementType></measurementTag>
     <technologyTag><signatureType><Signature>CRT </Signature></signatureType></technologyTag>

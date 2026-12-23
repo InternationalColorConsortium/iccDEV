@@ -501,6 +501,8 @@ ICCPROFLIB_API const char *icWCharToUtf8(std::string &buf, const wchar_t *szSrc,
 ICCPROFLIB_API icDateTimeNumber    icGetDateTimeValue(const icChar *str);
 ICCPROFLIB_API icRenderingIntent   icGetRenderingIntentValue(const icChar *szRenderingIntent);
 ICCPROFLIB_API icStandardObserver    icGetNamedStandardObserverValue(const icChar *str);
+ICCPROFLIB_API bool icEncodeMeasurementFlare(icFloat64Number value, icMeasurementFlare &flare);
+ICCPROFLIB_API bool icParseMeasurementFlareName(const std::string &name, icMeasurementFlare &flare);
 ICCPROFLIB_API icIlluminant          icGetIlluminantValue(const icChar *str);
 ICCPROFLIB_API icMeasurementUnitSig  icGetMeasurementValue(const icChar *str);
 
