@@ -5399,7 +5399,9 @@ CIccPcsStepMatrix *CIccPcsStepScale::Mult(const CIccPcsStepMatrix *matrix) const
 */
 CIccPcsStepMatrix *CIccPcsStepScale::Mult(const CIccMpeMatrix *matrix) const
 {
-  if (matrix->NumInputChannels() != m_nChannels)
+  // An absent coefficient matrix is valid for a constant-only element.
+  // Leave that element in place so its normal Apply() semantics are retained.
+  if (!matrix->GetMatrix() || matrix->NumInputChannels() != m_nChannels)
     return NULL;
 
   CIccPcsStepMatrix *pNew = new (std::nothrow) CIccPcsStepMatrix(matrix->NumOutputChannels(), matrix->NumInputChannels());
