@@ -2248,12 +2248,17 @@ bool CIccTagXmlFloatNum<T, A, Tsig>::ParseXml(xmlNode *pNode, std::string &parse
       return count == n;
     }
     else if (Tsig==icSigFloat32ArrayType && sizeof(T)==sizeof(icFloat32Number)) {
-      icUInt32Number n;
-      if (!icXmlValidateFileCount(len / sizeof(icFloat32Number), n, parseStr, filename)) {
+      if (!len || len % sizeof(icFloat32Number)) {
+        parseStr += "Expected complete float32 samples in binary array file\n";
         delete file;
         return false;
       }
-      this->SetSize(n);
+      icUInt32Number n;
+      if (!icXmlValidateFileCount(len / sizeof(icFloat32Number), n, parseStr, filename) ||
+          !this->SetSize(n)) {
+        delete file;
+        return false;
+      }
       if (file->ReadFloat32Float(&this->m_Num[0], n)!=n) {
         delete file;
         return false;

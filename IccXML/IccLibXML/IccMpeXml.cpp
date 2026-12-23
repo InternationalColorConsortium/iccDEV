@@ -2070,6 +2070,29 @@ bool CIccMpeXmlTintArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
 }
 
 
+// Generic unsigned XML arrays clip or truncate input. Read tint codes
+// with the same text and <n> grammar, checking the value before narrowing.
+template<class T, icTagTypeSignature Tsig>
+static bool icParseTintCodes(xmlNode *node, CIccTagNum<T, Tsig> &array, std::string &parseStr)
+{
+  xmlNode *data = icXmlFindNode(node, "Data");
+  if (!data)
+    data = icXmlFindNode(node, "Array");
+  CIccFloat64Array values;
+  if (!data || !values.ParseArray(data->children) || !values.GetSize() ||
+      !array.SetSize(values.GetSize()))
+    return false;
+  for (icUInt32Number i = 0; i < values.GetSize(); ++i) {
+    const double v = values.GetBuf()[i];
+    if (v < 0 || v > (std::numeric_limits<T>::max)() || v != std::trunc(v)) {
+      parseStr += "Integer TintArrayElement samples must be whole numbers in range\n";
+      return false;
+    }
+    array[i] = static_cast<T>(v);
+  }
+  return true;
+}
+
 bool CIccMpeXmlTintArray::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
   icUInt16Number nInputChannels = 0, nOutputChannels = 0;
@@ -2110,7 +2133,14 @@ bool CIccMpeXmlTintArray::ParseXml(xmlNode *pNode, std::string &parseStr)
       CIccTagXml* pXmlTag = (CIccTagXml*)pExt;
       xmlAttr *attr;
 
-      if (pXmlTag->ParseXml(pNode->children, parseStr)) {
+      bool parsed;
+      if (auto *codes8 = dynamic_cast<CIccTagUInt8*>(pTag))
+        parsed = icParseTintCodes(pNode->children, *codes8, parseStr);
+      else if (auto *codes16 = dynamic_cast<CIccTagUInt16*>(pTag))
+        parsed = icParseTintCodes(pNode->children, *codes16, parseStr);
+      else
+        parsed = pXmlTag->ParseXml(pNode->children, parseStr);
+      if (parsed) {
         // sscanf("%u") kept the leading digits of "7x" (#2839).
         if ((attr=icXmlFindAttr(pNode, "reserved")) &&
             !icXmlParseU32(icXmlAttrValue(attr), pTag->m_nReserved)) {
@@ -2119,8 +2149,8 @@ bool CIccMpeXmlTintArray::ParseXml(xmlNode *pNode, std::string &parseStr)
           return false;
         }
         auto *array = static_cast<CIccTagNumArray*>(pTag);
-        if (!HasFiniteFloat16Samples(array)) {
-          parseStr += "Tint array sample cannot be encoded as finite float16.\n";
+        if (const char *error = GetArrayEncodingError(array)) {
+          parseStr += error;
           delete pTag;
           return false;
         }

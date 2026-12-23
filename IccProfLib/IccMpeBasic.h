@@ -471,7 +471,7 @@ public:
   virtual icValidateStatus Validate(std::string sigPath, std::string &sReport, const CIccTagMultiProcessElement* pMPE=NULL, const CIccProfile* pProfile = NULL) const;
 
 protected:
-  static bool HasFiniteFloat16Samples(CIccTagNumArray *pArray);
+  const char *GetArrayEncodingError(CIccTagNumArray *pArray) const;
   CIccTagNumArray *m_Array;
 };
 

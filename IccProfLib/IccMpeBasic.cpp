@@ -4282,18 +4282,46 @@ void CIccMpeTintArray::Describe(std::string &sDescription, int nVerboseness)
   }
 }
 
-// ICC.2:2023 4.2.2 excludes infinities and NaNs in stored float16 values.
-// A finite float32 input can overflow when rounded to binary16.
-bool CIccMpeTintArray::HasFiniteFloat16Samples(CIccTagNumArray *pArray)
+// ICC.2:2023 4.1 and 4.2.2, ICC.1:2022 4.3. A finite float32 input
+// can overflow when rounded to binary16, which permits subnormals.
+static const char *icTintSampleError(CIccTagNumArray *pArray)
 {
-  auto *samples = dynamic_cast<CIccTagFloat16*>(pArray);
-  if (samples) {
+  if (auto *samples = dynamic_cast<CIccTagFloat16*>(pArray)) {
     for (icUInt32Number i = 0; i < samples->GetSize(); ++i) {
       if ((icFtoF16((*samples)[i]) & 0x7c00u) == 0x7c00u)
-        return false;
+        return "Tint array sample cannot be encoded as finite float16.\n";
     }
   }
-  return true;
+  else if (auto *samples32 = dynamic_cast<CIccTagFloat32*>(pArray)) {
+    for (icUInt32Number i = 0; i < samples32->GetSize(); ++i) {
+      const icFloat32Number value = (*samples32)[i];
+      if (value != 0 && !std::isnormal(value))
+        return "Tint array float32 sample must be zero or a normal finite number.\n";
+    }
+  }
+  return nullptr;
+}
+
+// Check the same requirements during import and before writing (ICC.2:2023
+// 11.2.14). A failure first detected during Write leaves a partial profile.
+const char *CIccMpeTintArray::GetArrayEncodingError(CIccTagNumArray *pArray) const
+{
+  if (m_nInputChannels != 1 || !m_nOutputChannels)
+    return "TintArrayElement requires one input and at least one output.\n";
+  const icUInt32Number count = pArray->GetNumValues();
+  if (count / m_nOutputChannels < 2 || count % m_nOutputChannels)
+    return "TintArrayElement requires at least two complete rows of output samples.\n";
+
+  switch (pArray->GetType()) {
+    case icSigFloat16ArrayType:
+    case icSigFloat32ArrayType:
+      return icTintSampleError(pArray);
+    case icSigUInt16ArrayType:
+    case icSigUInt8ArrayType:
+      return nullptr;
+    default:
+      return "Unsupported numeric array type for TintArrayElement.\n";
+  }
 }
 
 /**
@@ -4353,7 +4381,7 @@ bool CIccMpeTintArray::Read(icUInt32Number size, CIccIO *pIO)
     return false;
 
   const icUInt32Number nVals = array->GetNumValues();
-  if (nVals / nOutputChannels < 2 || nVals % nOutputChannels || !HasFiniteFloat16Samples(array))
+  if (nVals / nOutputChannels < 2 || nVals % nOutputChannels || icTintSampleError(array))
     return false;
 
   m_nReserved = reserved;
@@ -4376,12 +4404,10 @@ bool CIccMpeTintArray::Read(icUInt32Number size, CIccIO *pIO)
  ******************************************************************************/
 bool CIccMpeTintArray::Write(CIccIO *pIO)
 {
-  if (!pIO || !m_Array || m_nInputChannels != 1 || !m_nOutputChannels)
+  if (!pIO || !m_Array || GetArrayEncodingError(m_Array))
     return false;
 
   const icUInt32Number count = m_Array->GetNumValues();
-  if (count / m_nOutputChannels < 2 || count % m_nOutputChannels)
-    return false;
 
   // ICC.2:2023 Tables 8 and 124. Writing a complete numeric array tag
   // here would put its four-character signature in the encoding field.
@@ -4395,8 +4421,7 @@ bool CIccMpeTintArray::Write(CIccIO *pIO)
   if (auto *a = dynamic_cast<CIccTagFloat32*>(m_Array))
     return writeHeader(icValueTypeFloat32) && pIO->Write32(&(*a)[0], count) == count;
   if (auto *a = dynamic_cast<CIccTagFloat16*>(m_Array))
-    return HasFiniteFloat16Samples(a) && writeHeader(icValueTypeFloat16) &&
-           pIO->WriteFloat16Float(&(*a)[0], count) == count;
+    return writeHeader(icValueTypeFloat16) && pIO->WriteFloat16Float(&(*a)[0], count) == count;
   if (auto *a = dynamic_cast<CIccTagUInt16*>(m_Array))
     return writeHeader(icValueTypeUInt16) && pIO->Write16(&(*a)[0], count) == count;
   if (auto *a = dynamic_cast<CIccTagUInt8*>(m_Array))
@@ -4536,11 +4561,12 @@ icValidateStatus CIccMpeTintArray::Validate(std::string sigPath, std::string &sR
       bBad = true;
     }
 
-    if (!HasFiniteFloat16Samples(m_Array)) {
+    if (const char *error = icTintSampleError(m_Array)) {
       CIccInfo Info;
       sReport += icMsgValidateCriticalError;
       sReport += Info.GetSigPathName(mpeSigPath);
-      sReport += " - Tint array sample cannot be encoded as finite float16.\n";
+      sReport += " - ";
+      sReport += error;
       bBad = true;
     }
 

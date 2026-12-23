@@ -24,6 +24,15 @@ rejects paths, drive or stream names, embedded NULs and Windows device names
 such as `CON`, `NUL.txt` and `COM1` before calling a host-provided opener.
 A refused import fails the conversion.
 
+For a `TintArrayElement` file, `format` defaults to `text`. Separate numbers
+with spaces, tabs, line breaks or commas. With `format` set to `binary`,
+iccDEV reads big-endian float32 samples. The `arrayType` field selects the
+encoding in the ICC profile. Each row contains one sample per output channel,
+and ICC.2:2023 §11.2.14 requires at least two complete rows. Supply whole
+codes from 0 to 255 for `uInt8ArrayType` and 0 to 65535 for `uInt16ArrayType`.
+These ranges map to output values from 0 to 1. Export writes the samples
+inline under `values`.
+
 ## Input Size Limit
 
 `iccFromJson` and the JSON configuration readers bound the raw file before

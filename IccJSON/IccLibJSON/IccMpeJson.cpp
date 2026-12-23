@@ -888,6 +888,8 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
   CIccTagJson *pTagJson = static_cast<CIccTagJson*>(pExt);
 
   // External file
+  IccJson jValues;
+  const IccJson *source = &j;
   if (j.contains("file") && j["file"].is_string()) {
     std::string filename = j["file"].get<std::string>();
     std::string format   = "text";
@@ -895,62 +897,89 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
 
     IccJson jArr = IccJson::array();
     size_t fileLen;
-    CIccIO *pIO = IccJsonImport::Open(filename, "TintArrayElement", parseStr, fileLen);
+    std::unique_ptr<CIccIO> pIO(IccJsonImport::Open(filename, "TintArrayElement", parseStr, fileLen));
     if (!pIO) {
       delete pTag;
       return false;
     }
 
     if (format == "text") {
-      char *buf = new(std::nothrow) char[fileLen + 1];
-      if (!buf) { delete pIO; parseStr += "Out of memory\n"; delete pTag; return false; }
-      const size_t nRead = pIO->Read8(buf, fileLen);
-      delete pIO;
+      std::unique_ptr<char[]> buf(new(std::nothrow) char[fileLen + 1]);
+      if (!buf) { parseStr += "Out of memory\n"; delete pTag; return false; }
+      const size_t nRead = pIO->Read8(buf.get(), fileLen);
       if (nRead != fileLen) {
         parseStr += "Read error on tint array file '" + icSanitizeConsoleText(filename) + "'\n";
-        delete[] buf;
         delete pTag;
         return false;
       }
       buf[fileLen] = '\0';
 
-      const char *p   = buf;
-      const char *end = buf + fileLen;
+      auto isSeparator = [](char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',';
+      };
+      const char *p   = buf.get();
+      const char *end = p + fileLen;
       while (p < end) {
-        while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ','))
+        while (p < end && isSeparator(*p))
           p++;
         if (p >= end) break;
         char *next = nullptr;
         double v = strtod(p, &next);
-        if (!next || next == p) break;
+        if (next == p || (next < end && !isSeparator(*next)) || !std::isfinite(v)) {
+          parseStr += "Invalid numeric sample in TintArrayElement text file\n";
+          delete pTag;
+          return false;
+        }
         jArr.push_back(v);
         p = next;
       }
-      delete[] buf;
     }
     else if (format == "binary") {
-      icUInt32Number nVals = (icUInt32Number)(fileLen / sizeof(icFloat32Number));
-      for (icUInt32Number i = 0; i < nVals; i++) {
+      // JSON file samples are big-endian float32 regardless of the ICC encoding.
+      if (fileLen % sizeof(icFloat32Number)) {
+        parseStr += "Incomplete float32 sample in TintArrayElement binary file\n";
+        delete pTag;
+        return false;
+      }
+      const size_t nVals = fileLen / sizeof(icFloat32Number);
+      for (size_t i = 0; i < nVals; i++) {
         icFloat32Number v = 0.0f;
-        if (!pIO->ReadFloat32Float(&v)) break;
+        if (pIO->ReadFloat32Float(&v) != 1 || !std::isfinite(v)) {
+          parseStr += "Invalid float32 sample in TintArrayElement binary file\n";
+          delete pTag;
+          return false;
+        }
         jArr.push_back((double)v);
       }
-      delete pIO;
     }
     else {
-      delete pIO;
       parseStr += "Unsupported format '" + format + "' for TintArrayElement file\n";
       delete pTag;
       return false;
     }
 
-    IccJson jValues;
     jValues["values"] = std::move(jArr);
-    if (!pTagJson->ParseJson(jValues, parseStr)) { delete pTag; return false; }
+    source = &jValues;
   }
-  else {
-    // Inline: the tag's ParseJson reads "values" from j
-    if (!pTagJson->ParseJson(j, parseStr)) { delete pTag; return false; }
+
+  // Integer tint samples are raw codes. The generic array parser truncates
+  // fractional numbers, so check them before converting to the target type.
+  if ((typeSig == icSigUInt8ArrayType || typeSig == icSigUInt16ArrayType) &&
+      source->contains("values") && (*source)["values"].is_array()) {
+    for (const auto &sample : (*source)["values"]) {
+      if (sample.is_number_float()) {
+        const double value = sample.get<double>();
+        if (value != std::trunc(value)) {
+          parseStr += "Integer TintArrayElement samples must be whole numbers\n";
+          delete pTag;
+          return false;
+        }
+      }
+    }
+  }
+  if (!pTagJson->ParseJson(*source, parseStr)) {
+    delete pTag;
+    return false;
   }
 
   // An unsigned JSON integer that fits the 32-bit word, held to the rule the
@@ -967,8 +996,8 @@ bool CIccMpeJsonTintArray::ParseJson(const IccJson &j, std::string &parseStr)
   pTag->m_nReserved = (icUInt32Number)arrayReserved;
 
   auto *array = static_cast<CIccTagNumArray*>(pTag);
-  if (!HasFiniteFloat16Samples(array)) {
-    parseStr += "Tint array sample cannot be encoded as finite float16.\n";
+  if (const char *error = GetArrayEncodingError(array)) {
+    parseStr += error;
     delete pTag;
     return false;
   }
