@@ -87,11 +87,11 @@ the CMM supplies source/destination spaces and channel counts,
 channels fit the CLUT representation. Only then does the selected writer
 allocate a CLUT.
 
-The generation loop walks the n-dimensional grid, maps each index to the
-validated input range, calls `CIccCmm::Apply()`, and sends the destination
-pixel to either `CDevLinkWriter` or `CCubeWriter`. DeviceLink output retains
-ICC CLUT order; Cube output changes only the index rollover order to meet the
-red-fastest Cube table contract.
+The generation loop uses a shared axis with exact endpoints. It checks
+`CIccCmm::Apply()` and each output channel before recording a node.
+A failed transform or a non-finite result stops generation before the tool
+opens the destination. DeviceLink output retains ICC CLUT order. Cube output
+buffers three floats per node in red-fastest order until all nodes pass.
 
 \section tolink_qa QA example
 

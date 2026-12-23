@@ -12,6 +12,9 @@ set -u
 
 # A missing input can return the same status as a rejected input.
 for input in \
+  BadTests/collapsed-range.cube \
+  CalcTest/calcCheckInit.icc \
+  sRGB_v4_ICC_preference.icc \
   BadTests/cve-2023-46602_gamt.tif \
   BadTests/dbz-CIccCamConverter-Hyperbolic-IccCAM_cpp-Line98.icc \
   BadTests/dbz-IccCmm_cpp-Line1466-1468.icc \
@@ -312,5 +315,26 @@ iccApplySearch -cfg JsonCli/case-086.json
 status=$?
 printf 'iccApplySearch 086 mixed intents exit status: %s (expected 255)\n' "$status"
 if [ "$status" -ne 255 ]; then exit 1; fi
+
+iccFromCube BadTests/collapsed-range.cube BadTests/out.icc
+status=$?
+printf 'iccFromCube collapsed range exit status: %s (expected 254)\n' "$status"
+if [ "$status" -ne 254 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 trailing 0 1 0 1 sRGB_v4_ICC_preference.icc 1 -ENV:ambL 30
+status=$?
+printf 'iccApplyToLink trailing ENV exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+iccApplyToLink BadTests/out.cube 1 2 6 missing 0 1 0 1 sRGB_v4_ICC_preference.icc 1 -PCC
+status=$?
+printf 'iccApplyToLink missing PCC path exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# This calculator intentionally leaves its inverse gamma input unbounded.
+iccApplyToLink BadTests/out.cube 1 2 6 nonfinite 0 1 0 1 CalcTest/calcCheckInit.icc 2
+status=$?
+printf 'iccApplyToLink non-finite sample exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
 
 printf '[OK] Negative CLI coverage commands returned their measured statuses.\n'

@@ -457,6 +457,12 @@ qa_run valid-pcc success "" "$BIN" "$QA_OUTDIR/valid-pcc.cube" \
     1 2 4 "QA PCC" 0 1 0 0 "$PROFILE" 1 -PCC "$PCC_PROFILE"
 qa_run no-profile-stage reject "expected at least one profile" \
     "$BIN" "$QA_OUTDIR/no-profile.cube" 1 2 4 "QA no profile" 0 1 0 0
+qa_run_stderr_reject missing-env-value "Missing value for environment option" \
+    "$BIN" "$QA_OUTDIR/missing-env-value.cube" 1 2 4 "QA ENV" 0 1 0 0 -ENV:bkgX
+qa_run_stderr_reject missing-intent "is missing its rendering intent" \
+    "$BIN" "$QA_OUTDIR/missing-intent.cube" 1 2 4 "QA intent" 0 1 0 0 "$PROFILE"
+qa_run_stderr_reject missing-pcc-path "Missing connection-conditions path after -PCC" \
+    "$BIN" "$QA_OUTDIR/missing-pcc-path.cube" 1 2 4 "QA PCC" 0 1 0 0 "$PROFILE" 1 -PCC
 qa_run trailing-env reject "Environment options must be followed" \
     "$BIN" "$QA_OUTDIR/trailing-env.cube" 1 2 4 "QA trailing ENV" \
     0 1 0 0 "$PROFILE" 1 -ENV:bkgX 0.1

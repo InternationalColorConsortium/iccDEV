@@ -6,8 +6,10 @@ ICC-managed workflows.
 The reader accepts the Adobe Cube LUT Specification 1.0 `DOMAIN_MIN` and
 `DOMAIN_MAX` keywords and the legacy `LUT_3D_INPUT_RANGE` extension. Standard
 Cube rows are interpreted with red varying fastest, then green, then blue.
-Every finite non-default input-domain endpoint is preserved in the generated
-ICC.2 curve set, including values close to the default 0-to-1 domain.
+The legacy keyword requires two endpoints. After conversion to 32-bit floats,
+each channel must have a positive finite span. The generated ICC.2 curves
+preserve non-default bounds, including values close to the 0-to-1 domain.
+NaN and infinite LUT entries are rejected.
 The DaVinci Resolve `LUT_IN_VIDEO_RANGE` and `LUT_OUT_VIDEO_RANGE` extensions
 require video-range scaling that this tool does not implement. They are
 rejected explicitly instead of being accepted and silently ignored.

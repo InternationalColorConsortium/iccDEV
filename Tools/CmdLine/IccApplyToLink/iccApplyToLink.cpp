@@ -52,6 +52,8 @@
 #include <cstdlib>
 #include <cstring>  // strcmp, used by the -h/--help contract guard in main()
 #include <limits>
+#include <memory>
+#include <new>
 #include <string>
 #include <vector>
 #include <list>
@@ -206,7 +208,7 @@ public:
 
   virtual void setCmm(CIccCmm *pCmm) = 0;
 
-  virtual void setRenderingIntent(icRenderingIntent nIntent) = 0;
+  void setRenderingIntent(icRenderingIntent nIntent) { m_nRenderingIntent = nIntent; }
 
   virtual bool setLutSize(icUInt8Number nGridSize) = 0;
 
@@ -217,6 +219,9 @@ public:
   virtual void setNextNode(icFloatNumber* pPixel)=0;
 
   virtual bool finish() = 0;
+
+protected:
+  icRenderingIntent m_nRenderingIntent = icPerceptual;
 };
 
 typedef std::shared_ptr <ILinkWriter> LinkWriterPtr;
@@ -269,11 +274,6 @@ public:
     m_pCmm = pCmm;
   }
 
-  virtual void setRenderingIntent(icRenderingIntent /* nIntent */)
-  {
-    // Cube files do not have an ICC profile-header rendering-intent field.
-  }
-
   virtual bool setLutSize(icUInt8Number nGridSize)
   {
     m_grid = nGridSize;
@@ -302,6 +302,25 @@ public:
       return false;
     }
 
+    // Keep the destination intact until the entire transform has succeeded.
+    // The grid is at most 255^3 RGB triplets, independent of text precision.
+    m_samples.reset(new (std::nothrow) icFloatNumber[3 * m_grid * m_grid * m_grid]);
+    if (!m_samples) {
+      fprintf(stderr, "Unable to allocate the %d-point Cube table\n", m_grid);
+      return false;
+    }
+    m_count = 0;
+    return true;
+  }
+
+  virtual void setNextNode(icFloatNumber* pPixel)
+  {
+    memcpy(m_samples.get() + m_count, pPixel, 3 * sizeof(icFloatNumber));
+    m_count += 3;
+  }
+
+  virtual bool finish()
+  {
     m_f = icOpenRegularWriteBinaryFile(m_filename.c_str());
     if (!m_f) {
       printf("Unable to open '%s'\n", icSanitizeConsoleText(m_filename.c_str()).c_str());
@@ -334,7 +353,16 @@ public:
 
     fprintf(m_f, "\n");
 
-    return true;
+    bool ok = !ferror(m_f);
+    for (size_t i = 0; ok && i < m_count; i += 3) {
+      if (fprintf(m_f, "%.*f %.*f %.*f\n", m_precision, m_samples[i],
+                  m_precision, m_samples[i+1], m_precision, m_samples[i+2]) < 0)
+        ok = false;
+    }
+    if (fclose(m_f))
+      ok = false;
+    m_f = nullptr;
+    return ok;
   }
 
   virtual void iterate(const CIccXform* pXform)
@@ -353,39 +381,9 @@ public:
     }
   }
 
-  virtual void setNextNode(icFloatNumber* pPixel)
-  {
-    const size_t fmtSize = 50;  // must be larger than allowed precision
-    char fmt[fmtSize];
-    snprintf(fmt, fmtSize, "%%.%df", m_precision);
-
-    for (int i = 0; i < 3; i++) {
-      if (i)
-        fprintf(m_f, " ");
-      fprintf(m_f, fmt, pPixel[i]);
-    }
-    fprintf(m_f, "\n");
-  }
-
-  virtual bool finish()
-  {
-    bool rv = true;
-
-    if (m_f) {
-      if (fflush(m_f))
-        rv = false;
-      if (ferror(m_f))
-        rv = false;
-      if (fclose(m_f))
-        rv = false;
-    }
-
-    m_f = nullptr;
-
-    return rv;
-  }
-
 protected:
+  std::unique_ptr<icFloatNumber[]> m_samples;
+  size_t m_count = 0;
   std::string m_filename;
   int m_precision = 4;
   std::string m_title;
@@ -430,11 +428,6 @@ public:
   virtual void setCmm(CIccCmm* pCmm)
   {
     m_pCmm = pCmm;
-  }
-
-  virtual void setRenderingIntent(icRenderingIntent nIntent)
-  {
-    m_nRenderingIntent = nIntent;
   }
 
   virtual bool setLutSize(icUInt8Number nGridSize)
@@ -786,7 +779,6 @@ protected:
   icUInt16Number m_nOutSamples;
 
   CIccProfile* m_pProfile = nullptr;
-  icRenderingIntent m_nRenderingIntent = icPerceptual;
 
   //For establishing the profile sequence description and color order tags for v4
   const CIccProfile* m_pFirstProfile = nullptr;
@@ -920,12 +912,13 @@ static bool ParseFloatArg(const char *arg, icFloatNumber &value)
   errno = 0;
   parsed = strtod(arg, &end);
 
-  if (errno == ERANGE || end == arg || *end != '\0' || !std::isfinite(parsed)) {
+  if (errno == ERANGE || end == arg || *end != '\0' || !std::isfinite(parsed) ||
+      std::fabs(parsed) > std::numeric_limits<icFloatNumber>::max()) {
     return false;
   }
 
   value = (icFloatNumber)parsed;
-  return std::isfinite(value);
+  return parsed == 0.0 || value != 0.0f;
 }
 
 static bool IsEnvArg(const char *arg)
@@ -1107,11 +1100,11 @@ int main(int argc, icChar* argv[])
   argc = (int)commandArgs.size();
   argv = commandArgs.data();
 
+#ifdef ICCDEV_TELEMETRY
   if (argc == 2 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
     Usage(stdout);
     return 0;
   }
-#ifdef ICCDEV_TELEMETRY
   if (telemetryMode == icApplyTelemetryJsonl && telemetryFile.empty()) {
     fprintf(stderr, "--telemetry=jsonl requires --telemetry-file\n");
     return EXIT_FAILURE;
@@ -1130,8 +1123,6 @@ int main(int argc, icChar* argv[])
   if(argc<minargs) {
     // #2405: every prefix of 0..8 operands landed here, printed usage on stdout
     // and exited 0 -- nine distinct incomplete forms all reporting success.
-    // Fail like the odd-argument guard immediately below, which already paired
-    // its diagnostic with Usage() and returned -1.
     fprintf(stderr, "Missing arguments: expected at least %d, received %d.\n",
             minargs - 1, argc > 0 ? argc - 1 : 0);
     Usage(stderr);
@@ -1176,10 +1167,10 @@ int main(int argc, icChar* argv[])
 
   ILinkWriter* pLinkWriter;
   if (nLinkType == 1) {
-    pLinkWriter = new CCubeWriter();
+    pLinkWriter = new (std::nothrow) CCubeWriter();
   }
   else {
-    pLinkWriter = new CDevLinkWriter();
+    pLinkWriter = new (std::nothrow) CDevLinkWriter();
   }
 
   if (!pLinkWriter) {
@@ -1229,14 +1220,13 @@ int main(int argc, icChar* argv[])
   }
   icFloatNumber sizeRange = hiRange - loRange;
   PrintRangeDiagnostic(loRange, hiRange, sizeRange);
-  if (!std::isfinite(loRange) || !std::isfinite(hiRange) || !std::isfinite(sizeRange)) {
-    fprintf(stderr, "Invalid input range: range_min and range_max must be finite numbers\n");
+  if (!std::isfinite(sizeRange)) {
+    fprintf(stderr, "Invalid input range: span must be finite\n");
     return 1;
   }
 
   // range_min/range_max bound the *input* domain the grid samples, not the
-  // values stored in it: the generation loop at the bottom of main() computes
-  // srcPixel = sizeRange * idx / maxLut + loRange, so node 0 samples range_min
+  // values stored in it. On each axis node 0 samples range_min
   // and the final node samples range_max, evenly spaced on every channel.
   //
   // Only finiteness was checked, so a zero-width range (every node sampling
@@ -1325,8 +1315,8 @@ int main(int argc, icChar* argv[])
         return 1;
       }
       // A negative code is not a documented form, but it was accepted whenever
-      // the units digit was zero: nType below takes abs() while the intent digit
-      // does not, and -110 % 10 is 0, so "-110" decoded exactly like "110" and
+      // the units digit was zero. The former decoder took abs() of the type,
+      // and -110 % 10 is 0, so "-110" decoded exactly like "110" and
       // wrote a byte-identical device link.  The range test further down cannot
       // see it -- by the time it runs the value has already lost the sign, which
       // is why only "-3" and other non-zero units digits were ever refused.
@@ -1343,7 +1333,7 @@ int main(int argc, icChar* argv[])
       nIntent = nIntent % 1000;
       nLuminance = nIntent / 100;
       nIntent = nIntent % 100;
-      nType = abs(nIntent) / 10;
+      nType = nIntent / 10;
       nIntent = nIntent % 10;
       CIccProfile *pPccProfile = NULL;
 
@@ -1398,7 +1388,7 @@ int main(int argc, icChar* argv[])
       
       // No transform-type range test here: neither bound can be crossed, and the
       // message this used to print was unreachable for every one of the 2^31
-      // codes ParseIntArg accepts.  nType is "abs(value % 100) / 10" of a value
+      // non-negative codes.  nType is "(value % 100) / 10" of a value
       // the sign guard above has already refused if negative, so it is 0..9 --
       // icXformLutMinimum is 0, and icXformLutMaximum is 0xD, four above the
       // largest tens digit the column can hold (#2270).
@@ -1607,8 +1597,14 @@ int main(int argc, icChar* argv[])
     dstPixel.push_back(0.0f);
   }
 
-  // 2 <= nLutSize <= 255, so maxLUT cannot be zero
-  icUInt32Number maxLut = nLutSize - 1;
+  // Form the axis once. Multiplying a float span by an index can overflow
+  // before division. Pin both endpoints even when cancellation is severe.
+  std::vector<icFloatNumber> axis(nLutSize);
+  axis[0] = loRange;
+  const int last = nLutSize - 1;
+  for (int j = 1; j < last; ++j)
+    axis[j] = (icFloatNumber)(loRange + ((double)hiRange - loRange) * j / last);
+  axis[last] = hiRange;
   int lastPer = -1;
 #ifdef ICCDEV_TELEMETRY
   long long lastHumanProgressMs = -1000;
@@ -1621,13 +1617,31 @@ int main(int argc, icChar* argv[])
   for (size_t c = 0; c < lutCount; c++) {
 
     for (auto si = 0; si < nSrcSamples; si++) {
-      srcPixel[si] = sizeRange * (icFloatNumber)idx[si] / maxLut + loRange;
+      srcPixel[si] = axis[idx[si]];
     }
 
-    //Use CMM to convert SrcPixel to DestPixel
-    theCmm.Apply(&dstPixel[0], &srcPixel[0]);
-
-    pWriter->setNextNode(&dstPixel[0]);
+    // A calculator can return a non-real channel even on successful Apply.
+    // Never serialize it or silently replace it with a different colour.
+    stat = theCmm.Apply(dstPixel.data(), srcPixel.data());
+    if (stat != icCmmStatOk) {
+      fprintf(stderr, "%sTransform failed at LUT node %zu (status %d: %s)\n",
+              lastPer >= 0 ? "\n" : "", c + 1, stat, CIccCmm::GetStatusText(stat));
+#ifdef ICCDEV_TELEMETRY
+      telemetry.Emit("run_failed", "\"status\":\"tool_failure\",\"reason\":\"apply_failed\"");
+#endif
+      return EXIT_FAILURE;
+    }
+    for (int channel = 0; channel < nDestSamples; ++channel) {
+      if (!std::isfinite(dstPixel[channel])) {
+        fprintf(stderr, "%sNon-finite LUT sample at node %zu, output channel %d\n",
+                lastPer >= 0 ? "\n" : "", c + 1, channel + 1);
+#ifdef ICCDEV_TELEMETRY
+        telemetry.Emit("run_failed", "\"status\":\"tool_failure\",\"reason\":\"non_finite_sample\"");
+#endif
+        return EXIT_FAILURE;
+      }
+    }
+    pWriter->setNextNode(dstPixel.data());
 
     for (int j = firstChannel; j != endChannel; j += channelStep) {
       if (++idx[j] < nLutSize)
@@ -1637,7 +1651,7 @@ int main(int argc, icChar* argv[])
  
     // Display progress during long LUT generation runs.
 #ifdef ICCDEV_TELEMETRY
-    if (telemetryMode == icApplyTelemetryHuman && lutCount > 0) {
+    if (telemetryMode == icApplyTelemetryHuman) {
       const long long elapsedMs = telemetry.ElapsedMs();
       if (c == 0 || c + 1 == lutCount ||
           elapsedMs - lastHumanProgressMs >= 1000) {
@@ -1650,7 +1664,7 @@ int main(int argc, icChar* argv[])
     }
     else
 #endif
-    if (lutCount > 0) {
+    {
       const int curPer = GetProgressPercent(c + 1, lutCount);
       if (curPer != lastPer) {
         printf("\r%d%%", curPer);

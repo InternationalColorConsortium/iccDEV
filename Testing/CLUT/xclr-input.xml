@@ -5,7 +5,7 @@
     <ProfileVersion>5.00</ProfileVersion>
     <ProfileDeviceClass>scnr</ProfileDeviceClass>
     <DataColourSpace>6CLR</DataColourSpace>
-    <PCS>XYZ </PCS>
+    <PCS>Lab </PCS>
     <CreationDateTime>now</CreationDateTime>
     <ProfileFlags EmbeddedInFile="false" UseWithEmbeddedDataOnly="false"/>
     <DeviceAttributes ReflectiveOrTransparency="reflective" GlossyOrMatte="glossy" MediaPolarity="positive" MediaColour="colour"/>

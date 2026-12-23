@@ -6,19 +6,17 @@ and Profile Connection Condition controls.
 
 ## Usage
 
-Run without arguments to print the current command syntax and supported options:
+Use the help option to print the current command syntax and supported options.
 
 ```sh
-iccApplyToLink
+iccApplyToLink --help
 ```
 
-Command shape:
+Supply the output settings followed by at least one profile and intent.
 
 ```sh
 iccApplyToLink dst_link_file link_type lut_size option title range_min range_max first_transform interp profile_file_path rendering_intent [...]
 ```
-
-Key arguments:
 
 | Argument | Values |
 |----------|--------|
@@ -59,15 +57,21 @@ green, then blue. A quote in the requested title is represented as `\x22`
 because the Cube format excludes the quote delimiter from title text and
 defines no escape sequence for it.
 
-For example, this command rounds the table rows to integers and writes
-`DOMAIN_MIN 0.125 0.125 0.125` and the corresponding three-component maximum in the header:
+The following command rounds the table rows to integers and writes
+`DOMAIN_MIN 0.125 0.125 0.125` and the corresponding three-component maximum in the header.
 
 ```sh
 iccApplyToLink rgb.cube 1 2 0 RGB 0.125 0.875 1 0 Testing/sRGB_v4_ICC_preference.icc 1 Testing/sRGB_v4_ICC_preference.icc 1
 ```
 
-Each transform stage has the following shape. At least one stage is required,
-and an environment signature is exactly four characters:
+The endpoints and their positive difference must fit in a 32-bit float.
+If a transform fails or returns NaN or infinity, the tool reports the
+one-based node number and exits before opening the destination. A non-finite
+sample also identifies the output channel. Finite Cube values outside
+`[0, 1]` are preserved subject to the chosen decimal precision.
+
+Each transform stage accepts the following arguments. An environment
+signature is exactly four characters.
 
 ```text
 [-ENV:cccc value ...] profile_file_path rendering_intent [-PCC connection_conditions_path]

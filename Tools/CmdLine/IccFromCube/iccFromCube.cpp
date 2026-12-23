@@ -153,17 +153,13 @@ public:
       else if (line.substr(0, 19) == "LUT_3D_INPUT_RANGE ") {
         const char* cursor = line.c_str() + 19;
         icFloatNumber minVal, maxVal;
-        if (!parseNextFloat(cursor, minVal)) {
+        if (!parseNextFloat(cursor, minVal) || !parseNextFloat(cursor, maxVal) ||
+            hasTrailingData(cursor)) {
           printf("Invalid LUT_3D_INPUT_RANGE value\n");
           return false;
         }
         m_fMinInput[0] = m_fMinInput[1] = m_fMinInput[2] = minVal;
-        if (parseNextFloat(cursor, maxVal))
-          m_fMaxInput[0] = m_fMaxInput[1] = m_fMaxInput[2] = maxVal;
-        if (hasTrailingData(cursor)) {
-          printf("Invalid LUT_3D_INPUT_RANGE value\n");
-          return false;
-        }
+        m_fMaxInput[0] = m_fMaxInput[1] = m_fMaxInput[2] = maxVal;
       }
       else if (line.substr(0, 11) == "DOMAIN_MIN ") {
         const char* cursor = line.c_str() + 11;
@@ -215,6 +211,16 @@ public:
       }
     }
 
+    // Check the actual float endpoints used by CIccSingleSampledCurve.
+    // Distinct textual bounds can coincide after conversion (#3096).
+    for (int channel = 0; channel < 3; ++channel) {
+      const icFloatNumber span = m_fMaxInput[channel] - m_fMinInput[channel];
+      if (!(span > 0) || !std::isfinite(span)) {
+        printf("Invalid Cube input range for channel %d: expected a positive finite span\n",
+               channel + 1);
+        return false;
+      }
+    }
     return !isEOF();
   }
 
@@ -354,6 +360,8 @@ protected:
       return false;
 
     value = (icFloatNumber)temp;
+    if (temp != 0.0 && value == 0.0f)
+      return false;
     str = end;
     return true;
   }
@@ -415,25 +423,6 @@ protected:
       str++;
     }
     while (*str && (!bNeedQuote || *str != '\"')) {
-      rv += *str++;
-    }
-
-    return rv;
-  }
-
-  const char* getNext(const char* str)
-  {
-    while (*str && *str == ' ') str++;
-    while (*str && *str != ' ') str++;
-    while (*str && *str == ' ') str++;
-
-    return *str ? str : nullptr;
-  }
-
-  std::string toEnd(const char* str)
-  {
-    std::string rv;
-    while (*str && *str != '\"') {
       rv += *str++;
     }
 
@@ -687,9 +676,8 @@ int main(int argc, char* argv[])
     pTextTag->SetText("Copyright ICC");
   profile.AttachTag(icSigCopyrightTag, pTextTag);
 
-  //Add profileSequenceDescTag -- required in a DeviceLink profile (ICC.2).  It
-  //was omitted entirely, leaving the link non-conformant (#1379).  Describe the
-  //single cube-derived stage of the link.
+  // ICC.2:2023 8.6 allows optional profile sequence information. Describe
+  // the single Cube-derived stage for consumers that display it (#1379).
   CIccTagProfileSeqDesc* pSeqTag = new CIccTagProfileSeqDesc();
   CIccProfileDescStruct seqDesc;
   seqDesc.m_deviceMfg = 0;

@@ -162,7 +162,9 @@ values to the following profile. DeviceLink stages must share one base intent
 from `0` through `3`; the tool records it in the profile header and rejects a
 mixed-intent DeviceLink that the single header field could not describe. Cube
 output has no ICC header and permits mixed intents. Malformed positional and
-stage arguments are diagnosed on standard error. Its historical `+100`
+stage arguments are diagnosed on standard error. Failed transforms and
+non-finite samples stop generation before the destination is opened.
+The historical `+100`
 luminance and `+1000` V5-subprofile modifier columns are tool-specific and are
 not numerically interchangeable with config-driven Apply tool intent codes.
 It accepts the same telemetry/evidence options in
@@ -171,7 +173,8 @@ JSONL/evidence record the link output, grid size/node count, elapsed time, and
 node throughput.
 
 `iccFromCube` preserves exact non-default Cube domains and legacy
-`LUT_3D_INPUT_RANGE` input. It rejects `LUT_IN_VIDEO_RANGE` and
+`LUT_3D_INPUT_RANGE` input. Each channel needs a positive finite span after
+conversion to 32-bit floats. It rejects `LUT_IN_VIDEO_RANGE` and
 `LUT_OUT_VIDEO_RANGE` because their required video-range scaling is not
 implemented; earlier versions accepted those directives but never read the
 state they set.

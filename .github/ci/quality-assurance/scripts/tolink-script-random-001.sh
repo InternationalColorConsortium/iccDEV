@@ -113,7 +113,7 @@ INTERPS=(0 1)
 TEMPLATES=(
   "srgb_srgb|both|../sRGB_v4_ICC_preference.icc 0 ../sRGB_v4_ICC_preference.icc 0"
   "lab_srgb|both|ICC/Lab_float-D50_2deg.icc 3 ../sRGB_v4_ICC_preference.icc 1"
-  "srgb_lab|both|../sRGB_v4_ICC_preference.icc 1 ICC/Lab_float-D50_2deg.icc 3"
+  "srgb_lab|both|../sRGB_v4_ICC_preference.icc 1 ICC/Lab_float-D50_2deg.icc 1"
   "cmyk_srgb|devlink|ICC/CMYK-S_Overprint_Profile.icc 10001 ../sRGB_v4_ICC_preference.icc 1"
   "cmyk_env_srgb|devlink|-ENV:bkgX 0.0985 -ENV:bkgY 0.159 -ENV:bkgZ 0.122 ICC/CMYK-S_Overprint_Profile.icc 10001 ../sRGB_v4_ICC_preference.icc 1"
   "cmyk_pcc_srgb|devlink|ICC/CMYK-S_Overprint_Profile.icc 10001 -PCC ICC/Spec400_10_700-IllumA_2deg-Abs.icc ../sRGB_v4_ICC_preference.icc 1"

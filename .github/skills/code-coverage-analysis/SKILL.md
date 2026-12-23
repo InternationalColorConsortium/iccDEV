@@ -15,7 +15,10 @@ Coverage measures execution. Check results in the raw tool output.
 For #3225, match `scripts/nonlinear15.tsv` to the traced modes and first
 output field in `RunTests.log`. Check the six 15-hit calculations in each
 `interpolation.txt` and read `dispatch.txt` for CPU fallback.
-Replay the pairwise, #3227 column and spectral checks with
+For #3096 and #3231, check the three imported ranges, xCLR tags, Cube
+samples and rejection diagnostics. Review the per-tool function and
+branch counts in `combined/tools/` before classifying unexecuted code.
+Replay the Cube, pairwise, #3227 column and spectral checks with
 `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
 
 Keep `Testing/BadTests` separate. Record each expected failure in

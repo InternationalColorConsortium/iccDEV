@@ -411,12 +411,33 @@ echo "[OK] Selected JSON CLI cases"
 
 echo "==========================================================================="
 echo "Exercise ICC to cube, DeviceLink, and cube to ICC conversions"
+set -x
+iccApplyToLink --help
 iccApplyToLink Cube/generated-sRGB-v4.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
 iccFromCube Cube/generated-sRGB-v4.cube Cube/generated-sRGB-v4.cube.icc
 iccApplyToLink Cube/generated-sRGB-v4-link.icc 0 17 0 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
 iccApplyToLink Cube/generated-sRGB-v5-link.icc 0 17 1 ci-code-coverage 0.0 1.0 0 1 sRGB_v4_ICC_preference.icc 2
 iccFromCube Cube/domain.cube Cube/generated-domain.icc
 iccFromCube Cube/input-range.cube Cube/generated-input-range.icc
+# #3096: both bounds would round to zero at the requested sample precision.
+iccApplyToLink Cube/generated-range.cube 1 2 0 range 0.125 0.25 0 1 sRGB_v4_ICC_preference.icc 1
+iccFromCube Cube/generated-range.cube Cube/generated-range.icc
+iccDumpProfile -v 100 Cube/generated-range.icc A2B0
+iccApplyToLink Cube/generated-xclr-in.icc 0 2 0 input 0 1 1 1 CLUT/xclr-input.icc 0
+iccApplyToLink Cube/generated-xclr-out.icc 0 2 0 output 0 1 1 1 CLUT/nonlinear15.icc 0
+iccDumpProfile -v Cube/generated-xclr-in.icc
+iccDumpProfile -v Cube/generated-xclr-out.icc
+# #3225: compare every red-fastest grid node with the pairwise formula.
+iccApplyToLink Cube/generated-linear.cube 1 5 6 pairwise 0 1 1 0 CLUT/generated-pairwise.icc 0
+iccApplyToLink Cube/generated-tetra.cube 1 5 6 pairwise 0 1 1 1 CLUT/generated-pairwise.icc 0
+# #3231: sample the inverse calculator through XML and a JSON round trip.
+iccToJson Calc/argbCalc.icc Calc/generated-argbCalc.json
+iccFromJson Calc/generated-argbCalc.json Calc/argbCalc-json.icc
+iccApplyToLink Cube/generated-argbCalc.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 Calc/argbCalc.icc 2
+iccApplyToLink Cube/generated-argbCalc-json.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 Calc/argbCalc-json.icc 2
+iccFromCube Cube/generated-argbCalc.cube Cube/generated-argbCalc.icc
+iccDumpProfile -v Cube/generated-argbCalc.icc
+set +x
 echo "[OK] Cube and DeviceLink conversions"
 
 echo "====================== Exiting Testing/RunTests.sh =========================="
