@@ -207,7 +207,8 @@ jobs:
               grep -Fx "Invalid thread count '257': expected 1..256" "$log"
               grep -Fx 'Missing profile sequence: expected at least one profile and rendering intent' "$log"
               for sig in abc abcde; do
-                grep -Fx "Invalid environment signature '-ENV:$sig': expected exactly four characters after -ENV:" "$log"
+                grep -Fx "Invalid environment signature '-ENV:$sig': expected exactly four characters after -ENV:" \
+                  "$log"
               done
               [[ $(grep -Fxc -- '-PCC must immediately follow a profile and rendering intent' "$log") == 2 ]]
               grep -Fx 'Out-of-range cube output at node 2 of 8, channel 1' "$log"
@@ -275,7 +276,8 @@ jobs:
                   for channel, value in enumerate(row):
                       error = abs(values[start + channel] - value)
                       if error > tolerance:
-                          raise SystemExit(f"{name}: RGB node {r},{g},{b} channel {channel+1} error {error} > {tolerance}")
+                          raise SystemExit(f"{name}: RGB node {r},{g},{b} channel {channel+1} "
+                                           f"error {error} > {tolerance}")
                       maximum = max(maximum, error)
               print(f"| {name} | {len(rows)} | {len(values)} | {maximum:E} | {tolerance:E} |")
 
@@ -315,7 +317,8 @@ jobs:
             pdfinfo "$pdf" | grep -E '^Pages: +3$'
           done
           jq -se 'length == 2 and all(.[]; .format == "iccProfileVisualizationData" and
-            .pageCount == (.pageArray | length) and all(.pageArray[]; type == "object" and length == 1))' plots/*_data.json
+            .pageCount == (.pageArray | length) and
+            all(.pageArray[]; type == "object" and length == 1))' plots/*_data.json
           jq -e '.pageCount == 2 and all(.pageArray[][]; (.unconnected_points | length) == 20)' plots/named_data.json
           jq -e '.pageCount == 44 and ([.pageArray[][] | select(.type == "imageData")] |
             length == 8 and all(.[]; (.hexData | length) == .width*.height*.channels*.depth/4))' plots/srgb_data.json
@@ -323,7 +326,8 @@ jobs:
           cmp sRGB_v4_ICC_preference.icc carriers/png.icc
           cmp sRGB_v4_ICC_preference.icc carriers/jpg.icc
           grep -F 'proflib_parse=ok' "$log_dir/carriers.log"
-          echo 'de9b36ccc513fdc79860d5dff523aed9cf67411789e4c20ae866146cbaf75a4e  carriers/heif/item-1-property-1-prof.icc' | sha256sum -c -
+          printf '%s  %s\n' de9b36ccc513fdc79860d5dff523aed9cf67411789e4c20ae866146cbaf75a4e \
+            carriers/heif/item-1-property-1-prof.icc | sha256sum -c -
 
           # A valid initialized chain cannot request an allocation failure via its profile.
           # Simulate a failed scratch-buffer initialization, separately from normal CLI inputs.
@@ -337,7 +341,8 @@ jobs:
           profile=sRGB_v4_ICC_preference.icc
           status=0
           "${probe[@]}" -ex "$breakpoint" "${fail_init[@]}" \
-            iccApplyToLink Cube/rejected-init.cube 1 2 6 QA 0 1 1 1 "$profile" 0 "$profile" 0 2>&1 | tee "$fault_log" || status=$?
+            iccApplyToLink Cube/rejected-init.cube 1 2 6 QA 0 1 1 1 "$profile" 0 "$profile" 0 \
+            2>&1 | tee "$fault_log" || status=$?
           [[ $status == 1 && ! -e Cube/rejected-init.cube ]]
           grep -Fx 'Transform failed at LUT node 1 (status 10: Memory allocation error)' "$fault_log"
           status=0
@@ -349,7 +354,8 @@ jobs:
           # Fail only the worker, after the first setting has populated the output buffer.
           status=0
           "${probe[@]}" -ex "$breakpoint if \$_thread > 1" "${fail_init[@]}" \
-            iccBenchApply -csv -pixels 257 -repeats 1 -threads 1,2 0 "$profile" 0 2>&1 | tee -a "$fault_log" || status=$?
+            iccBenchApply -csv -pixels 257 -repeats 1 -threads 1,2 0 "$profile" 0 \
+            2>&1 | tee -a "$fault_log" || status=$?
           [[ $status == 1 ]]
           grep -E '^chain,1,[^,]+,[^,]+,[^,]+,0x[0-9a-f]{8},ok$' "$fault_log"
           grep -Fx 'chain,2,,,,,apply-failed' "$fault_log"
@@ -577,7 +583,8 @@ jobs:
               printf 'Missing ELF build ID: %s\n' "$binary" >&2
               exit 1
             fi
-            printf '%s\t%s\t%s\t%s\n' "$tool" "$binary_id" "$binary" "$source_dir" >> coverage-report/combined/objects.tsv
+            printf '%s\t%s\t%s\t%s\n' "$tool" "$binary_id" "$binary" "$source_dir" \
+              >> coverage-report/combined/objects.tsv
             inputs="coverage-report/combined/tools/$tool-inputs.txt"
             awk -F '\t' -v id="$binary_id" \
               '$1 == id {print $2}' \
@@ -802,11 +809,12 @@ jobs:
             printf 'Non-finite and out-of-range Cube exports stopped at node 2 and left no output file. '
             printf 'All benchmark cases ran. The 257-pixel checksums matched across one and two threads. '
             printf 'Checked three byte-identical ICC round trips, JSON, PDF pages and embedded profiles. '
-            printf 'The faults group simulates buffer initialization failure under GDB for Cube export and both benchmark settings. '
+            printf 'GDB simulated buffer initialization failure for Cube export and both benchmark settings. '
             printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
             if [[ "$REGISTRY_RESULT" == success ]]; then
               printf '### ICC Registry (separate)\n\n'
-              printf 'Elapsed time including downloads was %d seconds. ' "$(cat coverage-report/registry/elapsed-seconds.txt)"
+              printf 'Elapsed time including downloads was %d seconds. ' \
+                "$(cat coverage-report/registry/elapsed-seconds.txt)"
               awk -F '\t' 'NR > 1 {
                 violations += ($2 ~ /violates/); warnings += ($2 ~ /warning/); failures += ($3 == 1); rows += $6
               } END {
@@ -814,7 +822,7 @@ jobs:
                 printf "Dump verdicts include %d warnings-only and %d noncompliant profiles. ", warnings,violations
                 printf "%d profiles reported PAWG failures. See registry/results.tsv.\n\n", failures
               }' coverage-report/registry/results.tsv
-              printf 'Matched all 58 Lab triples (174 components) at four decimals and both FOGRA39 means at two decimals.\n\n'
+              printf 'Matched all 58 Lab triples at four decimals and both FOGRA39 means at two decimals.\n\n'
             elif [[ "$REGISTRY_RESULT" == failure ]]; then
               printf '### ICC Registry failed\n\nPartial registry data is excluded. All coverage below is offline.\n\n'
             fi
