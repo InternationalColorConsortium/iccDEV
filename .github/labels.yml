@@ -40,13 +40,13 @@
   description: CI checks still running
 - name: Merge Ready
   color: 0e8a16
-  description: Approved, mergeable, and all CI checks passed
+  description: CI passed on a non-draft PR with a clean merge state. Does not imply review approval.
 - name: codeql-ready
   color: 0e8a16
-  description: Run the full CodeQL security workflow for this PR
+  description: Legacy CodeQL marker. Analysis runs automatically on PRs to master.
 - name: ci:codeql
   color: 0e8a16
-  description: Maintainer request to run full CodeQL security analysis on this PR
+  description: Legacy CodeQL marker. Analysis runs automatically on PRs to master.
 - name: ci:skip
   color: b60205
   description: Maintainer one-shot request to skip PR build jobs

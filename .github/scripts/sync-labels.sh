@@ -96,8 +96,8 @@ parse_labels() {
       description = entry.fetch("description", "").to_s
 
       abort("[FAIL] label ##{index + 1} has an empty name") if name.empty?
-      abort("[FAIL] duplicate label: #{name}") if seen[name]
-      seen[name] = true
+      abort("[FAIL] duplicate label: #{name}") if seen[name.downcase]
+      seen[name.downcase] = true
 
       if name.length > 50 || name.match?(/[\r\n\t]/)
         abort("[FAIL] invalid label name: #{name.inspect}")
@@ -139,9 +139,9 @@ for index, entry in enumerate(labels, 1):
 
     if not name:
         raise SystemExit(f"[FAIL] label #{index} has an empty name")
-    if name in seen:
+    if name.lower() in seen:
         raise SystemExit(f"[FAIL] duplicate label: {name}")
-    seen.add(name)
+    seen.add(name.lower())
 
     if len(name) > 50 or re.search(r"[\r\n\t]", name):
         raise SystemExit(f"[FAIL] invalid label name: {name!r}")
@@ -159,16 +159,20 @@ for index, entry in enumerate(labels, 1):
   exit 2
 }
 
+# Read both inventories completely before writing. Process substitution would
+# hide a failed parser or a failed page from the loop's exit status.
+managed=$(parse_labels)
 declare -A live_labels=()
+declare -A live_names=()
 
 if ! $dry_run; then
+  inventory=$(gh api --paginate "repos/$repo/labels?per_page=100" \
+    --jq '.[] | [.name, .color, .description] | @tsv')
   while IFS=$'\t' read -r name color description; do
     [[ -n "$name" ]] || continue
-    live_labels["$name"]="${color}"$'\t'"${description}"
-  done < <(
-    gh api --paginate "repos/$repo/labels?per_page=100" \
-      --jq '.[] | [.name, .color, .description] | @tsv'
-  )
+    live_names["${name,,}"]="$name"
+    live_labels["${name,,}"]="${color}"$'\t'"${description}"
+  done <<< "$inventory"
 fi
 
 updated=0
@@ -180,13 +184,14 @@ while IFS=$'\t' read -r name color description; do
     printf '[DRY-RUN] %s #%s %s\n' "$name" "$color" "$description"
   else
     desired="${color}"$'\t'"${description}"
-    if [[ "${live_labels[$name]-}" == "$desired" ]]; then
+    key=${name,,}
+    if [[ "${live_labels[$key]-}" == "$desired" ]]; then
       printf '[SKIP] %s\n' "$name"
       unchanged=$((unchanged + 1))
       continue
     fi
 
-    gh label create "$name" \
+    gh label create "${live_names[$key]:-$name}" \
       --repo "$repo" \
       --color "$color" \
       --description "$description" \
@@ -194,7 +199,7 @@ while IFS=$'\t' read -r name color description; do
     printf '[OK] %s\n' "$name"
     updated=$((updated + 1))
   fi
-done < <(parse_labels)
+done <<< "$managed"
 
 if $dry_run; then
   printf '[DRY-RUN] validated labels from %s for %s\n' "$labels_file" "$repo"

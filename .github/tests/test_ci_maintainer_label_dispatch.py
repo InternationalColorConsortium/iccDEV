@@ -177,35 +177,24 @@ def test_untrusted_or_stale_label_is_rejected_without_mutation(
     assert calls == []
 
 
-def test_codeql_alias_is_managed_and_maintainer_gated():
-    labels = yaml.safe_load((ROOT / ".github/labels.yml").read_text())
-    assert "ci:codeql" in {label["name"] for label in labels}
+def test_codeql_runs_on_every_master_pr_without_a_label():
     workflow = load_workflow("ci-codeql-security.yml")
+    triggers = workflow.get("on", workflow.get(True))
+    pr = triggers["pull_request"]
+    assert pr["branches"] == ["master"]
+    assert set(pr["types"]) == {
+        "opened", "reopened", "synchronize", "ready_for_review", "edited",
+    }
+    assert "paths" not in pr and "paths-ignore" not in pr
+    assert "pull_request_target" not in triggers
+    assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
     analyze = workflow["jobs"]["analyze"]
-    assert "codeql-ready" in analyze["if"]
-    assert "ci:codeql" in analyze["if"]
-    guard = next(step for step in analyze["steps"]
-                 if step.get("name") == "Verify maintainer-applied CodeQL label")
-    assert "admin|maintain|write" in guard["run"]
-    mock = r'''
-git() { return 0; }
-gh() {
-  if [[ "$*" == "api repos/example/repo/collaborators/xsscx/permission --jq .permission" ]]; then
-    printf '%s\n' "$ACTOR_PERMISSION"
-  else
-    return 2
-  fi
-}
-'''
-    for permission, expected in (("write", 0), ("read", 1)):
-        env = dict(os.environ, BASH_ENV="/dev/null", GH_TOKEN="test-token",
-                   GH_REPOSITORY="example/repo", LABEL_ACTOR="xsscx",
-                   ACTOR_PERMISSION=permission)
-        result = subprocess.run(
-            ["bash", "--noprofile", "--norc", "-c", mock + guard["run"]],
-            env=env, capture_output=True, text=True,
-        )
-        assert result.returncode == expected, result.stdout + result.stderr
+    assert "if" not in analyze
+    assert "github.event_name == 'pull_request' && 'CodeQL Security Analysis'" in analyze["name"]
+    helpers = next(step for step in analyze["steps"]
+                   if step["name"] == "Checkout trusted security helpers")
+    assert helpers["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    assert helpers["with"]["persist-credentials"] is False
 
 
 def test_dispatch_pr_number_resolves_the_exact_head_for_every_scope():
