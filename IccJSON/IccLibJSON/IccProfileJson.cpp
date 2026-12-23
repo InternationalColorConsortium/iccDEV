@@ -220,14 +220,18 @@ bool CIccProfileJson::ToJson(IccJson &root)
     }
 
     IIccExtensionTag *pExt = pTag->GetExtension();
-    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccTagJson") != 0)
-      continue;
-
-    CIccTagJson *pJsonTag = static_cast<CIccTagJson*>(pExt);
+    CIccTagJson *pJsonTag = pExt && !strcmp(pExt->GetExtClassName(), "CIccTagJson")
+                         ? static_cast<CIccTagJson*>(pExt) : nullptr;
 
     IccJson tagData;
-    if (!pJsonTag->ToJson(tagData))
+    if (!pJsonTag || !pJsonTag->ToJson(tagData)) {
+      // Keep best-effort export of individual tags (#1779), but propagate
+      // nested failures through every enclosing profile (#3178).
+      const icTagTypeSignature type = pTag->GetType();
+      if (type == icSigTagStructType || type == icSigTagArrayType || type == icSigEmbeddedProfileType)
+        return false;
       continue;
+    }
 
     // Place the type entry in "data": { "type": "<TypeName>", ...fields... }
     const icChar *typeName = CIccTagCreator::GetTagTypeSigName(pTag->GetType());

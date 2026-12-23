@@ -843,8 +843,15 @@ bool CIccSampledCalculatorCurveXml::ParseXml(xmlNode *pNode, std::string &parseS
   // outcome: DesiredSize="-1" became 4294967295 and was then used as the
   // interpolation sample count (#1931).  Parse strictly so the count that
   // reaches the curve is the one the document actually asked for.
-  if (!icXmlParseU32(icXmlAttrValue(attr), m_nDesiredSize)) {
+  icUInt32Number desiredSize;
+  if (!icXmlParseU32(icXmlAttrValue(attr), desiredSize) || !SetRecommendedSize(desiredSize)) {
     parseStr += "Invalid DesiredSize in Sampled Calculator Curve\n";
+    return false;
+  }
+  icUInt16Number extensionType;
+  if (!icXmlParseU16(icXmlAttrValue(pNode, "ExtensionType", "0"), extensionType) ||
+      !SetExtensionType(extensionType)) {
+    parseStr += "Invalid ExtensionType in Sampled Calculator Curve\n";
     return false;
   }
   if (!icXmlParseU32(icXmlAttrValue(pNode, "Reserved", "0"), m_nReserved)) {
@@ -862,6 +869,11 @@ bool CIccSampledCalculatorCurveXml::ParseXml(xmlNode *pNode, std::string &parseS
 
     if (!pCalc->ParseXml(pCalcNode, parseStr)) {
       parseStr += "Unable to parse calculator element in Sampled Calculator Curve\n";
+      delete pCalc;
+      return false;
+    }
+    if (pCalc->NumInputChannels() != 1 || pCalc->NumOutputChannels() != 1) {
+      parseStr += "Sampled Calculator Curve requires a calculator with one input and one output\n";
       delete pCalc;
       return false;
     }
@@ -2040,22 +2052,16 @@ bool CIccMpeXmlTintArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
     }
     xml += ">\n";
 
-    //convert the rest of the tag to xml
-    // Left strict on purpose while the profile-level and struct-member loops
-    // were relaxed for #1779.  The array is not an optional decoration here: a
-    // TintArrayElement is defined by it, so a <TintArrayElement> emitted without
-    // one would be structurally meaningless.  The JSON writer takes the same
-    // position -- CIccMpeJsonTintArray::ToJson returns false when its array tag
-    // cannot be serialized (IccMpeJson.cpp) -- so relaxing this site would not be
-    // parity with JSON, it would go beyond it.  The failure is no longer fatal to
-    // the document in any case: it propagates up to the containing tag, which the
-    // profile-level loop now skips while still writing the remaining tags out.
+    // A TintArrayElement requires its array, as in CIccMpeJsonTintArray.
     if (!pTagXml->ToXml(xml, "    ")) {
       printf("Unable to output tag with type %s\n", icGetSigStr(buf, bufSize, m_Array->GetType()));
       return false;
     }
     snprintf(line, bufSize, "  </%s>\n",  tagSig);
     xml += line;
+  }
+  else {
+    return false;
   }
 
   xml += blanks + "</TintArrayElement>\n";

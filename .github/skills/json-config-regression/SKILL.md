@@ -20,8 +20,11 @@ for `iccApplyNamedCmm`, `iccApplyProfiles`, or `iccApplySearch`.
 
 - Reject short fixed-size arrays instead of truncating.
 - Reject non-numeric values for required numeric fields.
-- Propagate failed nested `ParseJson()` or `fromJson()` calls.
-- Reject bad struct members instead of skipping them.
+- Reject malformed struct members and propagate failed nested `ParseJson()`
+  or `fromJson()` calls.
+- Propagate a member's `ToJson()` failure through enclosing structs, arrays
+  and profiles. Only `{"type": null}` represents an empty array slot.
+  Reject a missing type or a null type with additional fields.
 - Reset stale state before parse and honor reset/fromJson flags.
 - Keep raw-input size bounds finite, and keep the profile reader and the `-cfg`
   reader on the same bound. When changing one, check it against what `iccToJson`
@@ -67,6 +70,9 @@ Build/Tools/IccDumpProfile/iccDumpProfile /tmp/srgb-d65-observer.icc desc
 
 - Verify exact CLI command names and config keys.
 - Replay malformed inputs with the affected CLI and record its raw output and exit status.
+- For nested export failures, check that `iccToJson` with and without `-sort`
+  and `iccToXml` leave the destination untouched. Compare the rebuilt ICC
+  bytes for a valid control such as `Testing/Named/SparseMatrixNamedColor.xml`.
 - Inspect valid profile and configuration results through the CLI without a script verdict.
 - Keep test output reproducible from the repository root.
 

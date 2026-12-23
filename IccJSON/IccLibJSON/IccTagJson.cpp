@@ -1451,9 +1451,8 @@ bool CIccTagJsonSparseMatrixArray::ToJson(IccJson &j)
     // pointers, and the row/value reads below dereference freed or out-of-bounds
     // memory (heap-use-after-free under ASAN, #1791). The XML serializer already
     // guards exactly this (CIccTagXmlSparseMatrixArray::ToXml); mirror it here so
-    // a malformed sparse-matrix tag is refused rather than walked. Returning
-    // false makes CIccProfileJson::ToJson skip this one tag (it continues past a
-    // tag whose ToJson fails), matching the XML writer refusing the tag.
+    // a malformed sparse-matrix tag is refused before it is walked. A failed
+    // struct member or array element must also fail the enclosing composite.
     if (!mtx.Reset(m_RawData + i * bytesPerMatrix, bytesPerMatrix, icSparseMatrixFloatNum, true) ||
         mtx.GetNumEntries() > mtx.GetMaxEntries() ||
         !mtx.IsValid())
@@ -2993,6 +2992,12 @@ bool CIccTagJsonLut16::ParseJson(const IccJson &j, std::string &parseStr)
 // CIccTagJsonMultiProcessElement
 // ===========================================================================
 
+static bool icJsonReadReserved(const IccJson &obj, icUInt32Number &reserved)
+{
+  auto it = obj.find("Reserved");
+  return it == obj.end() || (it->is_number_integer() && jsonToValue(*it, reserved));
+}
+
 bool CIccTagJsonMultiProcessElement::ToJson(IccJson &j)
 {
   j["inputChannels"]  = (int)m_nInputChannels;
@@ -3005,19 +3010,21 @@ bool CIccTagJsonMultiProcessElement::ToJson(IccJson &j)
       CIccMultiProcessElement *pElem = it->ptr;
       IIccExtensionMpe *pExt = pElem ? pElem->GetExtension() : NULL;
       if (!pExt || strcmp(pExt->GetExtClassName(), "CIccMpeJson") != 0)
-        continue;
+        return false;
       CIccMpeJson *pJsonElem = static_cast<CIccMpeJson*>(pExt);
       IccJson elemObj;
       elemObj["type"]           = icJsonGetElemTypeName(pElem->GetType());
       elemObj["inputChannels"]  = (int)pElem->NumInputChannels();
       elemObj["outputChannels"] = (int)pElem->NumOutputChannels();
       if (pElem->m_nReserved)
-        elemObj["Reserved"] = (int)pElem->m_nReserved;
-      pJsonElem->ToJson(elemObj);
-      elems.push_back(elemObj);
+        elemObj["Reserved"] = pElem->m_nReserved;
+      // Omitting a step or emitting only its header changes the transform.
+      if (!pJsonElem->ToJson(elemObj))
+        return false;
+      elems.push_back(std::move(elemObj));
     }
   }
-  j["elements"] = elems;
+  j["elements"] = std::move(elems);
   return true;
 }
 
@@ -3038,7 +3045,10 @@ bool CIccTagJsonMultiProcessElement::ParseJson(const IccJson &j, std::string &pa
   m_nInputChannels  = (icUInt16Number)nIn;
   m_nOutputChannels = (icUInt16Number)nOut;
 
-  if (!jsonExistsField(j, "elements") || !j["elements"].is_array()) return true;
+  if (!jsonExistsField(j, "elements") || !j["elements"].is_array()) {
+    parseStr += "multiProcessElementType requires an elements array\n";
+    return false;
+  }
 
   // Each of these used to "continue": an element that was not an object,
   // had no type, an unknown type, or a type without a JSON extension was
@@ -3075,9 +3085,11 @@ bool CIccTagJsonMultiProcessElement::ParseJson(const IccJson &j, std::string &pa
       return false;
     }
 
-    int nReserved = 0;
-    if (jGetValue(elemObj, "Reserved", nReserved))
-      pElem->m_nReserved = (icUInt32Number)nReserved;
+    if (!icJsonReadReserved(elemObj, pElem->m_nReserved)) {
+      parseStr += "Invalid Reserved value for element '" + typeName + "'\n";
+      delete pElem;
+      return false;
+    }
 
     IIccExtensionMpe *pExt = pElem->GetExtension();
     if (!pExt || strcmp(pExt->GetExtClassName(), "CIccMpeJson") != 0) {
@@ -3316,6 +3328,16 @@ namespace {
   };
 }
 
+// Private members all have the same display name. Number them in the order
+// written so a sameAs reference identifies the same member on reimport.
+static std::string icJsonMemberKey(IIccStruct *pStruct, icSignature sig, int &privateCount)
+{
+  std::string name = pStruct ? pStruct->GetElemName(sig) : "";
+  if (name.empty() || !name.compare(0, 13, "PrivateSubTag"))
+    return "PrivateSubTag_" + std::to_string(++privateCount);
+  return name;
+}
+
 bool CIccTagJsonStruct::ToJson(IccJson &j)
 {
   const size_t bufSize = 256;
@@ -3329,7 +3351,7 @@ bool CIccTagJsonStruct::ToJson(IccJson &j)
     structName = pStruct->GetDisplayName();
   } else {
     structName = "privateStruct";
-    j["structureSignature"] = icGetSigStr(buf, bufSize, m_sigStructType);
+    j["structureSignature"] = m_sigStructType ? icGetSigStr(buf, bufSize, m_sigStructType) : "";
   }
   j["structureType"] = structName;
 
@@ -3346,17 +3368,12 @@ bool CIccTagJsonStruct::ToJson(IccJson &j)
 
     CIccTag *pTag = FindElem(i->TagInfo.sig);
     if (!pTag)
-      continue;
+      return false;
 
-    // Determine element name
-    std::string elemName = pStruct ? pStruct->GetElemName((icSignature)i->TagInfo.sig) : "";
-    bool isPrivate = elemName.empty() || !elemName.compare(0, 13, "PrivateSubTag");
-    std::string key = isPrivate
-        ? "PrivateSubTag_" + std::to_string(++privateElemCount)
-        : elemName;
+    std::string key = icJsonMemberKey(pStruct, i->TagInfo.sig, privateElemCount);
 
     IccJson elemObj;
-    if (isPrivate)
+    if (!key.compare(0, 14, "PrivateSubTag_"))
       elemObj["sig"] = icGetSigStr(buf, bufSize, i->TagInfo.sig);
 
     // SameAs: already serialized element
@@ -3371,12 +3388,12 @@ bool CIccTagJsonStruct::ToJson(IccJson &j)
 
     IIccExtensionTag *pExt = pTag->GetExtension();
     if (!pExt || strcmp(pExt->GetExtClassName(), "CIccTagJson") != 0)
-      continue;
+      return false;
 
     CIccTagJson *pJsonTag = static_cast<CIccTagJson*>(pExt);
     IccJson tagData;
     if (!pJsonTag->ToJson(tagData))
-      continue;
+      return false;
 
     const icChar *typeName = CIccTagCreator::GetTagTypeSigName(pTag->GetType());
     if (!typeName) typeName = "PrivateType";
@@ -3396,7 +3413,12 @@ bool CIccTagJsonStruct::ToJson(IccJson &j)
   return true;
 }
 
-bool CIccTagJsonStruct::ParseTag(const IccJson &elemEntry, std::string &parseStr)
+// PrivateSubTag_N keys are local to a structure. The handler knows only
+// "PrivateSubTag", so resolve aliases against the actual preceding keys.
+using JsonMemberMap = std::map<std::string, icSignature>;
+
+static bool icJsonParseMember(CIccTagJsonStruct &parent, const IccJson &elemEntry,
+                              JsonMemberMap &members, std::string &parseStr)
 {
   if (!elemEntry.is_object() || elemEntry.size() != 1) {
     parseStr += "MemberTag entry must be a single-member object\n";
@@ -3412,7 +3434,7 @@ bool CIccTagJsonStruct::ParseTag(const IccJson &elemEntry, std::string &parseStr
   }
 
   // Determine element signature
-  IIccStruct *pStruct = GetStructHandler();
+  IIccStruct *pStruct = parent.GetStructHandler();
   icSignature sigElem = pStruct ? pStruct->GetElemSig(key.c_str()) : (icSignature)0;
   if (!sigElem) {
     // Private sub-tag -- must carry a "sig" member
@@ -3433,23 +3455,17 @@ bool CIccTagJsonStruct::ParseTag(const IccJson &elemEntry, std::string &parseStr
     }
     std::string refKey;
     jGetString(elemObj, "sameAs", refKey);
-    icSignature refSig = pStruct ? pStruct->GetElemSig(refKey.c_str()) : 0;
-    if (!refSig) {
-      // refKey may be a "PrivateSubTag_N" -- look up by walking existing entries
-      for (auto ei = m_ElemEntries->begin(); ei != m_ElemEntries->end(); ++ei) {
-        std::string n = pStruct ? pStruct->GetElemName((icSignature)ei->TagInfo.sig) : "";
-        if (n == refKey) { refSig = ei->TagInfo.sig; break; }
-      }
-    }
-    CIccTag *pRefTag = refSig ? FindElem(refSig) : nullptr;
+    auto ref = members.find(refKey);
+    CIccTag *pRefTag = ref != members.end() ? parent.FindElem(ref->second) : nullptr;
     if (!pRefTag) {
       parseStr += "SameAs '" + refKey + "' not found for '" + key + "'\n";
       return false;
     }
-    if (!AttachElem(sigElem, pRefTag)) {
+    if (!parent.AttachElem(sigElem, pRefTag)) {
       parseStr += "Unable to attach SameAs element '" + key + "'\n";
       return false;
     }
+    members[key] = sigElem;
     return true;
   }
 
@@ -3495,15 +3511,30 @@ bool CIccTagJsonStruct::ParseTag(const IccJson &elemEntry, std::string &parseStr
     return false;
   }
 
-  if (elemObj.contains("Reserved"))
-    jGetValue(elemObj, "Reserved", pTag->m_nReserved);
+  if (!icJsonReadReserved(elemObj, pTag->m_nReserved)) {
+    parseStr += "Invalid Reserved value for member '" + key + "'\n";
+    delete pTag;
+    return false;
+  }
 
-  if (!AttachElem(sigElem, pTag)) {
+  if (!parent.AttachElem(sigElem, pTag)) {
     delete pTag;
     parseStr += "Unable to attach member '" + key + "'\n";
     return false;
   }
+  members[key] = sigElem;
   return true;
+}
+
+bool CIccTagJsonStruct::ParseTag(const IccJson &elemEntry, std::string &parseStr)
+{
+  // Standalone calls have no input key map. Recreate the writer's keys.
+  JsonMemberMap members;
+  int privateCount = 0;
+  IIccStruct *pStruct = GetStructHandler();
+  for (const auto &entry : *m_ElemEntries)
+    members[icJsonMemberKey(pStruct, entry.TagInfo.sig, privateCount)] = entry.TagInfo.sig;
+  return icJsonParseMember(*this, elemEntry, members, parseStr);
 }
 
 bool CIccTagJsonStruct::ParseJson(const IccJson &j, std::string &parseStr)
@@ -3513,6 +3544,8 @@ bool CIccTagJsonStruct::ParseJson(const IccJson &j, std::string &parseStr)
     parseStr += "Struct and array tags nest more than 30 levels deep\n";
     return false;
   }
+
+  Cleanup();
 
   // Resolve struct type
   std::string structTypeName;
@@ -3525,9 +3558,11 @@ bool CIccTagJsonStruct::ParseJson(const IccJson &j, std::string &parseStr)
   if (!sigStruct) {
     // Fall back to explicit signature field
     std::string sigStr;
-    jGetString(j, "structureSignature", sigStr);
-    if (!sigStr.empty())
-      sigStruct = (icStructSignature)icGetSigVal(sigStr.c_str());
+    if (!jGetString(j, "structureSignature", sigStr)) {
+      parseStr += "Unrecognized structure type requires a structureSignature string\n";
+      return false;
+    }
+    sigStruct = (icStructSignature)icGetSigVal(sigStr.c_str());
   }
   if (sigStruct)
     SetTagStructType(sigStruct);
@@ -3537,8 +3572,9 @@ bool CIccTagJsonStruct::ParseJson(const IccJson &j, std::string &parseStr)
     parseStr += "Struct tag missing 'memberTags' array\n";
     return false;
   }
+  JsonMemberMap members;
   for (const auto &entry : j["memberTags"]) {
-    if (!ParseTag(entry, parseStr))
+    if (!icJsonParseMember(*this, entry, members, parseStr))
       return false;
   }
   return true;
@@ -3559,7 +3595,7 @@ bool CIccTagJsonArray::ToJson(IccJson &j)
     j["arrayType"] = arrayName;
   } else {
     j["arrayType"]      = "privateArray";
-    j["arraySignature"] = icGetSigStr(buf, bufSize, m_sigArrayType);
+    j["arraySignature"] = m_sigArrayType ? icGetSigStr(buf, bufSize, m_sigArrayType) : "";
   }
 
   // Elements -- flat objects with "type" discriminator field
@@ -3567,6 +3603,7 @@ bool CIccTagJsonArray::ToJson(IccJson &j)
   for (icUInt32Number i = 0; i < m_nSize; i++) {
     CIccTag *pTag = m_TagVals[i].ptr;
     IccJson elemObj;
+    // Only an empty slot can be represented by a null type (#3178).
     if (!pTag) {
       elemObj["type"] = nullptr;
       elems.push_back(elemObj);
@@ -3574,19 +3611,13 @@ bool CIccTagJsonArray::ToJson(IccJson &j)
     }
 
     IIccExtensionTag *pExt = pTag->GetExtension();
-    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccTagJson") != 0) {
-      elemObj["type"] = nullptr;
-      elems.push_back(elemObj);
-      continue;
-    }
+    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccTagJson") != 0)
+      return false;
 
     CIccTagJson *pJsonTag = static_cast<CIccTagJson*>(pExt);
     IccJson tagData;
-    if (!pJsonTag->ToJson(tagData)) {
-      elemObj["type"] = nullptr;
-      elems.push_back(elemObj);
-      continue;
-    }
+    if (!pJsonTag->ToJson(tagData))
+      return false;
 
     const icChar *typeName = CIccTagCreator::GetTagTypeSigName(pTag->GetType());
     if (!typeName) typeName = "PrivateType";
@@ -3611,6 +3642,9 @@ bool CIccTagJsonArray::ParseJson(const IccJson &j, std::string &parseStr)
     return false;
   }
 
+  // SetSize only grows the array. A null slot must not retain an old tag.
+  Cleanup();
+
   // Resolve array type
   std::string arrayTypeName;
   jGetString(j, "arrayType", arrayTypeName);
@@ -3621,9 +3655,11 @@ bool CIccTagJsonArray::ParseJson(const IccJson &j, std::string &parseStr)
   }
   if (!sigArray) {
     std::string sigStr;
-    jGetString(j, "arraySignature", sigStr);
-    if (!sigStr.empty())
-      sigArray = (icArraySignature)icGetSigVal(sigStr.c_str());
+    if (!jGetString(j, "arraySignature", sigStr)) {
+      parseStr += "Unrecognized array type requires an arraySignature string\n";
+      return false;
+    }
+    sigArray = (icArraySignature)icGetSigVal(sigStr.c_str());
   }
   if (sigArray)
     SetTagArrayType(sigArray);
@@ -3648,12 +3684,14 @@ bool CIccTagJsonArray::ParseJson(const IccJson &j, std::string &parseStr)
   for (icUInt32Number i = 0; i < nSize; i++) {
     const IccJson &elemObj = elems[i];
 
-    // Flat object with "type" discriminator
-    std::string typeName;
-    jGetString(elemObj, "type", typeName);
-    if (typeName.empty()) {
-      parseStr += "Warning: array element " + std::to_string(i) + " has no type, skipping\n";
+    // Only the exact placeholder emitted by ToJson denotes an empty slot.
+    if (elemObj.size() == 1 && elemObj.contains("type") && elemObj["type"].is_null())
       continue;
+
+    std::string typeName;
+    if (!jGetString(elemObj, "type", typeName) || typeName.empty()) {
+      parseStr += "Invalid type for array element " + std::to_string(i) + "\n";
+      return false;
     }
 
     icTagTypeSignature typeSig = CIccTagCreator::GetTagTypeNameSig(typeName.c_str());
@@ -3690,8 +3728,11 @@ bool CIccTagJsonArray::ParseJson(const IccJson &j, std::string &parseStr)
       return false;
     }
 
-    if (elemObj.contains("Reserved"))
-      jGetValue(elemObj, "Reserved", pTag->m_nReserved);
+    if (!icJsonReadReserved(elemObj, pTag->m_nReserved)) {
+      parseStr += "Invalid Reserved value for array element " + std::to_string(i) + "\n";
+      delete pTag;
+      return false;
+    }
 
     if (!AttachTag(i, pTag)) {
       delete pTag;

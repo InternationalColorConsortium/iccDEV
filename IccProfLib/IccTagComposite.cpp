@@ -1299,11 +1299,9 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
 
   icTagTypeSignature sig;
 
-  icUInt32Number headerSize = sizeof(icTagTypeSignature) +
-    sizeof(icUInt32Number) +
-    sizeof(icTagTypeSignature) +
-    sizeof(icStructSignature) +
-    sizeof(icUInt32Number);
+  // ICC.2:2023 Table 72: type, reserved, array identifier and count.
+  const icUInt32Number headerSize = sizeof(icTagTypeSignature) +
+    sizeof(icUInt32Number) + sizeof(icArraySignature) + sizeof(icUInt32Number);
 
   if (headerSize > size)
     return false;
@@ -1363,9 +1361,15 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
     }
 
     for (i=0; i<count; i++) {
-      if (!tagPos[i].offset || !tagPos[i].size) {
+      // Write() represents an empty slot with two zeroes. A partial
+      // position must not be silently converted into an empty slot.
+      if (!tagPos[i].offset && !tagPos[i].size) {
         m_TagVals[i].ptr = NULL;
         continue;
+      }
+      if (!tagPos[i].offset || !tagPos[i].size) {
+        delete [] tagPos;
+        return false;
       }
 
       for (j=0; j<i; j++) {
@@ -1606,10 +1610,7 @@ icValidateStatus CIccTagArray::Validate(std::string sigPath, std::string &sRepor
     }
     icUInt32Number i;
     for (i=0; i<m_nSize; i++) {
-      // m_TagVals[i].ptr is NULL for sparse array slots - Read() stores NULL
-      // for entries with zero offset/size (a spec-legal empty slot) - so guard
-      // the deref as Describe()/Write()/Cleanup() already do; without it,
-      // validating a sparse or malformed array crashes on a NULL deref.
+      // Read() preserves an empty (0, 0) position as a null pointer.
       if (m_TagVals[i].ptr) {
         // #1726: every element of a utf8TextTypeArray must itself be a utf8Type
         // text tag. This is kept strict (utf8Type only, not the zip-compressed
@@ -1639,8 +1640,7 @@ icValidateStatus CIccTagArray::Validate(std::string sigPath, std::string &sRepor
     rv = icMaxStatus(rv, icValidateWarning);
 
     for (i=0; i<m_nSize; i++) {
-      // Same sparse-slot guard as the UTF8 branch above: a NULL element is a
-      // legal empty slot from Read(), not a deref target.
+      // Skip empty slots as in the UTF-8 branch above.
       if (m_TagVals[i].ptr)
         rv = icMaxStatus(rv, m_TagVals[i].ptr->Validate(sigAryPath, sReport, pProfile));
     }

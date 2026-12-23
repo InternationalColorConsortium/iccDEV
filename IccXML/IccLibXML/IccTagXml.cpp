@@ -5408,30 +5408,13 @@ bool CIccTagXmlMultiProcessElement::ToXml(std::string &xml, std::string blanks/*
   xml += blanks + line;
 
   for (i=m_list->begin(); i!=m_list->end(); i++) {
-    if (i->ptr) {
-      CIccMultiProcessElement *pMpe = i->ptr;
+    IIccExtensionMpe *pExt = i->ptr ? i->ptr->GetExtension() : nullptr;
+    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccMpeXml"))
+      return false;
 
-      IIccExtensionMpe *pMpeExt = pMpe->GetExtension();
-
-      if (pMpeExt) {
-        if (!strcmp(pMpeExt->GetExtClassName(), "CIccMpeXml")) {
-          CIccMpeXml *pMpeXml = (CIccMpeXml*)pMpeExt;
-
-          // The result used to be ignored.  An element that fails part-way has
-          // already written its opening markup, so iccToXml reported success
-          // and wrote a document its own reader refuses.  Failing here lets
-          // CIccProfileXml::ToXml() rewind and skip the tag visibly instead.
-          if (!pMpeXml->ToXml(xml, blanks + "  "))
-            return false;
-        }
-        else {
-          return false;
-        }
-      }
-      else {
-        return false;
-      }
-    }
+    // Never emit a partial transform if an element cannot be written.
+    if (!static_cast<CIccMpeXml*>(pExt)->ToXml(xml, blanks + "  "))
+      return false;
   }
   xml += blanks + "</MultiProcessElements>\n";
   return true;
@@ -5929,20 +5912,15 @@ bool CIccTagXmlStruct::ToXml(std::string &xml, std::string blanks/* = ""*/)
   const icChar *structName = ((pStruct != NULL) ? pStruct->GetDisplayName() : NULL);
   blanks += "  ";
 
-   if (structName && strcmp(structName, "privateStruct")) {
-     snprintf(line, bufSize, "<%s> <MemberTags>\n", structName);
-   }
-   else {
-     // print out the struct signature
-     // No "/>" here: this element is closed by the matching "</privateStruct>"
-     // emitted at the end of this function, so writing it self-closed produced a
-     // start tag with no body and an end tag with no start, i.e. malformed XML
-     // that no parser would accept back (#1779).
-     snprintf(line, bufSize, "<privateStruct StructSignature=\"%s\"> <MemberTags>\n", icFixXml(fix, icGetSigStr(buf,bufSize, m_sigStructType)));
-     structName = "privateStruct";
-   }
-
-  xml += blanks + line;
+  const bool named = structName && strcmp(structName, "privateStruct");
+  if (named) {
+    xml += blanks + "<" + structName + "> <MemberTags>\n";
+  }
+  else {
+    const char *sig = m_sigStructType ? icGetSigStr(buf, bufSize, m_sigStructType) : "00000000h";
+    xml += blanks + "<StructureSignature>" + icFixXml(fix, sig) + "</StructureSignature>\n";
+    xml += blanks + "<MemberTags>\n";
+  }
   TagEntryList::iterator i, j;
   std::set<icTagSignature> sigSet;
   CIccInfo Fmt;
@@ -5966,10 +5944,6 @@ bool CIccTagXmlStruct::ToXml(std::string &xml, std::string blanks/* = ""*/)
           std::string tagName = ((pStruct!=NULL) ? pStruct->GetElemName((icSignature)i->TagInfo.sig) : "");
           if (prevTag == sharedTags.end()) {
             const icChar* tagSig = icGetTagSigTypeName(pTag->GetType());
-
-            // Start of this member's markup, kept so the skip path below can
-            // rewind the opening elements that are appended before ToXml() runs.
-            const size_t nTagStart = xml.size();
 
             if (tagName.size() && strncmp(tagName.c_str(), "PrivateSubTag", 13)) {
               snprintf(line, bufSize, "  <%s>", icFixXml(fix, tagName.c_str()));
@@ -6018,33 +5992,10 @@ bool CIccTagXmlStruct::ToXml(std::string &xml, std::string blanks/* = ""*/)
             // }
             // xml += ">\n";
 #endif
-            //convert the rest of the tag to xml
             if (!pTagXml->ToXml(xml, blanks + "    ")) {
-              // Qualified for the same reason as the profile-level message: the
-              // struct still serializes and the tool still exits 0, so the bare
-              // "Unable to output ..." wording would now overstate the outcome.
-              printf("Unable to output sub-tag with type %s - sub-tag skipped\n", icGetSigStr(buf, bufSize, i->TagInfo.sig));
-
-              // Drop just this member instead of failing the enclosing struct,
-              // which previously propagated all the way up and cost the whole
-              // document (#1779).  Struct members are addressed by name --
-              // CIccTagXmlStruct::ParseXml walks <MemberTags> and resolves each
-              // child element by its own name, with no positional count and no
-              // "every member must be present" sweep afterwards -- so an omitted
-              // member re-parses cleanly as simply absent.  This mirrors the JSON
-              // struct writer, which likewise continues past a member whose
-              // ToJson() fails (IccTagJson.cpp).
-              std::string sigFix, typeFix;
-              xml.resize(nTagStart);
-              snprintf(line, bufSize, "  <!-- sub-tag %s (type %s): unable to serialize, skipped -->\n",
-                       icFixXmlComment(sigFix, icGetSigStr(buf, bufSize, i->TagInfo.sig)),
-                       icFixXmlComment(typeFix, tagSig ? tagSig : ""));
-              xml += blanks + line;
-
-              // As at profile level, not recorded in sharedTags so that a later
-              // signature on this same object does not emit a SameAs reference
-              // to a member that was dropped.
-              continue;
+              printf("Unable to serialize struct member %s (%s)\n",
+                     icGetSigStr(buf, bufSize, i->TagInfo.sig), tagSig);
+              return false;
             }
             snprintf(line, bufSize, "  </%s> </%s>\n", tagSig, tagName.c_str());
             xml += blanks + line;
@@ -6092,7 +6043,10 @@ bool CIccTagXmlStruct::ToXml(std::string &xml, std::string blanks/* = ""*/)
     }
   }
 
-  xml += blanks + "</MemberTags> </" + structName + ">\n";
+  xml += blanks + "</MemberTags>";
+  if (named)
+    xml += std::string(" </") + structName + ">";
+  xml += "\n";
   return true;
 }
 
@@ -6353,6 +6307,22 @@ namespace {
   };
 }
 
+// Older iccToXml versions used StructSignature on both private wrappers.
+// Accept only the four-byte and escaped signatures that writer produced.
+static bool icXmlLegacyCompositeSignature(xmlNode *node, icUInt32Number &sig, std::string &parseStr)
+{
+  const char *text = icXmlAttrValue(node, "StructSignature", "");
+  const size_t len = strlen(text);
+  if (len != 4 && !(len == 9 && text[8] == 'h' && strspn(text, "0123456789abcdefABCDEF") == 8)) {
+    parseStr += "Invalid or missing StructSignature on ";
+    parseStr += (const char*)node->name;
+    parseStr += "\n";
+    return false;
+  }
+  sig = icGetSigVal(text);
+  return true;
+}
+
 bool CIccTagXmlStruct::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
   XmlCompositeDepthGuard depthGuard;
@@ -6382,8 +6352,16 @@ bool CIccTagXmlStruct::ParseXml(xmlNode *pNode, std::string &parseStr)
 
   icStructSignature sigStruct = CIccStructCreator::GetStructSig(nodeName.c_str());
 
+  Cleanup();
   if (sigStruct) {
     SetTagStructType(sigStruct);
+    pNode = pNode->children;
+  }
+  else if (nodeName == "privateStruct") {
+    icUInt32Number sig;
+    if (!icXmlLegacyCompositeSignature(pNode, sig, parseStr))
+      return false;
+    SetTagStructType((icStructSignature)sig);
     pNode = pNode->children;
   }
   else {
@@ -6426,32 +6404,25 @@ bool CIccTagXmlStruct::ParseXml(xmlNode *pNode, std::string &parseStr)
 
 bool CIccTagXmlArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
 {
-  std::string info;
   std::string fix;
   const size_t bufSize = 256;
   char buf[bufSize], line[bufSize];
 
   std::string arrayName;
   std::string arrayBlanks = "";
-  bool found = CIccArrayCreator::GetArraySigName(arrayName, m_sigArrayType, false);
+  const bool found = CIccArrayCreator::GetArraySigName(arrayName, m_sigArrayType, false);
 
   if (found) {
-    snprintf(line, bufSize, "<%s> ", arrayName.c_str());
+    xml += blanks + "<" + arrayName + "> <ArrayTags>\n";
     arrayBlanks = "  ";
   }
   else {
-    // print out the struct signature
-    // Same defect as the privateStruct case above: the closing tag written at the
-    // end of this function is "</privateArray>", so the start tag must not be
-    // self-closed.  Left unfixed, every profile carrying an unregistered array
-    // signature serialized to XML that libxml2 rejects with "Opening and ending
-    // tag mismatch" -- which only became observable once the writer stopped
-    // discarding such documents wholesale (#1779).
-    snprintf(line, bufSize, "<privateArray StructSignature=\"%s\"> ", icFixXml(fix, icGetSigStr(buf, bufSize, m_sigArrayType)));
-    arrayName = "privateArray";
+    // Without a named wrapper, ParseXml looks for ArraySignature beside ArrayTags.
+    const char *sig = m_sigArrayType ? icGetSigStr(buf, bufSize, m_sigArrayType) : "00000000h";
+    xml += blanks + "<ArraySignature>" + icFixXml(fix, sig) + "</ArraySignature>\n";
+    xml += blanks + "<ArrayTags>\n";
   }
-  
-  xml += blanks + line + "<ArrayTags>\n";
+
   int i;
 
   for (i=0; i<(int)m_nSize; i++) {
@@ -6478,22 +6449,9 @@ bool CIccTagXmlArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
         }
         xml += ">\n";
 
-        //convert the rest of the tag to xml
-        // Unlike the profile-level and struct-member loops, this one deliberately
-        // still fails the whole tag rather than skipping the bad element (#1779).
-        // Array elements are positional, and the XML array format cannot express
-        // a hole: CIccTagXmlArray::ParseXml sizes the array by counting the
-        // XML_ELEMENT_NODE children of <ArrayTags> and then rejects the profile
-        // outright if any slot is left unfilled ("Undefined Array Tag at index").
-        // Emitting only a comment would therefore silently shrink the array and
-        // renumber every later element, and a placeholder element would not
-        // re-parse.  Failing here is contained rather than fatal: the caller at
-        // profile level now skips just this one array tag and still writes the
-        // document, which is the outcome #1779 asked for.  (The JSON writer can
-        // keep the element because JSON *can* represent the hole -- it stores a
-        // null "type" placeholder -- which XML has no equivalent for here.)
+        // Dropping an element would change the indices of later elements.
         if (!pTagXml->ToXml(xml, blanks + arrayBlanks + " ")) {
-          printf("Unable to output tag with type %s\n", icGetSigStr(buf, bufSize, pTag->GetType()));
+          printf("Unable to serialize array element %d (%s)\n", i, tagSig);
           return false;
         }
         snprintf(line, bufSize, " </%s>\n\n",  tagSig);
@@ -6504,8 +6462,16 @@ bool CIccTagXmlArray::ToXml(std::string &xml, std::string blanks/* = ""*/)
         return false;
       }
     }
+    else {
+      // ArrayTags is positional and has no marker for an empty slot.
+      printf("Unable to serialize empty array slot at index %d in XML\n", i);
+      return false;
+    }
   }
-  xml += blanks + "</ArrayTags> </" + arrayName + ">\n";
+  xml += blanks + "</ArrayTags>";
+  if (found)
+    xml += " </" + arrayName + ">";
+  xml += "\n";
   
   return true;
 }
@@ -6537,11 +6503,20 @@ bool CIccTagXmlArray::ParseXml(xmlNode *pNode, std::string &parseStr)
     return false;
   }
 
+  // SetSize only grows the array. Discard any previous contents first.
+  Cleanup();
   std::string nodeName = (icChar*)pNode->name;
   icArraySignature sigArray = CIccArrayCreator::GetArraySig(nodeName.c_str());
 
   if (sigArray) {
     SetTagArrayType(sigArray);
+    pNode = pNode->children;
+  }
+  else if (nodeName == "privateArray") {
+    icUInt32Number sig;
+    if (!icXmlLegacyCompositeSignature(pNode, sig, parseStr))
+      return false;
+    SetTagArrayType((icArraySignature)sig);
     pNode = pNode->children;
   }
   else {
@@ -6614,7 +6589,7 @@ bool CIccTagXmlArray::ParseXml(xmlNode *pNode, std::string &parseStr)
             m_TagVals[n].ptr = pTag;
           else {
             parseStr += "Tag Array Index ";
-            parseStr += n;
+            parseStr += std::to_string(n);
             parseStr += " already filled!\n";
             delete pTag;
             return false;
@@ -6638,7 +6613,7 @@ bool CIccTagXmlArray::ParseXml(xmlNode *pNode, std::string &parseStr)
   for (n=0; n<(int)m_nSize; n++) {
     if (!m_TagVals[n].ptr) {
       parseStr += "Undefined Array Tag at index ";
-      parseStr += n;
+      parseStr += std::to_string(n);
       parseStr += "\n";
       return false;
     }
