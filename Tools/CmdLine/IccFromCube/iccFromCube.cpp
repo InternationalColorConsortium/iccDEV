@@ -411,11 +411,7 @@ protected:
   // into the same three `while (!isEOF())` loops the ferror() arm already terminates.
   bool isEOF() const { return m_bStreamUnusable || feof(m_f) || ferror(m_f); }
 
-// Longest line iccFromCube keeps the text of.  The .cube format sets no line
-// length limit, but reading a line unbounded would let one pathological line
-// drive an unbounded allocation, so a cap stays -- sized so that real titles,
-// comment blocks and table rows all fit well inside it rather than sitting just
-// above the longest row seen in practice.
+// Limit the text retained for a line, including long legacy titles and comments.
 #define MAX_LINE_LEN 8192u
 
 // Longest line iccFromCube will CONSUME, as opposed to keep the text of (#2442).

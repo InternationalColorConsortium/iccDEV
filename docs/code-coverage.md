@@ -114,8 +114,8 @@ Each group has a two-minute limit.
 The two-profile perceptual chain generates RGB DeviceLinks and a 17³ Cube.
 The job matches every red-fastest Cube row to the blue-fastest ICC CLUT
 entry. It compares the printed decimal values with absolute limits of
-6e-7 for the direct link and 1e-7 after reimport. The 20³ grid exercises
-intermediate overflow at ±9.9e36. For this chain, each half-axis clips to
+6e-7 for the direct link and 1e-7 after reimport. The 20³ grid checks for
+intermediate float32 overflow at ±9.9e36. For this chain, each half-axis clips to
 one endpoint. Verify all 8,000 triples against the corresponding corners
 of the ordinary grid, the reimported CLUT and its input curves.
 `scripts/Cube/` contains the Cube text, CLUT XML and maximum errors.
