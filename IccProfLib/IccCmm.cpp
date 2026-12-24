@@ -10082,6 +10082,23 @@ icStatusCMM CIccCmm::AddXform(CIccProfile &Profile,
   // AddXform took ownership of the profile pointer, or deleted it if there was an error
   
   if (stat == icCmmStatOk && savedClass != icSigColorEncodingClass) {
+    // Matrix columns and curves are first used by Begin(), after this copy
+    // releases the borrowed IO. Search can defer transform selection (#3256).
+    const CIccXform *xform = GetLastXform();
+    if (pProfile->m_Header.colorSpace == icSigRgbData &&
+        (!xform || xform->GetXformType() == icXformTypeMatrixTRC)) {
+      pProfile->FindTag(icSigRedMatrixColumnTag);
+      pProfile->FindTag(icSigGreenMatrixColumnTag);
+      pProfile->FindTag(icSigBlueMatrixColumnTag);
+      pProfile->FindTag(icSigRedTRCTag);
+      pProfile->FindTag(icSigGreenTRCTag);
+      pProfile->FindTag(icSigBlueTRCTag);
+    }
+    else if (pProfile->m_Header.colorSpace == icSigGrayData &&
+             (!xform || xform->GetXformType() == icXformTypeMonochrome)) {
+      pProfile->FindTag(icSigGrayTRCTag);
+    }
+
     // Begin() looks for the HDR-to-SDR tags (ICC.2:2023 7.2.13, 8.14) only
     // after this copy has let go of the borrowed IO, so read them now.
     if (pProfile->m_Header.flags & icExtendedRangePCS) {
