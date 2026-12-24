@@ -8,8 +8,9 @@ Use this prompt when the `ci-vcpkg-ports.yml` workflow fails.
 
 For a registry baseline update, keep `vcpkg.json`, `Build/Cmake/vcpkg.json`,
 `examples/hello-iccdev/vcpkg-configuration.json`,
-`.github/workflows/ci-vcpkg-ports.yml`, and `.github/workflows/ci.yml` at the
-same commit. The overlay port manifest intentionally has no registry baseline.
+`.github/workflows/ci-vcpkg-ports.yml`, `.github/workflows/vcpkg-packages.yml`
+and `docs/build.md` at the same commit. The overlay port manifest has no
+registry baseline.
 
 ### 1. Identify the Windows Failure
 
@@ -34,11 +35,12 @@ configure log.
 error: curl operation failed with response code 403
 error: SHA512 mismatch
 ```
-**Cause**: `vcpkg_from_github` is using the pinned commit/hash path. API 403
-usually means local source mode was not enabled in CI; SHA512 mismatch means
-`REF` and `SHA512` were not refreshed together.
-**Fix**: In CI, set both `VCPKG_ICCDEV_SOURCE` and `VCPKG_KEEP_ENV_VARS` in the
-same step. For external consumers, update `REF`, `SHA512`, and `port-version`.
+For a 403 in a checkout build, check that the install step sets both
+`VCPKG_ICCDEV_SOURCE` and `VCPKG_KEEP_ENV_VARS`. For a hash mismatch, verify
+the requested commit and the contents of its GitHub archive before changing
+the pin. For an intentional source refresh, update `REF` and `SHA512` together,
+increment `port-version` at the same upstream version, and synchronize both
+[manifest overrides](../instructions/vcpkg-port.instructions.md#version-bumps).
 
 #### Missing Transitive Dependencies
 ```
@@ -83,7 +85,9 @@ $env:VCPKG_ICCDEV_SOURCE = $iccdevRoot
 $env:VCPKG_KEEP_ENV_VARS = "VCPKG_ICCDEV_SOURCE"
 
 git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
-git -C $vcpkgRoot checkout 04a9d8e5212d01ee1dd9478eadd9caade4f8b0d4
+$baseline = (Get-Content -Raw "$iccdevRoot\vcpkg.json" | ConvertFrom-Json).'builtin-baseline'
+git -C $vcpkgRoot checkout $baseline
+if ($LASTEXITCODE -ne 0) { throw 'Could not check out the registry baseline' }
 & "$vcpkgRoot\bootstrap-vcpkg.bat" -disableMetrics
 
 & "$vcpkgRoot\vcpkg.exe" install 'iccdev[tools,xml,json]' `
@@ -122,6 +126,9 @@ Get-Content "$prefix\share\iccdev\usage"
   'iccFromJson', 'iccToJson', 'iccApplyNamedCmm', 'iccBenchApply') | ForEach-Object {
   if (-not (Test-Path "$prefix\tools\iccdev\$_.exe")) { throw "Missing tool: $_" }
 }
+& "$prefix\tools\iccdev\iccBenchApply.exe" -pixels 4 -repeats 1 1 `
+  "$iccdevRoot\Testing\sRGB_v4_ICC_preference.icc" 0
+if ($LASTEXITCODE -ne 0) { throw 'iccBenchApply smoke test failed' }
 ```
 
 Build `examples/hello-iccdev` in manifest mode against the overlay and run

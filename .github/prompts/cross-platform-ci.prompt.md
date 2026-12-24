@@ -99,7 +99,8 @@ Compare Release/LTO with Debug and inspect RTTI ownership with `nm -m`.
 ```
 # vcpkg overlay port issues:
 - VCPKG_ICCDEV_SOURCE env var stripped by vcpkg sandbox - need VCPKG_KEEP_ENV_VARS
-- Non-local port source uses pinned REF + SHA512; refresh both with port-version
+- Same-version source refreshes change REF and SHA512 and increment port-version
+- Match version#port-version in hello-iccdev and the ci-vcpkg-ports manifest
 - VS-bundled vcpkg doesn't support --classic mode - use standalone clone
 - Static-only build (no __declspec(dllexport)) - ENABLE_SHARED_LIBS=OFF
 - IccDEVCmm PCH fails under Ninja - keep ENABLE_CMM_TOOLS=OFF in vcpkg

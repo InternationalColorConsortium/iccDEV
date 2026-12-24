@@ -77,7 +77,7 @@ not duplicate its transitive dependencies.
 
 ## Installed Artifacts
 
-- **Headers**: `include/RefIccMAX/IccProfLib2/*.h` (52 files)
+- **Headers**: `include/RefIccMAX/IccProfLib2/*.h`
 - **Libraries**: `lib/IccProfLib2-static.lib` plus feature libraries, including `IccConnect2-static` when JSON/tools are enabled
 - **CMake config**: `share/RefIccMAX/RefIccMAXConfig.cmake`
 - **Tools**: installed only with the `tools` feature; XML/JSON conversion
@@ -91,27 +91,30 @@ not duplicate its transitive dependencies.
 `x64-windows` triplet and MSVC. vcpkg installation is Windows-only in this
 repository.
 
-Verification checks: headers present, static libs exist, CMake config
-resolves, and core/XML/JSON/connect tools execute: iccDumpProfile,
-iccRoundTrip, iccFromXml, iccToXml, iccFromJson, iccToJson, and
-iccApplyNamedCmm.
+The overlay job checks the header directory, four static libraries, the CMake
+package configuration and eight CLI executables. It runs `iccBenchApply` on
+`Testing/sRGB_v4_ICC_preference.icc`. The manifest job builds and runs a
+separate consumer.
 
 ## Version Bumps
 
-When updating the port:
-1. Update `"version"` in `ports/iccdev/vcpkg.json`
-2. For source-only refreshes without an upstream version bump, increment
-   `"port-version"` instead of changing `"version"`.
+1. For a new upstream release, update `version` in `ports/iccdev/vcpkg.json`
+   and reset `port-version`.
+2. For a source refresh at the same upstream version, increment only
+   `port-version` in that manifest.
    When the overlay revision changes, pin `version#port-version` in
    `examples/hello-iccdev/vcpkg.json` and the generated manifest in
    `.github/workflows/ci-vcpkg-ports.yml`.
 3. For dependency changes, synchronize the root, `Build/Cmake`, and overlay
    port manifests, then increment `"port-version"`.
-4. Update `REF` and `SHA512` in `portfile.cmake` for non-local consumers when
-   the pinned source changes.
+4. Pin the full commit in `REF` and set `SHA512` to the hash of its GitHub
+   source archive in `ports/iccdev/portfile.cmake`. Verify the download before
+   recording the hash.
 5. For a vcpkg registry baseline update, synchronize `vcpkg.json`,
    `Build/Cmake/vcpkg.json`, `examples/hello-iccdev/vcpkg-configuration.json`,
-   `.github/workflows/ci-vcpkg-ports.yml`, and `.github/workflows/ci.yml`.
+   `.github/workflows/ci-vcpkg-ports.yml`, `.github/workflows/vcpkg-packages.yml`
+   and the baseline in `docs/build.md`.
    The overlay port manifest intentionally does not carry a registry baseline.
-6. Test locally before pushing: set `VCPKG_ICCDEV_SOURCE` and run
-   `vcpkg install iccdev --overlay-ports=ports --classic`
+6. Test the checkout with `VCPKG_ICCDEV_SOURCE` and `VCPKG_KEEP_ENV_VARS`
+   as described above. For source refreshes, also verify the archive using
+   the [Windows port pin check](../skills/vcpkg-export-consumer-debug/SKILL.md#port-pin-check).

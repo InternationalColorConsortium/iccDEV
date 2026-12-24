@@ -258,7 +258,7 @@ jobs:
               }
             ],
             "overrides": [
-              { "name": "iccdev", "version": "2.4.2.6#1" }
+              { "name": "iccdev", "version": "2.4.2.6#2" }
             ]
           }
           "@ | Set-Content "$testDir\vcpkg.json" -Encoding UTF8

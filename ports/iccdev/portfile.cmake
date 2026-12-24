@@ -4,9 +4,9 @@
 #                 All rights reserved.
 #                 https://color.org
 #
-# Last Updated: 2026-11-23 UTC
-#               Refresh source pin for port revision 2.4.2.6#1
-#               Pin to 0d7d03c6 (#3103)
+# Last Updated: 2026-12-24 UTC
+#               Refresh source pin for port revision 2.4.2.6#2
+#               Pin to bc823515 (#3252)
 # Remark:       vcpkg CI targets Windows 2022 (x64-windows)
 #
 # portfile.cmake - vcpkg port for iccDEV (RefIccMAX)
@@ -42,8 +42,8 @@ else()
     vcpkg_from_github(
         OUT_SOURCE_PATH SOURCE_PATH
         REPO InternationalColorConsortium/iccDEV
-        REF 0d7d03c65495fb4227b30dcc877f8f3bcb60e121
-        SHA512 8a092bbfbb6ab8d5ea8f2bb380848dc1475345b6d04e0d2d11fe0580e4ba7f45deffba36e894d1b67a658952422c151ee57442bd303be284397aa33a0d222250
+        REF bc82351529449cd0780abd9ef263eaccfb64c77f
+        SHA512 482eadf4e8416a9fa82bdc6a65e0789ff18a5d146f4fa9e4285eab930adbafea517568f418c075720c11f842fe331ef533099e0e6ab98631ef9965ee22b1d1f4
         HEAD_REF master
     )
 endif()
