@@ -877,6 +877,13 @@ if(ENABLE_ICCXML)
   endif()
 endif()
 
+# Resolve installation before dependencies register their install rules.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  option(ENABLE_INSTALL_RIM "Enable install target for RefIccMAX." ON)
+else()
+  set(ENABLE_INSTALL_RIM OFF CACHE BOOL "Install disabled in subproject mode" FORCE)
+endif()
+
 # --- nlohmann_json ---
 if(ENABLE_ICCJSON)
   if(ICCDEV_NLOHMANN_JSON_SHA)
@@ -889,7 +896,7 @@ if(ENABLE_ICCJSON)
     # The archive avoids cloning the upstream repository's large history.
     # Install the public dependency alongside the exported iccDEV targets.
     set(JSON_BuildTests OFF)
-    set(JSON_Install ON)
+    set(JSON_Install "${ENABLE_INSTALL_RIM}")
     FetchContent_Declare(nlohmann_json
       URL "https://github.com/nlohmann/json/archive/${ICCDEV_NLOHMANN_JSON_SHA}.tar.gz"
       TLS_VERIFY TRUE)
@@ -989,7 +996,7 @@ endif()
 message(STATUS "")
 message(STATUS "Initializing Install Paths with GNUInstallDirs...")
 include(GNUInstallDirs)
-if(ENABLE_ICCJSON AND ICCDEV_NLOHMANN_JSON_SHA)
+if(ENABLE_INSTALL_RIM AND ENABLE_ICCJSON AND ICCDEV_NLOHMANN_JSON_SHA)
   install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/nlohmann_json")
 endif()
@@ -1550,7 +1557,6 @@ endif()
 
 if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_CURRENT_SOURCE_DIR})
   # Top-level project: full install/build mode
-  option(ENABLE_INSTALL_RIM "Enable install target for RefIccMAX." ON)
   option(ENABLE_CPACK_PACKAGING "Enable CPack native packages and portable archives." ON)
   if(VERBOSE_CONFIG)
     message(STATUS "RefIccMAX is being built as a top-level project.")
@@ -1559,7 +1565,6 @@ if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_CURRENT_SOURCE_DIR})
   endif()
 else()
   # Subproject: disable install to avoid polluting parent build
-  set(ENABLE_INSTALL_RIM OFF CACHE BOOL "Install disabled in subproject mode" FORCE)
   set(ENABLE_CPACK_PACKAGING OFF CACHE BOOL "Packaging disabled in subproject mode" FORCE)
   set(ENABLE_STATIC_LIBS ON  CACHE BOOL "Force static linking in subproject" FORCE)
   set(ENABLE_SHARED_LIBS OFF CACHE BOOL "Disable shared libs in subproject" FORCE)
