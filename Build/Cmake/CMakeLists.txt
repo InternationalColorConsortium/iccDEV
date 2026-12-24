@@ -589,6 +589,8 @@ option(ENABLE_SHARED_LIBS         "Build dynamic link libraries"                
 option(ENABLE_STATIC_LIBS         "Build static libraries"                              ON)
 option(ENABLE_ICCXML              "Build IccXML library support"                        ON)
 option(ENABLE_ICCJSON             "Build IccJSON library support"                       ON)
+set(ICCDEV_NLOHMANN_JSON_SHA "" CACHE STRING
+    "Fetch nlohmann/json at this full commit SHA instead of using an installed package")
 
 # Maximum raw JSON input accepted by the IccJSON profile reader and by the
 # IccConnect JSON config reader. Both bound the file before nlohmann expands
@@ -877,7 +879,24 @@ endif()
 
 # --- nlohmann_json ---
 if(ENABLE_ICCJSON)
-  find_package(nlohmann_json REQUIRED)
+  if(ICCDEV_NLOHMANN_JSON_SHA)
+    string(LENGTH "${ICCDEV_NLOHMANN_JSON_SHA}" _iccdev_json_sha_length)
+    if(NOT _iccdev_json_sha_length EQUAL 40 OR
+       NOT ICCDEV_NLOHMANN_JSON_SHA MATCHES "^[0-9a-fA-F]+$")
+      message(FATAL_ERROR "ICCDEV_NLOHMANN_JSON_SHA must be a full 40-character commit SHA")
+    endif()
+    include(FetchContent)
+    # The archive avoids cloning the upstream repository's large history.
+    # Install the public dependency alongside the exported iccDEV targets.
+    set(JSON_BuildTests OFF)
+    set(JSON_Install ON)
+    FetchContent_Declare(nlohmann_json
+      URL "https://github.com/nlohmann/json/archive/${ICCDEV_NLOHMANN_JSON_SHA}.tar.gz"
+      TLS_VERIFY TRUE)
+    FetchContent_MakeAvailable(nlohmann_json)
+  else()
+    find_package(nlohmann_json REQUIRED)
+  endif()
 endif()
 
 # --- zlib ---
@@ -970,6 +989,10 @@ endif()
 message(STATUS "")
 message(STATUS "Initializing Install Paths with GNUInstallDirs...")
 include(GNUInstallDirs)
+if(ENABLE_ICCJSON AND ICCDEV_NLOHMANN_JSON_SHA)
+  install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/nlohmann_json")
+endif()
 message(STATUS "GNU Install Include Dir: ${CMAKE_INSTALL_INCLUDEDIR}")
 message(STATUS "GNU Install Library Dir: ${CMAKE_INSTALL_LIBDIR}")
 message(STATUS "GNU Install CMake Dir  : ${CMAKE_INSTALL_DATAROOTDIR}/cmake")
@@ -1952,7 +1975,11 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR}/IccXML)
 #
 IF(ENABLE_ICCJSON)
   if(VERBOSE_CONFIG)
-    message(STATUS "nlohmann_json          : ${nlohmann_json_DIR} (version: ${nlohmann_json_VERSION})")
+    if(ICCDEV_NLOHMANN_JSON_SHA)
+      message(STATUS "nlohmann_json          : ${nlohmann_json_SOURCE_DIR} (commit: ${ICCDEV_NLOHMANN_JSON_SHA})")
+    else()
+      message(STATUS "nlohmann_json          : ${nlohmann_json_DIR} (version: ${nlohmann_json_VERSION})")
+    endif()
   endif()
 
   # ICC_JSON_ORDERED: use nlohmann::ordered_json for deterministic key order.
