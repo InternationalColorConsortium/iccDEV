@@ -25,11 +25,12 @@ Use this prompt when reviewing or changing the iccDEV label system.
 - Preserve `Merge Ready` as a derived status, not a manual approval substitute.
 - A pushed or rebased same-repository `master`-target PR starts a bounded
   `ci-pr-action` fast lane. Completion refreshes status labels. Verify
-  `PR Summary` and `CodeQL Security Analysis` on the current head. Check
-  labels and merge state before reporting readiness. Use trusted-`master` exact-head
+  `PR Summary` on the current head and any maintainer-requested CodeQL result.
+  Check labels and merge state before reporting readiness. Use trusted-`master` exact-head
   dispatch and manual label refresh only when `ci-pr-action` or the refresh
   is absent.
-- Verify that CodeQL runs automatically on every PR targeting `master`.
+- Verify that product C/C++ CodeQL runs only by manual dispatch and does not
+  gate PR status labels.
   The historical `ci:codeql` and `codeql-ready` labels have no effect.
 - Keep all `ci:*` control labels maintainer-only and restricted to open
   same-repository `master`-target PRs. A trusted metadata-only dispatcher

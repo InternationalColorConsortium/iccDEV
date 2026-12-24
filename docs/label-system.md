@@ -20,7 +20,7 @@ readiness.
 | `.github/workflows/label.yml` | Adds first-pass issue triage labels and welcome guidance. |
 | `.github/workflows/update-labels.yml` | Adds PR CI status labels: `passed`, `failed`, `pending`, `Merge Ready`. |
 | `.github/workflows/ci-maintainer-pr-dispatch.yml` | Dispatches exact-head validation from maintainer CI labels. |
-| `.github/workflows/ci-codeql-security.yml` | Runs full CodeQL automatically on every PR targeting `master`. |
+| `.github/workflows/ci-codeql-security.yml` | Runs full CodeQL through maintainer manual dispatch. |
 
 ## Label Classes
 
@@ -138,10 +138,7 @@ trusted `master` workflow: its check run belongs to `master`, while its
 explicit status belongs to the validated PR SHA. Lightweight checks, a stale
 status, or an unverified status cannot substitute. Missing, skipped, or
 neutral validation remains `pending`; failed validation remains `failed`.
-For PRs targeting `master`, the latest verified `CodeQL Security Analysis`
-from `ci-codeql-security.yml` for that PR and head must succeed. The labeler
-ignores superseded analyses and separate branch runs when combining checks.
-Adding or removing a label cannot change that requirement.
+Manual CodeQL analyses do not gate these status labels.
 The labeler reads the current-head check runs and statuses without launching
 validation, skips unchanged writes, and rechecks the PR head before mutation.
 Failed API reads or writes do not produce a success label.
@@ -273,13 +270,12 @@ release action; it publishes only from approved refs.
 
 ### Required Check Policy
 
-The `master` branch rules require both GitHub Actions checks for every PR,
+The `master` branch rules require `PR Summary` for every PR,
 including documentation-only changes.
 
 | Required context | Purpose |
 |------------------|---------|
 | `PR Summary` | Aggregates selected validation lanes for the exact PR head; `synchronize` runs the bounded fast lane. |
-| `CodeQL Security Analysis` | Runs product C/C++ analysis independently of the selected `ci-pr-action` lanes. |
 
 Do not require individual Unix, GCC 15.2, tool-test, or Windows job names in
 branch rules. The selected `ci-pr-action` jobs are aggregated by `PR Summary`.
@@ -299,15 +295,12 @@ required-check contract. Use branch-owned validation for them when needed.
 In the default `ci-pr-action` path, container-surface changes select
 workflow-security gates without building an image in that job.
 
-### Automatic CodeQL
+### Manual CodeQL
 
-Opening, reopening, retargeting to `master` or marking a PR to `master`
-ready for review starts `ci-codeql-security.yml`. Title or body edits skip
-under a separate check name and do not cancel the current analysis.
-Each new head triggers another run. The workflow
-uses the trusted base's queries and helpers. The historical `ci:codeql` and
-`codeql-ready` labels neither trigger nor waive analysis. For a retry,
-rerun the PR's CodeQL workflow for its current head.
+`ci-codeql-security.yml` runs only through maintainer `workflow_dispatch`
+for the selected ref. Product analysis is independent of PR status labels
+and branch required checks. The historical `ci:codeql` and `codeql-ready`
+labels are informational and do not dispatch it. See [CodeQL analysis](codeql.md).
 
 ## Maintainer Change Process
 

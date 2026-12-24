@@ -55,6 +55,52 @@ beside the executables. Individual CLI targets skip that step. For a targeted
 x64 Release build, add the build's `vcpkg_installed\x64-windows\bin` to the
 session PATH. Debug uses `vcpkg_installed\x64-windows\debug\bin`.
 
+## Pinned nlohmann/json revision
+
+Set `ICCDEV_NLOHMANN_JSON_SHA` to a full commit SHA to fetch that revision
+from upstream during CMake configuration. An empty value retains installed
+package discovery. The first fetch requires network access. CMake caches the
+source in the build directory's `_deps` tree and supports the standard
+FetchContent source and disconnected controls.
+
+The optional JSON QA presets pin `f19ae72b` and use separate build directories.
+Configure, build and test presets share the same name on each platform.
+
+| Platform | JSON QA preset | Based on |
+|----------|----------------|----------|
+| Windows | `vs2022-x64-json-qa` | `vs2022-x64-ctest` |
+| Linux | `linux-clang-json-qa` | `linux-clang-coverage` |
+| macOS | `macos-clang-json-qa` | `macos-clang-ctest` |
+
+Run preset commands from `Build/Cmake`. For example, on Linux use
+
+```bash
+cd Build/Cmake
+cmake --preset linux-clang-json-qa
+cmake --build --preset linux-clang-json-qa
+ctest --preset linux-clang-json-qa
+```
+
+Override `ICCDEV_NLOHMANN_JSON_SHA` with `-D` when configuring another commit.
+The existing presets retain their installed-package defaults.
+
+For manual configuration from the repository root, use a fresh build directory
+when changing revisions and rebuild consumers of the public JSON interfaces.
+For example, pin commit `f19ae72b` on Linux with
+
+```bash
+cmake --preset linux-clang-coverage -S Build/Cmake -B out/linux-clang-coverage-json-f19ae72b -DICCDEV_NLOHMANN_JSON_SHA=f19ae72ba9be6d51f0c360915228bfd52077f114
+```
+
+On Windows, use PowerShell with the Visual Studio vcpkg setup above.
+
+```powershell
+cmake --preset vs2022-x64 -S Build/Cmake -B out/vs2022-json-f19ae72b -DICCDEV_NLOHMANN_JSON_SHA=f19ae72ba9be6d51f0c360915228bfd52077f114
+```
+
+The Windows preset still resolves its vcpkg manifest dependencies. The fetched
+JSON target supplies the headers selected by this option.
+
 ## Ubuntu
 
 ```bash

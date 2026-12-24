@@ -14,7 +14,9 @@
 set(SRC_ROOT "${CMAKE_SOURCE_DIR}/../..")
 
 # ---- Dependencies ----
-find_package(nlohmann_json REQUIRED)
+if(NOT TARGET nlohmann_json::nlohmann_json)
+  find_package(nlohmann_json REQUIRED)
+endif()
 
 # ---- Target ----
 if(NOT TARGET iccApplyNamedCmm)

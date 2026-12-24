@@ -68,7 +68,12 @@ if(_REFICCMAX_ENABLE_ICCXML)
 endif()
 
 if(_REFICCMAX_ENABLE_ICCJSON)
-  find_dependency(nlohmann_json CONFIG)
+  if("@_iccdev_json_build_dir@" STREQUAL "")
+    find_dependency(nlohmann_json CONFIG)
+  else()
+    find_dependency(nlohmann_json CONFIG
+      PATHS "@_iccdev_json_build_dir@" NO_DEFAULT_PATH)
+  endif()
 endif()
 
 # Load exported targets - this creates RefIccMAX::IccProfLib2, RefIccMAX::IccXML2, etc.

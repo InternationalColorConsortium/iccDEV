@@ -13,7 +13,9 @@ if(NOT TARGET iccApplyProfiles)
   set(SRC_ROOT "${CMAKE_SOURCE_DIR}/../..")
 
   # Find deps
-  find_package(nlohmann_json CONFIG REQUIRED) # provides nlohmann_json::nlohmann_json
+  if(NOT TARGET nlohmann_json::nlohmann_json)
+    find_package(nlohmann_json CONFIG REQUIRED)
+  endif()
   # If TIFF wasn't already found/created elsewhere, this makes sure we have either the target or the plain var
   if(NOT TARGET TIFF::TIFF AND NOT TIFF_LIBRARY)
     find_package(TIFF REQUIRED)

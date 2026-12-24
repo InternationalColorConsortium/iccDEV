@@ -16,7 +16,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(SRC_ROOT "${CMAKE_SOURCE_DIR}/../..")
 
 # Find nlohmann-json
-find_package(nlohmann_json REQUIRED)
+if(NOT TARGET nlohmann_json::nlohmann_json)
+  find_package(nlohmann_json REQUIRED)
+endif()
 
 # Sources
 set(SOURCES

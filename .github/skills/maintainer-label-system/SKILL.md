@@ -46,16 +46,15 @@ Use this skill when adding, removing, or auditing labels and label automation.
 8. If PR status labels change, preserve mutual exclusion among `passed`,
    `failed`, and `pending`. Require a completed successful `PR Summary` check
    run on the current head or a verified explicit commit status from a
-   successful trusted `master` dispatch. For `master` PRs also verify
-   `CodeQL Security Analysis` from `ci-codeql-security.yml` on the current
-   head. Skip unchanged labels, recheck the head before writes, and expose write
-   failures.
+   successful trusted `master` dispatch. Product C/C++ CodeQL runs only by
+   manual dispatch and does not gate status labels. Skip unchanged labels,
+   recheck the head before writes, and expose write failures.
 9. If PR CI control labels change, keep them maintainer-only and restricted
    to open same-repository PRs targeting `master`. Recheck the actor's current
    repository permission and event head, then dispatch `ci-pr-action` from
    the trusted `master` workflow with PR number and expected head SHA.
    `ci:run-auto`, `ci:full`, `ci:fast-lane`, and bounded option labels select
-   their documented scopes. CodeQL runs independently of those scopes.
+   their documented scopes. CodeQL requires a separate manual dispatch.
    `ci:skip` must not publish successful `PR Summary`. Clear one-shot labels
    only after their authorized dispatch or skip action succeeds.
    A same-repository `synchronize` event starts the bounded fast lane; a

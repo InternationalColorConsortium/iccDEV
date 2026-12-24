@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 4,
   "cmakeMinimumRequired": {
     "major": 3,
     "minor": 23,
@@ -12,6 +12,16 @@
       "generator": "Ninja",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "json-pinned-base",
+      "hidden": true,
+      "cacheVariables": {
+        "ICCDEV_NLOHMANN_JSON_SHA": {
+          "type": "STRING",
+          "value": "f19ae72ba9be6d51f0c360915228bfd52077f114"
+        }
       }
     },
     {
@@ -796,9 +806,41 @@
         "CMAKE_OSX_SYSROOT": "xrsimulator",
         "CMAKE_OSX_ARCHITECTURES": "arm64"
       }
+    },
+    {
+      "name": "vs2022-x64-json-qa",
+      "inherits": ["json-pinned-base", "vs2022-x64-ctest"],
+      "displayName": "Windows MSVC pinned JSON QA"
+    },
+    {
+      "name": "linux-clang-json-qa",
+      "inherits": ["json-pinned-base", "linux-clang-coverage"],
+      "displayName": "Linux Clang pinned JSON coverage"
+    },
+    {
+      "name": "macos-clang-json-qa",
+      "inherits": ["json-pinned-base", "macos-clang-ctest"],
+      "displayName": "macOS ARM64 Clang pinned JSON QA"
     }
   ],
   "buildPresets": [
+    {
+      "name": "vs2022-x64-json-qa",
+      "configurePreset": "vs2022-x64-json-qa",
+      "configuration": "Release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "linux-clang-json-qa",
+      "configurePreset": "linux-clang-json-qa",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
+    },
+    {
+      "name": "macos-clang-json-qa",
+      "configurePreset": "macos-clang-json-qa",
+      "configuration": "Release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"}
+    },
     {
       "name": "linux-clang-tiff-telemetry-qa",
       "configurePreset": "linux-clang-tiff-telemetry-qa",
@@ -964,6 +1006,21 @@
     }
   ],
   "testPresets": [
+    {
+      "name": "vs2022-x64-json-qa",
+      "inherits": "vs2022-x64-ctest",
+      "configurePreset": "vs2022-x64-json-qa"
+    },
+    {
+      "name": "linux-clang-json-qa",
+      "inherits": "linux-clang-coverage",
+      "configurePreset": "linux-clang-json-qa"
+    },
+    {
+      "name": "macos-clang-json-qa",
+      "inherits": "macos-clang-ctest",
+      "configurePreset": "macos-clang-json-qa"
+    },
     {
       "name": "linux-gcc-ctest",
       "configurePreset": "linux-gcc-ctest",

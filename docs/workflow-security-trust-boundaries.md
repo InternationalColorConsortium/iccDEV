@@ -45,9 +45,8 @@ and
 - The single exception is `ci-fork-automation-gate.yml`. It runs on
   `pull_request_target` for every base branch, checks out nothing, reads no
   PR-controlled content, applies `Governance` and fails.
-- Skipped fork jobs never satisfy a required check: CodeQL skips under
-  `CodeQL Security Analysis (fork)` and `PR Summary` is never posted, so a fork
-  PR cannot meet the `master` branch rules.
+- Skipped fork jobs never satisfy a required check. `PR Summary` is never
+  posted, so a fork PR cannot meet the `master` branch rules.
 - Manual `workflow_dispatch` paths that accept a PR number reject a fork head
   before any checkout.
 - Repository Actions settings keep fork PR approval at

@@ -86,29 +86,8 @@ gh() {
     api:repos/example/repo/actions/runs/42)
       printf '%s\n' "$RUN_LINE"
       ;;
-    api:repos/example/repo/actions/runs\?check_suite_id=*)
-      suite_id="${2#*check_suite_id=}"
-      suite_id="${suite_id%%&*}"
-      if [[ "$suite_id" == "$CODEQL_FAIL_SUITE" ]]; then
-        return 2
-      fi
-      jq -c --arg suite "$suite_id" '{workflow_runs: (.[$suite] // [])}' <<< "$CODEQL_RUNS"
-      ;;
     api:--paginate)
-      if [[ "$*" == *"check_name=CodeQL%20Security%20Analysis"* ]]; then
-        if [[ "$*" != *"filter=all"* ]]; then
-          printf 'CodeQL check query must include all runs\n' >&2
-          return 2
-        fi
-        if [[ -f "$GITHUB_WORKSPACE/codeql-read" && "$CODEQL_CHANGED" == 1 ]]; then
-          printf '%s\n' '[{"check_runs":[]}]'
-        else
-          touch "$GITHUB_WORKSPACE/codeql-read"
-          printf '%s\n' "$CODEQL_PAGES"
-        fi
-      else
-        printf '%s\n' "$CHECK_PAGES"
-      fi
+      printf '%s\n' "$CHECK_PAGES"
       ;;
     *)
       printf 'Unexpected gh call: %s\n' "$*" >&2
@@ -187,38 +166,14 @@ def test_manual_refresh_without_inputs_scans_open_prs():
     assert output == ["prs=7 8", "mode=batch"]
 
 
-def workflow_run(suite_id, *, path=".github/workflows/ci-codeql-security.yml",
-                 head="head", event="pull_request", pr=1, base="master"):
-    return {
-        "check_suite_id": suite_id, "path": path, "head_sha": head, "event": event,
-        "pull_requests": [{"number": pr, "head": {"sha": "head"}, "base": {"ref": base}}],
-    }
-
-
 def run_labeler(*, status_line, later_status_line="", fail_later_status=False,
                 run_line="ci-pr-action|completed|success|workflow_dispatch|master|.github/workflows/ci-pr-action.yml|2026-11-08T17:03:11Z|2026-11-08T17:04:00Z|PR #1 @ head",
-                checks=None, codeql_checks=None, codeql_runs=None,
-                codeql_fail_suite="", labels=None,
-                draft=False, merge_state="CLEAN", latest_head="head",
-                base="master", latest_base=None, codeql_changed=False,
+                checks=None, labels=None, draft=False, merge_state="CLEAN",
+                latest_head="head", base="master", latest_base=None,
                 expected_head_sha=""):
     if checks is None:
         checks = [{"name": "Rebase Safety", "status": "completed",
                    "conclusion": "success"}]
-    if codeql_checks is None:
-        codeql_checks = [{"name": "CodeQL Security Analysis", "status": "completed",
-                          "conclusion": "success"}]
-    codeql_checks = [
-        {"id": check.get("id", index),
-         "app": {"slug": "github-actions"},
-         "check_suite": {"id": check.get("id", index)}, **check}
-        for index, check in enumerate(codeql_checks, 1)
-    ]
-    if codeql_runs is None:
-        codeql_runs = {
-            str(check["check_suite"]["id"]): [workflow_run(check["check_suite"]["id"])]
-            for check in codeql_checks
-        }
     if labels is None:
         labels = ["pending"]
     # Existing cases vary a single field in the run metadata; supply the
@@ -242,9 +197,6 @@ def run_labeler(*, status_line, later_status_line="", fail_later_status=False,
                 "baseRefName": base if latest_base is None else latest_base,
             }),
             CHECK_PAGES=json.dumps([{"check_runs": checks}]),
-            CODEQL_PAGES=json.dumps([{"check_runs": codeql_checks}]),
-            CODEQL_CHANGED="1" if codeql_changed else "0",
-            CODEQL_RUNS=json.dumps(codeql_runs), CODEQL_FAIL_SUITE=codeql_fail_suite,
             PR_DATA=json.dumps({
                 "isCrossRepository": False, "headRefOid": "head", "baseRefName": base,
                 "isDraft": draft, "mergeStateStatus": merge_state, "state": "OPEN",
@@ -395,123 +347,14 @@ def test_retargeting_during_evaluation_skips_stale_labels():
             assert writes == [], (base, writes)
 
 
-def test_stacked_pr_does_not_wait_for_master_only_analysis():
+def test_manual_codeql_does_not_gate_pr_labels():
     result, writes = run_labeler(
-        status_line="pending|0|none|||||", base="stack", codeql_checks=[],
+        status_line="pending|0|none|||||",
         checks=[{"name": "PR Summary", "app": {"slug": "github-actions"},
                  "status": "completed", "conclusion": "success"},
-                {"name": "CodeQL Security Analysis (branch)", "app": {"slug": "github-actions"},
+                {"name": "CodeQL Security Analysis", "app": {"slug": "github-actions"},
                  "status": "completed", "conclusion": "cancelled"}],
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(writes) == 1 and "--add-label passed,Merge Ready" in writes[0]
 
-
-def test_master_requires_codeql_regardless_of_labels():
-    for labels in (["pending"], ["pending", "ci:codeql"], ["pending", "codeql-ready"]):
-        for conclusion, expected in ((None, "pending"), ("pending", "pending"),
-                                     ("failure", "failed"), ("success", "passed")):
-            codeql_checks = [] if conclusion is None else [{
-                "name": "CodeQL Security Analysis",
-                "status": "in_progress" if conclusion == "pending" else "completed",
-                "conclusion": None if conclusion == "pending" else conclusion,
-            }]
-            result, writes = run_labeler(
-                status_line=TRUSTED_STATUS, labels=labels,
-                codeql_checks=codeql_checks,
-            )
-            assert result.returncode == 0, (labels, conclusion, result.stderr)
-            if expected == "pending":
-                assert writes == [], (labels, conclusion, writes)
-            elif expected == "failed":
-                assert len(writes) == 1
-                assert "--add-label failed" in writes[0]
-            else:
-                assert len(writes) == 1
-                assert "--add-label passed,Merge Ready" in writes[0]
-
-
-def test_codeql_latest_analysis_must_succeed():
-    result, writes = run_labeler(status_line=TRUSTED_STATUS, codeql_changed=True)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert writes == []
-
-    def check(run_id, status, conclusion):
-        return {
-            "id": run_id, "name": "CodeQL Security Analysis",
-            "app": {"slug": "github-actions"},
-            "status": status, "conclusion": conclusion,
-        }
-
-    cases = (
-        ([check(2, "completed", "skipped"), check(1, "completed", "success")],
-         "pending"),
-        ([check(2, "completed", "skipped"), check(1, "completed", "failure")],
-         "pending"),
-        ([check(2, "in_progress", None), check(1, "completed", "success")],
-         "pending"),
-        ([check(2, "completed", "failure"), check(1, "completed", "success")],
-         "failed"),
-        ([check(2, "completed", "success"), check(1, "completed", "failure")],
-         "passed"),
-        ([check(2, "completed", "success"), check(1, "completed", "cancelled")],
-         "passed"),
-        ([check(1, "completed", "skipped")], "pending"),
-    )
-    for codeql_checks, expected in cases:
-        result, writes = run_labeler(
-            status_line=TRUSTED_STATUS,
-            # filter=latest can return several suites for the same head.
-            checks=codeql_checks,
-            codeql_checks=codeql_checks,
-        )
-        assert result.returncode == 0, (codeql_checks, result.stderr)
-        if expected == "pending":
-            assert writes == [], (codeql_checks, writes)
-        else:
-            assert len(writes) == 1, (codeql_checks, writes)
-            assert f"--add-label {expected}" in writes[0]
-
-
-def test_codeql_same_named_checks_require_verified_workflow_and_head():
-    def check(run_id, conclusion):
-        return {
-            "id": run_id, "name": "CodeQL Security Analysis",
-            "status": "completed", "conclusion": conclusion,
-        }
-
-    real_failure = [check(2, "success"), check(1, "failure")]
-    real_success = [check(2, "failure"), check(1, "success")]
-    cases = (
-        (real_failure, {"2": [workflow_run(2, path=".github/workflows/other.yml")],
-                        "1": [workflow_run(1)]}, "", "failed"),
-        (real_success, {"2": [workflow_run(2, path=".github/workflows/other.yml")],
-                        "1": [workflow_run(1)]}, "", "passed"),
-        ([check(1, "success")],
-         {"1": [workflow_run(1, path=".github/workflows/other.yml")]},
-         "", "pending"),
-        ([check(1, "success")], {"1": [workflow_run(1, head="other-head")]},
-         "", "pending"),
-        ([check(1, "success")], {"1": [workflow_run(1, event="workflow_dispatch")]},
-         "", "pending"),
-        ([check(1, "success")], {"1": [workflow_run(1, pr=2)]},
-         "", "pending"),
-        ([check(1, "success")], {"1": [workflow_run(1, base="stack")]},
-         "", "pending"),
-        ([check(1, "success")], {"1": [workflow_run(999)]},
-         "", "pending"),
-        ([check(1, "success")], {"1": [workflow_run(1)]},
-         "1", "pending"),
-    )
-    for codeql_checks, codeql_runs, failing_suite, expected in cases:
-        result, writes = run_labeler(
-            status_line=TRUSTED_STATUS,
-            codeql_checks=codeql_checks, codeql_runs=codeql_runs,
-            codeql_fail_suite=failing_suite,
-        )
-        assert result.returncode == 0, (codeql_checks, codeql_runs, result.stderr)
-        if expected == "pending":
-            assert writes == [], (codeql_checks, codeql_runs, writes)
-        else:
-            assert len(writes) == 1, (codeql_checks, codeql_runs, writes)
-            assert f"--add-label {expected}" in writes[0]

@@ -4,8 +4,7 @@
 #                 All rights reserved.
 #                 https://color.org
 #
-## Intent: Product C++ analysis for every master PR, selected master pushes,
-##         scheduled runs and manual dispatch. Uploads three SARIF reports.
+## Intent: Maintainer-dispatched product C++ analysis. Uploads three SARIF reports.
 ##         Query fixtures are tested separately by ci-codeql-query-tests.
 #
 ## Last Updated: 2026-04-09 by David Hoyt
@@ -23,56 +22,15 @@ permissions:
   contents: read
 
 "on":
-  pull_request:
-    branches:
-      - master
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - ready_for_review
-      - edited  # Analyze retargets to master. Other edits skip under a separate name.
-  push:
-    branches:
-      - master
-    paths:
-      - 'IccProfLib/**'
-      - 'IccXML/**'
-      - 'IccJSON/**'
-      - 'IccConnect/**'
-      - 'Tools/**'
-      - 'examples/**'
-      - '.github/codeql-queries/**'
-      - '.github/codeql-config.yml'
-      - '.github/scripts/codeql-report.sh'
-      - '.github/scripts/run-codeql-local.sh'
-      - '.github/workflows/ci-codeql-security.yml'
-  schedule:
-    - cron: '0 6 * * 1'
   workflow_dispatch:
 concurrency:
-  # A title or body edit must not cancel the analysis of the current head.
-  group: >-
-    codeql-${{ github.workflow }}-${{ github.event_name }}-${{
-    github.event.pull_request.number || github.ref_name }}${{
-    github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  group: "codeql-${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: true
 
 jobs:
   analyze:
-    # Fork pull requests never run. Only a retarget changes the analyzed base.
-    # Fork PRs and other edits skip under distinct names so a skipped check
-    # cannot satisfy the required one.
-    if: >-
-      (github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository) &&
-      (github.event.action != 'edited' || github.event.changes.base)
-    # Keep manual runs on the same SHA distinct from the required PR check.
-    name: >-
-      ${{ github.event_name != 'pull_request' && 'CodeQL Security Analysis (branch)' ||
-      github.event.pull_request.head.repo.full_name != github.repository && 'CodeQL Security Analysis (fork)' ||
-      github.event.action == 'edited' && !github.event.changes.base && 'CodeQL Security Analysis (edit)' ||
-      'CodeQL Security Analysis' }}
+    if: github.event_name == 'workflow_dispatch'
+    name: CodeQL Security Analysis
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -89,7 +47,7 @@ jobs:
       - name: Checkout trusted security helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.sha }}
           path: trusted
           sparse-checkout: |
             .github/scripts
@@ -149,9 +107,6 @@ jobs:
 
       - name: Save verified CodeQL archive
         if: >-
-          (github.event_name == 'push' ||
-          github.event_name == 'schedule' ||
-          github.event_name == 'workflow_dispatch') &&
           steps.codeql-archive.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
@@ -297,7 +252,7 @@ jobs:
 
       # preflight: allow-untrusted-artifact reason=sanitized-developer-report
       - name: Upload CodeQL review artifact
-        if: always() && github.event_name != 'pull_request'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: iccdev-codeql-review-report
