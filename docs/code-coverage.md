@@ -217,17 +217,36 @@ For fixtures and changes to `CreateAllProfiles.sh`, `RunTests.sh` or
 `RunBadTests.sh`, replay the workflow locally with and without the change.
 Keep the binaries and CTest inputs fixed. Use fresh copies of `Testing/`
 and separate raw profiles for each run. Compare combined covered counts
-by library and executable and retain only changes with a net gain.
+by library and executable. Prefer additions with a net gain. Maintainers may
+also retain a focused check that protects a concrete specification or
+interoperability requirement with no coverage gain. State the measured gain
+and explain the behavior it protects.
 
 For a directed CTest, replay this workflow with
 the candidate excluded (`ctest -E`), then run the candidate alone after its
 fixture setup tests (`ctest -R <name> -FA '.*'`). Count a fixture setup test
 with the test that requires it. Merge each profile set by
 ELF build ID as above, and compare covered lines, regions, branches, and
-functions for the libraries and CLI executables. Remove a CTest that adds no
-covered lines, regions, branches, or functions to the combined CTest and
-Testing-script result. A generated file's existence or a coverage percentage
-is not a semantic pass.
+functions for the libraries and CLI executables. Use the result and the
+specific correctness requirement when deciding whether to retain the test.
+Report a gain of zero when no additional lines, regions, branches or
+functions execute. Judge correctness from the tool output and the asserted
+result.
+
+Issue #3245 provides a binary format example. ICC.2:2023 Table 124 requires
+the float32 tint encoding word at element byte 12 to contain numeric zero.
+The original defect wrote `fl32` even when `iccFromXml` reported success.
+The focused CTest generates a profile with the real CLI and checks that word
+in the output. It follows the profile's position tables to reach the tint
+element. It does not assess calculator fidelity.
+
+The measured header assertion added zero covered lines, regions, branches
+or functions to the existing conversion examples. It is retained to detect
+a recurrence of the incorrect binary encoding. Run the focused tests with
+
+```bash
+ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3245-' -V
+```
 
 For issue #987, compare the CTest's eager read with a separate validation
 using the installed tools on `PATH`:

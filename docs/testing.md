@@ -10,8 +10,11 @@ maintainer direction. The existing CI and Testing infrastructure supplies the
 entry points. Add only direct, one-line CLI calls to RunTests.sh when directed,
 and keep the tool's output and exit status visible without shell logic that
 could mask, obscure, or underreport a defect. For fixture changes, Testing
-script updates and directed CTests, [replay ci-code-coverage locally](code-coverage.md)
-and keep additions only when combined coverage increases.
+script updates and directed CTests, [measure the coverage change](code-coverage.md)
+on the same binaries. Prefer additions with a net gain. Maintainers may retain
+focused checks for concrete specification or interoperability requirements
+with no coverage gain, as described in the coverage guide. Report the measured
+gain and the specific behavior protected.
 
 The removed CTest helpers often exercised custom API code instead of the
 iccDEV command line path used by issue reproducers. That difference masked or

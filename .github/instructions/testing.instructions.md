@@ -15,8 +15,11 @@ checks must invoke the real CLI tool with literal arguments on one line; do
 not add shell substitutions, pipes, redirections, wrappers, or exit-status
 handling that can mask or underreport a defect. Replay `ci-code-coverage`
 locally before and after changing fixtures, `CreateAllProfiles.sh`,
-`RunTests.sh`, `RunBadTests.sh` or directed CTests. Keep additions only
-when combined coverage increases on the same binaries (`docs/code-coverage.md`).
+`RunTests.sh`, `RunBadTests.sh` or directed CTests. Prefer additions that
+increase combined coverage on the same binaries. Focused checks for concrete
+specification or interoperability requirements may be retained with no gain
+under the guidance in `docs/code-coverage.md`. Report the measured coverage
+change and the behavior protected.
 
 Use `Build/Tools/<Tool>/<Tool>` from a local build or put the tool directories
 on `PATH` before working inside `Testing`. Check the selected executable path

@@ -713,7 +713,7 @@ icFloatNumber ICCPROFLIB_API icF16toF(icFloat16Number num)
 icFloat16Number ICCPROFLIB_API icFtoF16(icFloat32Number num)
 {
   icUInt16Number rv;
-  icUInt16Number rvsgn, rvexp, rvmnt;
+  icUInt16Number rvsgn;
   icUInt32Number flt, fltsgn, fltexp, fltmnt;
   int exp;
 
@@ -745,23 +745,24 @@ icFloat16Number ICCPROFLIB_API icFtoF16(icFloat32Number num)
       exp = ((int)(fltexp >> 23)) - 127 + 15;
       if (exp >= 0x1F) {  // Overflow
         rv = (icUInt16Number) ((fltsgn >> 16) | 0x7C00); // Signed Inf
-      } else if (exp <= 0) {  // Underflow
-        if ((14 - exp) > 24) {
-          rvmnt = (icUInt16Number) 0;  // Set mantissa to zero
-        } else {
-          fltmnt |= 0x00800000;  // Include hidden leading bit
-          rvmnt = (icUInt16Number) (fltmnt >> (14 - exp));
-          if ((fltmnt >> (13 - exp)) & 0x00000001) // Rounding?
-            rvmnt += (icUInt16Number) 1;
-        }
-        rv = (rvsgn | rvmnt);
+      } else if (exp < -10) {  // Below half the smallest binary16 subnormal
+        rv = rvsgn;
       } else {
-        rvexp = (icUInt16Number) (exp << 10);
-        rvmnt = (icUInt16Number) (fltmnt >> 13);
-        if (fltmnt & 0x00001000) // Rounding?
-          rv = (rvsgn | rvexp | rvmnt) + (icUInt16Number) 1; 
-        else
-          rv = (rvsgn | rvexp | rvmnt);
+        int shift = 13;
+        if (exp <= 0) {
+          fltmnt |= 0x00800000;  // Restore the implicit binary32 leading bit.
+          shift = 14 - exp;
+          exp = 0;
+        }
+
+        // IEEE 754 round to nearest, ties to even. Increment the combined
+        // magnitude so a carry can promote a subnormal or raise the exponent.
+        icUInt32Number magnitude = (icUInt32Number(exp) << 10) | (fltmnt >> shift);
+        const icUInt32Number half = 1u << (shift - 1);
+        const icUInt32Number remainder = fltmnt & ((half << 1) - 1);
+        if (remainder > half || (remainder == half && (magnitude & 1)))
+          ++magnitude;
+        rv = (icUInt16Number)(rvsgn | magnitude);
       }
     }
   }
