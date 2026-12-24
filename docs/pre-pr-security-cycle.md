@@ -21,10 +21,13 @@ screening, PR-head checks, readiness and handoff.
 3. Open the PR: a maintainer may do so at any stage, including without
    screening. Agents open or reopen a PR only with explicit user
    authorization.
-4. PR head: each push or rebase starts the bounded `ci-pr-action` fast lane; the status
-   labeler refreshes afterward. The expensive core, preflight, risk,
-   sanitizer, JSON, MCP and MATLAB lanes do not run on `synchronize`; a
-   maintainer may dispatch `ci-pr-action` with `ci_scope=full` for final
+4. Each PR push or rebase starts the bounded `ci-pr-action` fast lane. The status
+   labeler refreshes afterward. Preflight and Linux risk analysis run once for
+   every resolved same-repository PR head, including `synchronize`, and must
+   succeed for `PR Summary` to pass. Changed paths and `ci_scope` do not skip
+   these security gates. The expensive core, sanitizer, JSON, MCP and MATLAB
+   lanes do not run on `synchronize`. A maintainer may dispatch `ci-pr-action`
+   with `ci_scope=full` for final
    cross-platform builds, profile checks and direct command line tool runs.
    After a rebase, `ci-rebase-safety` adds only the `Rebase Safety` context.
    Before reporting readiness, verify `PR Summary` and any maintainer-requested
@@ -88,9 +91,12 @@ focused MATLAB dynamic tests in `docs/matlab-bindings.md`. Use plain
 `--fast-lane` for changed-only checks across other workflow/script surfaces.
 
 Before finalizing maintainer-owned workflow or security changes, a maintainer
-may request the full preflight without `--fast-lane`, or rely on the hosted
-preflight and risk-analysis gates. `--require-tools` remains available when
-every optional local scanner must be present.
+may request the full local preflight without `--fast-lane`. The hosted
+preflight and Linux risk-analysis gates remain mandatory for each resolved
+same-repository PR head. The automatic risk call enables blocking findings
+and sets `run_windows_audit: false`. A manual risk dispatch can run both
+platforms. `--require-tools` remains available when every optional local
+scanner must be present.
 
 ## SAST, DAST, and CodeQL Boundaries
 

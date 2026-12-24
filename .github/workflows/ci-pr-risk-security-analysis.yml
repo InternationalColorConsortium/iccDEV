@@ -1,8 +1,7 @@
 ###############################################################
 # Copyright (c) 2026 International Color Consortium
 #
-# Intent: Opt-in Linux/Windows risk inventory with the shared preflight policy
-#         gate; complements automatic preflight rather than replacing it.
+# Intent: Required Linux PR risk inventory, with optional manual Windows audit.
 #
 # Last Updated: 2026-04-05 23:46:16 UTC by David Hoyt
 #
@@ -22,6 +21,16 @@ permissions:
 on:
   workflow_call:
     inputs:
+      target_sha:
+        description: 'Exact same-repository head selected by the caller'
+        required: false
+        type: string
+        default: ''
+      base_sha:
+        description: 'Exact trusted base selected by the caller'
+        required: false
+        type: string
+        default: ''
       analysis_target:
         description: 'What to analyze'
         required: false
@@ -100,7 +109,7 @@ concurrency:
   group: >-
     pr-risk-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
     inputs.analysis_target || 'Current branch workflows' }}-${{
-    inputs.pr_number || 'none' }}-${{ inputs.git_ref || 'none' }}-${{
+    inputs.pr_number || 'none' }}-${{ inputs.target_sha != '' && github.run_id || inputs.git_ref || 'none' }}-${{
     inputs.severity_threshold || 'HIGH' }}
   cancel-in-progress: true
 
@@ -116,14 +125,15 @@ jobs:
   # Job 1: Workflow Security Audit
   ###########################################################################
   workflow-security-audit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: "Workflow Security Audit"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       ANALYSIS_TARGET: ${{ github.event.pull_request.number && 'Pull request' || inputs.analysis_target || 'Current branch workflows' }}
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
-      GIT_REF: ${{ github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
-      BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+      GIT_REF: ${{ inputs.target_sha || github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
+      BASE_SHA: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.sha }}
       SEVERITY_THRESHOLD: ${{ inputs.severity_threshold || 'HIGH' }}
       FAIL_ON_FINDINGS: ${{ github.event_name == 'pull_request' && 'true' || inputs.fail_on_findings && 'true' || 'false' }}
       SCAN_ROOT: ${{ github.workspace }}/target
@@ -131,28 +141,43 @@ jobs:
       RISK_REPORT_PATH: ${{ github.workspace }}/risk-analysis-report-linux.md
 
     steps:
+      - name: Validate pinned revisions
+        if: inputs.target_sha != '' || inputs.base_sha != ''
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          TRUSTED_BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-fA-F]{40}$ ||
+                ! "$TRUSTED_BASE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "Pinned risk analysis requires exact target_sha and base_sha commits" >&2
+            exit 1
+          fi
+
       - name: "Checkout trusted scanner helpers"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # PR scans use trusted base-branch helpers, not PR-modified scanner code.
-          ref: ${{ github.event.pull_request.base.sha || github.workflow_sha }}
+          ref: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.workflow_sha }}
           path: trusted
           sparse-checkout: .github/scripts
           fetch-depth: 1
           persist-credentials: false
 
       - name: "Checkout target repository"
-        if: inputs.analysis_target != 'Specific PR number' && github.event_name != 'pull_request'
+        if: inputs.target_sha != '' || (inputs.analysis_target != 'Specific PR number' && github.event_name != 'pull_request')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # preflight: allow-codeql-actions reason=manual-readonly-target-checkout
-          ref: ${{ github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
+          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
           path: target
           fetch-depth: 0
           persist-credentials: false
 
       - name: "Checkout PR head (if PR mode)"
-        if: (inputs.analysis_target == 'Specific PR number' && inputs.pr_number != '') || github.event_name == 'pull_request'
+        if: inputs.target_sha == '' && ((inputs.analysis_target == 'Specific PR number' && inputs.pr_number != '') || github.event_name == 'pull_request')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: refs/pull/${{ inputs.pr_number || github.event.pull_request.number }}/head
@@ -2693,14 +2718,14 @@ jobs:
   # Job 2: Windows PowerShell Workflow Security Audit
   ###########################################################################
   windows-security-audit:
-    if: ${{ inputs.run_windows_audit != false }}
+    if: ${{ inputs.run_windows_audit != false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     name: "Windows Security Audit (PowerShell)"
     runs-on: windows-2025-vs2026
     timeout-minutes: 15
     env:
       ANALYSIS_TARGET: ${{ github.event.pull_request.number && 'Pull request' || inputs.analysis_target || 'Current branch workflows' }}
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
-      GIT_REF: ${{ github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
+      GIT_REF: ${{ inputs.target_sha || github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
       SEVERITY_THRESHOLD: ${{ inputs.severity_threshold || 'HIGH' }}
       FAIL_ON_FINDINGS: ${{ github.event_name == 'pull_request' && 'true' || inputs.fail_on_findings && 'true' || 'false' }}
       SCAN_ROOT: ${{ github.workspace }}/target
@@ -2710,28 +2735,45 @@ jobs:
       POWERSHELL_UPDATECHECK: Off
 
     steps:
+      - name: Validate pinned revisions
+        if: inputs.target_sha != '' || inputs.base_sha != ''
+        shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
+        env:
+          POWERSHELL_TELEMETRY_OPTOUT: 1
+          TARGET_SHA: ${{ inputs.target_sha }}
+          TRUSTED_BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
+          git config --global credential.helper ""
+          if (Test-Path env:GITHUB_TOKEN) { Remove-Item env:GITHUB_TOKEN }
+          if ($env:TARGET_SHA -notmatch '\A[0-9a-fA-F]{40}\z' -or
+              $env:TRUSTED_BASE_SHA -notmatch '\A[0-9a-fA-F]{40}\z') {
+            throw "Pinned risk analysis requires exact target_sha and base_sha commits"
+          }
+
       - name: "Checkout trusted scanner helpers"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # PR scans use trusted base-branch helpers, not PR-modified scanner code.
-          ref: ${{ github.event.pull_request.base.sha || github.workflow_sha }}
+          ref: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.workflow_sha }}
           path: trusted
           sparse-checkout: .github/scripts
           fetch-depth: 1
           persist-credentials: false
 
       - name: "Checkout target repository"
-        if: inputs.analysis_target != 'Specific PR number' && github.event_name != 'pull_request'
+        if: inputs.target_sha != '' || (inputs.analysis_target != 'Specific PR number' && github.event_name != 'pull_request')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # preflight: allow-codeql-actions reason=manual-readonly-target-checkout
-          ref: ${{ github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
+          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || github.sha }}
           path: target
           fetch-depth: 0
           persist-credentials: false
 
       - name: "Checkout PR head (if PR mode)"
-        if: (inputs.analysis_target == 'Specific PR number' && inputs.pr_number != '') || github.event_name == 'pull_request'
+        if: inputs.target_sha == '' && ((inputs.analysis_target == 'Specific PR number' && inputs.pr_number != '') || github.event_name == 'pull_request')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: refs/pull/${{ inputs.pr_number || github.event.pull_request.number }}/head

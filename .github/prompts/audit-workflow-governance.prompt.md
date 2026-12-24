@@ -93,6 +93,9 @@ For EVERY `run:` step in the workflow, verify:
 - [ ] Pull requests cannot save Actions caches; low-trust metadata and package
       or release workflows do not restore or save caches; trusted saves run
       only after a restore miss
+- [ ] A save guarded only by a restore miss uses simple literal workflow
+      triggers restricted to trusted `push`, `schedule` or manual dispatch.
+      Complex, mixed PR or reusable declarations retain an explicit save guard.
 - [ ] Docker cache imports resolve a previously validated canonical image to an
       immutable digest, export only inline metadata, and retain a no-cache mode
 - [ ] Cache pilots record cold/warm elapsed time, hit status, and entry size
@@ -111,9 +114,12 @@ For EVERY `run:` step in the workflow, verify:
 
 ### Hosted audit
 
-The cross-platform governance scanner is a read-only manual and reusable
-workflow. Trigger its Linux and Windows audits directly for a branch, ref, or
-focused maintainer review:
+The governance scanner is a read-only reusable workflow. `ci-pr-action`
+requires preflight and its blocking Linux risk audit for every resolved
+same-repository PR head, including synchronization, without path or scope
+filters. The automatic call sets `run_windows_audit: false`. A manual
+dispatch retains both platforms for a branch, ref or focused maintainer
+review.
 
 ```bash
 gh workflow run ci-pr-risk-security-analysis.yml \

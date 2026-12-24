@@ -796,6 +796,25 @@ jobs:
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
+  # Security gates run for every resolved head, independently of native path scope.
+  preflight:
+    name: Pre-flight Safety
+    needs: [detect-src]
+    uses: ./.github/workflows/ci-preflight-safety.yml
+    with:
+      target_sha: ${{ needs.detect-src.outputs.target_sha }}
+      base_sha: ${{ needs.detect-src.outputs.base_sha }}
+
+  risk-analysis:
+    name: Linux Risk Analysis
+    needs: [detect-src]
+    uses: ./.github/workflows/ci-pr-risk-security-analysis.yml
+    with:
+      target_sha: ${{ needs.detect-src.outputs.target_sha }}
+      base_sha: ${{ needs.detect-src.outputs.base_sha }}
+      fail_on_findings: true
+      run_windows_audit: false
+
   setup:
     name: Thank You for the PR
     runs-on: ubuntu-latest
@@ -1246,6 +1265,8 @@ jobs:
       statuses: write  # Publish actual manual validation to branch protection.
     needs:
       - detect-src
+      - preflight
+      - risk-analysis
       - setup
       - validate-inputs
       - gcc15-lto-ci
@@ -1303,6 +1324,8 @@ jobs:
           CONTAINER_CHANGED: ${{ needs.detect-src.outputs.container_changed }}
           FAST_LANE: ${{ needs.validate-inputs.outputs.fast-lane }}
           DETECT_RESULT: ${{ needs.detect-src.result }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          RISK_RESULT: ${{ needs['risk-analysis'].result }}
           SETUP_RESULT: ${{ needs.setup.result }}
           VALIDATE_RESULT: ${{ needs.validate-inputs.result }}
           GCC15_LTO_RESULT: ${{ needs['gcc15-lto-ci'].result }}
@@ -1346,6 +1369,8 @@ jobs:
 
           # --- normalize upstream job results -----------------------------------
           DETECT_RESULT="${DETECT_RESULT:-failure}"
+          PREFLIGHT_RESULT="${PREFLIGHT_RESULT:-failure}"
+          RISK_RESULT="${RISK_RESULT:-failure}"
           SETUP_RESULT="${SETUP_RESULT:-failure}"
           VALIDATE_RESULT="${VALIDATE_RESULT:-failure}"
           RUN_NATIVE_MATRIX="${RUN_NATIVE_MATRIX:-false}"
@@ -1376,6 +1401,8 @@ jobs:
           }
 
           DETECT_RESULT="$(trim_and_norm "$DETECT_RESULT")"
+          PREFLIGHT_RESULT="$(trim_and_norm "$PREFLIGHT_RESULT")"
+          RISK_RESULT="$(trim_and_norm "$RISK_RESULT")"
           SETUP_RESULT="$(trim_and_norm "$SETUP_RESULT")"
           VALIDATE_RESULT="$(trim_and_norm "$VALIDATE_RESULT")"
           RUN_NATIVE_MATRIX="$(trim_and_norm "$RUN_NATIVE_MATRIX")"
@@ -1404,6 +1431,9 @@ jobs:
               break
             fi
           done
+          if [[ "$PREFLIGHT_RESULT" != "success" || "$RISK_RESULT" != "success" ]]; then
+            job_res=failure
+          fi
           if [[ "$RUN_DEBUG_SANITIZERS" == "true" && "$SANITIZER_RESULT" != "success" ]]; then
             job_res=failure
           fi
@@ -1464,6 +1494,8 @@ jobs:
             echo "| Job                | Status   |"
             echo "|--------------------|----------|"
             printf "| detect-src         | %s |\n" "$(sanitize_line "$DETECT_RESULT")"
+            printf "| preflight          | %s |\n" "$(sanitize_line "$PREFLIGHT_RESULT")"
+            printf "| risk-analysis      | %s |\n" "$(sanitize_line "$RISK_RESULT")"
             printf "| setup              | %s |\n" "$(sanitize_line "$SETUP_RESULT")"
             printf "| validate-inputs    | %s |\n" "$(sanitize_line "$VALIDATE_RESULT")"
             printf "| gcc15-lto-ci       | %s |\n" "$(sanitize_line "$GCC15_LTO_RESULT")"
