@@ -119,6 +119,8 @@ jobs:
       warning_policy: ${{ steps.diffcheck.outputs.warning_policy }}
       target_sha: ${{ steps.diffcheck.outputs.target_sha }}
       base_sha: ${{ steps.diffcheck.outputs.base_sha }}
+      head_ref_b64: ${{ steps.dispatch-pr.outputs.head_ref_b64 }}
+      base_ref_b64: ${{ steps.dispatch-pr.outputs.base_ref_b64 }}
       target_repository: ${{ steps.diffcheck.outputs.target_repository }}
       pr_number: ${{ steps.diffcheck.outputs.pr_number }}
 
@@ -182,6 +184,9 @@ jobs:
 
           base_sha="$(jq -r '.base.sha' <<< "$pr_json")"
           head_sha="$(jq -r '.head.sha' <<< "$pr_json")"
+          # Preserve ref bytes until validation; summary sanitizers strip hidden Unicode.
+          head_ref_b64="$(jq -er '.head.ref | select(type == "string" and length > 0) | @base64' <<< "$pr_json")"
+          base_ref_b64="$(jq -er '.base.ref | @base64' <<< "$pr_json")"
           target_repository="$(jq -r '.head.repo.full_name' <<< "$pr_json")"
           if [ "$target_repository" != "$GH_REPOSITORY" ]; then
             echo "workflow_dispatch requires a same-repository PR" >&2
@@ -202,6 +207,8 @@ jobs:
             printf 'base_ref=%s\n' "$(sanitize_line "$base_ref")"
             printf 'base_sha=%s\n' "$(sanitize_line "$base_sha")"
             printf 'head_sha=%s\n' "$(sanitize_line "$head_sha")"
+            printf 'head_ref_b64=%s\n' "$(sanitize_line "$head_ref_b64")"
+            printf 'base_ref_b64=%s\n' "$(sanitize_line "$base_ref_b64")"
             printf 'target_repository=%s\n' "$(sanitize_line "$target_repository")"
           } >> "$GITHUB_OUTPUT"  # elements-sanitized
 
@@ -814,6 +821,8 @@ jobs:
       base_sha: ${{ needs.detect-src.outputs.base_sha }}
       fail_on_findings: true
       run_windows_audit: false
+      head_ref_b64: ${{ needs.detect-src.outputs.head_ref_b64 }}
+      base_ref_b64: ${{ needs.detect-src.outputs.base_ref_b64 }}
 
   setup:
     name: Thank You for the PR
@@ -1317,6 +1326,8 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_HEAD_REF: ${{ github.head_ref }}
           GITHUB_BASE_REF: ${{ github.base_ref }}
+          RESOLVED_HEAD_REF_B64: ${{ needs.detect-src.outputs.head_ref_b64 }}
+          RESOLVED_BASE_REF_B64: ${{ needs.detect-src.outputs.base_ref_b64 }}
           GITHUB_REF: ${{ github.ref }}
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
@@ -1436,6 +1447,14 @@ jobs:
           fi
           if [[ "$RUN_DEBUG_SANITIZERS" == "true" && "$SANITIZER_RESULT" != "success" ]]; then
             job_res=failure
+          fi
+
+          # Recover resolved refs before Unicode checks; leave event refs as fallback.
+          if [[ -n "${RESOLVED_HEAD_REF_B64:-}" ]]; then
+            GITHUB_HEAD_REF="$(printf '%s' "$RESOLVED_HEAD_REF_B64" | base64 --decode)"
+          fi
+          if [[ -n "${RESOLVED_BASE_REF_B64:-}" ]]; then
+            GITHUB_BASE_REF="$(printf '%s' "$RESOLVED_BASE_REF_B64" | base64 --decode)"
           fi
 
           # --- write header ----------------------------------------------------

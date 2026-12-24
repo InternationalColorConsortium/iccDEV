@@ -31,6 +31,16 @@ on:
         required: false
         type: string
         default: ''
+      head_ref_b64:
+        description: 'Base64-encoded resolved PR head ref for Unicode validation'
+        required: false
+        type: string
+        default: ''
+      base_ref_b64:
+        description: 'Base64-encoded resolved PR base ref for Unicode validation'
+        required: false
+        type: string
+        default: ''
       analysis_target:
         description: 'What to analyze'
         required: false
@@ -2150,6 +2160,8 @@ jobs:
           BASH_ENV: /dev/null
           PR_HEAD_REF: ${{ github.head_ref }}
           PR_BASE_REF: ${{ github.base_ref }}
+          PR_HEAD_REF_B64: ${{ inputs.head_ref_b64 }}
+          PR_BASE_REF_B64: ${{ inputs.base_ref_b64 }}
         # preflight: allow-codeql-actions reason=readonly-target-analysis-checkout
         run: |
           set -euo pipefail
@@ -2240,6 +2252,13 @@ jobs:
               echo ""
             } >> "$RISK_REPORT_PATH"
           }
+
+          if [[ -n "${PR_HEAD_REF_B64:-}" ]]; then
+            PR_HEAD_REF="$(printf '%s' "$PR_HEAD_REF_B64" | base64 --decode)"
+          fi
+          if [[ -n "${PR_BASE_REF_B64:-}" ]]; then
+            PR_BASE_REF="$(printf '%s' "$PR_BASE_REF_B64" | base64 --decode)"
+          fi
 
           # Check HEAD_REF (PR source branch)
           if [[ -n "${PR_HEAD_REF:-}" ]]; then
@@ -3982,6 +4001,8 @@ jobs:
           POWERSHELL_TELEMETRY_OPTOUT: 1
           PR_HEAD_REF: ${{ github.head_ref }}
           PR_BASE_REF: ${{ github.base_ref }}
+          PR_HEAD_REF_B64: ${{ inputs.head_ref_b64 }}
+          PR_BASE_REF_B64: ${{ inputs.base_ref_b64 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
@@ -4010,6 +4031,9 @@ jobs:
 
           # Check HEAD ref
           $headRef = $env:PR_HEAD_REF
+          if (-not [string]::IsNullOrEmpty($env:PR_HEAD_REF_B64)) {
+            $headRef = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:PR_HEAD_REF_B64))
+          }
           if (-not [string]::IsNullOrEmpty($headRef)) {
             if (Detect-HiddenChars -InputString $headRef -Label "github.head_ref") {
               $refFindings++
@@ -4029,6 +4053,9 @@ jobs:
 
           # Check BASE ref
           $baseRef = $env:PR_BASE_REF
+          if (-not [string]::IsNullOrEmpty($env:PR_BASE_REF_B64)) {
+            $baseRef = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:PR_BASE_REF_B64))
+          }
           if (-not [string]::IsNullOrEmpty($baseRef)) {
             if (Detect-HiddenChars -InputString $baseRef -Label "github.base_ref") {
               $refFindings++
