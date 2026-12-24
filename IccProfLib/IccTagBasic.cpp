@@ -4343,6 +4343,18 @@ icValidateStatus CIccTagXYZ::Validate(std::string sigPath, std::string &sReport,
   CIccInfo Info;
   std::string sSigPathName = Info.GetSigPathName(sigPath);
 
+  // ICC.1:2010 9.2.34 requires the PCS illuminant for v4 displays.
+  if (pProfile && pProfile->m_Header.deviceClass == icSigDisplayClass &&
+      pProfile->m_Header.version >= icVersionNumberV4 &&
+      pProfile->m_Header.version < icVersionNumberV5 &&
+      icGetLastSigPathSig(sigPath) == icSigMediaWhitePointTag &&
+      (m_nSize != 1 || !icIsIllumD50(m_XYZ[0]))) {
+    sReport += icMsgValidateNonCompliant;
+    sReport += sSigPathName;
+    sReport += " Expected one D50 XYZ value for a v4 display profile.\n";
+    rv = icMaxStatus(rv, icValidateNonCompliant);
+  }
+
   if (!m_nSize) {
     sReport += icMsgValidateWarning;
     sReport += sSigPathName;

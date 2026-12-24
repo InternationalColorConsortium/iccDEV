@@ -45,6 +45,8 @@
 //////////////////////////////////////////////////////////////////////
 
 
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include "IccProfile.h"
@@ -74,6 +76,121 @@ void Usage() {
     printf("Built with IccProfLib version " ICCPROFLIBVER "\n");
 }
 
+
+// Fit the observer's RGB primaries to the display white. The emission matrix
+// adds the black offset on every call, but a v4 matrix has no offset term.
+static bool DisplayMatrix(CIccMultiProcessElement *emission, CIccApplyMpe *apply,
+                          icFloatNumber matrix[9])
+{
+  const icFloatNumber zero[3] = { 0, 0, 0 }, one[3] = { 1, 1, 1 };
+  icFloatNumber black[3], white[3];
+  emission->Apply(apply, black, zero);
+  emission->Apply(apply, white, one);
+  if (!std::isfinite(white[1]) || white[1] <= 0)
+    return false;
+
+  const icFloatNumber normalized[3] = { white[0]/white[1], 1, white[2]/white[1] };
+  for (int col=0; col<3; col++) {
+    icFloatNumber rgb[3] = {}, xyz[3];
+    rgb[col] = 1;
+    emission->Apply(apply, xyz, rgb);
+    for (int row=0; row<3; row++)
+      matrix[3*row+col] = xyz[row] - black[row];
+  }
+
+  // Preserve each primary's chromaticity and count black once in full white.
+  icFloatNumber inverse[9], scale[3];
+  memcpy(inverse, matrix, sizeof(inverse));
+  if (!icMatrixInvert3x3(inverse))
+    return false;
+  icVectorApplyMatrix3x3(scale, inverse, normalized);
+  for (int i=0; i<9; i++)
+    matrix[i] *= scale[i%3];
+  return true;
+}
+
+// ICC.1:2010 Annex E.3. The display white may differ from the observer's
+// reference white. Adapt the residual after c2sp. A nonlinear PCC can only
+// be approximated by sampling the three primaries in a matrix/TRC profile.
+static bool AdaptDisplay(CIccProfile &profile, icFloatNumber matrix[9],
+                         CIccTagMultiProcessElement *c2sp, CIccApplyTagMpe *apply)
+{
+  icFloatNumber pcs[9];
+  for (int col=0; col<3; col++) {
+    const icFloatNumber in[3] = { matrix[col], matrix[col+3], matrix[col+6] };
+    icFloatNumber out[3];
+    c2sp->Apply(apply, out, in);
+    for (int row=0; row<3; row++)
+      pcs[3*row+col] = out[row];
+  }
+
+  const icXYZNumber &white = profile.m_Header.illuminant;
+  const icFloatNumber d50[3] = { icFtoD(white.X), icFtoD(white.Y), icFtoD(white.Z) };
+  icFloatNumber bradford[9] = {
+     0.8951f,  0.2664f, -0.1614f,
+    -0.7502f,  1.7135f,  0.0367f,
+     0.0389f, -0.0685f,  1.0296f
+  };
+  icFloatNumber cones[9], target[3];
+  icMatrixMultiply3x3(cones, bradford, pcs);
+  icVectorApplyMatrix3x3(target, bradford, d50);
+  for (int row=0; row<3; row++) {
+    icFloatNumber *p = cones + 3*row;
+    const icFloatNumber sum = p[0] + p[1] + p[2];
+    if (!(sum > 0))
+      return false;
+    for (int col=0; col<3; col++)
+      p[col] *= target[row] / sum;
+  }
+  if (!icMatrixInvert3x3(bradford) || !icMatrixInvert3x3(matrix))
+    return false;
+  icMatrixMultiply3x3(pcs, bradford, cones);
+
+  // Record the complete linear mapping from the observed primaries to
+  // their adapted PCS values, including the sampled PCC (9.2.15).
+  icFloatNumber chad[9];
+  icMatrixMultiply3x3(chad, pcs, matrix);
+  icS15Fixed16Number encoded[9], encodedChad[9];
+  for (int i=0; i<9; i++) {
+    if (!std::isfinite(pcs[i]) || pcs[i] < -32768 || pcs[i] >= 32768 ||
+        !std::isfinite(chad[i]) || chad[i] < -32768 || chad[i] >= 32768)
+      return false;
+    encoded[i] = icDtoF64(pcs[i]);
+    encodedChad[i] = icDtoF64(chad[i]);
+    chad[i] = icFtoD(encodedChad[i]);
+  }
+  if (!icMatrixInvert3x3(chad))
+    return false;
+
+  // Keep RGB(1,1,1) exactly at the encoded PCS illuminant after rounding.
+  for (int row=0; row<3; row++) {
+    icS15Fixed16Number *p = encoded + 3*row;
+    const icInt64Number delta = (icInt64Number)icDtoF(d50[row]) - p[0] - p[1] - p[2];
+    const icInt64Number value = p[row] + delta;
+    if (delta < -1 || delta > 1 || value < INT32_MIN || value > INT32_MAX)
+      return false;
+    p[row] = (icS15Fixed16Number)value;
+  }
+  for (int i=0; i<9; i++)
+    pcs[i] = icFtoD(encoded[i]);
+  if (!icMatrixInvert3x3(pcs))
+    return false;
+
+  const icSignature tags[3] = { icSigRedColorantTag, icSigGreenColorantTag, icSigBlueColorantTag };
+  for (int col=0; col<3; col++) {
+    CIccTagXYZ *primary = new CIccTagXYZ;
+    (*primary)[0] = { encoded[col], encoded[col+3], encoded[col+6] };
+    profile.AttachTag(tags[col], primary);
+  }
+  CIccTagXYZ *wtpt = new CIccTagXYZ;
+  (*wtpt)[0] = white; // ICC.1:2010 9.2.34
+  profile.AttachTag(icSigMediaWhitePointTag, wtpt);
+  CIccTagS15Fixed16 *adaptation = new CIccTagS15Fixed16(9);
+  for (int i=0; i<9; i++)
+    (*adaptation)[i] = encodedChad[i];
+  profile.AttachTag(icSigChromaticAdaptationTag, adaptation);
+  return true;
+}
 
 /**
  ******************************************************************************
@@ -211,7 +328,7 @@ int main(int argc, char* argv[])
     return -2;
   }
   
-  CICCApplyMPEPtr pAppyC2S( pTagC2S->GetNewApply() );
+  CICCApplyMPEPtr pApplyC2S( pTagC2S->GetNewApply() );
 
   CIccProfilePtr pIcc( new CIccProfile() );
 
@@ -219,7 +336,7 @@ int main(int argc, char* argv[])
   pIcc->m_Header.deviceClass = icSigDisplayClass;
   pIcc->m_Header.version = icVersionNumberV4_3;
   // The output is an RGB device profile whose connection space is XYZ: a
-  // matrix/TRC display profile is PCSXYZ-only (ICC.1 8.3.2).  InitHeader() leaves
+  // matrix/TRC display profile is PCSXYZ-only (ICC.1:2010 8.4.3). InitHeader() leaves
   // colorSpace = 0 (NoData) and pcs = the icSigLabData default, so without these
   // two assignments the tool emits a header its own validator rejects (#1359
   // flags colorSpace = 0 as a critical error) and which cannot be round-tripped
@@ -261,52 +378,13 @@ int main(int argc, char* argv[])
   pIcc->AttachTag(icSigGreenTRCTag, pTrcG);
   pIcc->AttachTag(icSigBlueTRCTag, pTrcB);
 
-  const icFloatNumber rRGB[3] = { 1.0f, 0.0f, 0.0f };
-  const icFloatNumber gRGB[3] = { 0.0f, 1.0f, 0.0f };
-  const icFloatNumber bRGB[3] = { 0.0f, 0.0f, 1.0f };
-
-  matrixMpe->Apply(mtxApply, in, rRGB);
-  pTagC2S->Apply(pAppyC2S.get(), out, in);
- 
-  // The red/green/blue matrix-column tags (rXYZ/gXYZ/bXYZ, a.k.a.
-  // red/green/blueColorantTag) must be XYZType per ICC.1 9.2.46 / 9.2.31 /
-  // 9.2.4 (each an array of one XYZNumber, 10.31). Emitting them as
-  // s15Fixed16ArrayType ('sf32') produced a non-compliant profile that
-  // consumers keying on the spec type (e.g. dynamic_cast<CIccTagXYZ*>) cannot
-  // read. Use CIccTagXYZ so the tag carries the correct 'XYZ ' type signature.
-  CIccTagXYZ* primaryXYZ = new CIccTagXYZ;
-  (*primaryXYZ)[0].X = icDtoF(out[0]); (*primaryXYZ)[0].Y = icDtoF(out[1]); (*primaryXYZ)[0].Z = icDtoF(out[2]);
-  pIcc->AttachTag(icSigRedColorantTag, primaryXYZ); // pointer ownership is passed to the profile
-
-  matrixMpe->Apply(mtxApply, in, gRGB);
-  pTagC2S->Apply(pAppyC2S.get(), out, in);
-
-  primaryXYZ = new CIccTagXYZ;
-  (*primaryXYZ)[0].X = icDtoF(out[0]); (*primaryXYZ)[0].Y = icDtoF(out[1]); (*primaryXYZ)[0].Z = icDtoF(out[2]);
-  pIcc->AttachTag(icSigGreenColorantTag, primaryXYZ); // pointer ownership is passed to the profile
-
-  matrixMpe->Apply(mtxApply, in, bRGB);
-  pTagC2S->Apply(pAppyC2S.get(), out, in);
-
-  primaryXYZ = new CIccTagXYZ;
-  (*primaryXYZ)[0].X = icDtoF(out[0]); (*primaryXYZ)[0].Y = icDtoF(out[1]); (*primaryXYZ)[0].Z = icDtoF(out[2]);
-  pIcc->AttachTag(icSigBlueColorantTag, primaryXYZ); // pointer ownership is passed to the profile
-
-  // mediaWhitePointTag is mandatory for a v4 display profile (ICC.1 8.3.4 / Table
-  // 32).  The white point is a DERIVED quantity, not a copy of either input's
-  // stored white: push full white RGB(1,1,1) through the same observer-integrated
-  // emission matrix and custom->standard PCC used for the colorants above -- i.e.
-  // M*(1,1,1).  This is exactly the white a CMM reproduces from the output matrix
-  // (the sum of the colorant columns), already in the standard D50 PCS.  Neither
-  // source white is usable here: argv[1]'s is pre-observer-integration and
-  // argv[2]'s is pre-D65->D50 adaptation.  Its absence left the profile
-  // non-conformant (#1371).
-  const icFloatNumber wRGB[3] = { 1.0f, 1.0f, 1.0f };
-  matrixMpe->Apply(mtxApply, in, wRGB);
-  pTagC2S->Apply(pAppyC2S.get(), out, in);
-  CIccTagXYZ* whiteXYZ = new CIccTagXYZ;
-  (*whiteXYZ)[0].X = icDtoF(out[0]); (*whiteXYZ)[0].Y = icDtoF(out[1]); (*whiteXYZ)[0].Z = icDtoF(out[2]);
-  pIcc->AttachTag(icSigMediaWhitePointTag, whiteXYZ); // pointer ownership is passed to the profile
+  icFloatNumber matrix[9];
+  if (!DisplayMatrix(matrixMpe, mtxApply, matrix) ||
+      !AdaptDisplay(*pIcc, matrix, pTagC2S, pApplyC2S.get())) {
+    printf("Cannot adapt display %s to D50 with observer %s\n", dspName.c_str(), pccName.c_str());
+    delete pIcc;
+    return -2;
+  }
 
   if (!SaveIccProfile(argv[3], pIcc)) {
     printf("Unable to create %s\n", outName.c_str());
