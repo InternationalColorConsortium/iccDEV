@@ -221,34 +221,16 @@ def test_untrusted_or_stale_label_is_rejected_without_mutation(
     assert calls == []
 
 
-def test_codeql_runs_on_every_master_pr_without_a_label():
+def test_codeql_runs_only_on_manual_dispatch():
     workflow = load_workflow("ci-codeql-security.yml")
     triggers = workflow.get("on", workflow.get(True))
-    pr = triggers["pull_request"]
-    assert pr["branches"] == ["master"]
-    assert set(pr["types"]) == {
-        "opened", "reopened", "synchronize", "ready_for_review", "edited",
-    }
-    assert "paths" not in pr and "paths-ignore" not in pr
-    assert "pull_request_target" not in triggers
-    assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
-    # A title/body edit runs in its own group so it cannot cancel head analysis.
-    assert "!github.event.changes.base && '-edit'" in workflow["concurrency"]["group"]
+    assert set(triggers) == {"workflow_dispatch"}
     analyze = workflow["jobs"]["analyze"]
-    # Fork PRs never run; only non-retarget edits skip. Both skip under
-    # non-required names.
-    assert analyze["if"] == (
-        "(github.event_name != 'pull_request' || "
-        "github.event.pull_request.head.repo.full_name == github.repository) && "
-        "(github.event.action != 'edited' || github.event.changes.base)"
-    )
-    assert "'CodeQL Security Analysis (fork)'" in analyze["name"]
-    assert "'CodeQL Security Analysis (edit)'" in analyze["name"]
-    assert "'CodeQL Security Analysis (branch)'" in analyze["name"]
-    assert analyze["name"].endswith("|| 'CodeQL Security Analysis' }}")
+    assert analyze["if"] == "github.event_name == 'workflow_dispatch'"
+    assert analyze["name"] == "CodeQL Security Analysis"
     helpers = next(step for step in analyze["steps"]
                    if step["name"] == "Checkout trusted security helpers")
-    assert helpers["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    assert helpers["with"]["ref"] == "${{ github.sha }}"
     assert helpers["with"]["persist-credentials"] is False
 
 

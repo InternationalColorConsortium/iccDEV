@@ -206,20 +206,6 @@ jobs:
               ] | join("|")'
           }
 
-          read_codeql_checks() {
-            local head="$1"
-            gh api --paginate --slurp \
-              "repos/${GH_REPO}/commits/$head/check-runs?per_page=100&filter=all&check_name=CodeQL%20Security%20Analysis" \
-                | jq -r '
-                  [.[] | .check_runs[]
-                    | select(.name == "CodeQL Security Analysis" and
-                             .app.slug == "github-actions" and
-                             (.id | type) == "number" and
-                             (.check_suite.id | type) == "number")
-                    | [.id, .status, (.conclusion // ""), .check_suite.id]]
-                  | sort_by(.[0]) | reverse | .[] | .[1:] | map(tostring) | join("|")'
-          }
-
           evaluate_pr() {
             local pr="$1"
 
@@ -312,8 +298,7 @@ jobs:
                     | select(.name as $name
                         | ["PR status labeler", "label-status", "apply-labels"]
                         | index($name) | not)
-                    # filter=latest can include superseded suites on the same head.
-                    # Only the verified PR analysis below determines CodeQL status.
+                    # Manual CodeQL analysis does not gate PR status labels.
                     | select((.app.slug == "github-actions" and
                         (.name == "CodeQL Security Analysis" or
                          .name == "CodeQL Security Analysis (branch)")) | not)
@@ -330,56 +315,13 @@ jobs:
               check_conclusion="unknown"
             }
 
-            # Only master PRs run the required analysis. Match its latest
-            # check to this PR and head so a pre-PR dispatch on the same
-            # commit cannot satisfy the requirement.
-            local codeql_conclusion=not-required
-            if [[ "$base" == "master" ]]; then
-              local codeql_candidates codeql_status codeql_result codeql_suite_id codeql_run_matches
-              codeql_conclusion=missing
-              codeql_candidates=$(read_codeql_checks "$head" 2>/dev/null) || {
-                echo "CodeQL check-run query failed for PR $pr; keeping validation pending" >&2
-                codeql_conclusion="unknown"
-              }
-              if [[ "$codeql_conclusion" != "unknown" ]]; then
-                while IFS='|' read -r codeql_status codeql_result codeql_suite_id; do
-                  [[ -n "$codeql_suite_id" ]] || continue
-                  codeql_run_matches=$(gh api \
-                    "repos/${GH_REPO}/actions/runs?check_suite_id=${codeql_suite_id}&per_page=100" \
-                    | jq -r --arg head "$head" --argjson pr "$pr" --argjson suite "$codeql_suite_id" \
-                      '[.workflow_runs[] | select(.check_suite_id == $suite and
-                        .path == ".github/workflows/ci-codeql-security.yml" and
-                        .event == "pull_request" and .head_sha == $head and
-                        any(.pull_requests[]?; .number == $pr and .base.ref == "master" and
-                          .head.sha == $head))] | length' 2>/dev/null) || {
-                    echo "CodeQL workflow identity query failed for PR $pr; keeping validation pending" >&2
-                    codeql_conclusion="unknown"
-                    break
-                  }
-                  [[ "$codeql_run_matches" =~ ^[1-9][0-9]*$ ]] || continue
-                  if [[ "$codeql_status" != "completed" ]]; then
-                    codeql_conclusion="pending"
-                  elif [[ "$codeql_result" == "success" ]]; then
-                    codeql_conclusion="success"
-                  elif [[ "$codeql_result" == "failure" || "$codeql_result" == "timed_out" ||
-                          "$codeql_result" == "cancelled" || "$codeql_result" == "action_required" ]]; then
-                    codeql_conclusion="failure"
-                  else
-                    codeql_conclusion="pending"
-                  fi
-                  break
-                done <<< "$codeql_candidates"
-              fi
-            fi
-
             # Combine results
             local combined
             if [[ "$state" == "failure" || "$state" == "error" ||
-                  "$check_conclusion" == "failure" || "$codeql_conclusion" == "failure" ]]; then
+                  "$check_conclusion" == "failure" ]]; then
               combined="failure"
             elif [[ "$state" == "unknown" || "$check_conclusion" == "pending" ||
-                    "$check_conclusion" == "unknown" ||
-                    ( "$base" == "master" && "$codeql_conclusion" != "success" ) ]]; then
+                    "$check_conclusion" == "unknown" ]]; then
               combined="pending"
             elif [[ "$check_conclusion" == "success" ]] &&
                  [[ "$state" == "success" || "$status_count" -eq 0 ]]; then
@@ -439,16 +381,7 @@ jobs:
                   echo "$pr|pending|Status changed during evaluation; labels unchanged" >> "$RESULTS_FILE"
                   return
                 fi
-                # A new PR run can start without changing the head or commit status.
-                if [[ "$base" == "master" ]]; then
-                  local latest_codeql
-                  if ! latest_codeql=$(read_codeql_checks "$head") || [[ "$latest_codeql" != "$codeql_candidates" ]]; then
-                    echo "$pr|pending|CodeQL checks changed or unavailable; labels unchanged" >> "$RESULTS_FILE"
-                    return
-                  fi
-                fi
-                # Retargeting a PR can change the CodeQL requirement on the
-                # same head without changing PR Summary.
+                # Re-read PR readiness and identity immediately before mutation.
                 if ! latest_pr_data=$(gh pr view "$pr" --repo "$GH_REPO" \
                   --json headRefOid,baseRefName,state,isDraft,mergeStateStatus 2>/dev/null) ||
                    ! latest_head=$(jq -r '.headRefOid // empty' <<< "$latest_pr_data") ||
@@ -475,7 +408,7 @@ jobs:
                 LABELED=$((LABELED + 1))
               fi
             fi
-            echo "$pr|$combined|status=$state status_count=$status_count checks=$check_conclusion codeql=$codeql_conclusion summary_status=$summary_status verified=$summary_verified merge=$merge_state draft=$is_draft ready=$merge_ready -> added=$added removed=$removed" >> "$RESULTS_FILE"
+            echo "$pr|$combined|status=$state status_count=$status_count checks=$check_conclusion summary_status=$summary_status verified=$summary_verified merge=$merge_state draft=$is_draft ready=$merge_ready -> added=$added removed=$removed" >> "$RESULTS_FILE"
           }
 
           for pr in ${PR_LIST}; do

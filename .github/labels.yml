@@ -43,10 +43,10 @@
   description: CI passed on a non-draft PR with a clean merge state. Does not imply review approval.
 - name: codeql-ready
   color: 0e8a16
-  description: Legacy CodeQL marker. Analysis runs automatically on PRs to master.
+  description: Legacy CodeQL marker. Run ci-codeql-security manually.
 - name: ci:codeql
   color: 0e8a16
-  description: Legacy CodeQL marker. Analysis runs automatically on PRs to master.
+  description: Legacy CodeQL marker. Run ci-codeql-security manually.
 - name: ci:skip
   color: b60205
   description: Maintainer one-shot request to skip PR build jobs

@@ -45,8 +45,9 @@ restating this section.
 - Optional pre-PR screening, PR-head checks, readiness and handoff follow
   `docs/pre-pr-security-cycle.md`. Create or reopen a PR only with explicit
   user authorization; a push, CI request or review request does not authorize
-  one. Before reporting a PR ready, verify `PR Summary` and
-  `CodeQL Security Analysis` on its current head.
+  one. Before reporting a PR ready, verify `PR Summary` on its current head
+  and any CodeQL analysis requested by the maintainer. Product C/C++ CodeQL
+  runs only by manual dispatch and is not a required PR check.
 - Keep agent changes within requested files and unavoidable direct consumers.
   Report new scope before editing it. Review the complete diff and run focused
   positive and negative checks before an authorized push, then hand control

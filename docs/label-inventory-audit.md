@@ -13,6 +13,9 @@ manual migration or deletion plan:
 expected label API writes:
 ```
 
+Product CodeQL is now manual-dispatch only and does not gate PR status labels.
+The snapshots below retain the workflow policy at their recorded revisions.
+
 ## Issue #3237 snapshot, 2026-12-23
 
 On `ci-qa-pr-issue-3227`, all 47 managed names matched the 147 live labels

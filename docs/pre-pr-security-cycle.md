@@ -21,14 +21,13 @@ screening, PR-head checks, readiness and handoff.
 3. Open the PR: a maintainer may do so at any stage, including without
    screening. Agents open or reopen a PR only with explicit user
    authorization.
-4. PR head: every same-repository PR targeting `master` runs CodeQL, and each
-   push or rebase starts the bounded `ci-pr-action` fast lane; the status
+4. PR head: each push or rebase starts the bounded `ci-pr-action` fast lane; the status
    labeler refreshes afterward. The expensive core, preflight, risk,
    sanitizer, JSON, MCP and MATLAB lanes do not run on `synchronize`; a
    maintainer may dispatch `ci-pr-action` with `ci_scope=full` for final
    cross-platform builds, profile checks and direct command line tool runs.
    After a rebase, `ci-rebase-safety` adds only the `Rebase Safety` context.
-   Before reporting readiness, verify `PR Summary` and
+   Before reporting readiness, verify `PR Summary` and any maintainer-requested
    `CodeQL Security Analysis` on the current head, then labels and merge
    state. If `ci-pr-action` is absent, dispatch the trusted `master` workflow
    with `pr_number` and `expected_head_sha`, then refresh labels; see
@@ -95,9 +94,9 @@ every optional local scanner must be present.
 
 ## SAST, DAST, and CodeQL Boundaries
 
-Preflight runs CodeQL for workflow and Python script changes, and the
-automatic `ci-codeql-security` check covers C/C++ on every PR to `master`.
-Local CodeQL is an optional earlier signal when a maintainer requests it.
+Preflight runs CodeQL for workflow and Python script changes. Product C/C++
+analysis runs through manual `ci-codeql-security` dispatch. Maintainers choose
+local or hosted CodeQL for the current change.
 The local fast lane intentionally defers CodeQL to the full local or hosted
 run; it is an iteration aid, not the final security signal.
 Pair it with workflow-governance checks, jactionlint, yamllint, ShellCheck, and

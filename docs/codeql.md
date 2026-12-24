@@ -77,17 +77,10 @@ Each query fixture must include a reported vulnerable case and an unreported
 guarded case, so a passing query test proves both detection and its intended
 scope.
 
-`ci-codeql-security.yml` runs on every same-repository PR targeting
-`master`, including documentation-only changes. Fork PRs never run; they
-skip as `CodeQL Security Analysis (fork)`, which cannot satisfy the required
-check (see `workflow-security-trust-boundaries.md`). Opening, reopening, retargeting to
-`master`, marking ready for review or updating the PR head triggers
-analysis. Title or body edits skip as `CodeQL Security Analysis (edit)`
-without cancelling the current analysis. The branch rules
-require `CodeQL Security Analysis` alongside `PR Summary`. The workflow
-also supports manual dispatch, scheduled runs and path-filtered pushes
-to `master`. Those non-PR runs use `CodeQL Security Analysis (branch)`
-so they cannot supply the required PR check on the same commit.
+`ci-codeql-security.yml` runs only through maintainer `workflow_dispatch`
+for the selected ref. It has no automatic PR, push or scheduled triggers.
+`CodeQL Security Analysis` does not gate PR status labels or branch required
+checks. Fork PRs never run; see `workflow-security-trust-boundaries.md`.
 
 The workflow builds the product C/C++ database and uploads three
 SARIF categories:
@@ -95,11 +88,11 @@ SARIF categories:
 `iccdev-jsonlib-security`. The standard category excludes
 `cpp/path-injection`; the two custom categories run disjoint query suites.
 Custom-query alerts still need maintainer triage before they are cited in
-issues or PRs. PR scans use queries and helpers from the trusted base.
+issues or PRs. Manual scans use queries and helpers from the selected revision.
 The read-only query tests exercise proposed query changes.
 
-PR runs show up to 400 sanitized report lines in the job summary.
-Non-PR runs also publish the complete report in `iccdev-codeql-review-report`.
+Manual runs show up to 400 sanitized report lines in the job summary and
+publish the complete report in `iccdev-codeql-review-report`.
 The report expands all
 `iccdev/*` custom-query results and findings tagged `security`, even when SARIF
 classifies them as warnings. This avoids hiding actionable locations behind an
