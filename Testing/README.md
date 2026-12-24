@@ -334,9 +334,17 @@ scripts check for the inputs it produces.
 
 ## Profile Directory Reference
 
+- [`BadTests`](BadTests) contains deliberately malformed ICC, XML, and JSON
+  inputs for parser and transform rejection checks.
 - [`Calc`](Calc) demonstrates modeling with Calculator
   MultiProcessElements. `srgbCalcTest` exercises all specified calculator
   operations.
+- [`CalcTest`](CalcTest) contains calculator XML examples and deliberately
+  invalid binary profiles for validation and execution checks.
+- [`CLUT`](CLUT) contains 3D CLUT profiles with 8, 9, 11, 14, and 15 output
+  channels for interpolation and SIMD dispatch checks.
+- [`CMYK-3DLUTs`](CMYK-3DLUTs) contains CMYK calculator profiles that combine
+  3D lookup tables, with input vectors for transform checks.
 - [`Display`](Display) demonstrates spectral display modeling with observers
   selected at startup. The four `sRGB_D65_*` profiles place the break-point
   between the linear and power segments of the sRGB decoding curve at 0.0405,
@@ -359,12 +367,26 @@ scripts check for the inputs it produces.
   hold UTF-8 bytes for control characters. The sequence `]]>` needs
   hex in the XML writer and stays plain text in JSON.
   `format-feature-coverage` covers 64-bit integers above 32 bits.
+- [`HDR`](HDR) contains BT.2100 HLG and PQ scene and display profiles for
+  full and narrow ranges, plus scene-to-display links.
+- [`hybrid`](hybrid) contains spectral and colorimetric profiles, overprint
+  examples, and image application fixtures.
+- [`ICS`](ICS) contains profile chains for Lab, XYZ, spectral
+  reflectance, and Rec.2100 HLG encodings.
+- [`mcs`](mcs) contains profiles for channel selection, linking, and
+  overprint previews with CMYK and spot colors.
 - [`Named`](Named) contains named-color profiles with tints, spectral
   reflectance, fluorescence, and sparse notation.
+- [`Overprint`](Overprint) contains a 17-channel overprint profile, input
+  vectors, and its application scripts.
 - [`PCC`](PCC) contains abstract Profile Connection Condition profiles for
   multiple observers, illuminants, and colorimetric intents.
 - [`SpecRef`](SpecRef) contains profiles that convert and manipulate spectral
   reflectance, including six-channel abridged spectral encodings.
+- [`Spectral`](Spectral) contains spectral TIFF fixtures and a synthetic
+  grayscale bispectral XML input profile in `bispectral/`.
+- [`V2`](V2) contains legacy ICC v2 LUT and matrix/TRC profiles, including
+  gray and RGB examples with Lab or XYZ PCS.
 
 ## CI Round-Trip Output
 
