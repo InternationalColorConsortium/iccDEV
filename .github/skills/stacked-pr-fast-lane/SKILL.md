@@ -60,6 +60,10 @@ success as merge approval.
 
 For an open same-repository PR targeting `master`, each push or rebase starts
 the bounded `ci-pr-action` fast lane and `ci-rebase-safety`.
+Preflight and the blocking Linux risk audit run once for the resolved head
+and must succeed for `PR Summary` to pass, including on synchronization.
+Path and scope selection apply to the optional lanes and never skip these
+security gates.
 `ci-codeql-security` runs only by manual dispatch. A trusted completion event
 refreshes status labels after validation. Verify `PR Summary` on the current
 head and any maintainer-requested CodeQL analysis before calling it ready.

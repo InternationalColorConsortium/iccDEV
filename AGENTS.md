@@ -46,7 +46,9 @@ restating this section.
   `docs/pre-pr-security-cycle.md`. Create or reopen a PR only with explicit
   user authorization; a push, CI request or review request does not authorize
   one. Before reporting a PR ready, verify `PR Summary` on its current head
-  and any CodeQL analysis requested by the maintainer. Product C/C++ CodeQL
+  and any CodeQL analysis requested by the maintainer. Hosted preflight and
+  Linux risk analysis are required summary gates for every resolved
+  same-repository PR head, including `synchronize`. Product C/C++ CodeQL
   runs only by manual dispatch and is not a required PR check.
 - Keep agent changes within requested files and unavoidable direct consumers.
   Report new scope before editing it. Review the complete diff and run focused

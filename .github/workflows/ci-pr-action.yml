@@ -119,6 +119,8 @@ jobs:
       warning_policy: ${{ steps.diffcheck.outputs.warning_policy }}
       target_sha: ${{ steps.diffcheck.outputs.target_sha }}
       base_sha: ${{ steps.diffcheck.outputs.base_sha }}
+      head_ref_b64: ${{ steps.dispatch-pr.outputs.head_ref_b64 }}
+      base_ref_b64: ${{ steps.dispatch-pr.outputs.base_ref_b64 }}
       target_repository: ${{ steps.diffcheck.outputs.target_repository }}
       pr_number: ${{ steps.diffcheck.outputs.pr_number }}
 
@@ -182,6 +184,9 @@ jobs:
 
           base_sha="$(jq -r '.base.sha' <<< "$pr_json")"
           head_sha="$(jq -r '.head.sha' <<< "$pr_json")"
+          # Preserve ref bytes until validation; summary sanitizers strip hidden Unicode.
+          head_ref_b64="$(jq -er '.head.ref | select(type == "string" and length > 0) | @base64' <<< "$pr_json")"
+          base_ref_b64="$(jq -er '.base.ref | @base64' <<< "$pr_json")"
           target_repository="$(jq -r '.head.repo.full_name' <<< "$pr_json")"
           if [ "$target_repository" != "$GH_REPOSITORY" ]; then
             echo "workflow_dispatch requires a same-repository PR" >&2
@@ -202,6 +207,8 @@ jobs:
             printf 'base_ref=%s\n' "$(sanitize_line "$base_ref")"
             printf 'base_sha=%s\n' "$(sanitize_line "$base_sha")"
             printf 'head_sha=%s\n' "$(sanitize_line "$head_sha")"
+            printf 'head_ref_b64=%s\n' "$(sanitize_line "$head_ref_b64")"
+            printf 'base_ref_b64=%s\n' "$(sanitize_line "$base_ref_b64")"
             printf 'target_repository=%s\n' "$(sanitize_line "$target_repository")"
           } >> "$GITHUB_OUTPUT"  # elements-sanitized
 
@@ -796,6 +803,27 @@ jobs:
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
+  # Security gates run for every resolved head, independently of native path scope.
+  preflight:
+    name: Pre-flight Safety
+    needs: [detect-src]
+    uses: ./.github/workflows/ci-preflight-safety.yml
+    with:
+      target_sha: ${{ needs.detect-src.outputs.target_sha }}
+      base_sha: ${{ needs.detect-src.outputs.base_sha }}
+
+  risk-analysis:
+    name: Linux Risk Analysis
+    needs: [detect-src]
+    uses: ./.github/workflows/ci-pr-risk-security-analysis.yml
+    with:
+      target_sha: ${{ needs.detect-src.outputs.target_sha }}
+      base_sha: ${{ needs.detect-src.outputs.base_sha }}
+      fail_on_findings: true
+      run_windows_audit: false
+      head_ref_b64: ${{ needs.detect-src.outputs.head_ref_b64 }}
+      base_ref_b64: ${{ needs.detect-src.outputs.base_ref_b64 }}
+
   setup:
     name: Thank You for the PR
     runs-on: ubuntu-latest
@@ -1246,6 +1274,8 @@ jobs:
       statuses: write  # Publish actual manual validation to branch protection.
     needs:
       - detect-src
+      - preflight
+      - risk-analysis
       - setup
       - validate-inputs
       - gcc15-lto-ci
@@ -1296,6 +1326,8 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_HEAD_REF: ${{ github.head_ref }}
           GITHUB_BASE_REF: ${{ github.base_ref }}
+          RESOLVED_HEAD_REF_B64: ${{ needs.detect-src.outputs.head_ref_b64 }}
+          RESOLVED_BASE_REF_B64: ${{ needs.detect-src.outputs.base_ref_b64 }}
           GITHUB_REF: ${{ github.ref }}
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
@@ -1303,6 +1335,8 @@ jobs:
           CONTAINER_CHANGED: ${{ needs.detect-src.outputs.container_changed }}
           FAST_LANE: ${{ needs.validate-inputs.outputs.fast-lane }}
           DETECT_RESULT: ${{ needs.detect-src.result }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          RISK_RESULT: ${{ needs['risk-analysis'].result }}
           SETUP_RESULT: ${{ needs.setup.result }}
           VALIDATE_RESULT: ${{ needs.validate-inputs.result }}
           GCC15_LTO_RESULT: ${{ needs['gcc15-lto-ci'].result }}
@@ -1346,6 +1380,8 @@ jobs:
 
           # --- normalize upstream job results -----------------------------------
           DETECT_RESULT="${DETECT_RESULT:-failure}"
+          PREFLIGHT_RESULT="${PREFLIGHT_RESULT:-failure}"
+          RISK_RESULT="${RISK_RESULT:-failure}"
           SETUP_RESULT="${SETUP_RESULT:-failure}"
           VALIDATE_RESULT="${VALIDATE_RESULT:-failure}"
           RUN_NATIVE_MATRIX="${RUN_NATIVE_MATRIX:-false}"
@@ -1376,6 +1412,8 @@ jobs:
           }
 
           DETECT_RESULT="$(trim_and_norm "$DETECT_RESULT")"
+          PREFLIGHT_RESULT="$(trim_and_norm "$PREFLIGHT_RESULT")"
+          RISK_RESULT="$(trim_and_norm "$RISK_RESULT")"
           SETUP_RESULT="$(trim_and_norm "$SETUP_RESULT")"
           VALIDATE_RESULT="$(trim_and_norm "$VALIDATE_RESULT")"
           RUN_NATIVE_MATRIX="$(trim_and_norm "$RUN_NATIVE_MATRIX")"
@@ -1404,8 +1442,19 @@ jobs:
               break
             fi
           done
+          if [[ "$PREFLIGHT_RESULT" != "success" || "$RISK_RESULT" != "success" ]]; then
+            job_res=failure
+          fi
           if [[ "$RUN_DEBUG_SANITIZERS" == "true" && "$SANITIZER_RESULT" != "success" ]]; then
             job_res=failure
+          fi
+
+          # Recover resolved refs before Unicode checks; leave event refs as fallback.
+          if [[ -n "${RESOLVED_HEAD_REF_B64:-}" ]]; then
+            GITHUB_HEAD_REF="$(printf '%s' "$RESOLVED_HEAD_REF_B64" | base64 --decode)"
+          fi
+          if [[ -n "${RESOLVED_BASE_REF_B64:-}" ]]; then
+            GITHUB_BASE_REF="$(printf '%s' "$RESOLVED_BASE_REF_B64" | base64 --decode)"
           fi
 
           # --- write header ----------------------------------------------------
@@ -1464,6 +1513,8 @@ jobs:
             echo "| Job                | Status   |"
             echo "|--------------------|----------|"
             printf "| detect-src         | %s |\n" "$(sanitize_line "$DETECT_RESULT")"
+            printf "| preflight          | %s |\n" "$(sanitize_line "$PREFLIGHT_RESULT")"
+            printf "| risk-analysis      | %s |\n" "$(sanitize_line "$RISK_RESULT")"
             printf "| setup              | %s |\n" "$(sanitize_line "$SETUP_RESULT")"
             printf "| validate-inputs    | %s |\n" "$(sanitize_line "$VALIDATE_RESULT")"
             printf "| gcc15-lto-ci       | %s |\n" "$(sanitize_line "$GCC15_LTO_RESULT")"

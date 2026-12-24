@@ -4,7 +4,7 @@
 #                 All rights reserved.
 #                 https://color.org
 #
-## Intent: Automatic PR/master workflow and hook checks with local-preflight
+## Intent: Reusable PR and manual workflow/hook checks with local-preflight
 ##         parity, static tools, CodeQL and documentation validation.
 #
 ###############################################################
@@ -15,48 +15,22 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - '.github/workflows/**'
-      - '.github/scripts/**'
-      - '.github/tests/**'
-      - '.github/dependabot.yml'
-      - '.github/codeql-queries/**'
-      - '.github/codeql-config.yml'
-      - '.github/zizmor.yml'
-      - '.githooks/**'
-      - 'AGENTS.md'
-      - 'Dockerfile'
-      - 'Dockerfile.*'
-      - '.dockerignore'
-      - '.trivyignore*'
-  pull_request:
-    branches:
-      - master
-    types:
-      - opened
-      - reopened
-      - ready_for_review
-    paths:
-      - '.github/workflows/**'
-      - '.github/scripts/**'
-      - '.github/tests/**'
-      - '.github/dependabot.yml'
-      - '.github/codeql-queries/**'
-      - '.github/codeql-config.yml'
-      - '.github/zizmor.yml'
-      - '.githooks/**'
-      - 'AGENTS.md'
-      - 'Dockerfile'
-      - 'Dockerfile.*'
-      - '.dockerignore'
-      - '.trivyignore*'
+  workflow_call:
+    inputs:
+      target_sha:
+        description: 'Exact same-repository PR head selected by the caller'
+        required: true
+        type: string
+      base_sha:
+        description: 'Exact trusted PR base selected by the caller'
+        required: true
+        type: string
   workflow_dispatch:
 
 concurrency:
-  group: "preflight-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}"
+  group: >-
+    preflight-${{ github.workflow }}-${{ github.event_name }}-${{
+    inputs.target_sha != '' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -66,10 +40,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Validate pinned revisions
+        if: inputs.target_sha != '' || inputs.base_sha != ''
+        shell: bash --noprofile --norc {0}
+        env:
+          BASH_ENV: /dev/null
+          TARGET_SHA: ${{ inputs.target_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-fA-F]{40}$ ||
+                ! "$BASE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "Reusable preflight requires exact target_sha and base_sha commits" >&2
+            exit 1
+          fi
+
       - name: Checkout trusted scanner helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.sha }}
           path: trusted
           sparse-checkout: .github/scripts
           fetch-depth: 1
@@ -78,7 +70,8 @@ jobs:
       - name: Checkout target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
           path: target
           fetch-depth: 0
           persist-credentials: false
@@ -87,14 +80,20 @@ jobs:
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
+          BASE_SHA: ${{ inputs.base_sha || github.event.pull_request.base.sha || '' }}
         working-directory: target
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           source ../trusted/.github/scripts/sanitize-sed.sh
-          git fetch --no-tags --prune origin '+refs/heads/master:refs/remotes/origin/master'
-          git rev-parse --verify origin/master >/dev/null
+          if [[ -n "$BASE_SHA" ]]; then
+            git fetch --no-tags origin "$BASE_SHA"
+            git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
+          else
+            git fetch --no-tags --prune origin '+refs/heads/master:refs/remotes/origin/master'
+            git rev-parse --verify origin/master >/dev/null
+          fi
 
       - name: Restore pinned CodeQL archive
         id: codeql-archive
@@ -229,7 +228,7 @@ jobs:
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
-          PREFLIGHT_BASE_REF: origin/master
+          PREFLIGHT_BASE_REF: ${{ inputs.base_sha || github.event.pull_request.base.sha || 'origin/master' }}
           PREFLIGHT_OUTPUT: ${{ runner.temp }}/preflight-output.log
         run: |
           set -euo pipefail
@@ -248,7 +247,7 @@ jobs:
 
           cd target
           mapfile -t changed_files < <(
-            git diff --name-only --diff-filter=ACMRT origin/master...HEAD -- \
+            git diff --name-only --diff-filter=ACMRT "$PREFLIGHT_BASE_REF"...HEAD -- \
               .github .githooks Dockerfile 'Dockerfile.*' .dockerignore '.trivyignore*' | sort
           )
           mapfile -t workflow_files < <(
@@ -448,11 +447,11 @@ jobs:
           GH_EVENT_NAME: ${{ github.event_name }}
           GH_REPOSITORY: ${{ github.repository }}
           GH_REF_NAME: ${{ github.ref_name }}
-          GH_SHA: ${{ github.sha }}
+          GH_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
           GH_RUN_ID: ${{ github.run_id }}
           GH_SERVER_URL: ${{ github.server_url }}
           JOB_STATUS: ${{ job.status }}
-          PREFLIGHT_BASE_REF: origin/master
+          PREFLIGHT_BASE_REF: ${{ inputs.base_sha || github.event.pull_request.base.sha || 'origin/master' }}
           PREFLIGHT_OUTPUT: ${{ runner.temp }}/preflight-output.log
         run: |
           set -euo pipefail

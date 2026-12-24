@@ -26,6 +26,12 @@ gh run view <RUN_ID> --repo InternationalColorConsortium/iccDEV --log-failed
 | `ci-pr-wasm.yml` | ubuntu-latest | emcc | Release WASM PR parity gate |
 | `ci-vcpkg-ports.yml` | windows-2022 | MSVC | Required vcpkg overlay port install + verify; Linux/macOS are manual diagnostics |
 
+Preflight and the blocking Linux risk audit run once for every resolved
+same-repository PR head, including synchronization, and must succeed for
+`PR Summary` to pass. Changed paths and build scope do not skip these gates.
+The automatic risk call disables the Windows audit, which remains available
+through manual dispatch.
+
 Native ARM64 Docker and wheel jobs retain a versioned Ubuntu ARM runner because
 GitHub does not provide an `ubuntu-latest-arm` label.
 

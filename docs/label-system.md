@@ -166,7 +166,7 @@ without publishing success for the new head.
 | `ci:run-auto` | Dispatch path-scoped `ci-pr-action` validation. |
 | `ci:full` | Dispatch the long-cycle `ci-pr-action` matrix. |
 | `ci:fast-lane`, `ci:no-windows`, `ci:warnings-fail` | Dispatch bounded fast-lane validation with the selected settings. |
-| `ci:skip` | Record a pending `PR Summary` and dispatch no validation. CodeQL still runs independently. The PR remains ineligible for `Merge Ready`. |
+| `ci:skip` | Record a pending `PR Summary` and dispatch no validation. Product CodeQL remains manual. The PR remains ineligible for `Merge Ready`. |
 
 The dispatcher records pending status, then dispatches a focused trusted
 `master`-ref status-label refresh for the exact PR head, including for
@@ -183,6 +183,12 @@ documentation-only changes use the constrained fast-lane settings, and
 workflow-only changes receive the preflight and workflow-security gates.
 Container-only changes use workflow-security gates and local container
 validation.
+
+For every resolved same-repository PR head, `ci-pr-action` calls preflight
+and Linux risk analysis once without changed-path or `ci_scope` filters.
+Both must succeed for `PR Summary` to pass, including on `synchronize`.
+The risk call enables blocking findings and sets `run_windows_audit: false`.
+The manual risk workflow retains both platforms.
 
 Shared HEIF carriers under `.github/ci/test-data/heif/` select the native
 testing surface.
@@ -275,7 +281,7 @@ including documentation-only changes.
 
 | Required context | Purpose |
 |------------------|---------|
-| `PR Summary` | Aggregates selected validation lanes for the exact PR head; `synchronize` runs the bounded fast lane. |
+| `PR Summary` | Requires preflight and blocking Linux risk analysis for every resolved PR head, then aggregates the selected build lanes. |
 
 Do not require individual Unix, GCC 15.2, tool-test, or Windows job names in
 branch rules. The selected `ci-pr-action` jobs are aggregated by `PR Summary`.
@@ -283,7 +289,9 @@ A `synchronize` event runs `Rebase Safety` and the bounded `ci-pr-action` fast
 lane, while final full validation remains explicit. A maintainer records the
 applicable final-lane evidence for the rebased head before merge. The summary must treat
 failed or cancelled detection, setup, and input-validation prerequisites as
-failures; only intentionally skipped mode-specific jobs are acceptable.
+failures. A resolved same-repository PR head also requires successful
+preflight and Linux risk calls. Only intentionally skipped mode-specific
+build jobs are acceptable.
 The macOS Clang Debug job is temporarily paused for runner timeouts
 (#3237). The native matrix still includes macOS Clang Release LTO.
 

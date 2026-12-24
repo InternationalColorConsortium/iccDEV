@@ -201,8 +201,7 @@ def test_cache_policy_scanner(workflow, allowed, diagnostic, tmp_path):
         ("restore", "", True, "[OK] Cache policy"),
         (
             "save",
-            "        if: github.event_name == 'workflow_dispatch' "
-            "&& steps.dependency-archive.outputs.cache-hit != 'true'\n",
+            "        if: steps.dependency-archive.outputs.cache-hit != 'true'\n",
             True,
             "[OK] Cache policy",
         ),

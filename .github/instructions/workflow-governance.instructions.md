@@ -156,7 +156,10 @@ archive whose exact SHA-256 appears in a literal cache key. Use SHA-pinned
 and `actions/cache/save` steps, one archive path, no restore prefixes, no
 cross-OS restore, and no implicit setup-action cache. Verify the archive's
 pinned checksum on every hit before extraction. Save only after a restore miss
-from trusted `push`, `schedule`, or `workflow_dispatch` events; pull requests
+from trusted `push`, `schedule`, or `workflow_dispatch` events. Simple literal
+declarations limited to that trusted set can use a restore-miss condition
+alone. Complex, mixed PR or `workflow_call` declarations retain the explicit
+trusted-event guard on the save step. Pull requests
 may restore but must never save.
 
 The manual-only `ci-docker` workflow may import inline cache metadata from a
@@ -231,8 +234,11 @@ write-back automation to modify assertions on Dependabot branches.
 
 ## Automated Scanner
 
-`ci-preflight-safety.yml` runs automatically on path-scoped same-repository PR
-open/reopen/ready events and `master` pushes; it also supports manual dispatch.
+`ci-pr-action.yml` calls `ci-preflight-safety.yml` once for every resolved
+same-repository PR head, including `synchronize`. The preflight workflow
+exposes `workflow_call` and manual dispatch only, with no independent PR or
+`master` push trigger. Its successful result is a required `PR Summary` gate,
+independent of changed paths and `ci_scope`.
 It runs the trusted-base `.github/scripts/preflight-safety-checks.sh` and the
 applicable jactionlint, yamllint, ShellCheck, zizmor, CodeQL Actions/Python,
 permissions, and container checks. Workflow changes scan the full workflow
@@ -241,16 +247,18 @@ including output-write sanitization annotations; a maintainer may run it
 locally before pushing maintainer-owned infrastructure changes. Its `--workflow-risk-only` mode gives
 the risk workflow the same policy result without copying the detector.
 
-`ci-pr-risk-security-analysis.yml` is an optional manual or reusable, read-only
-full-repository risk inventory. It adds a Linux and native Windows view of
-workflow, Dockerfile, supply-chain, and ref-name risks with an owner-visible
-report. Its Linux job reuses the preflight policy result; the Windows
-`Out-File` audit adds PowerShell-specific visibility. A shared policy failure
-is reported separately from security severity. Manual dispatch defaults to
-`fail_on_findings=true` and both platforms; `workflow_call` defaults to false.
-`severity_threshold` is display-only (HIGH by default for manual dispatch),
-not a finding filter. Dispatch the workflow directly when that broader view is
-needed; it is not an automatic or required merge gate.
+`ci-pr-risk-security-analysis.yml` provides the read-only full-repository risk
+inventory. `ci-pr-action.yml` calls its Linux audit once for every resolved
+same-repository PR head, including `synchronize`, with
+`fail_on_findings: true` and `run_windows_audit: false`. This required
+`PR Summary` gate has no changed-path or scope filter. The Linux job uses
+the shared preflight policy checker. The native Windows `Out-File` audit remains
+available through manual or reusable dispatch for PowerShell-specific
+visibility. Manual dispatch defaults to blocking findings and both platforms.
+The reusable workflow retains its general-purpose input defaults, which the
+PR caller overrides explicitly. A shared policy failure is reported separately
+from security severity. `severity_threshold` is display-only (HIGH by default
+for manual dispatch), with no effect on finding selection.
 
 Shell scripts have no CodeQL extractor; keep ShellCheck for standalone shell
 scripts while CodeQL Actions covers inline workflow `run:` blocks.

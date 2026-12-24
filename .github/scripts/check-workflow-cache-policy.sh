@@ -55,6 +55,9 @@ import sys
 from pathlib import Path
 
 
+TRUSTED_CACHE_SAVE_EVENTS = {"push", "schedule", "workflow_dispatch"}
+
+
 def code_lines(path):
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     in_run = False
@@ -375,6 +378,58 @@ def workflow_trigger_names(text):
     return names
 
 
+def workflow_has_only_trusted_triggers(text):
+    # Only simple literal trigger declarations waive the per-step event guard.
+    # More complex YAML keeps the existing explicit-condition requirement.
+    roots = []
+    seen = set()
+    document_started = False
+    root_keys = {
+        "name", "run-name", "on", "permissions", "env", "defaults",
+        "concurrency", "jobs",
+    }
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if not line.strip() or line[0].isspace():
+            continue
+        if line == "---" and not roots and not document_started:
+            document_started = True
+            continue
+        separator = top_level_separator_index(line, ":")
+        if separator < 0:
+            return False
+        key = decode_yaml_scalar(line[:separator])
+        if key not in root_keys or key in seen:
+            return False
+        seen.add(key)
+        roots.append((index, key, line[separator + 1:].strip()))
+
+    for position, (start, key, value) in enumerate(roots):
+        if key != "on":
+            continue
+        end = roots[position + 1][0] if position + 1 < len(roots) else len(lines)
+        children = [line for line in lines[start + 1:end] if line.strip()]
+        if value:
+            return not children and decode_yaml_scalar(value) in TRUSTED_CACHE_SAVE_EVENTS
+        events = set()
+        for line in children:
+            if not line.startswith("  ") or line[2:3].isspace():
+                return False
+            separator = top_level_separator_index(line, ":")
+            if separator < 0:
+                return False
+            event = decode_yaml_scalar(line[:separator])
+            options = line[separator + 1:].strip()
+            if (
+                event not in TRUSTED_CACHE_SAVE_EVENTS or event in events
+                or options not in {"", "{}", "null", "~"}
+            ):
+                return False
+            events.add(event)
+        return bool(events)
+    return False
+
+
 def digest_env_names(workflow_text, digest):
     return set(re.findall(
         rf"(?mi)^\s*([A-Z][A-Z0-9_]*SHA256):\s*['\"]?{re.escape(digest)}['\"]?\s*$",
@@ -505,7 +560,8 @@ def archive_verification_exists(lines, action_index, operation, path, digest, wo
 
 
 def cache_action_findings(
-    window, action, workflow_text, restore_ids, lines, action_index
+    window, action, workflow_text, restore_ids, lines, action_index,
+    trusted_workflow_triggers,
 ):
     findings = []
     action_match = re.fullmatch(
@@ -535,7 +591,6 @@ def cache_action_findings(
 
     if operation == "save":
         condition = scalar(window, "if")
-        trusted_events = {"push", "schedule", "workflow_dispatch"}
         trusted_term = (
             r"github\.event_name\s*==\s*['\"]"
             r"(?:push|schedule|workflow_dispatch)['\"]"
@@ -552,9 +607,16 @@ def cache_action_findings(
             r"steps\.([A-Za-z0-9_-]+)\.outputs\.cache-hit\s*!=\s*['\"]true['\"]"
         )
         safe_save_condition = rf"{trusted_expression}\s*&&\s*{restore_miss}"
-        if "github.event_name" not in condition or not named_events:
+        workflow_guarded_save = (
+            trusted_workflow_triggers
+            and re.fullmatch(restore_miss, condition) is not None
+        )
+        valid_save_condition = False
+        if workflow_guarded_save:
+            valid_save_condition = True
+        elif "github.event_name" not in condition or not named_events:
             findings.append("cache save requires an explicit trusted-event condition")
-        elif not named_events <= trusted_events:
+        elif not named_events <= TRUSTED_CACHE_SAVE_EVENTS:
             findings.append("cache save condition includes an untrusted event")
         elif not re.fullmatch(safe_save_condition, condition):
             findings.append(
@@ -562,6 +624,8 @@ def cache_action_findings(
                 "and a restore miss check"
             )
         else:
+            valid_save_condition = True
+        if valid_save_condition:
             restore_id = re.search(restore_miss, condition).group(1)
             restore_indexes = restore_ids.get(restore_id, [])
             matching_restore = any(
@@ -581,6 +645,11 @@ workflow = Path(sys.argv[1])
 workflow_text = workflow.read_text(encoding="utf-8")
 outside_run = list(code_lines(workflow))
 outside_text = "\n".join(code for _, code, _ in outside_run)
+try:
+    trusted_workflow_triggers = workflow_has_only_trusted_triggers(outside_text)
+except ValueError:
+    # Unsupported YAML scalar syntax cannot waive the explicit save guard.
+    trusted_workflow_triggers = False
 restore_ids = {}
 for number, code, lines in outside_run:
     if re.match(r"(?:-\s*)?uses:\s*actions/cache/restore@", code.strip(), re.I):
@@ -635,6 +704,7 @@ for number, code, lines in outside_run:
             restore_ids,
             lines,
             number - 1,
+            trusted_workflow_triggers,
         ):
             print(f"{number}: {finding}")
     if re.match(r"(?:-\s*)?uses:\s*msys2/setup-msys2@", stripped, re.I):
