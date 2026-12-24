@@ -885,6 +885,7 @@ else()
 endif()
 
 # --- nlohmann_json ---
+set(_iccdev_json_build_dir "")
 if(ENABLE_ICCJSON)
   if(ICCDEV_NLOHMANN_JSON_SHA)
     string(LENGTH "${ICCDEV_NLOHMANN_JSON_SHA}" _iccdev_json_sha_length)
@@ -901,6 +902,13 @@ if(ENABLE_ICCJSON)
       URL "https://github.com/nlohmann/json/archive/${ICCDEV_NLOHMANN_JSON_SHA}.tar.gz"
       TLS_VERIFY TRUE)
     FetchContent_MakeAvailable(nlohmann_json)
+    if(NOT ENABLE_INSTALL_RIM)
+      # Keep the fetched package usable from the build tree without installing it.
+      export(TARGETS nlohmann_json
+        NAMESPACE nlohmann_json::
+        FILE "${nlohmann_json_BINARY_DIR}/nlohmann_jsonTargets.cmake")
+      set(_iccdev_json_build_dir "${nlohmann_json_BINARY_DIR}")
+    endif()
   else()
     find_package(nlohmann_json REQUIRED)
   endif()
@@ -2340,8 +2348,17 @@ IF(ENABLE_INSTALL_RIM)
   )
 ENDIF(ENABLE_INSTALL_RIM)
 
-# Build-tree export; allows find_package() from build dir without install
-export( EXPORT RefIccMAXTargets
+# Build-tree export is independent of install(EXPORT) registration.
+set(_iccdev_build_targets)
+foreach(_iccdev_library IccProfLib2 IccXML2 IccJSON2 IccConnect2)
+  if(ENABLE_SHARED_LIBS AND TARGET ${_iccdev_library})
+    list(APPEND _iccdev_build_targets ${_iccdev_library})
+  endif()
+  if(ENABLE_STATIC_LIBS AND TARGET ${_iccdev_library}-static)
+    list(APPEND _iccdev_build_targets ${_iccdev_library}-static)
+  endif()
+endforeach()
+export( TARGETS ${_iccdev_build_targets}
         NAMESPACE RefIccMAX::
         FILE "${CMAKE_CURRENT_BINARY_DIR}/RefIccMAXTargets.cmake"
 )
