@@ -42,5 +42,7 @@ phases from CI step conclusions.
 
 Follow `.github/instructions/testing.instructions.md` before adding tests.
 Measure fixture and Testing script changes locally with the same binaries
-before and after. Drop additions, including directed CTests, that produce
-no net gain in combined coverage.
+before and after. Prefer additions with a net gain in combined coverage.
+Use the coverage guide's focused specification and interoperability examples
+when assessing a check with no gain. Report its measured coverage change and
+the concrete behavior protected.
