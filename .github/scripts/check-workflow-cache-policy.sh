@@ -645,7 +645,11 @@ workflow = Path(sys.argv[1])
 workflow_text = workflow.read_text(encoding="utf-8")
 outside_run = list(code_lines(workflow))
 outside_text = "\n".join(code for _, code, _ in outside_run)
-trusted_workflow_triggers = workflow_has_only_trusted_triggers(outside_text)
+try:
+    trusted_workflow_triggers = workflow_has_only_trusted_triggers(outside_text)
+except ValueError:
+    # Unsupported YAML scalar syntax cannot waive the explicit save guard.
+    trusted_workflow_triggers = False
 restore_ids = {}
 for number, code, lines in outside_run:
     if re.match(r"(?:-\s*)?uses:\s*actions/cache/restore@", code.strip(), re.I):
