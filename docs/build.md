@@ -1065,6 +1065,15 @@ The pinned vcpkg registry baseline is
 `Build/Cmake` manifests, the `hello-iccdev` registry configuration, and both
 vcpkg CI bootstrap paths synchronized when updating it. The overlay port
 manifest intentionally has no registry baseline.
+
+The overlay pins the iccDEV source archive separately in
+`ports/iccdev/portfile.cmake`. A source refresh at the same iccDEV version
+increments `port-version`. If your manifest overrides `iccdev`, match the
+overlay's `version#port-version` pair, as in `examples/hello-iccdev/vcpkg.json`.
+The Windows CI jobs use `VCPKG_ICCDEV_SOURCE` to build the checkout. To test
+the archive and its SHA-512, unset that variable and install the port in a
+fresh tree with binary cache restoration disabled for `iccdev`.
+
 For a complete consuming-project example, see the
 [`examples/hello-iccdev` README](https://github.com/InternationalColorConsortium/iccDEV/blob/master/examples/hello-iccdev/README.md).
 
