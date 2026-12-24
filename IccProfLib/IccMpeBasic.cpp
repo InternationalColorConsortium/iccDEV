@@ -4336,6 +4336,8 @@ const char *CIccMpeTintArray::GetArrayEncodingError(CIccTagNumArray *pArray) con
  ******************************************************************************/
 bool CIccMpeTintArray::Read(icUInt32Number size, CIccIO *pIO)
 {
+  SetArray(nullptr);
+
   // ICC.2:2023 Table 124 places the encoding at byte 12 and samples at 20.
   const icUInt32Number encodingOffset = 12, dataOffset = 20;
   if (!pIO || size < dataOffset)
@@ -4360,11 +4362,24 @@ bool CIccMpeTintArray::Read(icUInt32Number size, CIccIO *pIO)
   // array tag signature in this word. Keep reading those profiles too.
   icTagTypeSignature tagType;
   switch (encoding) {
-    case icValueTypeFloat32: tagType = icSigFloat32ArrayType; break;
-    case icValueTypeFloat16: tagType = icSigFloat16ArrayType; break;
-    case icValueTypeUInt16:  tagType = icSigUInt16ArrayType; break;
-    case icValueTypeUInt8:   tagType = icSigUInt8ArrayType; break;
-    default: tagType = static_cast<icTagTypeSignature>(encoding); break;
+    case icValueTypeFloat32:
+    case icSigFloat32ArrayType:
+      tagType = icSigFloat32ArrayType;
+      break;
+    case icValueTypeFloat16:
+    case icSigFloat16ArrayType:
+      tagType = icSigFloat16ArrayType;
+      break;
+    case icValueTypeUInt16:
+    case icSigUInt16ArrayType:
+      tagType = icSigUInt16ArrayType;
+      break;
+    case icValueTypeUInt8:
+    case icSigUInt8ArrayType:
+      tagType = icSigUInt8ArrayType;
+      break;
+    default:
+      return false;
   }
 
   const icUInt32Number dataSize = size - dataOffset;
