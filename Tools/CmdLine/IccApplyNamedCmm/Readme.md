@@ -147,6 +147,20 @@ ClangCL and Ubuntu Clang agree. The table gives K as a percentage of full ink.
 | iccDEV, tetrahedral | 41.43426418 | 41.44916236 |
 | Little CMS 2.17, precalculation off | 41.4313 | 41.4313 |
 
+MATLAB R2026b provides an independent relative-colorimetric baseline.
+Its [ICC transform](https://www.mathworks.com/help/images/ref/makecform.html)
+has no separate BPC switch. From `Testing`, the following gives 41.431296%
+K (27152/65535) with the Image Processing Toolbox.
+
+```matlab
+s = iccread('sRGB_v4_ICC_preference.icc');
+f = iccread('Issues/987/Coated_Fogra39L_VIGC_300.icc');
+c = makecform('icc', s, f, 'SourceRenderingIntent', 'relativecolorimetric', ...
+              'DestRenderingIntent', 'relativecolorimetric');
+cmyk = applycform([0.5 0.5 0.5], c);
+disp(100 * cmyk(4))
+```
+
 For the independent comparison run each command and enter 127.5 for each
 RGB channel, then `q` to quit.
 
