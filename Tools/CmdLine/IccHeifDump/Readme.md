@@ -37,6 +37,8 @@ the same filename allow only one writer to create the output. If extraction
 fails partway through a multi-profile carrier, earlier outputs remain; use
 a fresh directory when retrying.
 
+On POSIX, newly extracted files use mode `0644`, reduced by the process umask.
+
 Each embedded ICC property reports its carrier metadata, byte count, output
 path, and `proflib_parse` status:
 

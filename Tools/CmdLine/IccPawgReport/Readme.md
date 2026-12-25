@@ -66,6 +66,34 @@ and second-pass average and maximum CIEDE2000 metrics, and the final verdict.
 MATLAB QA compares these fields through `iccdev.qa.audit_pawg_q1`; build and
 run `iccPawgReport` directly to inspect its structured JSON output.
 
+## Tag padding by profile version
+
+[ICC.1:2001-04](https://archive.color.org/files/ICC_Minor_Revision_for_Web.pdf)
+sections 6.2.2 and 6.2.3 require four-byte tag starts and
+exclude padding from the recorded tag size. For v2, S9 accepts EOF at the
+last data byte or within its optional final padding. C14 checks aligned
+tag starts, and S6 permits undefined padding values.
+
+[ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf)
+section 7.1.2 requires zero padding through the final four-byte
+boundary for v4 profiles. S6 checks those values, and S9 and C14 check
+the padded end. These checks retain their v4 requirements when a v2
+profile is accepted without final padding.
+
+From the repository root with the built tools on `PATH`, this v2 profile
+reports S6, S7, S9 and C14 OK and exits 0.
+
+```sh
+iccPawgReport Build/Cmake/Testing/Issues/3254/gray-v2-padding.icc
+```
+
+The issue-3254 writer CTests convert a valid v4 gray XML profile with
+`iccFromXml` and inspect the resulting bytes independently. The guard checks
+aligned offsets, zero inter-tag and final padding, and a one-entry
+`curveType` size of 14 bytes. ICC.1:2022 section 10.6, Table 35 defines those
+14 data bytes, and section 7.3.5 excludes the two following padding bytes
+from the tag-table size.
+
 ## Notes
 - ICC PAWG checklist is a guide and not an exhaustive list
 - Report does not indicate that a profile is suitable for use

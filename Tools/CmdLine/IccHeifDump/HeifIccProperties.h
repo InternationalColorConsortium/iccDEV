@@ -111,6 +111,8 @@ namespace iccdev_heif
     return false;
   }
 
+  // Append ICC colr associations without decoding image pixels. Profile offsets
+  // and sizes borrow slices of bytes, which owns the carrier data on return.
   inline bool collectIccProperties(const char* path, std::vector<IccProperty>& profiles,
                                    std::vector<std::uint8_t>& bytes)
   {
@@ -133,6 +135,7 @@ namespace iccdev_heif
                     static_cast<std::streamsize>(length))) {
       return false;
     }
+    // meta is a FullBox: skip its version/flags before finding item properties.
     Box meta;
     if (!findBox(bytes, 0, bytes.size(), "meta", meta) ||
         meta.end - meta.payload < 4) {
@@ -147,6 +150,7 @@ namespace iccdev_heif
       return false;
     }
 
+    // ipco order defines the one-based property indexes carried by ipma.
     std::vector<Box> properties;
     for (std::size_t offset = ipco.payload; offset < ipco.end;) {
       Box box;
@@ -174,6 +178,8 @@ namespace iccdev_heif
       if (ipma.end - offset < 8) {
         return false;
       }
+      // ipma version controls item-ID width; flag bit 0 controls the width
+      // of each property index and its leading essential-association bit.
       const std::uint8_t version = bytes[offset];
       if (version > 1) {
         return false;
@@ -209,6 +215,8 @@ namespace iccdev_heif
               ? (std::uint32_t(bytes[offset]) << 8) | bytes[offset + 1]
               : bytes[offset];
           offset += indexSize;
+          // Index zero means no property. Strip the essential bit before
+          // converting an ipco reference to its zero-based vector position.
           const std::uint32_t index = value & (widePropertyIndex ? 0x7fff : 0x7f);
           if (index == 0) {
             continue;
@@ -225,6 +233,8 @@ namespace iccdev_heif
           if (colourType != "prof" && colourType != "rICC") {
             continue;
           }
+          // The ICC slice is bounded by colr after its four-byte colour type.
+          // Keep a view of that payload rather than copying each association.
           const std::size_t profileSize = property.end - property.payload - 4;
           if (profileSize > maxExtractedBytes - extractedBytes) {
             return false;

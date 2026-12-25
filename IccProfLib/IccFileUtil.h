@@ -318,7 +318,14 @@ inline FILE* icOpenRegularWriteFile(const char* szFname, const char* szMode)
   if (stat(szFname, &st) == 0 && !S_ISREG(st.st_mode))
     return NULL;
 
-  int fd = open(szFname, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+  // Exclusive creation belongs to open(); fdopen() only needs the stream mode.
+  std::string streamMode(szMode);
+  const std::string::size_type xMode = streamMode.find('x');
+  const bool exclusive = xMode != std::string::npos;
+  if (exclusive)
+    streamMode.erase(xMode, 1);
+  const int flags = O_WRONLY | O_CREAT | (exclusive ? O_EXCL : O_TRUNC);
+  int fd = open(szFname, flags, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
   if (fd < 0)
     return NULL;
 
@@ -327,7 +334,7 @@ inline FILE* icOpenRegularWriteFile(const char* szFname, const char* szMode)
     return NULL;
   }
 
-  FILE* f = fdopen(fd, szMode);
+  FILE* f = fdopen(fd, streamMode.c_str());
   if (!f)
     close(fd);
 

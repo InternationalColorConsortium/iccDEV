@@ -107,14 +107,14 @@ namespace
     return (CloseHandle(output) != 0) && written;
 #else
     // POSIX exclusive creation also rejects dangling symlinks.
-    std::FILE* output = std::fopen(path.c_str(), "wbx");
+    std::FILE* output = icOpenRegularWriteFile(path.c_str(), "wbx");
     if (!output) {
       return false;
     }
     const bool written =
         profileSize == 0 ||
         std::fwrite(profile, 1, profileSize, output) == profileSize;
-    return (std::fclose(output) == 0) && written;
+    return icFlushAndClose(output) && written;
 #endif
   }
 

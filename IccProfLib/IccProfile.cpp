@@ -1120,6 +1120,9 @@ bool CIccProfile::Read(CIccIO *pIO, bool bUseSubProfile/*=false*/)
   return true;
 }
 
+static icValidateStatus CheckProfileLayout(const CIccProfile &profile, CIccIO *pIO,
+                                           std::string &sReport, icValidateStatus paddingStatus);
+
 /**
 ******************************************************************************
 * Name: CIccProfile::ReadValidate
@@ -1214,7 +1217,7 @@ icValidateStatus CIccProfile::ReadValidate(CIccIO *pIO, std::string &sReport)
 
   // Structural layout checks (inter-tag padding, overlaps, trailing data) that
   // the per-tag and header checks don't cover.
-  rv = icMaxStatus(rv, CheckTagLayout(pIO, sReport));
+  rv = icMaxStatus(rv, CheckProfileLayout(*this, pIO, sReport, icValidateNonCompliant));
 
   if (rv==icValidateCriticalError)
     Cleanup();
@@ -3638,8 +3641,7 @@ icValidateStatus CIccProfile::CheckRequiredTags(std::string &sReport, const CIcc
  *****************************************************************************
  * Name: CIccProfile::CheckFileSize()
  * 
- * Purpose: Check if the Profile file size matches with the size mentioned
- *  in the header and is evenly divisible by four.
+ * Purpose: Check the declared profile size and, from v4 onward, final alignment.
  * 
  * Args: 
  * 
@@ -3680,10 +3682,8 @@ bool CIccProfile::CheckFileSize(CIccIO *pIO) const
   if (FileSize != m_Header.size)
     return false;
 
-  if ((m_Header.version>=icVersionNumberV4_2) && ((FileSize%4 != 0) || (m_Header.size%4 != 0)))
-    return false;
-
-  return true;
+  // ICC.1:2001-12, clause 6 includes the last tag in the padding requirement.
+  return m_Header.version < icVersionNumberV4 || FileSize % 4 == 0;
 }
 
 
@@ -3692,8 +3692,8 @@ bool CIccProfile::CheckFileSize(CIccIO *pIO) const
  * Name: CIccProfile::CheckTagLayout
  *
  * Purpose: Validate the structural layout of the tag table - areas the header
- *  and per-tag checks do not cover: padding between tags (which must be no more
- *  than three zero bytes), overlapping tag data, and unused data after the last
+ *  and per-tag checks do not cover: padding between tags (up to three bytes,
+ *  zero in v4 and later), overlapping tag data, and unused data after the last
  *  tag. These are non-critical: the profile is usable, but its layout deviates
  *  from the specification.
  *
@@ -3708,8 +3708,15 @@ bool CIccProfile::CheckFileSize(CIccIO *pIO) const
  */
 icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) const
 {
+  // Loading an embedded profile rejects overlaps but tolerates padding warnings.
+  return CheckProfileLayout(*this, pIO, sReport, icValidateWarning);
+}
+
+static icValidateStatus CheckProfileLayout(const CIccProfile &profile, CIccIO *pIO,
+                                           std::string &sReport, icValidateStatus paddingStatus)
+{
   icValidateStatus rv = icValidateOK;
-  if (!pIO || m_Tags.empty())
+  if (!pIO || profile.m_Tags.empty())
     return rv;
 
   CIccInfo Info;
@@ -3728,7 +3735,7 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
   // End of the tag directory: 128-byte header + 4-byte tag count + 12 bytes per
   // directory entry. Tag data must not overlap this region and the first tag
   // should follow it with minimal padding.
-  icUInt32Number tagCount = (icUInt32Number)m_Tags.size();
+  icUInt32Number tagCount = (icUInt32Number)profile.m_Tags.size();
   icUInt32Number tagDirEnd = 128 + 4 + tagCount * 12;
 
   // Sort entries by offset and size: the directory order is not guaranteed
@@ -3737,8 +3744,8 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
   struct LayoutEntry { icUInt32Number offset; icUInt32Number size; icTagSignature sig; };
   std::vector<LayoutEntry> ents;
   ents.reserve(tagCount);
-  for (TagEntryList::const_iterator i = m_Tags.begin(); i != m_Tags.end(); ++i) {
-    LayoutEntry e = { i->TagInfo.offset, i->TagInfo.size, i->TagInfo.sig };
+  for (const auto &tag : profile.m_Tags) {
+    LayoutEntry e = { tag.TagInfo.offset, tag.TagInfo.size, tag.TagInfo.sig };
     ents.push_back(e);
   }
   std::sort(ents.begin(), ents.end(),
@@ -3752,6 +3759,25 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
   // not move the reference boundary backwards and skew later gap/overlap checks.
   icUInt32Number prevEnd = tagDirEnd;
   std::string prevName = "the tag directory";
+
+  // ICC.1:2001-04 6.2.2-3 leaves v2 pad values undefined. From v4 on,
+  // stop at the next four-byte boundary, next tag, or end of the profile.
+  auto checkPadding = [&](size_t limit) {
+    limit = std::min<size_t>(limit, profile.m_Header.size);
+    if (profile.m_Header.version < icVersionNumberV4 || limit <= prevEnd)
+      return;
+    const size_t count = std::min<size_t>(limit - prevEnd, (4 - prevEnd % 4) % 4);
+    icUInt8Number pad[3] = {};
+    if (!count || pIO->Seek(prevEnd, icSeekSet) < 0 || pIO->Read8(pad, count) != count)
+      return;
+    if (pad[0] || pad[1] || pad[2]) {
+      sReport += paddingStatus == icValidateWarning ? icMsgValidateWarning : icMsgValidateNonCompliant;
+      snprintf(buf, sizeof(buf), "Tag %s padding bytes (offset %u, %u bytes) are not all zero.\n",
+               prevName.c_str(), (unsigned)prevEnd, (unsigned)count);
+      sReport += buf;
+      rv = icMaxStatus(rv, paddingStatus);
+    }
+  };
 
   for (size_t k = 0; k < ents.size(); ++k) {
     icUInt32Number off = ents[k].offset;
@@ -3772,23 +3798,7 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
         sReport += buf;
         rv = icMaxStatus(rv, icValidateWarning);
       }
-      // Padding bytes must be zero. Spec-allowed padding is at most three bytes;
-      // larger gaps are already reported above, so don't scan a potentially huge
-      // region one byte at a time.
-      if (gap <= 3 && fileSize && (size_t)off <= fileSize && pIO->Seek((int64_t)prevEnd, icSeekSet) >= 0) {
-        bool nonZero = false;
-        for (icUInt32Number g = 0; g < gap; ++g) {
-          icUInt8Number b = 0;
-          if (pIO->Read8(&b, 1) != 1) break;
-          if (b) { nonZero = true; break; }
-        }
-        if (nonZero) {
-          sReport += icMsgValidateWarning;
-          snprintf(buf, sizeof(buf), " - Non-zero padding bytes after %s.\n", prevName.c_str());
-          sReport += buf;
-          rv = icMaxStatus(rv, icValidateWarning);
-        }
-      }
+      checkPadding(std::min<size_t>(off, fileSize));
     }
     else if (off < prevEnd) {
       // Multiple tag directory entries are permitted to share a single block of
@@ -3820,7 +3830,8 @@ icValidateStatus CIccProfile::CheckTagLayout(CIccIO *pIO, std::string &sReport) 
   }
 
   // Unused data after the last tag (allow up to three bytes of final padding).
-  if (fileSize > (size_t)prevEnd + 3) {
+  checkPadding(fileSize);
+  if (fileSize > prevEnd && fileSize - prevEnd > 3) {
     sReport += icMsgValidateWarning;
     snprintf(buf, sizeof(buf), " - %lu bytes of data after the last tag.\n",
              (unsigned long)(fileSize - prevEnd));

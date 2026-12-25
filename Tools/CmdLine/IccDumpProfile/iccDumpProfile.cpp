@@ -780,10 +780,8 @@ int main(int argc, char* argv[])
     printf("%28s    ID    %8s\t%8s\t%8s\n", "Tag",  "Offset", "Size", "Pad");
     printf("%28s  ------  %8s\t%8s\t%8s\n", "----", "------", "----", "---");
 
-    int n, closest, pad;
-    TagEntryList::iterator i, j;
-    // Safe cast of profile size for comparisons (cap at INT_MAX for malformed profiles)
-    int safeProfileSize = (pHdr->size <= (icUInt32Number)INT_MAX) ? (int)pHdr->size : INT_MAX;
+    int n;
+    TagEntryList::iterator i;
 
     // Create a list of sorted offsets, to calculate padding for each tag in O(logN) time instead of O(N)
     // We use this in two places below
@@ -794,32 +792,19 @@ int main(int argc, char* argv[])
         sortedTagOffsets[n] = i->TagInfo.offset;
     }
     std::sort( sortedTagOffsets.begin(), sortedTagOffsets.end() );
-    // NOTE - ccox - removing duplicates would be nice, but not really necessary  (std::unique(), followed by erase)
-    
+    // Shared tags can start at the same offset. Stop at the next distinct offset or EOF.
+    auto nextTagOffset = [&](icUInt32Number offset) {
+      auto next = std::upper_bound(sortedTagOffsets.cbegin(), sortedTagOffsets.cend(), offset);
+      return next == sortedTagOffsets.cend() ? pHdr->size : std::min(*next, pHdr->size);
+    };
 
     // n is index of the iterated Tag in the Tag Table
     for (n=0, i=pIcc->m_Tags.begin(); i!=pIcc->m_Tags.end(); ++i, n++) {
-        // Find closest tag after this tag, by checking offsets of other tags
-        // use upper_bound to allow for duplicate tags (pointing to the same offset)
-        offsetVector::const_iterator match = std::upper_bound( sortedTagOffsets.cbegin(), sortedTagOffsets.cend(), i->TagInfo.offset );
-        if (match == sortedTagOffsets.cend())
-            closest = safeProfileSize;
-        else
-            closest = (*match <= (icUInt32Number)INT_MAX) ? (int)*match : INT_MAX;
-        closest = std::min( closest, safeProfileSize );
+        // Negative padding denotes an overlap.
+        const long long pad = (long long)nextTagOffset(i->TagInfo.offset)
+                           - i->TagInfo.offset - i->TagInfo.size;
 
-        // Number of actual padding bytes between this tag and closest neighbour (or EOF)
-        // Should be 0-3 if compliant. Negative number if tags overlap!
-        // Guard against unsigned integer overflow in subtraction
-        icUInt64Number tagEnd = (icUInt64Number)i->TagInfo.offset + i->TagInfo.size;
-        if (tagEnd > (icUInt64Number)closest) {
-            icUInt64Number overlap = tagEnd - (icUInt64Number)closest;
-            pad = (overlap > (icUInt64Number)INT_MAX) ? INT_MIN : -(int)overlap;
-        }
-        else
-            pad = (int)(closest - tagEnd);
-
-        printf("%28s  %s  %8u\t%8u\t%8d\n", Fmt.GetTagSigName(i->TagInfo.sig),
+        printf("%28s  %s  %8u\t%8u\t%8lld\n", Fmt.GetTagSigName(i->TagInfo.sig),
             icGetSig(buf, bufSize, i->TagInfo.sig, false), (unsigned int) i->TagInfo.offset, (unsigned int) i->TagInfo.size, pad);
     }
 
@@ -847,34 +832,29 @@ int main(int argc, char* argv[])
     // - Tag data offsets are all 4-byte aligned
     // - Tag data should be tightly abutted with adjacent tags (or the end of the Tag Table)
     //   (note that tag data can be reused by multiple tags and tags do NOT have to be in order)
-    // - Last tag also has to be padded and thus file size is always a multiple of 4. See clause
-    //   7.2.1, bullet (c) of ICC.1:2010 and ICC.2:2019 specs.
+    // - From v4 onward, padding includes the last tag (ICC.1:2001-12, clause 6).
     // - Tag offset + Tag Size should never go beyond EOF
     // - Multiple tags can reuse data and this is NOT reported as it is perfectly valid and
     //   occurs in real-world ICC profiles
     // - Tags with overlapping tag data are considered highly suspect (but officially valid)
-    // - 1-3 padding bytes after each tag's data need to be all zero
+    // ValidateIccProfile checks the padding bytes in the original input stream.
     if (bDumpValidation) {
       const size_t strSize = 256;
       char str[strSize];
-      icUInt64Number rndup;
       icUInt64Number smallest_offset = pHdr->size;
-      FILE *fpRaw = fopen(argv[nArg], "rb");
 
-      // File size is required to be a multiple of 4 bytes according to clause 7.2.1 bullet (c):
-      // "all tagged element data, including the last, shall be padded by no more than three
-      //  following pad bytes to reach a 4 - byte boundary"
-      if ((pHdr->version >= icVersionNumberV4_2) && (pHdr->size % 4 != 0)) {
+      if (pHdr->version >= icVersionNumberV4 && pHdr->size % 4 != 0) {
         sReport += icMsgValidateNonCompliant;
         sReport += "File size is not a multiple of 4 bytes (last tag needs padding?).\n";
         nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
       }
 
       for (i = pIcc->m_Tags.begin(); i != pIcc->m_Tags.end(); ++i) {
-        rndup = 4 * (((icUInt64Number)i->TagInfo.size + 3) / 4); // Round up to a 4-byte aligned size as per ICC spec
+        const icUInt64Number tagEnd = (icUInt64Number)i->TagInfo.offset + i->TagInfo.size;
+        const icUInt64Number alignedEnd = (tagEnd + 3) & ~icUInt64Number(3);
 
         // Is the Tag offset + Tag Size beyond EOF?
-        if ((icUInt64Number)i->TagInfo.offset + i->TagInfo.size > (icUInt64Number)pHdr->size) {
+        if (tagEnd > pHdr->size) {
           sReport += icMsgValidateNonCompliant;
           snprintf(str, strSize, "Tag %s (offset %u, size %u) ends beyond EOF.\n",
                   Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.offset, (unsigned int) i->TagInfo.size);
@@ -887,62 +867,27 @@ int main(int argc, char* argv[])
           smallest_offset = i->TagInfo.offset;
         }
 
-        // Find closest tag after this tag, by checking offsets of other tags
-        // use upper_bound to allow for duplicate tags (pointing to the same offset)
-        offsetVector::const_iterator match = std::upper_bound(sortedTagOffsets.cbegin(), sortedTagOffsets.cend(), i->TagInfo.offset);
-        if (match == sortedTagOffsets.cend())
-          closest = safeProfileSize;
-        else
-          closest = (*match <= (icUInt32Number)INT_MAX) ? (int)*match : INT_MAX;
-        closest = std::min(closest, safeProfileSize);
+        const icUInt32Number closest = nextTagOffset(i->TagInfo.offset);
 
         // Check if closest tag after this tag is less than offset+size - in which case it overlaps!
-        if (((icUInt64Number)i->TagInfo.offset + i->TagInfo.size > (icUInt64Number)closest) && (closest < safeProfileSize)) {
+        if (tagEnd > closest && closest < pHdr->size) {
           sReport += icMsgValidateWarning;
-          snprintf(str, strSize, "Tag %s (offset %u, size %u) overlaps with following tag data starting at offset %d.\n",
+          snprintf(str, strSize, "Tag %s (offset %u, size %u) overlaps with following tag data starting at offset %u.\n",
               Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.offset, (unsigned int) i->TagInfo.size, closest);
           sReport += str;
           nStatus = icMaxStatus(nStatus, icValidateWarning);
         }
 
         // Check for gaps between tag data (accounting for 4-byte alignment)
-        if ((icUInt64Number)closest > (icUInt64Number)i->TagInfo.offset + rndup) {
-          int gapStart = (i->TagInfo.offset + rndup <= (icUInt32Number)INT_MAX) ? (int)(i->TagInfo.offset + rndup) : INT_MAX;
+        if (closest > alignedEnd) {
+          const unsigned gapStart = (unsigned)alignedEnd;
           sReport += icMsgValidateWarning;
-          snprintf(str, strSize, "Tag %s (size %u) is followed by %d unnecessary additional bytes (from offset %d).\n",
+          snprintf(str, strSize, "Tag %s (size %u) is followed by %u unnecessary additional bytes (from offset %u).\n",
               Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.size, closest - gapStart, gapStart);
           sReport += str;
           nStatus = icMaxStatus(nStatus, icValidateWarning);
         }
-
-        // Validate padding bytes are all zero (ICC.1:2022-05 clause 7.2.1)
-        icUInt64Number padBytes64 = rndup - i->TagInfo.size;
-        int padBytes = (padBytes64 <= (icUInt64Number)INT_MAX) ? (int)padBytes64 : INT_MAX;
-        icUInt64Number padOffset = (icUInt64Number)i->TagInfo.offset + i->TagInfo.size;
-        if (padBytes > 0 && padBytes <= 3 && fpRaw &&
-            padOffset < pHdr->size && padOffset <= (icUInt64Number)LONG_MAX &&
-            fseek(fpRaw, (long)padOffset, SEEK_SET) == 0) {
-          bool nonZeroPad = false;
-          for (int p = 0; p < padBytes; p++) {
-            int ch = fgetc(fpRaw);
-            if (ch != 0 && ch != EOF) {
-              nonZeroPad = true;
-              break;
-            }
-          }
-          if (nonZeroPad) {
-            sReport += icMsgValidateNonCompliant;
-            snprintf(str, strSize, "Tag %s padding bytes (offset %u, %d bytes) are not all zero.\n",
-                    Fmt.GetTagSigName(i->TagInfo.sig),
-                    (unsigned)(padOffset), padBytes);
-            sReport += str;
-            nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
-          }
-        }
       }
-
-      if (fpRaw)
-        fclose(fpRaw);
 
       // Clause 7.2.1, bullet (b): "the first set of tagged element data shall immediately follow the tag table"
       // 1st tag offset should be = Header (128) + Tag Count (4) + Tag Table (n*12)

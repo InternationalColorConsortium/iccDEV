@@ -373,8 +373,8 @@ bool CIccTagCurve::Write(CIccIO *pIO)
     if (pIO->WriteUInt16Float(m_Curve, m_nSize)!= m_nSize)
       return false;
 
-  pIO->Align32();
-
+  // ICC.1:2022 7.3.5 excludes trailing alignment from the tag size.
+  // The enclosing profile or LUT writer aligns the following tag or curve.
   return true;
 }
 
