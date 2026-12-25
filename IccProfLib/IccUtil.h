@@ -77,6 +77,10 @@ ICCPROFLIB_API void icColorValue(icChar *szValue, size_t nameSize, icFloatNumber
                   icColorSpaceSignature csSig, int nIndex, bool bUseLegacy=false);
 
 ICCPROFLIB_API bool icIsIllumD50(icXYZNumber xyz);
+// ICC.2:2023 7.2.18 permits close D50 approximations, including Z=0.8251.
+// Preserve the header validator's existing per-component <0.0004 policy.
+// This tolerance is an implementation policy, not a numerical ICC requirement.
+ICCPROFLIB_API bool icIsIllumD50Approx(icXYZNumber xyz);
 
 ICCPROFLIB_API bool icMatrixInvert3x3(icFloatNumber *matrix);
 ICCPROFLIB_API void icMatrixMultiply3x3(icFloatNumber *result,

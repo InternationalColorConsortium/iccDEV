@@ -368,6 +368,15 @@ bool icIsIllumD50(icXYZNumber xyz)
          icIsS15Fixed16NumberNear(xyz.Z, 0.8249f);
 }
 
+bool icIsIllumD50Approx(icXYZNumber xyz)
+{
+  // Keep the existing header comparison, including its strict inequality.
+  // The strict four-decimal helper above remains available for v4 tag rules.
+  return fabsf(icFtoD(xyz.X) - 0.9642f) < 0.0004f &&
+         fabsf(icFtoD(xyz.Y) - 1.0000f) < 0.0004f &&
+         fabsf(icFtoD(xyz.Z) - 0.8249f) < 0.0004f;
+}
+
 /**
 **************************************************************************
 * Name: icMatrixInvert3x3

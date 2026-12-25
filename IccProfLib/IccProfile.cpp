@@ -1785,17 +1785,6 @@ bool CIccProfile::DetachTag(CIccTag *pTag)
   return true;
 }
 
-static inline bool compare_float(float x, float y, float eps=0.01f) {
-    return (fabsf(x-y)<eps);
-}
-
-#if 0
-// currently unused
-static inline bool compare_float(double x, double y, double eps=0.0000001f) {
-    return (fabs(x-y)<eps);
-}
-#endif
-
 
 /**
 ****************************************************************************
@@ -2384,12 +2373,7 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
     }
 
     rv = icMaxStatus(rv, Info.CheckData(sReport, m_Header.illuminant, "Header Illuminant"));
-    icFloatNumber X = icFtoD(m_Header.illuminant.X);
-    icFloatNumber Y = icFtoD(m_Header.illuminant.Y);
-    icFloatNumber Z = icFtoD(m_Header.illuminant.Z);
-    const bool isD50 = compare_float(X, 0.9642f, 0.0004f) &&
-                       compare_float(Y, 1.0f, 0.0004f) &&
-                       compare_float(Z, 0.8249f, 0.0004f);
+    const bool isD50 = icIsIllumD50Approx(m_Header.illuminant);
     if (m_Header.version < icVersionNumberV5 && !isD50) {
       // Non-D50 here is non-critical: the PCS is D50-adapted by definition, so
       // the illuminant header field is informational and a CMM can ignore a
@@ -4047,7 +4031,7 @@ icIlluminant CIccProfile::getPccIlluminant()
   const CIccTagSpectralViewingConditions *pCond = getPccViewingConditions();
 
   if (!pCond) {
-    if (icIsIllumD50(m_Header.illuminant))
+    if (icIsIllumD50Approx(m_Header.illuminant))
       return icIlluminantD50;
     else
       return icIlluminantUnknown;
@@ -4076,7 +4060,7 @@ icFloatNumber CIccProfile::getPccCCT()
   const CIccTagSpectralViewingConditions *pCond = getPccViewingConditions();
 
   if (!pCond) {
-    if (icIsIllumD50(m_Header.illuminant))
+    if (icIsIllumD50Approx(m_Header.illuminant))
       return 5000.0f;
     else
       return 0.0;
@@ -4103,7 +4087,7 @@ icStandardObserver CIccProfile::getPccObserver()
 
   const CIccTagSpectralViewingConditions *pCond = getPccViewingConditions();
   if (!pCond) {
-    if (icIsIllumD50(m_Header.illuminant))
+    if (icIsIllumD50Approx(m_Header.illuminant))
       return icStdObs1931TwoDegrees;
     else
       return icStdObsUnknown;

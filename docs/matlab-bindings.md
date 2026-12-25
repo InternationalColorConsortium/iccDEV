@@ -686,6 +686,48 @@ Interpret the layers separately:
 - Run the native command line tool on the same profile when comparing its
   validation status and diagnostic wording.
 
+## ICC.2 D50 classification
+
+[ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf)
+section 7.2.18, printed pages 24–25, permits close D50 approximations and
+explicitly gives Z=0.8251 as an example. Issue
+[#3269](https://github.com/InternationalColorConsortium/iccDEV/issues/3269)
+aligns the v5 PCC fallback with the header validator through
+`icIsIllumD50Approx`.
+
+The shared check retains the existing per-component difference strictly less
+than 0.0004 from (0.9642, 1, 0.8249). This threshold is library compatibility
+policy. The specification does not prescribe a numerical tolerance.
+
+Without `svcn`, an accepted v5 D50 approximation reports illuminant D50,
+the CIE 1931 two-degree observer, and CCT 5000 K. An explicit `svcn` retains
+precedence. The v2/v4 PCC fallback and the strict `icIsIllumD50` helper used
+by v4 display media-white validation retain their existing behavior.
+
+The `iccdev.v5-d50-pcc` binary CTest exercises these APIs with eight header
+cases, including the permitted approximation and a D65 header with `svcn`.
+It checks header status, all three PCC getters, and both D50 predicates.
+The independent MATLAB calculation uses the encoded values rather than
+assuming that the authored decimal is represented exactly:
+
+```matlab
+xyz = [0.9642 1 0.8249; 0.9642 1 0.8251; 0.9645 1 0.8249];
+encoded = floor(xyz * 65536 + 0.5);
+decoded = encoded / 65536;
+approximate = all(abs(single(decoded) - single([0.9642 1 0.8249])) ...
+  < single(0.0004), 2);
+strict = all(floor(single(decoded) * 10000 + single(0.5)) ...
+  == floor(single([0.9642 1 0.8249]) * 10000 + single(0.5)), 2);
+assert(isequal(encoded, [63190 65536 54061; ...
+  63190 65536 54074; 63209 65536 54061]));
+assert(isequal(approximate, logical([1; 1; 1])));
+assert(isequal(strict, logical([1; 0; 0])));
+```
+
+Run the native binary directly before using its CSV output for a MATLAB
+comparison. A successful cross-check must match the quantized XYZ values,
+classification, observer and CCT from that output.
+
 ## Spectral Colorimetry Cross-Check
 
 Issue
