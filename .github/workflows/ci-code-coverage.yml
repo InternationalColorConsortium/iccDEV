@@ -13,7 +13,7 @@ on:
 
 jobs:
   coverage:
-    name: Direct CLI CTest coverage
+    name: CLI and native CTest coverage
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -48,7 +48,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
           cmake --build out/linux-clang-coverage --parallel 4
 
-      - name: Run direct CLI CTests
+      - name: Run CLI and native CTests
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -476,6 +476,16 @@ jobs:
           : > coverage-report/ctest/profile-binary-ids.tsv
           : > coverage-report/combined/profile-binary-ids.tsv
           : > coverage-report/combined/objects.tsv
+          # The native test and its linked library share a filename prefix.
+          # Only the test executable's own counters are outside product coverage.
+          test_binary=out/linux-clang-coverage/tests/iccV5D50Test
+          test_id=$(readelf -n "$test_binary" | awk '/Build ID:/ {print $3; exit}')
+          if [[ -z "$test_id" ]]; then
+            printf 'Missing ELF build ID: %s\n' "$test_binary" >&2
+            exit 1
+          fi
+          test_map=coverage-report/ctest/test-executables.tsv
+          : > "$test_map"
           registry_profiles=()
           if [[ "$REGISTRY_RESULT" == success ]]; then
             registry_profiles=(out/linux-clang-coverage/coverage-raw/registry/*.profraw)
@@ -493,10 +503,19 @@ jobs:
                 printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/registry/profile-binary-ids.tsv
                 continue ;;
               */scripts/*) ;;
-              *) printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/ctest/profile-binary-ids.tsv ;;
+              *)
+                printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/ctest/profile-binary-ids.tsv
+                if [[ "$binary_id" == "$test_id" ]]; then
+                  printf '%s\t%s\t%s\n' "$test_id" "$test_binary" "$raw" >> "$test_map"
+                  continue
+                fi ;;
             esac
             printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/combined/profile-binary-ids.tsv
           done
+          if [[ ! -s "$test_map" ]]; then
+            printf 'No matched CTest profiles: %s (%s)\n' "$test_binary" "$test_id" >&2
+            exit 1
+          fi
 
           for phase in ctest combined; do
             phase_dir="coverage-report/$phase"
@@ -797,9 +816,10 @@ jobs:
             git rev-parse HEAD
             printf '\n'
             printf 'Download iccdev-code-coverage-html and open index.html for annotated source coverage.\n\n'
-            printf '### Direct CLI CTests\n\n'
+            printf '### CLI and native CTests\n\n'
             printf '%s tests; %s failures; %s skipped. Metrics use only CTest profiles.\n\n' \
               "$tests" "$failures" "$skipped"
+            printf 'Native tests contribute library coverage. Test executable code is excluded from product totals.\n\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
             printf '|---|---:|---:|---:|---:|---:|---|\n'
             awk -F '\t' 'NR > 1 {if ($7 == "measured")

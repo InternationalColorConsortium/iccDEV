@@ -94,10 +94,18 @@ aligned offsets, zero inter-tag and final padding, and a one-entry
 14 data bytes, and section 7.3.5 excludes the two following padding bytes
 from the tag-table size.
 
-## Assessing ICC.2 DeviceLinks
+## Assessing DeviceLinks
 
-Run `iccPawgReport Display/GrayGSDF.icc` from `Testing` after profile
-generation. Check the individual verdicts in the report.
+Section 8.2 of [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf#page=39)
+and [ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf#page=49)
+exempts DeviceLinks from a required media white point. C12 reports `N/A`
+when `wtpt` is absent and checks its encoding when present. C4 cites the
+class section for the applicable specification. Both editions use section
+8.6 for DeviceLinks.
+
+From `Testing` after `CreateAllProfiles.sh` and `RunTests.sh`, compare
+`iccPawgReport --json Cube/generated-xclr-in.icc` (v4, with `pseq` and
+`clrt`) and `iccPawgReport Display/GrayGSDF.icc` (v5).
 
 | Item | ICC.2:2023 rule | GrayGSDF |
 | --- | --- | --- |
