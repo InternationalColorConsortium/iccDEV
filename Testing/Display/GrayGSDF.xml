@@ -7,11 +7,11 @@
     <DataColourSpace>GRAY</DataColourSpace>
     <PCS>GRAY</PCS>
     <CreationDateTime>now</CreationDateTime>
-    <ProfileFlags EmbeddedInFile="true" UseWithEmbeddedDataOnly="false"/>
+    <ProfileFlags EmbeddedInFile="false" UseWithEmbeddedDataOnly="false"/>
     <DeviceAttributes ReflectiveOrTransparency="reflective" GlossyOrMatte="glossy" MediaPolarity="positive" MediaColour="colour"/>
     <RenderingIntent>Relative Colorimetric</RenderingIntent>
     <PCSIlluminant>
-      <XYZNumber X="0.84127808" Y="1.00000000" Z="0.96372986"/>
+      <XYZNumber X="0.9642" Y="1.0000" Z="0.8249"/>
     </PCSIlluminant>
     <ProfileCreator></ProfileCreator>
     <ProfileID>DBCAE0DE4318E1AD0D2F70F71CFB2463</ProfileID>
