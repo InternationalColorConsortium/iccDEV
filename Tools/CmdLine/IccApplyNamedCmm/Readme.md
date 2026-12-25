@@ -47,6 +47,17 @@ fprintf('%.15g %.15g %.15g\n', lab)
 MATLAB gives (95.0273472628145, -0.00515020128982746, -2.00608697062314).
 Each Lab component differs from the CLI result by less than 0.000024.
 
+The issue #3258 CTests sample each intent with `iccApplyToLink` and read
+paper white at the first CLUT node of the generated CMYK-to-Lab DeviceLink.
+The expected v4 Lab16 words are (65535, 32896, 32896) for relative intent
+and (62276, 32895, 32380) for absolute intent, with one code of rounding
+tolerance per channel. This also checks conversion of the source's legacy
+Lab encoding to the v4 encoding in the `mAB` tag.
+
+```sh
+ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3258-' -V
+```
+
 ## Named Color Overprint Variants
 
 The JSON `transform` field for a NamedColor stage selects on two
