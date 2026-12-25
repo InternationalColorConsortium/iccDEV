@@ -115,7 +115,8 @@ $BuildArgs = @(
   '--build', $Build
   '--config', 'Release'
   '--target', 'IccProfLib2-static', 'IccJSON2-static', 'iccToJson',
-    'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport'
+    'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport',
+    'iccApplyNamedCmm'
   '--', '/m'
 )
 & $CmakeExe @BuildArgs
@@ -144,8 +145,8 @@ foreach ($RequiredTool in @($PlotTool, $PawgTool, $HeifTool)) {
 }
 ```
 
-The preceding target list is the minimum for MEX, IccJSON conversion, plotting,
-PAWG Q1 audit interoperability, and native Q1 contract evidence. Do not remove
+The preceding targets cover MEX, IccJSON conversion, plotting, PAWG Q1
+and the native destination black point comparison. Do not remove
 `iccPawgReport`: `run_local_qa()` invokes `test_pawg_q1()`, which requires that
 executable.
 The explicit runtime-staging step is required for this minimum-target build:
@@ -226,6 +227,9 @@ examples:
 - `matlab/tests/test_delta_e_2000.m` and `matlab/examples/ciede2000.m` for
   single- and multiple-pair CIEDE2000 teaching and regression coverage.
 - `.github/ci/regression/gamma-2.20703125.icc` for gamma QA.
+- `matlab/tests/test_destination_bpc.m` and
+  `.github/ci/test-data/issue-3144-specsep-cmyk/profile.icc` for destination
+  black point compensation (BPC).
 - `IccProfLib/IccTagBasic.cpp` and `IccProfLib/IccColorimetry.cpp` for the
   independent issue #1475 table check.
 
@@ -300,10 +304,13 @@ disp(summary);
 
 `run_ci_qa` also checks the MEX and build directory, runs the native HEIF
 smoke, plotting, and the comprehensive MATLAB suite, then runs two examples.
-Only a separately tested Docker interoperability group may skip. A working
-hyperspectral viewer does not establish that this MEX and native-tool suite
-passed. Rebuild the MEX only when it is missing or its source or linked library
-has changed.
+Only a separately tested Docker interoperability group may skip. Native CI
+jobs do not preload the Docker image. They can report this skip while the
+dedicated Linux Docker job pulls and tests its pinned image. Windows Docker
+interoperability is checked separately with Docker Desktop configured for
+Linux containers. A working hyperspectral viewer does not establish that
+this MEX and native-tool suite passed. Rebuild the MEX only when it is missing
+or its source or linked library has changed.
 
 The Windows setup above persists `ICCDEV_BUILD_DIR`; use `setenv` only when
 selecting a different configured build for the current MATLAB process.
@@ -836,7 +843,9 @@ docker pull ghcr.io/internationalcolorconsortium/iccdev:latest
 
 Hosted CI resolves that release to an immutable digest. The current hosted
 reference is
-`ghcr.io/internationalcolorconsortium/iccdev@sha256:0504c43e0204e36aa36377fceee1de9c5f49468d578202c388525c75d42da079`.
+`ghcr.io/internationalcolorconsortium/iccdev@sha256:9895b81ede5fe1bfeda4997cf19f8b5427862298ea4a465f3a1f543777122ec7`.
+The tested amd64 image reports source revision
+`e113a388012f0bac7cb00c71e7e03753daf90420`.
 Pass the same digest through the `Image` option when reproducing CI exactly.
 
 Run the MATLAB validation:
@@ -915,15 +924,39 @@ Visual Studio and vcpkg tools.
 - [ ] Rebuild works after `clear classes` and `clear mex`.
 - [ ] Modified `.m` and Markdown files remain ASCII.
 
+## Destination black point compensation
+
+For issue #3257, run this command from the checkout root with the Release
+tools on PATH. The existing CMYK fixture matches the profile built from
+`Testing/V2/v2CmykLut16.xml`. Both profiles use relative colorimetric intent
+with BPC (41) and tetrahedral interpolation (1).
+
+```text
+iccApplyNamedCmm Testing/JsonCli/cli-float.txt 3:10 1 Testing/sRGB_v4_ICC_preference.icc 41 .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
+```
+
+With the rebuilt MEX and `matlab` and `matlab/tests` on the MATLAB path, run
+`test_destination_bpc()`. Both `run_local_qa()` and `run_ci_qa()` include it.
+The test checks three RGB rows against the CMYK values obtained with the
+zero root of the near-linear destination fit. Its absolute tolerance of
+`1e-6` allows for floating-point rounding while detecting the original
+`8.76e-6` shift in the yellow channel for red.
+
+<a href="https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf">ICC.2:2023, A.1.9</a>
+identifies BPC as a colorimetric PCS operation and refers to ISO 18619.
+The sample values and tolerance are specific to this iccDEV regression.
+For media white scaling, see
+<a href="https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf">ICC.1:2022, 6.3.2.2, equations (1) to (6)</a>.
+
 ## Hosted Workflow
 
 `.github/workflows/ci-matlab.yml` runs only by manual dispatch. It uses read-only
 permissions, trusted-base sanitizer helpers, SHA-pinned actions, a focused
-dependency-free MATLAB calculation stage, the checksum-verified v2.3.1 vcpkg
-dependency export, current-source command line tools, the MATLAB/native structured Q1
-comparison over a checked-in profile, a
-digest-pinned container interoperability job, and no cache or artifact
-publication. Dispatch it explicitly for MATLAB, MEX, or container
+dependency-free MATLAB calculation stage and a digest-pinned container job.
+Windows caches the pinned vcpkg export and verifies its SHA-256 before
+extraction, including on cache hits. Windows, Linux and macOS run the
+native BPC command, the MEX regression and the MATLAB/native Q1 comparison.
+The workflow uploads no release artifacts. Dispatch it explicitly for MATLAB, MEX, or container
 interoperability validation; it does not consume runners for ordinary PR or
 rebase events.
 

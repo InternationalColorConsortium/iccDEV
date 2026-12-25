@@ -430,7 +430,8 @@ disp(summary);
 ```
 
 `run_ci_qa` includes the regression suite, PAWG Q1, native HEIF smoke,
-plotting, profile, bulk transform, apply-handle, and missing-profile checks.
+plotting, profile, bulk transform, apply-handle, missing-profile and
+[destination BPC checks](../docs/matlab-bindings.md#destination-black-point-compensation).
 It requires a Java-enabled runtime and a platform-native private MEX gateway.
 
 ### Spectral TIFF assurance and viewer

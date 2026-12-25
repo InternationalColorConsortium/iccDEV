@@ -174,6 +174,7 @@ jobs:
             'iccProfilePlot'
             'iccPawgReport'
             'iccDumpProfile'
+            'iccApplyNamedCmm'
             '--parallel'
           )
           cmake @buildArgs
@@ -187,7 +188,7 @@ jobs:
             throw 'libheif runtime was not found in the dependency export'
           }
 
-      - name: Check native ICC tool
+      - name: Check native profile and destination BPC transform
         env:
           POWERSHELL_TELEMETRY_OPTOUT: "1"
           POWERSHELL_UPDATECHECK: Off
@@ -206,6 +207,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Native ICC tool failed with exit code $LASTEXITCODE"
           }
+          & .\out\matlab\bin\Release\iccApplyNamedCmm.exe `
+            Testing/JsonCli/cli-float.txt 3:10 1 Testing/sRGB_v4_ICC_preference.icc 41 `
+            .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
+          if ($LASTEXITCODE -ne 0) {
+            throw "Destination BPC transform failed with exit code $LASTEXITCODE"
+          }
 
       - name: Build MATLAB MEX gateway
         # matlab-actions/run-command v3
@@ -216,7 +223,7 @@ jobs:
             build_mex('BuildDir', fullfile(pwd, 'out', 'matlab'))
           generate-summary: false
 
-      - name: Run MATLAB QA
+      - name: Run native MATLAB QA (Docker checked in separate job)
         # matlab-actions/run-command v3
         uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
@@ -320,7 +327,10 @@ jobs:
             -DENABLE_IIS_TOOLS=OFF -DICC_USE_ZLIB=ON "${options[@]}"
           cmake --build out/matlab --parallel 4 --target \
             IccProfLib2-static IccJSON2-static iccToJson iccFromJson \
-            iccHeifDump iccProfilePlot iccPawgReport
+            iccHeifDump iccProfilePlot iccPawgReport iccApplyNamedCmm
+          out/matlab/Tools/IccApplyNamedCmm/iccApplyNamedCmm \
+            Testing/JsonCli/cli-float.txt 3:10 1 Testing/sRGB_v4_ICC_preference.icc 41 \
+            .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
 
       - name: Set up MATLAB compatibility floor
         uses: matlab-actions/setup-matlab@561cd5a9cb2e0fad85552fa38f63101ac36c8e17
@@ -336,7 +346,7 @@ jobs:
             build_mex('BuildDir', fullfile(pwd, 'out', 'matlab'))
           generate-summary: false
 
-      - name: Run shared native MATLAB QA
+      - name: Run shared native MATLAB QA (Docker checked in separate job)
         uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
@@ -351,7 +361,7 @@ jobs:
     timeout-minutes: 30
     env:
       ICCDEV_IMAGE_REPOSITORY: ghcr.io/internationalcolorconsortium/iccdev
-      ICCDEV_IMAGE_DIGEST: sha256:0504c43e0204e36aa36377fceee1de9c5f49468d578202c388525c75d42da079
+      ICCDEV_IMAGE_DIGEST: sha256:9895b81ede5fe1bfeda4997cf19f8b5427862298ea4a465f3a1f543777122ec7
 
     steps:
       - name: Checkout repository

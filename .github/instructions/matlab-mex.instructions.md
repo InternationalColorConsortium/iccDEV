@@ -169,7 +169,10 @@ test_add_docker_path();
 test_plot();
 ```
 
-`run_local_qa` includes `test_iccdev`, PAWG Q1, and the gamma fixture check.
+`run_local_qa` includes `test_iccdev`, PAWG Q1, the gamma fixture check and
+`test_destination_bpc`. Keep the BPC test and its existing
+`.github/ci/test-data/issue-3144-specsep-cmyk/profile.icc` in all three
+desktop bundles so staged QA exercises the same destination fit as CI.
 
 For optional spectral TIFF assurance, run the examples separately from
 `run_ci_qa`. First set `ICCDEV_BUILD_DIR` to a Release build of this checkout

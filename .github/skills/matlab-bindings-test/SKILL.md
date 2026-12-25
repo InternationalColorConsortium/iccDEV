@@ -17,6 +17,11 @@ Build and validate the MATLAB MEX gateway and the native iccDEV tools it calls.
 6. Compare the MATLAB result with the native tool result where both cover the
    same behavior. Do not infer native behavior from a MATLAB model alone.
 
+For destination BPC, follow the native command in
+`docs/matlab-bindings.md` under "Destination black point compensation".
+Run `test_destination_bpc()` with the rebuilt MEX. The default RGB
+round trip in `color_transform.m` leaves BPC disabled.
+
 For a profile read on Unix, use the built executable directly:
 
 ```bash

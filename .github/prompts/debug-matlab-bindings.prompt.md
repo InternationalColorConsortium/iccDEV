@@ -10,6 +10,10 @@ same durable profile, with its raw output and exit status visible. Then run the
 relevant MATLAB function or example and compare results. Preserve sanitizer
 diagnostics and distinguish a native tool failure from a MATLAB gateway error.
 
+For issue #3257, compare the three CMYK rows from the destination BPC
+command in `docs/matlab-bindings.md` with `test_destination_bpc()`. Check
+that both profiles use relative intent with BPC and tetrahedral interpolation.
+
 For Unix profile inspection:
 
 ```bash
