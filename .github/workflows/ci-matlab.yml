@@ -174,6 +174,7 @@ jobs:
             'iccProfilePlot'
             'iccPawgReport'
             'iccDumpProfile'
+            'iccApplyNamedCmm'
             '--parallel'
           )
           cmake @buildArgs
@@ -187,7 +188,7 @@ jobs:
             throw 'libheif runtime was not found in the dependency export'
           }
 
-      - name: Check native ICC tool
+      - name: Check native profile and destination BPC transform
         env:
           POWERSHELL_TELEMETRY_OPTOUT: "1"
           POWERSHELL_UPDATECHECK: Off
@@ -205,6 +206,12 @@ jobs:
             Testing\sRGB_v4_ICC_preference.icc
           if ($LASTEXITCODE -ne 0) {
             throw "Native ICC tool failed with exit code $LASTEXITCODE"
+          }
+          & .\out\matlab\bin\Release\iccApplyNamedCmm.exe `
+            Testing/JsonCli/cli-float.txt 3:10 1 Testing/sRGB_v4_ICC_preference.icc 41 `
+            .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
+          if ($LASTEXITCODE -ne 0) {
+            throw "Destination BPC transform failed with exit code $LASTEXITCODE"
           }
 
       - name: Build MATLAB MEX gateway
@@ -320,7 +327,10 @@ jobs:
             -DENABLE_IIS_TOOLS=OFF -DICC_USE_ZLIB=ON "${options[@]}"
           cmake --build out/matlab --parallel 4 --target \
             IccProfLib2-static IccJSON2-static iccToJson iccFromJson \
-            iccHeifDump iccProfilePlot iccPawgReport
+            iccHeifDump iccProfilePlot iccPawgReport iccApplyNamedCmm
+          out/matlab/Tools/IccApplyNamedCmm/iccApplyNamedCmm \
+            Testing/JsonCli/cli-float.txt 3:10 1 Testing/sRGB_v4_ICC_preference.icc 41 \
+            .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
 
       - name: Set up MATLAB compatibility floor
         uses: matlab-actions/setup-matlab@561cd5a9cb2e0fad85552fa38f63101ac36c8e17

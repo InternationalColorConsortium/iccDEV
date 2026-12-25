@@ -141,11 +141,9 @@ icFloatNumber CIccApplyBPC::calcsum(icFloatNumber* x, icFloatNumber* y, int n, i
 	return dSum;
 }
 
-// fits a quadratic curve through x,y points and returns the vertex of the parabola
+// Fit a quadratic and estimate black from its zero crossing.
 icFloatNumber CIccApplyBPC::calcQuadraticVertex(icFloatNumber* x, icFloatNumber* y, int n) const
 {
-	icFloatNumber vert = 0.0;
-	
 	if (n>2) { // need at least three points to solve three linear equations
 		icFloatNumber s00, s10, s20, s30, s40, s01, s11, s21, denom;
 		s00 = calcsum(x, y, n, 0, 0);
@@ -169,19 +167,23 @@ icFloatNumber CIccApplyBPC::calcQuadraticVertex(icFloatNumber* x, icFloatNumber*
 
 			icFloatNumber c = (s01*s20*s40 - s11*s10*s40 - s01*s30*s30 + s11*s20*s30 + s21*s10*s30 - s21*s20*s20)/denom;
 
-			// vertex is (-u + sqrt(u^2 - 4tc))/2t
-            if (t == 0.0f || !std::isfinite(t))
-              return 0.0f;
-            
-            float temp = u*u - 4*t*c;
-            if (temp < 0.0f || !std::isfinite(temp))
-              return 0.0f;
-            
-			vert = (icFloatNumber)((-1.0 * u + sqrt(temp)) / (2.0 * t));
+      if (t == 0.0f || !std::isfinite(t))
+        return 0.0f;
+
+      const double discriminant = static_cast<double>(u) * u - 4.0 * t * c;
+      if (discriminant < 0.0 || !std::isfinite(discriminant))
+        return 0.0f;
+
+      // Keep the +sqrt root. For positive u, rationalize the numerator
+      // to avoid subtracting nearly equal values in a near-linear fit.
+      const double radical = std::sqrt(discriminant);
+      const double root = u > 0.0f ? -2.0 * c / (u + radical)
+                                   : (radical - u) / (2.0 * t);
+      return static_cast<icFloatNumber>(root);
 		}
 	}
 
-	return vert;
+	return 0.0f;
 }
 
 /**
@@ -522,9 +524,9 @@ bool CIccApplyBPC::calcDstBlackPoint(const CIccProfile* pProfile, const CIccXfor
 			return false;
 		}
 
-		// fit and get the vertex of quadratic curve
+		// Estimate the black point from the fitted zero crossing.
 		XYZb[0] = calcQuadraticVertex(x, y, n);
-		if (XYZb[0]<0.0) { // clip to zero L* if the vertex is negative
+		if (XYZb[0]<0.0) { // clip negative L* to zero
 			XYZb[0] = 0.0;
 		}
 		XYZb[1] = iniLab[1];

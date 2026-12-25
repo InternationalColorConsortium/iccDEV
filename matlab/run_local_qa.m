@@ -32,6 +32,7 @@ function test_summary = run_local_qa()
   end
 
   test_summary = test_iccdev();
+  test_destination_bpc();
   test_pawg_q1();
 
   profile = iccdev.IccProfile(profile_path);

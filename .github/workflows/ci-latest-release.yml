@@ -301,7 +301,8 @@ jobs:
           mkdir -p "$stage/Testing/Display" "$stage/Testing/HDR" \
             "$stage/Testing/ApplyDataFiles/test-profiles" "$stage/IccProfLib" \
             "$stage/.github/ci/regression" \
-            "$stage/.github/ci/test-data/heif"
+            "$stage/.github/ci/test-data/heif" \
+            "$stage/.github/ci/test-data/issue-3144-specsep-cmyk"
           cp Testing/sRGB_v4_ICC_preference.icc "$stage/Testing/"
           cp Testing/sRGB_v4_ICC_preference.icc "$stage/Testing/Display/"
           cp Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc \
@@ -314,6 +315,8 @@ jobs:
             "$stage/IccProfLib/"
           cp .github/ci/regression/gamma-2.20703125.icc \
             "$stage/.github/ci/regression/"
+          cp .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc \
+            "$stage/.github/ci/test-data/issue-3144-specsep-cmyk/"
           cp .github/ci/test-data/heif/valid-prof.heic \
             .github/ci/test-data/heif/nclx-only.heif \
             .github/ci/test-data/heif/invalid-ipma-index.heic \
@@ -628,7 +631,8 @@ jobs:
           mkdir -p "$stage/Testing/Display" "$stage/Testing/HDR" \
             "$stage/Testing/ApplyDataFiles/test-profiles" "$stage/IccProfLib" \
             "$stage/.github/ci/regression" \
-            "$stage/.github/ci/test-data/heif"
+            "$stage/.github/ci/test-data/heif" \
+            "$stage/.github/ci/test-data/issue-3144-specsep-cmyk"
           cp Testing/sRGB_v4_ICC_preference.icc "$stage/Testing/"
           cp Testing/sRGB_v4_ICC_preference.icc "$stage/Testing/Display/"
           cp Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc \
@@ -641,6 +645,8 @@ jobs:
             "$stage/IccProfLib/"
           cp .github/ci/regression/gamma-2.20703125.icc \
             "$stage/.github/ci/regression/"
+          cp .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc \
+            "$stage/.github/ci/test-data/issue-3144-specsep-cmyk/"
           cp .github/ci/test-data/heif/valid-prof.heic \
             .github/ci/test-data/heif/nclx-only.heif \
             .github/ci/test-data/heif/invalid-ipma-index.heic \
@@ -1166,6 +1172,10 @@ jobs:
             -Destination "$stage/IccProfLib/IccColorimetry.cpp" -Force
           Copy-Item -Path ".github/ci/regression/gamma-2.20703125.icc" `
             -Destination "$stage/.github/ci/regression/gamma-2.20703125.icc" -Force
+          $bpcFixtureDir = "$stage/.github/ci/test-data/issue-3144-specsep-cmyk"
+          New-Item -ItemType Directory -Force -Path $bpcFixtureDir | Out-Null
+          Copy-Item -LiteralPath ".github/ci/test-data/issue-3144-specsep-cmyk/profile.icc" `
+            -Destination $bpcFixtureDir -Force
           $heifFixtureDir = "$stage/.github/ci/test-data/heif"
           New-Item -ItemType Directory -Force -Path $heifFixtureDir | Out-Null
           foreach ($fixture in @('valid-prof.heic', 'nclx-only.heif', 'invalid-ipma-index.heic')) {
@@ -1183,6 +1193,7 @@ jobs:
             'matlab\+iccdev\+qa\delta_e_2000.m',
             'matlab\+iccdev\+qa\pcs_to_lab.m',
             'matlab\tests\test_pawg_q1.m',
+            'matlab\tests\test_destination_bpc.m',
             'matlab\tests\test_json_bindings.m',
             'matlab\tests\test_lut_type_range.m',
             'matlab\tests\test_heif_dump_native.m',
@@ -1206,6 +1217,7 @@ jobs:
             'IccProfLib\IccTagBasic.cpp',
             'IccProfLib\IccColorimetry.cpp',
             '.github\ci\regression\gamma-2.20703125.icc',
+            '.github\ci\test-data\issue-3144-specsep-cmyk\profile.icc',
             '.github\ci\test-data\heif\valid-prof.heic',
             '.github\ci\test-data\heif\nclx-only.heif',
             '.github\ci\test-data\heif\invalid-ipma-index.heic'
@@ -2673,6 +2685,7 @@ jobs:
             "matlab/+iccdev/+qa/delta_e_2000.m"
             "matlab/+iccdev/+qa/pcs_to_lab.m"
             "matlab/tests/test_pawg_q1.m"
+            "matlab/tests/test_destination_bpc.m"
             "matlab/tests/test_json_bindings.m"
             "matlab/tests/test_lut_type_range.m"
             "matlab/tests/test_heif_dump_native.m"
@@ -2702,6 +2715,7 @@ jobs:
             "IccProfLib/IccTagBasic.cpp"
             "IccProfLib/IccColorimetry.cpp"
             ".github/ci/regression/gamma-2.20703125.icc"
+            ".github/ci/test-data/issue-3144-specsep-cmyk/profile.icc"
             ".github/ci/test-data/heif/valid-prof.heic"
             ".github/ci/test-data/heif/nclx-only.heif"
             ".github/ci/test-data/heif/invalid-ipma-index.heic"
@@ -2731,6 +2745,7 @@ jobs:
             "matlab/+iccdev/+qa/delta_e_2000.m"
             "matlab/+iccdev/+qa/pcs_to_lab.m"
             "matlab/tests/test_pawg_q1.m"
+            "matlab/tests/test_destination_bpc.m"
             "matlab/tests/test_json_bindings.m"
             "matlab/tests/test_lut_type_range.m"
             "matlab/tests/test_heif_dump_native.m"
@@ -2748,6 +2763,7 @@ jobs:
             "IccProfLib/IccTagBasic.cpp"
             "IccProfLib/IccColorimetry.cpp"
             ".github/ci/regression/gamma-2.20703125.icc"
+            ".github/ci/test-data/issue-3144-specsep-cmyk/profile.icc"
             ".github/ci/test-data/heif/valid-prof.heic"
             ".github/ci/test-data/heif/nclx-only.heif"
             ".github/ci/test-data/heif/invalid-ipma-index.heic"
