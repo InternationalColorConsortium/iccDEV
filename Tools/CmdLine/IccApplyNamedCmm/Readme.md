@@ -128,6 +128,63 @@ verbatim -- they used to be suppressed, which made the S5/S6/S7
 overprint scenarios for the *Hybrid Printer With Overprint Simulation*
 ICS look as though no tint had been supplied.
 
+## FOGRA39 black point compensation
+
+From `Testing`, compare relative colorimetric intent with and without black
+point compensation (BPC) on both profiles.
+
+```bash
+iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 1 Issues/987/Coated_Fogra39L_VIGC_300.icc 1
+iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 41 Issues/987/Coated_Fogra39L_VIGC_300.icc 41
+```
+
+The first RGB sample is (0.5, 0.5, 0.5). At revision `2f6c5ac` Windows
+ClangCL and Ubuntu Clang agree. The table gives K as a percentage of full ink.
+
+| Transform | BPC off | BPC on |
+| --- | ---: | ---: |
+| iccDEV, tetrahedral | 41.43426418 | 41.44916236 |
+| Little CMS 2.17, precalculation off | 41.4313 | 41.4313 |
+
+The issue #3260 CTest samples the BPC-enabled transform with
+`iccApplyToLink`. It checks the binary DeviceLink layout and the encoded
+CMYK values at blue, mid-gray and red. Mid-gray K rounds to 27164 with BPC
+and 27154 without it. These are regression values for this profile pair.
+See the [coverage guide](../../../docs/code-coverage.md) for the ICC.1
+encoding requirements and the focused command.
+
+MATLAB R2026b provides an independent relative-colorimetric baseline.
+Its [ICC transform](https://www.mathworks.com/help/images/ref/makecform.html)
+has no separate BPC switch. From `Testing`, the following gives 41.431296%
+K (27152/65535) with the Image Processing Toolbox.
+
+```matlab
+s = iccread('sRGB_v4_ICC_preference.icc');
+f = iccread('Issues/987/Coated_Fogra39L_VIGC_300.icc');
+c = makecform('icc', s, f, 'SourceRenderingIntent', 'relativecolorimetric', ...
+              'DestRenderingIntent', 'relativecolorimetric');
+cmyk = applycform([0.5 0.5 0.5], c);
+disp(100 * cmyk(4))
+```
+
+For the independent comparison run each command and enter 127.5 for each
+RGB channel, then `q` to quit.
+
+```bash
+transicc -i sRGB_v4_ICC_preference.icc -o Issues/987/Coated_Fogra39L_VIGC_300.icc -t1 -c0
+transicc -i sRGB_v4_ICC_preference.icc -o Issues/987/Coated_Fogra39L_VIGC_300.icc -t1 -c0 -b
+```
+
+Little CMS detects source and destination black Y values of 0.01249741
+and 0.01238647. Its matrix and normalized offset differ from identity by
+0.000494 in total absolute value. This falls below the
+[0.002 threshold](https://github.com/mm2/Little-CMS/blob/lcms2.17/src/cmscnvrt.c#L298-L318),
+so its [Lab connection](https://github.com/mm2/Little-CMS/blob/lcms2.17/src/cmscnvrt.c#L424-L431)
+omits the adjustment. Compare each engine with itself to isolate the effect
+of BPC. [ICC.2:2023, A.1.9](https://www.color.org/specification/ICC.2-2023.pdf#page=197)
+refers to ISO 18619 for the operation. These observations do not establish
+an ISO conformance tolerance.
+
 ## See Also
 
 - [CLI tool reference](../../../docs/tools-cli-reference.md)

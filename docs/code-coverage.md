@@ -248,6 +248,23 @@ a recurrence of the incorrect binary encoding. Run the focused tests with
 ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3245-' -V
 ```
 
+Issue #3260 uses the FOGRA39 profile from #987. The fixture invokes
+`iccApplyToLink` with relative colorimetric intent and BPC on both profiles.
+The dependent check follows the tag table to the RGB-to-CMYK DeviceLink's
+`A2B0` tag and reads its `mAB` CLUT. ICC.1:2022 sections 7.2 and 8.6
+describe the header and DeviceLink tags. Section 10.12, Tables 45 and 46,
+defines the CLUT offset, grid, precision and sample order.
+
+For this 3-by-3-by-3 grid, blue varies fastest. Nodes 2, 13 and 18 correspond
+to blue, mid-gray and red. The check allows one 16-bit code per channel
+around the [measured CMYK values](../Tools/CmdLine/IccApplyNamedCmm/Readme.md).
+ICC.1 specifies how these samples are stored. The ink values depend on the
+profiles and CMM.
+
+```bash
+ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3260-' -V
+```
+
 For issue #987, compare the CTest's eager read with a separate validation
 using the installed tools on `PATH`:
 
