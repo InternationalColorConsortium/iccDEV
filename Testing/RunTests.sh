@@ -233,6 +233,7 @@ iccFromJson Format/metadata-numeric-coverage.json Format/generated-metadata-nume
 iccFromJson Format/response-curve-coverage.json Format/generated-response-curve-json.icc
 iccFromJson Format/sequence-metadata-coverage.json Format/generated-sequence-metadata-json.icc
 iccFromXml Format/acs-bookends-coverage.xml Format/generated-acs-bookends-xml.icc
+iccPawgReport --json Format/generated-acs-bookends-xml.icc
 iccFromXml Format/compressed-text-coverage.xml Format/generated-compressed-text-xml.icc
 iccFromXml Format/dict-localization-coverage.xml Format/generated-dict-localization-xml.icc
 iccFromXml Format/format-feature-coverage.xml Format/generated-format-feature-xml.icc
@@ -501,6 +502,10 @@ iccApplyToLink Cube/generated-xclr-in.icc 0 2 0 input 0 1 1 1 CLUT/xclr-input.ic
 iccApplyToLink Cube/generated-xclr-out.icc 0 2 0 output 0 1 1 1 CLUT/nonlinear15.icc 0
 iccDumpProfile -v Cube/generated-xclr-in.icc
 iccDumpProfile -v Cube/generated-xclr-out.icc
+# C4 distinguishes Input, DeviceLink and Output. C12 exempts the link from wtpt.
+iccPawgReport --json CLUT/xclr-input.icc
+iccPawgReport --json Cube/generated-xclr-in.icc
+iccPawgReport --json Issues/987/Coated_Fogra39L_VIGC_300.icc
 # Both V4 DeviceLink tables must contain Lab, even when both endpoints use XYZ.
 iccFromJson CLUT/xclr-xyz.json CLUT/xclr-xyz.icc
 iccApplyToLink Cube/generated-xclr-xyz.icc 0 2 0 xyz 0 1 1 1 CLUT/xclr-xyz.icc 0 CLUT/xclr-xyz.icc 0

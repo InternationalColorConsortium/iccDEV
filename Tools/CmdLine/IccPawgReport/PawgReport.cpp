@@ -127,7 +127,8 @@ struct RuleTable {
   const icTagSignature *optional;
   size_t optionalCount;
   const char *alternativeName;
-  const char *specRef;
+  const char *icc1Section;
+  const char *icc2Section;
 };
 
 struct HeaderCheck {
@@ -1401,61 +1402,62 @@ bool HasAnyRequiredAlternative(CIccProfile *pIcc, const RuleTable &rule)
 
 const RuleTable *GetRuleTable(const CIccProfile &profile)
 {
+  // ICC.2 adds ColorEncodingSpace at 8.7, shifting the later classes.
   static const RuleTable inputRule = {
     kCommonRequired, CountOf(kCommonRequired),
     kMatrixTrcAlternative, CountOf(kMatrixTrcAlternative),
     kInputDisplayOptional, CountOf(kInputDisplayOptional),
     "A2B0 or matrix/TRC transform",
-    "ICC.1-2022-05 section 8.2"
+    "8.3", "8.3"
   };
   static const RuleTable displayRule = {
     kCommonRequired, CountOf(kCommonRequired),
     kMatrixTrcAlternative, CountOf(kMatrixTrcAlternative),
     kInputDisplayOptional, CountOf(kInputDisplayOptional),
     "A2B0 or matrix/TRC transform",
-    "ICC.1-2022-05 section 8.3"
+    "8.4", "8.4"
   };
   static const RuleTable outputRule = {
     kOutputRequired, CountOf(kOutputRequired),
     NULL, 0,
     kOutputColorSpaceOptional, CountOf(kOutputColorSpaceOptional),
     NULL,
-    "ICC.1-2022-05 section 8.4"
+    "8.5", "8.5"
   };
   static const RuleTable linkRule = {
     kLinkRequired, CountOf(kLinkRequired),
     NULL, 0,
     kCommonOptional, CountOf(kCommonOptional),
     NULL,
-    "ICC.1-2022-05 section 8.6"
+    "8.6", "8.6"
   };
   static const RuleTable v5LinkRule = {
     kV5LinkRequired, CountOf(kV5LinkRequired),
     kV5LinkAlternative, CountOf(kV5LinkAlternative),
     kV5LinkOptional, CountOf(kV5LinkOptional),
     "A2B0 or D2B0",
-    "ICC.2:2023 section 8.6"
+    "8.6", "8.6"
   };
   static const RuleTable colorSpaceRule = {
     kA2B0B2A0Required, CountOf(kA2B0B2A0Required),
     NULL, 0,
     kOutputColorSpaceOptional, CountOf(kOutputColorSpaceOptional),
     NULL,
-    "ICC.1-2022-05 section 8.6"
+    "8.7", "8.8"
   };
   static const RuleTable abstractRule = {
     kA2B0Required, CountOf(kA2B0Required),
     NULL, 0,
     kCommonOptional, CountOf(kCommonOptional),
     NULL,
-    "ICC.1-2022-05 section 8.7"
+    "8.8", "8.9"
   };
   static const RuleTable namedColorRule = {
     kNamedColorRequired, CountOf(kNamedColorRequired),
     NULL, 0,
     kCommonOptional, CountOf(kCommonOptional),
     NULL,
-    "ICC.1-2022-05 section 8.8"
+    "8.9", "8.10"
   };
 
   switch (profile.m_Header.deviceClass) {
@@ -1543,7 +1545,11 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
     return false;
   }
 
-  detail = std::string("required tags present for profile class (") + rule->specRef + ")";
+  const bool isV5 = pIcc->m_Header.version >= icVersionNumberV5;
+  detail = "required tags present for profile class (";
+  detail += isV5 ? "ICC.2:2023 section " : "ICC.1-2022-05 section ";
+  detail += isV5 ? rule->icc2Section : rule->icc1Section;
+  detail += ")";
   return true;
 }
 
@@ -2611,7 +2617,8 @@ void PrintJsonReport(const char *szFilename, const RawProfile &raw,
   printf("  \"references\": [\n");
   printf("    \"%s\",\n", kPawgUrl);
   printf("    \"%s\",\n", kIccTagRegistryUrl);
-  printf("    \"ICC.1-2022-05 section 7.2 and section 8 class tag tables\"\n");
+  printf("    \"%s section 7.2 and section 8 class tag tables\"\n",
+         raw.hasHeader && raw.data[8] >= 5 ? "ICC.2:2023" : "ICC.1-2022-05");
   printf("  ],\n");
   printf("  \"summary\": {\n");
   printf("    \"total\": %zu,\n", items.size());
