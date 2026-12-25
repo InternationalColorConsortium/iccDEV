@@ -7,8 +7,8 @@
 ## Intent: Run the CodeQL query unit tests under .github/codeql-queries/test
 ##
 ## The automatic, read-only fixture gate verifies C++ query behavior on query
-## PRs. The separate ci-codeql-security workflow builds the product database
-## for every master PR and publishes SARIF independently of these tests.
+## PRs. The separate, manually dispatched ci-codeql-security workflow builds
+## the product database and publishes SARIF independently of these tests.
 ## Keep the bundle pins aligned with security, preflight, and Dockerfile;
 ## check-codeql-bundle-pin-parity.py verifies all four locations.
 #

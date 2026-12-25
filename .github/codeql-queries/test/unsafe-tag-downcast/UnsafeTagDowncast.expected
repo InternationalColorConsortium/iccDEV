@@ -1,0 +1,4 @@
+| Tools/CmdLine/case.h:43:15:43:86 | static_cast<CIccTagMultiProcessElement *>... | static_cast from CIccTag* to CIccTagMultiProcessElement without GetType() check. Malformed profiles may have mismatched type signatures (CWE-843). |
+| Tools/CmdLine/case.h:48:15:49:77 | static_cast<CIccTagMultiProcessElement *>... | static_cast from CIccTag* to CIccTagMultiProcessElement without GetType() check. Malformed profiles may have mismatched type signatures (CWE-843). |
+| Tools/CmdLine/case.h:54:15:55:91 | static_cast<CIccTagSpectralViewingConditions *>... | static_cast from CIccTag* to CIccTagSpectralViewingConditions without GetType() check. Malformed profiles may have mismatched type signatures (CWE-843). |
+| Tools/CmdLine/case.h:60:15:61:71 | static_cast<CIccTagMultiProcessElement *>... | static_cast from CIccTag* to CIccTagMultiProcessElement without GetType() check. Malformed profiles may have mismatched type signatures (CWE-843). |
