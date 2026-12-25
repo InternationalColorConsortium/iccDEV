@@ -44,6 +44,11 @@ queries for the MCP REST/API package.
 | `self-alias-owning-setter` | CWE-415, CWE-416 | Owning setter deletes its member before storing an unguarded pointer parameter (#2631) |
 | `version-blind-space-validation` | CWE-393 | Header colour space or PCS validated without a profile-version gate (#1359) |
 
+`unsafe-tag-downcast` accepts a `CIccProfile::FindTagOfType` result when its
+requested signature matches the enum returned by the destination class's
+`GetType()`. Untyped lookups, mismatched signatures and unrelated methods
+remain reportable.
+
 ## iccdev-mcp Python Queries
 
 Run the MCP-specific suite against a Python CodeQL database rooted at
