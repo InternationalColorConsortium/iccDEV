@@ -107,7 +107,7 @@ Each group has a two-minute limit.
 | Group | Checks |
 |---|---|
 | `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Expect two spectral luminance warnings and a valid format-feature dump. |
-| `--coverage-apply` | Match one- and two-thread sRGB to CMYK checksums at 257 pixels. This activates both workers and splits the batch 129/128. |
+| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
 

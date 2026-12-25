@@ -35,6 +35,9 @@ case ${1-} in
     iccDumpProfile -v 50 Format/generated-format-feature-json.icc ALL
     exit 0 ;;
   --coverage-apply)
+    # Search reads the RGB matrix and gray curve after profile setup (#3256).
+    iccApplySearch --table Display/RgbTest.txt 0:8 1 Format/generated-format-feature-xml.icc 1 Format/generated-format-feature-xml.icc 1 -INIT 1
+    iccApplySearch --table Display/GrayTest.txt 0:8 1 V2/v2GrayTRC.icc 1 V2/v2GrayTRC.icc 1 -INIT 1
     # 257 activates two workers and gives the first one the extra pixel.
     iccBenchApply -pixels 257 -repeats 1 -threads 1,2 -metrics -perxform -leaf 1 sRGB_v4_ICC_preference.icc 1 V2/v2CmykLut16.icc 1
     exit 0 ;;
