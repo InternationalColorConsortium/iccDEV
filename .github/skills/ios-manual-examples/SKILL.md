@@ -50,6 +50,11 @@ apps.
   for apps without scene adoption; the iOS 18.x/26.x simulator runtimes
   available locally do not enforce this, so simulator-only QA can miss it.
 - Keep generated Xcode projects and local signing data out of the repository.
+- For `ios-benchapply`, the host `iccFromXml` builds the eight-output DeviceLink.
+  Keep the NEON and baseline core and app directories separate. Check the
+  `appleNeon`, `clut` and `clutThreaded` fields in `Documents/bench-results.json`
+  against the [benchmark README](../../../examples/ios-benchapply/README.md).
+  A matrix-only run skips CLUT coverage.
 - Do not add workflow registration unless a maintainer explicitly
   requests it.
 
@@ -60,7 +65,8 @@ Use the smallest complete local gate for the changed example:
 ```bash
 git diff --check
 examples/ios-apply-preview/build-ios.sh simulator --run-tests
-examples/ios-benchapply/build-ios.sh simulator --run-tests
+APPLE_NEON=OFF examples/ios-benchapply/build-ios.sh simulator --run-tests
+APPLE_NEON=ON examples/ios-benchapply/build-ios.sh simulator --run-tests
 examples/ios-clut-editor/build-ios.sh simulator --run-tests
 doxygen .github/ci/doxygen/Doxyfile
 test ! -s docs/generated/doxygen-warnings.log

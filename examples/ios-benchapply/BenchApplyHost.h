@@ -36,10 +36,8 @@
 // review artifact, not a shipping product surface: it demonstrates that the
 // CIccCmm apply path plus the iccBenchApply timing/checksum primitives
 // (BenchTimer.h) run and report a throughput number on iPhone/iPad hardware.
-// It intentionally does not reuse the desktop CLI's argv parsing, -suite case
-// table, or generated-profile fixtures -- those need a Testing/ tree on disk,
-// which a sandboxed mobile app does not have. It builds one small chain from
-// the single ICC profile already bundled for the core smoke app.
+// The selected workload sizes the RGB round trip. The optional bundled
+// DeviceLink uses the desktop benchmark's fixed pixel count and seed.
 
 #ifdef __cplusplus
 extern "C" {
