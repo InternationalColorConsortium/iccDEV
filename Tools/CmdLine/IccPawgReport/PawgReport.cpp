@@ -1795,9 +1795,9 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
   if (renderingIntent > 3) {
     addWarning("rendering intent is outside the ICC.1 range 0-3");
   }
-  // For a non-D50 v5 header, C10 checks for a readable svcn tag.
-  // Verifying the XYZ values also requires integrating its illuminant
-  // and observer as specified in ICC.2:2023 section 7.2.18.
+  // A readable svcn does not verify the header XYZ against its illuminant
+  // and observer as required by ICC.2:2023 section 7.2.18.
+  const bool illuminantUnverified = major == 5 && !illumD50 && hasSvcn;
   if (!illumD50 && !hasSvcn) {
     addWarning(major == 5 ? "non-D50 PCS illuminant without verified spectral viewing conditions (svcn)"
                           : "PCS illuminant is not D50");
@@ -1813,6 +1813,9 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
   }
   else if (!warnings.empty()) {
     check.verdict = PawgVerdict::Warn;
+  }
+  else if (illuminantUnverified) {
+    check.verdict = PawgVerdict::Gap;
   }
 
   std::ostringstream detail;
@@ -1839,6 +1842,12 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
         detail << warnings[i];
       }
     }
+  }
+  if (illuminantUnverified) {
+    if (!failures.empty() || !warnings.empty())
+      detail << "; ";
+    detail << "readable svcn present; header XYZ consistency with its illuminant and observer "
+              "is not verified (ICC.2:2023 section 7.2.18)";
   }
   check.detail = detail.str();
   return check;

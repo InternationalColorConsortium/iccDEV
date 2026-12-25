@@ -105,9 +105,12 @@ generation. Check the individual verdicts in the report.
 | C12 | Section 8.2 exempts DeviceLinks from a required media white point. | N/A when `wtpt` is absent |
 | C13 | Table 12 assigns bytes 120–123 to the subclass and reserves 124–127. | OK with subclass `GSDF` and zero reserved bytes |
 
-S4 reports whether the illuminant is D50. For other illuminants, C10 checks
-for readable spectral viewing conditions. Comparing the header XYZ with
-the observer and illuminant in that tag requires a separate calculation.
+S4 reports whether the illuminant is D50. For other ICC.2 illuminants,
+C10 reports `GAP` when spectral viewing conditions are readable but header
+XYZ consistency with their observer and illuminant has not been verified
+(section 7.2.18). Existing `FAIL` or `WARN` findings take precedence, and
+the detail retains this limitation. A readable tag alone does not establish
+that the header conforms.
 
 ## Notes
 - ICC PAWG checklist is a guide and not an exhaustive list
