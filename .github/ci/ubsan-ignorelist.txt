@@ -14,9 +14,15 @@
 [unsigned-integer-overflow]
 fun:*MD5Transform*
 
-# MSVC STL uses unsigned wraparound for FNV-1a and drive-letter range checks.
+# MSVC STL uses unsigned wraparound for FNV-1a, drive-letter range
+# checks and negative vector<bool> iterator increments.
 fun:*_Fnv1a_append_bytes@std@@*
 fun:*_Is_drive_prefix@filesystem@std@@*
+fun:*_Vb_const_iterator@*std@@*
+
+# MSVC vector::_Resize subtracts unsigned sizes before casting the shrink
+# delta to difference_type for its ASan container annotation.
+fun:*_Resize@*vector@*std@@*
 
 # libstdc++ 15 container internals use unsigned decrement / subtract idioms at
 # loop and capacity boundaries. IntegerSanitizer reports these implementation
@@ -37,6 +43,9 @@ src:*/include/c++/*/bits/new_allocator.h
 
 [unsigned-shift-base]
 fun:*MD5Transform*
+
+# MSVC STL constructs a vector<bool> mask by shifting an unsigned all-ones word.
+fun:*_Fill_vbool@*std@@*
 
 # Apple libc++ hashes through intentional unsigned left-shift wrapping.
 src:*/include/c++/v1/__functional/hash.h
