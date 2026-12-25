@@ -33,6 +33,41 @@ import json
 import sys
 from collections import defaultdict
 
+def unique_match(items, field, value, kind):
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"invalid SARIF {kind} {field}")
+    if field == "guid":
+        matches = [item for item in items if item.get("guid", "").lower() == value.lower()]
+    else:
+        matches = [item for item in items if item.get(field) == value]
+    if len(matches) != 1:
+        raise ValueError(f"unresolved or ambiguous SARIF {kind} {field}")
+    return matches[0]
+
+def resolve_component(tool, reference):
+    # SARIF 2.1.0 3.54.2: index selects an extension, GUID can also select
+    # the driver, and an omitted reference selects the driver.
+    driver = tool["driver"]
+    extensions = tool.get("extensions", [])
+    index = reference.get("index", -1)
+    if type(index) is not int or not -1 <= index < len(extensions):
+        raise ValueError("invalid SARIF tool component index")
+    if index >= 0:
+        component = extensions[index]
+        if "guid" in reference and component.get("guid", "").lower() != reference["guid"].lower():
+            raise ValueError("inconsistent SARIF tool component index and GUID")
+    elif "guid" in reference:
+        component = unique_match([driver, *extensions], "guid", reference["guid"], "tool component")
+    elif reference.get("name", driver["name"]) != driver["name"]:
+        # 3.54.3 makes name descriptive. Accept nonstandard name-only exports
+        # only when the name differs from the driver and uniquely identifies an extension.
+        component = unique_match(extensions, "name", reference["name"], "tool component")
+    else:
+        return driver
+    if "name" in reference and reference["name"] != component["name"]:
+        raise ValueError("inconsistent SARIF tool component name")
+    return component
+
 def parse_sarif(path):
     """Parse a SARIF file and return structured results."""
     with open(path, encoding="utf-8") as f:
@@ -67,24 +102,24 @@ def parse_sarif(path):
         run_results = run.get("results", [])
         if not isinstance(run_results, list):
             raise ValueError("SARIF results must be an array")
-        tool = run.get("tool", {}).get("driver", {})
-        tool_name = tool.get("name", "unknown")
-        extensions = run.get("tool", {}).get("extensions", [])
-
         for result in run_results:
             if not isinstance(result, dict):
                 raise ValueError("each SARIF result must be an object")
             reference = result.get("rule", {})
-            component = tool
-            component_index = reference.get("toolComponent", {}).get("index")
-            if isinstance(component_index, int) and 0 <= component_index < len(extensions):
-                component = extensions[component_index]
+            component = resolve_component(tool, reference.get("toolComponent", {}))
             rules = component.get("rules", [])
             rule_id = result.get("ruleId", reference.get("id"))
-            rule_meta = next((rule for rule in rules if rule["id"] == rule_id), {})
-            rule_index = reference.get("index", result.get("ruleIndex"))
-            if isinstance(rule_index, int) and 0 <= rule_index < len(rules):
+            rule_index = reference.get("index", result.get("ruleIndex", -1))
+            if type(rule_index) is not int or not -1 <= rule_index < len(rules):
+                raise ValueError("invalid SARIF rule index")
+            if rule_index >= 0:
                 rule_meta = rules[rule_index]
+                if "guid" in reference and rule_meta.get("guid", "").lower() != reference["guid"].lower():
+                    raise ValueError("inconsistent SARIF rule index and GUID")
+            elif "guid" in reference:
+                rule_meta = unique_match(rules, "guid", reference["guid"], "rule")
+            else:
+                rule_meta = next((rule for rule in rules if rule["id"] == rule_id), {})
             rule_id = rule_id or rule_meta.get("id", "unknown")
             # SARIF 2.1.0 sections 3.27.10 and 3.49.14: an explicit result
             # level takes precedence over the rule's default configuration.
@@ -124,7 +159,7 @@ def parse_sarif(path):
                 "file": file_path,
                 "line": line,
                 "cwe": cwe_str,
-                "tool": tool_name,
+                "tool": driver["name"],
                 "sarif": path,
                 "tags": tags,
                 "security_severity": properties.get("security-severity", ""),

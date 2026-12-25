@@ -118,19 +118,24 @@ class CodeqlReportTests(unittest.TestCase):
         self.assertIn("[OK] No findings detected.", result.stdout)
 
     def test_descriptor_reference_uses_its_tool_component(self) -> None:
+        driver_guid = "bbbbbbbb-bbbb-4111-8888-bbbbbbbbbbbb"
         sarif = {
             "version": "2.1.0",
             "runs": [{
                 "tool": {
-                    "driver": {"name": "CodeQL", "rules": [
+                    "driver": {"name": "CodeQL", "guid": driver_guid, "rules": [
                         {"id": "shared/rule", "defaultConfiguration": {"level": "error"}},
                     ]},
-                    "extensions": [{"name": "extension", "rules": [
+                    "extensions": [{"name": "CodeQL", "rules": [
                         {"id": "shared/rule", "defaultConfiguration": {"level": "note"}},
                     ]}],
                 },
                 "results": [
                     {"rule": {"index": 0}, "message": {"text": "driver error"}},
+                    {"ruleId": "shared/rule", "rule": {"index": 0, "toolComponent": {"guid": driver_guid}},
+                     "message": {"text": "driver by GUID"}},
+                    {"ruleId": "shared/rule", "rule": {"index": 0, "toolComponent": {"name": "CodeQL"}},
+                     "message": {"text": "a shared display name still defaults to the driver"}},
                     {"rule": {"index": 0, "toolComponent": {"index": 0}},
                      "message": {"text": "extension note"}},
                 ],
@@ -138,7 +143,42 @@ class CodeqlReportTests(unittest.TestCase):
         }
         result = self.run_sarif(sarif)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("2 total findings (1 error, 0 warning, 1 note)", result.stdout)
+        self.assertIn("4 total findings (3 error, 0 warning, 1 note)", result.stdout)
+
+    def test_unindexed_extension_keeps_security_details(self) -> None:
+        component_guid = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
+        rule_guid = "aaaaaaaa-aaaa-4111-8888-aaaaaaaabbbb"
+        sarif = {
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {
+                    "driver": {"name": "CodeQL", "rules": [{"id": "cpp/example"}]},
+                    "extensions": [{"name": "Example", "guid": component_guid, "rules": [{
+                        "id": "cpp/example", "guid": rule_guid,
+                        "defaultConfiguration": {"level": "error"},
+                        "properties": {"tags": ["security", "external/cwe/cwe-125"],
+                                       "security-severity": "7.5"},
+                    }]}],
+                },
+                "results": [
+                    {"ruleId": "cpp/example", "ruleIndex": 0,
+                     "rule": {"toolComponent": {"guid": component_guid.upper()}},
+                     "message": {"text": "extension by GUID"}},
+                    {"ruleId": "cpp/example/detail",
+                     "rule": {"guid": rule_guid, "toolComponent": {"guid": component_guid}},
+                     "message": {"text": "descriptor by GUID"}},
+                    {"ruleId": "cpp/example", "rule": {"index": 0, "toolComponent": {"name": "Example"}},
+                     "message": {"text": "name-only compatibility"}},
+                ],
+            }],
+        }
+        result = self.run_sarif(sarif)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("3 total findings (3 error, 0 warning, 0 note)", result.stdout)
+        self.assertIn("Showing 3 security-tagged or custom findings.", result.stdout)
+        self.assertEqual(result.stdout.count("Security severity: 7.5"), 3)
+        self.assertIn("Rule: cpp/example/detail", result.stdout)
+        self.assertIn("CWE: CWE-125", result.stdout)
 
     def test_warning_level_custom_finding_has_location_detail(self) -> None:
         result = self.run_report("iccdev/test-rule")
