@@ -22,6 +22,7 @@ where iccFromJson || exit /b 1
 cd Calc || exit /b 1
 if /i not "%~1"=="clean" goto do_Calc
 del /F/Q *.icc 2>NUL:
+if exist generated-argbCalc.json del /F/Q generated-argbCalc.json
 goto end_Calc
 :do_Calc
 @echo on
@@ -58,7 +59,7 @@ iccFromXml calcExercizeOps.xml calcExercizeOps.icc
 
 cd ..\CLUT || exit /b 1
 if /i not "%~1"=="clean" goto do_CLUT
-del /F/Q nonlinear15.icc xclr-input.icc 2>NUL
+del /F/Q nonlinear15.icc nonlinear15-json.icc generated-pairwise.icc xclr-input.icc xclr-xyz.icc 2>NUL
 goto end_CLUT
 :do_CLUT
 @echo on
@@ -246,6 +247,7 @@ iccFromXml OMYK-SelectMID.xml  OMYK-SelectMID.icc
 cd ..\..\PCC || exit /b 1
 if /i not "%~1"=="clean" goto do_PCC
 del /F/Q *.icc 2>NUL:
+del /F/Q CustomObservers\Cat*Lab-D*_2deg.icc CustomObservers\Lab2015-D*_2deg.icc 2>NUL
 goto end_PCC
 :do_PCC
 @echo on
@@ -620,6 +622,30 @@ iccFromJson CLUT\xclr-xyz.json CLUT\xclr-xyz.icc
 @if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
 @echo off
 :end_Authored
+
+if /i "%~1"=="clean" (
+  for %%F in (
+    Cube\generated-sRGB-v4.cube
+    Cube\generated-sRGB-v4.cube.icc
+    Cube\generated-sRGB-v4-link.icc
+    Cube\generated-sRGB-v5-link.icc
+    Cube\generated-domain.icc
+    Cube\generated-input-range.icc
+    Cube\generated-underflow-samples.icc
+    Cube\generated-range.cube
+    Cube\generated-range.icc
+    Cube\generated-xclr-in.icc
+    Cube\generated-xclr-out.icc
+    Cube\generated-xclr-xyz.icc
+    Cube\generated-xclr-in-v5.icc
+    Cube\generated-xclr-out-v5.icc
+    Cube\generated-linear.cube
+    Cube\generated-tetra.cube
+    Cube\generated-argbCalc.cube
+    Cube\generated-argbCalc-json.cube
+    Cube\generated-argbCalc.icc
+  ) do if exist "%%F" del /F/Q "%%F"
+)
 
 set /a count=0 >nul
 for /r %%F in (*.icc) do set /a count+=1 >nul

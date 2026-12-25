@@ -123,7 +123,7 @@ On Windows and Linux/WSL, builds with `ICCDEV_LOCAL_PACKED_GPU=ON` provide
 RGB-to-`8CLR` DeviceLink, trilinear interpolation, intent 0 or 1 and V5
 DeviceLink output. The input must have a single forward `A2B0` tag of type
 `mpet` with exactly one 3-to-8 CLUT, equal grid dimensions and values in
-`[0, 1]`. To create an eligible input, use option 1 (V5) and range 0 to 1.
+[0, 1]. To create an eligible input, use option 1 (V5) and range 0 to 1.
 The V4 `mAB` output of option 0 is ineligible. If the GPU rounding check
 fails, use the CPU path. From the repository root, sample the same 17 × 17 × 17
 grid with the GPU or four CPU workers.

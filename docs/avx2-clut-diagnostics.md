@@ -11,7 +11,7 @@ examining that decision and the kernel inputs without affecting normal builds.
 From the repository root in a Visual Studio 2022 Developer Command Prompt, run
 
 ```cmd
-set "VCPKG_ROOT=%VSINSTALLDIR%\VC\vcpkg"
+set "VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg"
 cmake --preset vs2022-clangcl-x64-avx2-diagnostics -S Build/Cmake -B out/clut-debug
 cmake --build out/clut-debug --config Debug -- /m
 ```
@@ -37,8 +37,8 @@ through 16, and an over-16 count. The elapsed totals
 sum call durations; when calls overlap across threads, they are not wall time.
 `threaded_elapsed_ns` measures the wall duration inside the worker-pool Apply
 calls and includes synchronization. Each process appends one report block.
-If live thread counters cannot be read within one second, the block includes
-`report_partial=1` and counts only threads that have exited.
+If live thread counters cannot be read within one second, the block starts
+with `report_partial=1` and counts only threads that have exited.
 Capture these counters by running the affected iccDEV tool directly in a
 perf-enabled build.
 For lower profiling cost, set `ICC_PERF_CLUT_TIMING_STRIDE` to a power of two
@@ -60,8 +60,8 @@ iccApplyNamedCmm Testing/CLUT/avx2-3d-8-output.txt 3 0 /tmp/clut-fifteen.icc 0
 
 On an AVX2-capable host, expect `selected=1`, `vector_outputs=8` and
 `masked_outputs=7`. In the AVX2 preset, the 8-, 9-, 11- and 14-output
-fixtures exercise SSE2. On Linux the AVX-512 preset can take precedence
-for all these sizes. Windows keeps the AVX2 and SSE2 paths.
+fixtures exercise SSE2. Outside Windows, the AVX-512 preset can take
+precedence for all these sizes; Windows keeps the AVX2 and SSE2 paths.
 Trace times include instrumentation overhead.
 
 ## Tracepoints
@@ -80,7 +80,7 @@ Build both variants with ClangCL. These targeted builds share the same
 vcpkg dependencies and skip the default DLL staging step.
 
 ```powershell
-$env:VCPKG_ROOT = Join-Path $env:VSINSTALLDIR 'VC\vcpkg'
+$env:VCPKG_ROOT = 'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg'
 cmake --preset vs2022-clangcl-x64-clut-baseline-qa-flags -S Build\Cmake -B out\clut-baseline
 cmake --preset vs2022-clangcl-x64-avx2-qa-flags -S Build\Cmake -B out\avx2
 cmake --build out\clut-baseline --config Release --target iccFromXml iccBenchApply -- /m

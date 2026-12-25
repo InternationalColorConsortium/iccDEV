@@ -10,6 +10,11 @@ on:
         description: Exercise checksum-pinned ICC Registry profiles separately
         type: boolean
         default: false
+      perf_ab:
+        description: Also build the merge base and head and compare iccBenchApply throughput
+        required: true
+        default: false
+        type: boolean
 
 jobs:
   coverage:
@@ -222,6 +227,8 @@ jobs:
 
           cd "$testing_dir"
           cmp Format/generated-spectral-observers.icc Format/generated-observer.icc
+          cmp Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-json.icc
+          cmp Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-xml.icc
           cmp Named/NamedColorV4.icc Format/generated-named.icc
           cmp Cube/generated-rgb-v5-link.icc Format/generated-link.icc
           cp Cube/generated-{rgb,wide,env-pcc}.cube Format/generated-{link,cube,wide}.xml "$log_dir/Cube/"
@@ -304,9 +311,13 @@ jobs:
           jq -e 'type == "object"' Format/generated-named.json > /dev/null
           grep -Fx 'Profile is valid for version 4.40' "$log_dir/formats.log"
           grep -F 'Profile has warning(s) for version 5.00' "$log_dir/formats.log"
-          grep -F 'Warning! - spectralViewingConditionsTag::>illuminantXYZ' "$log_dir/formats.log"
-          grep -F 'Warning! - spectralViewingConditionsTag::>surroundXYZ' "$log_dir/formats.log"
-          [[ $(grep -c '^Warning!' "$log_dir/formats.log") == 2 ]]
+          luminance_warning='XYZNumber Y is possibly normalized; Y should carry absolute luminance in cd/m^2.'
+          for tag in illuminantXYZ surroundXYZ; do
+            grep -Fx "Warning! - spectralViewingConditionsTag::>$tag - $luminance_warning" "$log_dir/formats.log"
+          done
+          # Bradford adaptation can produce negative PCSXYZ values (ICC.1:2022 6.3.4.2, Note 4).
+          grep -Fx 'Warning! - redColorantTag::XYZ - XYZNumber: Negative Z value!' "$log_dir/formats.log"
+          [[ $(grep -c '^Warning!' "$log_dir/formats.log") == 3 ]]
           grep -Fx '  pixels_per_apply=257' "$log_dir/apply.log"
           # shellcheck disable=SC2016
           awk '$NF == "OK" && $(NF-1) ~ /^0x[0-9a-f]+$/ {
@@ -717,6 +728,7 @@ jobs:
           } > coverage-report/html/index.html
 
       - name: Measure isolated SIMD paths for MPE CLUT interpolation
+        id: simd
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -797,6 +809,7 @@ jobs:
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         env:
           REGISTRY_RESULT: ${{ steps.registry.outcome }}
+          SIMD_RESULT: ${{ steps.simd.outcome }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -847,6 +860,25 @@ jobs:
             printf 'Checked three byte-identical ICC round trips, JSON, PDF pages and embedded profiles. '
             printf 'GDB simulated buffer initialization failure for Cube export and both benchmark settings. '
             printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
+            printf 'The D50-adapted display reports its expected negative red Z warning.\n\n'
+            printf '### Isolated SIMD dispatch\n\n'
+            printf 'These measurements remain outside the combined coverage totals.\n\n'
+            for isa in avx2 avx512; do
+              dispatch="coverage-report/scripts/$isa/dispatch.txt"
+              pattern="^$isa build used (sse2|avx2|avx512) for linear and scalar for tetrahedral[.]$"
+              if [[ "$SIMD_RESULT" == success && -r "$dispatch" ]] &&
+                  IFS= read -r observed < "$dispatch" &&
+                  [[ "$observed" =~ $pattern ]]; then
+                linear="${BASH_REMATCH[1]}"
+                printf '%s build used %s for linear and scalar for tetrahedral.\n\n' "$isa" "$linear"
+                if [[ "$linear" != "$isa" ]]; then
+                  printf 'Native %s execution remains unverified on this runner.\n\n' "$isa"
+                fi
+              else
+                printf 'Native %s execution remains unverified: measurement incomplete or dispatch unavailable.\n\n' \
+                  "$isa"
+              fi
+            done
             if [[ "$REGISTRY_RESULT" == success ]]; then
               printf '### ICC Registry (separate)\n\n'
               printf 'Elapsed time including downloads was %d seconds. ' \
@@ -909,4 +941,101 @@ jobs:
             coverage-report/registry/
             out/linux-clang-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: error
+          retention-days: 14
+
+  perf-ab:
+    name: Performance A/B (merge base vs head)
+    if: ${{ inputs.perf_ab }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    env:
+      BASH_ENV: /dev/null
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          bash .github/scripts/ci-safe-apt-update.sh
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev \
+            libheif-dev nlohmann-json3-dev
+
+      - name: Build merge base and head
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          base=$(git merge-base HEAD origin/master)
+          git worktree add --detach "$RUNNER_TEMP/perf-base" "$base"
+          mkdir -p perf-report
+          {
+            printf 'base=%s\n' "$base"
+            printf 'head=%s\n' "$(git rev-parse HEAD)"
+          } > perf-report/revisions.txt
+          # variant:C compiler:C++ compiler:extra CMake option
+          for spec in gcc:gcc:g++: clang:clang:clang++: \
+            clang-avx2:clang:clang++:-DICCDEV_ENABLE_AVX2=ON; do
+            IFS=: read -r name cc cxx extra <<< "$spec"
+            for side in base head; do
+              if [[ "$side" == base ]]; then
+                source_dir="$RUNNER_TEMP/perf-base"
+              else
+                source_dir="$GITHUB_WORKSPACE"
+              fi
+              cmake -S "$source_dir/Build/Cmake" -B "out/perf-$name-$side" -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$cc" \
+                -DCMAKE_CXX_COMPILER="$cxx" -DENABLE_TOOLS=ON -DENABLE_TESTS=OFF \
+                -DENABLE_WXWIDGETS=OFF ${extra:+"$extra"}
+              cmake --build "out/perf-$name-$side" \
+                --target iccBenchApply iccFromXml --parallel 4
+            done
+          done
+
+      - name: Compare throughput and checksums
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
+          status=0
+          for name in gcc clang clang-avx2; do
+            python3 .github/scripts/perf-ab-compare.py \
+              --base "out/perf-$name-base" --head "out/perf-$name-head" \
+              --source "$GITHUB_WORKSPACE" --work "$RUNNER_TEMP/perf-work-$name" \
+              --label "$name" --report perf-report/report.md \
+              --csv "perf-report/$name.csv" || status=$?
+          done
+          base_sha=$(sed -n 's/^base=//p' perf-report/revisions.txt)
+          head_sha=$(sed -n 's/^head=//p' perf-report/revisions.txt)
+          if [[ ! "$base_sha" =~ ^[0-9a-f]{40,64}$ || ! "$head_sha" =~ ^[0-9a-f]{40,64}$ ]]; then
+            echo 'Invalid revision in perf-report/revisions.txt' >&2
+            exit 1
+          fi
+          {
+            printf '## Performance A/B\n\n'
+            printf 'Merge base: %s\n\nHead: %s\n\n' "$base_sha" "$head_sha"
+            printf 'Timing is report-only; a checksum difference fails the job.\n\n'
+            cat perf-report/report.md
+          } > perf-report/summary.md
+          # Only fixed labels, hex revisions, and numeric values enter summary.md.
+          cat perf-report/summary.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
+          exit "$status"
+
+      - name: Upload performance report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iccdev-perf-ab-report
+          path: perf-report/
+          if-no-files-found: warn
           retention-days: 14

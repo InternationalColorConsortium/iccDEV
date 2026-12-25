@@ -216,16 +216,16 @@ jobs:
           git config --add safe.directory "$PWD"
           source .trusted-workflow/.github/scripts/sanitize-sed.sh
           # Runner package lists may be empty; refresh before probing versions.
-          bash .github/scripts/ci-safe-apt-update.sh
+          bash .trusted-workflow/.github/scripts/ci-safe-apt-update.sh
           case "$MATRIX_COMPILER" in
             gcc-15)
               if ! apt-cache show gcc-15 2>/dev/null | grep -Fx 'Package: gcc-15' >/dev/null; then
                 sudo add-apt-repository --yes ppa:ubuntu-toolchain-r/test
-                bash .github/scripts/ci-safe-apt-update.sh
+                bash .trusted-workflow/.github/scripts/ci-safe-apt-update.sh
               fi
               ;;
             clang-22)
-              bash .github/scripts/ci-ensure-llvm-22.sh \
+              bash .trusted-workflow/.github/scripts/ci-ensure-llvm-22.sh \
                 clang-22 clang-tools-22 llvm-22
               ;;
           esac

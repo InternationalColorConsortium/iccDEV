@@ -31,17 +31,15 @@ the helper from its root. It builds the matching `apple-ios-*-core` static
 library, configures the Xcode app, and builds the app bundle.
 
 ```bash
-git clone --single-branch --branch ci-qa-cpu-gpu https://github.com/InternationalColorConsortium/iccDEV.git
+git clone https://github.com/InternationalColorConsortium/iccDEV.git
 cd iccDEV
 examples/ios-benchapply/build-ios.sh simulator --open
 ```
 
-Compare checksums in a booted arm64 simulator. Use a physical device for
-throughput measurements.
+Use a booted simulator for a terminal smoke run:
 
 ```bash
-APPLE_NEON=OFF examples/ios-benchapply/build-ios.sh simulator --run-tests
-APPLE_NEON=ON examples/ios-benchapply/build-ios.sh simulator --run-tests
+examples/ios-benchapply/build-ios.sh simulator --run-tests
 ```
 
 Use an unlocked, paired iPhone or iPad for a physical-device build. Set
@@ -76,9 +74,8 @@ The screen and `Documents/bench-results.json` identify the core setting
 the matrix case. `clut` and `clutThreaded` hold the one- and four-thread
 results. The top-level `passed` covers all enabled rows.
 
-### Historical device measurements
+### Device measurements
 
-The original measurements in `37968c04` on `ci-cpu-gpu-support` used
 Release, AppleClang 21, iOS and iPadOS 27.3.1. Each device ran five
 alternating OFF/ON pairs with Standard selected. Values are the median
 of the five launch medians in Mpx/s, with the full range in parentheses.
@@ -110,7 +107,7 @@ selected device.
 
 The manual CMake commands below and in the simulator section build the
 matrix case alone in a fresh tree. To include the CLUT, pass
-`-DICCDEV_BENCHAPPLY_CLUT_PROFILE="$PWD/eight.icc"` to the app
+`-DICCDEV_BENCHAPPLY_CLUT_PROFILE=/absolute/path/to/eight.icc` to the app
 configure after converting the tracked XML with the host tool. Set the
 cache entry to an empty string to clear it. An unset profile reports a
 skip. A configured profile missing from the bundle fails the run.

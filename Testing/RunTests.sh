@@ -33,6 +33,17 @@ case ${1-} in
     iccFromXml Format/generated-link.xml Format/generated-link.icc
     iccDumpProfile -v 50 Format/generated-spectral-observers.icc ALL
     iccDumpProfile -v 50 Format/generated-format-feature-json.icc ALL
+    iccDumpProfile --read --diag 100 Format/generated-sequence-metadata-json.icc ALL
+    iccDumpProfile -v 100 Format/generated-response-curve-xml.icc resp
+    iccDumpProfile 100 Format/generated-compressed-text-json.icc ALL
+    iccV5DspObsToV4Dsp Display/LCDDisplay.icc PCC/XYZ_float-D65_2deg-MAT.icc Format/generated-lcd-d65-v4.icc
+    iccDumpProfile -v 100 Format/generated-lcd-d65-v4.icc wtpt
+    iccPawgReport Format/generated-lcd-d65-v4.icc
+    iccRoundTrip Format/generated-lcd-d65-v4.icc
+    iccToJson Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-v4.json
+    iccFromJson Format/generated-lcd-d65-v4.json Format/generated-lcd-d65-json.icc
+    iccToXml Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-v4.xml
+    iccFromXml Format/generated-lcd-d65-v4.xml Format/generated-lcd-d65-xml.icc
     exit 0 ;;
   --coverage-apply)
     # Search reads the RGB matrix and gray curve after profile setup (#3256).

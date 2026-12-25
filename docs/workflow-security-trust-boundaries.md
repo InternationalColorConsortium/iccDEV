@@ -8,7 +8,7 @@ release, labeler, or PR automation changes.
 ```mermaid
 flowchart LR
     PR[PR checkout] --> Test[Build/test PR code]
-    Base[trusted base commit] --> Helpers[.github/scripts + sanitizers]
+    Base[trusted base or reviewed fixed helper commit] --> Helpers[.github/scripts + sanitizers]
     Helpers --> Summary[sanitized summaries]
     Helpers --> Scan[preflight + risk scanners]
     Base --> Labelers[labelers]
@@ -22,10 +22,19 @@ flowchart LR
 | Area | Rule |
 |------|------|
 | PR code | Build/test with read-only credentials and `persist-credentials: false`. |
-| Helpers | Source `.github/scripts` and sanitizers from `${{ github.event.pull_request.base.sha || github.sha }}`, not the PR checkout. |
+| Helpers | Source `.github/scripts` and sanitizers from `${{ github.event.pull_request.base.sha || github.sha }}`, not the PR checkout; the fixed scanner compatibility exception below supports older bases. |
 | Privileged automation | `pull_request_target`, releases, package pruning, and labelers must not execute PR-head content before mutation. |
 | Fork PRs | Never run. Every PR-triggered job requires a same-repository head; the `Fork Automation Gate` fails every fork PR. |
 | Exceptions | Mark reviewed exceptions with `preflight: allow-* reason=<short-reason>` so maintainers see them in logs and summaries. |
+
+For the scanner-isolation migration, preflight and risk audits may use the
+reviewed immutable helper foundation
+<a href="https://github.com/InternationalColorConsortium/iccDEV/commit/dbec0b2aeaa18c7d107aad359558d6772d3e3e44">dbec0b2aeaa18c7d107aad359558d6772d3e3e44</a>
+only when the trusted base lacks that capability. The existing workflows
+verify the exact checkout and capability before using it, retain every check,
+and report the selected helper revision. PR inputs cannot choose the fallback.
+A capable base is preferred automatically. This permits one PR without a
+separate base update or a CI override.
 
 ## Fork Pull Requests Never Run
 
