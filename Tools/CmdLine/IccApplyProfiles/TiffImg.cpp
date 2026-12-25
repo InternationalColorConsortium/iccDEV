@@ -332,7 +332,7 @@ bool isWindowsDevicePath(const char *path)
 // and the lstat()/TIFFOpen() pair is still two syscalls, so a destination that
 // is replaced between them is not covered.  Both limits are recorded in the
 // tool Readmes; neither is a regression introduced here.
-bool canCreateRegularOutput(const char* szFname)
+bool canCreateRegularOutput(const char* szFname, [[maybe_unused]] const wchar_t *widePath=nullptr)
 {
   // TIFFOpen() survives a null path (libtiff reports "Bad address"), so this is
   // a diagnostic tidy-up rather than a crash fix: it lets the caller fail with
@@ -344,7 +344,7 @@ bool canCreateRegularOutput(const char* szFname)
   if (isWindowsDevicePath(szFname))
     return false;
 
-  DWORD attributes = GetFileAttributesA(szFname);
+  DWORD attributes = widePath ? GetFileAttributesW(widePath) : GetFileAttributesA(szFname);
   if (attributes == INVALID_FILE_ATTRIBUTES) {
     DWORD error = GetLastError();
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
@@ -358,16 +358,17 @@ bool canCreateRegularOutput(const char* szFname)
   // (IO_REPARSE_TAG_SYMLINK and IO_REPARSE_TAG_MOUNT_POINT) redirect the write
   // to another path, which is what #2242 is about, so discriminate on the
   // reparse tag rather than on the attribute bit.  The tag is only reachable
-  // through FindFirstFileA's dwReserved0; szFname cannot contain a wildcard
-  // here, because GetFileAttributesA above would have failed with
+  // through FindFirstFile's dwReserved0; szFname cannot contain a wildcard
+  // here, because GetFileAttributes above would have failed with
   // ERROR_INVALID_NAME and returned already.
   if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) {
     WIN32_FIND_DATAA findData;
-    HANDLE hFind = FindFirstFileA(szFname, &findData);
+    WIN32_FIND_DATAW wideData;
+    HANDLE hFind = widePath ? FindFirstFileW(widePath, &wideData) : FindFirstFileA(szFname, &findData);
     if (hFind == INVALID_HANDLE_VALUE)
       return false;
 
-    DWORD reparseTag = findData.dwReserved0;
+    DWORD reparseTag = widePath ? wideData.dwReserved0 : findData.dwReserved0;
     FindClose(hFind);
 
     if (IsReparseTagNameSurrogate(reparseTag))
@@ -382,6 +383,15 @@ bool canCreateRegularOutput(const char* szFname)
 
   return S_ISREG(st.st_mode);
 #endif
+}
+
+TIFF *openTiffPath(const char *name, [[maybe_unused]] const wchar_t *widePath, const char *mode)
+{
+#ifdef _WIN32
+  if (widePath)
+    return TIFFOpenW(widePath, mode);
+#endif
+  return TIFFOpen(name, mode);
 }
 
 bool calcBytesPerLine(unsigned int width, unsigned int bitsPerSample,
@@ -900,6 +910,14 @@ unsigned int CTiffImg::DefaultRowsPerStrip(unsigned int nWidth, unsigned int nBi
   return static_cast<unsigned int>(rows);
 }
 
+bool CTiffImg::FitsPackedStripBuffer(unsigned int width, unsigned int height, unsigned int rows)
+{
+  if (!width || !height || !rows || rows > 64)
+    return false;
+  const unsigned int storedRows = std::min(rows, height);
+  return storedRows == 1 || width <= (4u * 1024u * 1024u) / (8u * storedRows);
+}
+
 bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHeight,
               unsigned int nBPS, unsigned int nPhoto, unsigned int nSamples, unsigned int nExtraSamples,
               float fXRes, float fYRes, bool bCompress, bool bSep,
@@ -908,7 +926,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
               unsigned int nMaxDecodeBufferBytes, TIFF *pPreopenedTiff,
               const std::vector<icUInt16Number> *pExtraSampleValues,
               unsigned int nSampleFormat, unsigned int nOrientation,
-              unsigned int nImageDepth)
+              unsigned int nImageDepth, unsigned int nStripRows, const wchar_t *widePath)
 {
   // A staged caller has already created the file exclusively. Own the handle
   // even if one of the validation returns below rejects the requested layout.
@@ -923,6 +941,10 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
       nOrientation < ORIENTATION_TOPLEFT || nOrientation > ORIENTATION_LEFTBOT)
     return false;
   m_bTiled = nTileWidth != 0;
+  if (nStripRows > 1 &&
+      (m_bTiled || bSep || bCompress || nBPS != 8 || nSamples != 8 || nExtraSamples ||
+       !FitsPackedStripBuffer(nWidth, nHeight, nStripRows)))
+    return false;
   m_bAllowRawLayout = nSampleFormat != 0 || nOrientation != ORIENTATION_TOPLEFT ||
                       nImageDepth != 1;
   m_nTileWidth = nTileWidth;
@@ -1084,7 +1106,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     return false;
   }
 
-  if (!preopened && !CanCreateRegularOutput(szFname)) {
+  if (!preopened && !canCreateRegularOutput(szFname, widePath)) {
     TIFFError(szFname,"Output image must be a regular non-symlink file");
     return false;
   }
@@ -1100,7 +1122,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
   // output" for exactly that stub and leak it past the caller's cleanup.
   m_bOutputOpened = true;
 
-  m_hTif = preopened ? preopened.release() : TIFFOpen(szFname, bBigTiff ? "w8" : "w");
+  m_hTif = preopened ? preopened.release() : openTiffPath(szFname, widePath, bBigTiff ? "w8" : "w");
   if (!m_hTif) {
     TIFFError(szFname,"Can not open output image");
     return false;
@@ -1194,9 +1216,10 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
     // than its pixels. DefaultRowsPerStrip() applies libtiff's usual rule
     // directly, which lets iccSpecSepToTiff --split size those tables before
     // the file exists.
-    m_nRowsPerStrip = DefaultRowsPerStrip(m_nWidth, m_nBitsPerSample,
-                                          m_nPlanar == PLANARCONFIG_SEPARATE ? 1u : m_nSamples,
-                                          m_nHeight);
+    m_nRowsPerStrip = nStripRows ? std::min(nStripRows, m_nHeight) :
+      DefaultRowsPerStrip(m_nWidth, m_nBitsPerSample,
+                          m_nPlanar == PLANARCONFIG_SEPARATE ? 1u : m_nSamples,
+                          m_nHeight);
     bFieldsSet &= m_nRowsPerStrip != 0;
     if (m_nRowsPerStrip)
       bFieldsSet &= TIFFSetField(m_hTif, TIFFTAG_ROWSPERSTRIP, m_nRowsPerStrip) == 1;
@@ -1338,7 +1361,7 @@ bool CTiffImg::Create(const char *szFname, unsigned int nWidth, unsigned int nHe
 
 bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirectory,
                     unsigned int nMaxDecodeBufferBytes, bool bAllowRawLayout,
-                    unsigned int nRemainingTileBytes)
+                    unsigned int nRemainingTileBytes, const wchar_t *widePath)
 {
   Close();
   m_bRead = true;
@@ -1346,7 +1369,7 @@ bool CTiffImg::Open(const char *szFname, bool bMetadataOnly, unsigned int nDirec
   m_bMetadataOnly = bMetadataOnly;
   m_bAllowRawLayout = bAllowRawLayout;
 
-  m_hTif = TIFFOpen(szFname, "r");
+  m_hTif = openTiffPath(szFname, widePath, "r");
   if (!m_hTif) {
     TIFFError(szFname,"Can not open input image");
     return false;
