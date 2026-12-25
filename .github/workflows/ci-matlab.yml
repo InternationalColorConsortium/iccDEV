@@ -223,7 +223,7 @@ jobs:
             build_mex('BuildDir', fullfile(pwd, 'out', 'matlab'))
           generate-summary: false
 
-      - name: Run MATLAB QA
+      - name: Run native MATLAB QA (Docker checked in separate job)
         # matlab-actions/run-command v3
         uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
@@ -346,7 +346,7 @@ jobs:
             build_mex('BuildDir', fullfile(pwd, 'out', 'matlab'))
           generate-summary: false
 
-      - name: Run shared native MATLAB QA
+      - name: Run shared native MATLAB QA (Docker checked in separate job)
         uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
         with:
           command: >-
@@ -361,7 +361,7 @@ jobs:
     timeout-minutes: 30
     env:
       ICCDEV_IMAGE_REPOSITORY: ghcr.io/internationalcolorconsortium/iccdev
-      ICCDEV_IMAGE_DIGEST: sha256:0504c43e0204e36aa36377fceee1de9c5f49468d578202c388525c75d42da079
+      ICCDEV_IMAGE_DIGEST: sha256:9895b81ede5fe1bfeda4997cf19f8b5427862298ea4a465f3a1f543777122ec7
 
     steps:
       - name: Checkout repository

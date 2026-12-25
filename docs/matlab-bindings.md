@@ -304,10 +304,13 @@ disp(summary);
 
 `run_ci_qa` also checks the MEX and build directory, runs the native HEIF
 smoke, plotting, and the comprehensive MATLAB suite, then runs two examples.
-Only a separately tested Docker interoperability group may skip. A working
-hyperspectral viewer does not establish that this MEX and native-tool suite
-passed. Rebuild the MEX only when it is missing or its source or linked library
-has changed.
+Only a separately tested Docker interoperability group may skip. Native CI
+jobs do not preload the Docker image. They can report this skip while the
+dedicated Linux Docker job pulls and tests its pinned image. Windows Docker
+interoperability is checked separately with Docker Desktop configured for
+Linux containers. A working hyperspectral viewer does not establish that
+this MEX and native-tool suite passed. Rebuild the MEX only when it is missing
+or its source or linked library has changed.
 
 The Windows setup above persists `ICCDEV_BUILD_DIR`; use `setenv` only when
 selecting a different configured build for the current MATLAB process.
@@ -840,7 +843,9 @@ docker pull ghcr.io/internationalcolorconsortium/iccdev:latest
 
 Hosted CI resolves that release to an immutable digest. The current hosted
 reference is
-`ghcr.io/internationalcolorconsortium/iccdev@sha256:0504c43e0204e36aa36377fceee1de9c5f49468d578202c388525c75d42da079`.
+`ghcr.io/internationalcolorconsortium/iccdev@sha256:9895b81ede5fe1bfeda4997cf19f8b5427862298ea4a465f3a1f543777122ec7`.
+The tested amd64 image reports source revision
+`e113a388012f0bac7cb00c71e7e03753daf90420`.
 Pass the same digest through the `Image` option when reproducing CI exactly.
 
 Run the MATLAB validation:
