@@ -9,5 +9,9 @@ CPUID, XGETBV, scalar/SSE and AVX-512 behavior. Keep `/arch:AVX2` scoped
 to `IccTagLutAvx2.cpp`.
 
 Compare Release checksums on every fixture before reporting throughput.
+Distinguish the Windows AVX-512 compile check from runtime dispatch.
+For a packed CPU or GPU comparison, follow the
+[TIFF example](../../Tools/CmdLine/IccApplyProfiles/Readme.md) and report
+the native reference, worker or device counters and any fallback.
 Include the SHA, CPU, compiler, presets, trace, command, p50/p95 timings
 and any lane differences.

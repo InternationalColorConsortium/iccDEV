@@ -320,6 +320,9 @@ They create `ICC/`, `Results/`, and `config/`, then execute these phases:
    `-ENV:bkgX`, `-ENV:bkgY`, and `-ENV:bkgZ`; the MCS variants add the
    `-ENV:0ni? 1` control before the v5 MCS profile sequence.
 
+For historical batch timings, strip layouts and host-specific comparisons,
+see the [packed CPU and GPU results](gpu-local/CLI-results.md).
+
 The `RunTests.sh --coverage-apply` group uses three more configurations in
 `hybrid/config/`. `rgbPageTo8Clr.json` converts the second TIFF page to
 eight channels with three rows per strip. `grayBaseToGsdf.json` processes

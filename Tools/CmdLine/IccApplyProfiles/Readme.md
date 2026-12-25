@@ -26,6 +26,91 @@ iccApplyProfiles
 `--version` prints the ICC libraries and linked runtime libtiff version without
 opening an image. The same versions appear at the top of the usage banner.
 
+## Packed CPU and GPU conversion
+
+Use the [CPU and GPU build presets](../../../docs/build.md) or set `ICCDEV_LOCAL_PACKED_CPU=ON`
+for `--cpu-packed` or `ICCDEV_LOCAL_PACKED_GPU=ON` for `--gpu-packed`.
+Windows and native desktop macOS use OpenCL. The Linux/WSL build uses the
+NVIDIA CUDA driver and Clang with NVPTX support (default `sm_86`).
+With AppleClang and a single `arm64` target, `ICCDEV_ENABLE_APPLE_NEON=ON`
+enables eight-output trilinear CLUT interpolation in the CPU library on
+macOS, iOS and the iOS simulator. This option defaults to OFF. The iOS
+core does not include the desktop packed TIFF tools or OpenCL backend.
+
+From the repository root, with the tools on your PATH, convert the 64 × 64
+RGB16 fixture to uncompressed RGB8. This gives the CPU enough pixels to use
+all four workers. Apply the same RGB-to-eight-channel DeviceLink on both
+backends and compare the output TIFFs with the single-threaded CMM.
+
+```sh
+iccFromXml Testing/CLUT/avx2-3d-8-output.xml eight.icc
+iccApplyProfiles --quiet --threads 1 Testing/hybrid/Data/art1-small.tiff rgb8.tif 1 0 0 0 0 Testing/sRGB_v4_ICC_preference.icc 1 Testing/sRGB_v4_ICC_preference.icc 1
+iccApplyProfiles --quiet --threads 1 rgb8.tif reference.tif 1 0 0 0 0 eight.icc 0
+iccApplyProfiles --cpu-packed --threads 4 rgb8.tif cpu.tif 1 0 0 0 0 eight.icc 0
+iccApplyProfiles --gpu-packed rgb8.tif gpu.tif 1 0 0 0 0 eight.icc 0
+cmp cpu.tif gpu.tif
+tiffcmp -t reference.tif cpu.tif
+```
+
+For this 64 × 64 fixture the ordinary output uses 16 rows per strip and
+the packed outputs use one. Expect `tiffcmp -t` to report the strip layout
+difference and no sample differences. On Windows, `fc.exe /b cpu.tif gpu.tif`
+compares the packed files. Check stderr for `packed-cpu-all-workers images=1`.
+The `threads=4` counter alone reports the configured worker count.
+
+The GPU path accepts top-left, uncompressed, contiguous RGB8 strips without
+extra samples and writes uncompressed, contiguous `8CLR` byte strips. Use a
+single forward RGB-to-`8CLR` DeviceLink, trilinear interpolation and intent
+0 or 1. Its only forward transform must be an `A2B0` multi-process element
+tag (`mpet`) containing one 3-to-8 CLUT with equal grid dimensions and
+values in [0, 1]. To generate this form with `iccApplyToLink`, select
+option 1 (V5) and input range 0 to 1. Option 0 creates a V4 `mAB` tag.
+Other ranges can add a curve set that also prevents GPU use.
+
+For a V4 link or another supported CMM chain, `--cpu-packed` can run the
+standard transform on the workers selected by `--threads`. The fused CPU
+worker also falls back to that transform when the native rounding check
+fails. An explicit GPU request fails before opening the destination if
+the profile or native arithmetic is incompatible.
+
+The fused CPU worker is compiled only for x86-64 Windows and Linux builds with
+SSE2 and without AVX, fast-math, or `ICCDEV_ENABLE_TELEMETRY`. Native MSVC,
+macOS, and ARM builds, and telemetry builds, run `--cpu-packed` through the
+standard transform on the same workers. Use an ordinary Release build for
+`--cpu-packed` throughput.
+
+To reuse a GPU context across images, put 1–256 source/destination pairs
+in a JSON file. For example, save this as `pairs.json` in the repository root.
+Encode paths in UTF-8. On Windows, the batch entries use Unicode file APIs.
+The list filename and profile arguments follow the usual command-line rules.
+Paths are relative to the working directory. Give each output a distinct path.
+
+```json
+[
+  ["docs/Testing/test-data/rgb-4x4-8bit.tif", "gpu-4.tif"],
+  ["docs/Testing/test-data/rgb-8x8-8bit.tif", "gpu-8.tif"]
+]
+```
+
+```sh
+iccApplyProfiles --gpu-packed --batch-list pairs.json 1 0 0 0 0 eight.icc 0
+```
+
+For this two-image batch, stderr reports `images=2 contexts=1 programs=1 table_uploads=1`.
+GPU processing bands adapt to TIFF width. `ICCDEV_GPU_BAND_ROWS` caps
+rows per launch from 1 to 4,096. The separate `--dst-strip-rows` option
+controls the on-disk layout. `--exportcfg` saves an explicit row count in
+`imageFiles.dstStripRows` for replay.
+
+`ICCDEV_GPU_DEVICE` selects a zero-based GPU index. OpenCL counts GPU
+devices across platforms in enumeration order. CUDA uses the driver's
+visible device indices. By default the first compatible GPU is selected.
+
+Set `ICCDEV_GPU_PHASES=host` for TIFF host timing JSON on stderr, including
+ordinary and packed CPU runs. GPU runs also report OpenCL host phases or
+CUDA transfer and launch counts. Setting it to `1` additionally requests
+OpenCL device timestamps. Leave it unset for throughput measurements.
+
 ## TIFF Pixel Encoding
 
 For a standalone spectral TIFF, both `iccApplyProfiles` and `iccSpecSepToTiff`
@@ -80,9 +165,8 @@ Multi-row strips are limited to 4 MiB. With `--cpu-packed` or `--gpu-packed`,
 `--dst-strip-rows N` overrides the saved row count. Omit `dstStripRows` for
 tiled output.
 
-In the `imageFiles` JSON block,
-set `dstTileWidth` and `dstTileHeight` to positive multiples of 16 to request
-tiled output, and `dstBigTiff: true` to request BigTIFF. For example:
+For tiled output, set `dstTileWidth` and `dstTileHeight` in `imageFiles`
+to positive multiples of 16. Use `dstBigTiff: true` for BigTIFF.
 
 ```json
 {

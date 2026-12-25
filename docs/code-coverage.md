@@ -113,7 +113,7 @@ Each group has a two-minute limit.
 | Group | Checks |
 |---|---|
 | `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Expect two spectral luminance warnings and a valid format-feature dump. |
-| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. |
+| `--coverage-apply` | Run `iccApplySearch` on v4 RGB and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. Exercise TIFF page selection, three-row 8CLR strips, grayscale base conversion and a planar CMYK BigTIFF round trip. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
 
@@ -163,6 +163,15 @@ LLVM summaries for the objects exercised by the sweep and `totals.json`
 across all objects. Registry gains stay outside combined totals and HTML.
 If the optional step fails, the job fails and publishes offline measurements
 without partial registry data.
+
+## Comparing performance
+
+Coverage counters affect timing. Use separate [Release builds](build.md)
+on the same host with matching compiler flags, input profiles and thread
+counts. Alternate the baseline and candidate and compare
+[`iccBenchApply` checksums](../Tools/CmdLine/IccBenchApply/Readme.md)
+before reporting throughput. For packed TIFFs, compare decoded samples
+against the ordinary CMM and verify the selected workers or GPU in stderr.
 
 ## Ubuntu 26.04 local reproduction
 

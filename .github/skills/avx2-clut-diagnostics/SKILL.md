@@ -26,6 +26,11 @@ Use the build and benchmark commands in
 3. Compare every `Testing/CLUT` profile on matched ClangCL baseline and AVX2
    Release builds without tracing or coverage. Require bit-identical output
    and matching `iccBenchApply` checksums. Native MSVC uses SSE2.
+4. Treat Windows AVX-512 as a compile/link check. For comparisons with other
+   [opt-in backends](../../../docs/build.md), match the host, compiler and
+   input first. Verify the packed TIFF samples against that host's ordinary
+   CMM. Check `packed-cpu-fused` or `packed-gpu` in stderr before attributing
+   a timing result to that implementation. Keep telemetry off for timing.
 
 Report branch, SHA, CPU, compiler, dispatch trace, benchmark command,
 p50/p95 timing, output comparison and unresolved Windows issues.
