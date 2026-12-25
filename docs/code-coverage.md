@@ -57,9 +57,13 @@ Each leaves 12 checks marked `[--  ]` (NOT RUN). These are separate from
 skipped CTests. The table excludes PAWG totals and N/A items.
 
 The table links to the baseline at the tested commit and compares each script
-with the reviewed diagnostics from
-<a href="https://github.com/InternationalColorConsortium/iccDEV/actions/runs/50983980228">run 50983980228</a>
-in <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/.github/ci/coverage-diagnostics.tsv">coverage-diagnostics.tsv</a>.
+with the reviewed diagnostics in
+<a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/.github/ci/coverage-diagnostics.tsv">coverage-diagnostics.tsv</a>.
+The baseline started with
+<a href="https://github.com/InternationalColorConsortium/iccDEV/actions/runs/50983980228">run 50983980228</a>.
+<a href="https://github.com/InternationalColorConsortium/iccDEV/actions/runs/51702908914">Run 51702908914</a>
+confirmed three expected transform rejections in `RunBadTests.sh` and two
+spectral viewing condition warnings in `formats`.
 Each row in that file gives a script, occurrence count and diagnostic text.
 Unlisted messages have an expected count of zero. Order is ignored.
 Bold counts show expected → observed. A replacement at the same count is

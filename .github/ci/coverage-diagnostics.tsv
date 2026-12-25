@@ -4,6 +4,9 @@ RunBadTests.sh	1	Error - Begin() failed (status 14: Invalid profile connection);
 RunBadTests.sh	1	Error - Begin() failed (status 5: Invalid Look-Up Table); profile chain is incompatible (srcSpace=0x67616d74 dstSpace=0x4c616220)
 RunBadTests.sh	1	Error - Begin() failed (status 6: Missing tag in profile); profile chain is incompatible
 RunBadTests.sh	1	Error - Begin() failed (status 6: Missing tag in profile); profile chain is incompatible (srcSpace=0x52474220 dstSpace=0x58595a20)
+RunBadTests.sh	1	Error - Unable to add 'CLUT/nonlinear15.icc' to transform chain (status 2)
+RunBadTests.sh	1	Error - Unable to add 'CLUT/nonlinear15.icc' to transform chain (status 2: Invalid space link)
+RunBadTests.sh	1	Error - Unable to add 'Named/NamedColorV4.icc' to transform chain (status 19: Unsupported profile class)
 RunBadTests.sh	1	Error - stage 0: AddXform failed for 'BadTests/huaf-CIccNamedColorCmm-AddXform-IccCmm_cpp-Line10564.icc' (status 4: Invalid profile transform)
 RunBadTests.sh	1	Error! -  - Unknown '????' = 010000E9: Invalid pcs colour space!
 RunBadTests.sh	1	Error! -  - Unknown '????' = E9E9E9B6: Unknown colour space!
@@ -116,3 +119,5 @@ CalcTest/checkInvalidProfiles.sh	1	Error! - AToB1Tag>multiProcessElementType>Cal
 CalcTest/checkInvalidProfiles.sh	3	Error! - BToA1Tag>multiProcessElementType>Calculator Element: accesses illegal temporary channels.
 CalcTest/checkInvalidProfiles.sh	73	Error! - BToA1Tag>multiProcessElementType>Calculator Element: causes an evaluation stack underflow.
 CalcTest/checkInvalidProfiles.sh	1	Error! - BToA1Tag>multiProcessElementType>Calculator Element: function has invalid operations.
+formats	1	Warning! - spectralViewingConditionsTag::>illuminantXYZ - XYZNumber Y is possibly normalized; Y should carry absolute luminance in cd/m^2.
+formats	1	Warning! - spectralViewingConditionsTag::>surroundXYZ - XYZNumber Y is possibly normalized; Y should carry absolute luminance in cd/m^2.
