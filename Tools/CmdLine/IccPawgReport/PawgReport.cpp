@@ -1777,6 +1777,8 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
   if (!IsKnownColorSpace(raw.colorSpace)) {
     addFailure("unknown data colour-space signature");
   }
+  // A DeviceLink stores its output colour space in the PCS field
+  // (ICC.2:2023 section 7.2.9).
   if (raw.profileClass != icSigLinkClass &&
       raw.pcs != icSigLabData && raw.pcs != icSigXYZData) {
     addFailure("PCS is not Lab or XYZ for a non-DeviceLink profile");
@@ -1793,6 +1795,9 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
   if (renderingIntent > 3) {
     addWarning("rendering intent is outside the ICC.1 range 0-3");
   }
+  // For a non-D50 v5 header, C10 checks for a readable svcn tag.
+  // Verifying the XYZ values also requires integrating its illuminant
+  // and observer as specified in ICC.2:2023 section 7.2.18.
   if (!illumD50 && !hasSvcn) {
     addWarning(major == 5 ? "non-D50 PCS illuminant without verified spectral viewing conditions (svcn)"
                           : "PCS illuminant is not D50");

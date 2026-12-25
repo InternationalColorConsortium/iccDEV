@@ -94,7 +94,7 @@ aligned offsets, zero inter-tag and final padding, and a one-entry
 14 data bytes, and section 7.3.5 excludes the two following padding bytes
 from the tag-table size.
 
-### Assessing ICC.2 DeviceLinks
+## Assessing ICC.2 DeviceLinks
 
 Run `iccPawgReport Display/GrayGSDF.icc` from `Testing` after profile
 generation. Check the individual verdicts in the report.
