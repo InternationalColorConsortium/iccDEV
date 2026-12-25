@@ -1,0 +1,30 @@
+{
+  "imageFiles": {
+    "srcImageFile": "Data/art1-small.tiff",
+    "dstImageFile": "Results/art1-cmyk.tif",
+    "dstEncoding": "16Bit",
+    "dstCompression": true,
+    "dstPlanar": true,
+    "dstEmbedIcc": true,
+    "dstTileWidth": 32,
+    "dstTileHeight": 16,
+    "dstBigTiff": true
+  },
+  "connect": {
+    "threads": 2
+  },
+  "profileSequence": [
+    {
+      "iccFile": "../sRGB_v4_ICC_preference.icc",
+      "intent": "relative",
+      "interpolation": "tetrahedral",
+      "useBPC": true
+    },
+    {
+      "iccFile": "../V2/v2CmykLut16.icc",
+      "intent": "relative",
+      "interpolation": "tetrahedral",
+      "useBPC": true
+    }
+  ]
+}

@@ -74,7 +74,13 @@ to the image dimensions. Subsampled YCbCr strips and tiles are rejected before
 pixel processing: convert to full-resolution samples in the device space
 expected by the first ICC profile.
 
-Output remains classic stripped TIFF by default. In the `imageFiles` JSON block,
+Output remains classic stripped TIFF by default. For uncompressed, contiguous
+8-bit `8CLR` output, set `imageFiles.dstStripRows` to an integer from 1 to 64.
+Multi-row strips are limited to 4 MiB. With `--cpu-packed` or `--gpu-packed`,
+`--dst-strip-rows N` overrides the saved row count. Omit `dstStripRows` for
+tiled output.
+
+In the `imageFiles` JSON block,
 set `dstTileWidth` and `dstTileHeight` to positive multiples of 16 to request
 tiled output, and `dstBigTiff: true` to request BigTIFF. For example:
 

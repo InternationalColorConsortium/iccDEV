@@ -68,6 +68,15 @@ case ${1-} in
     # Resolve the sRGB reference by rfnm and apply the local overrides (ICC.2 8.7, #1993).
     cd Encoding
     iccApplyNamedCmm ../JsonCli/cli-16bit.txt 3 1 sRgbEncodingOverrides.icc 1 ../sRGB_v4_ICC_preference.icc 1
+    cd ../hybrid
+    mkdir -p Results
+    # xsscx/research e88f1a7f, test-profiles/tiff-codecs/seed-tiff-multi-ifd-3pages.tif
+    # Use only the gray base of the eight-channel result for the GSDF preview.
+    iccApplyProfiles --cfg config/rgbPageTo8Clr.json
+    iccApplyProfiles --cfg config/grayBaseToGsdf.json
+    # xsscx/xnuimagefuzzer 0a397142, test-images/set2-small/art1.tiff
+    iccApplyProfiles --cfg config/art1ToCmyk.json
+    iccApplyProfiles --quiet --threads 2 Results/art1-cmyk.tif Results/art1-srgb.tif 3 0 0 0 1 -embedded 1 ../sRGB_v4_ICC_preference.icc 1
     exit 0 ;;
   --coverage-plots)
     mkdir plots
