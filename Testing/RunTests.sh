@@ -112,6 +112,7 @@ iccDumpProfile -v Named/NamedColorSilverOverGray.icc ALL
 iccToXml Named/NamedColorSilverOverGray-json.icc Named/generated-Silver.xml
 iccToJson Named/NamedColorSilverOverGray.icc Named/generated-Silver.json
 iccPawgReport --json Named/NamedColorSilverOverGray.icc
+iccPawgReport Display/GrayGSDF.icc
 
 # Exercise namedColor2 XML serialization using the generated v4 profile.
 iccToXml Named/NamedColorV4.icc Named/generated-NamedColorV4.xml

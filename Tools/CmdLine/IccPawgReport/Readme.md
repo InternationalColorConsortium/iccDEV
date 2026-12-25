@@ -94,6 +94,21 @@ aligned offsets, zero inter-tag and final padding, and a one-entry
 14 data bytes, and section 7.3.5 excludes the two following padding bytes
 from the tag-table size.
 
+### Assessing ICC.2 DeviceLinks
+
+Run `iccPawgReport Display/GrayGSDF.icc` from `Testing` after profile
+generation. Check the individual verdicts in the report.
+
+| Item | ICC.2:2023 rule | GrayGSDF |
+| --- | --- | --- |
+| C4 | Section 8.6 requires `desc`, `cprt` and either `A2B0` or `D2B0`. | OK without `pseq` |
+| C12 | Section 8.2 exempts DeviceLinks from a required media white point. | N/A when `wtpt` is absent |
+| C13 | Table 12 assigns bytes 120–123 to the subclass and reserves 124–127. | OK with subclass `GSDF` and zero reserved bytes |
+
+S4 reports whether the illuminant is D50. For other illuminants, C10 checks
+for readable spectral viewing conditions. Comparing the header XYZ with
+the observer and illuminant in that tag requires a separate calculation.
+
 ## Notes
 - ICC PAWG checklist is a guide and not an exhaustive list
 - Report does not indicate that a profile is suitable for use
