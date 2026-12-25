@@ -85,7 +85,10 @@ endforeach()
 
 # Copy the compiler-selected ASan runtime last so a dependency bundle cannot
 # replace it with a runtime built for another Clang version.
-iccdev_read_cache_value(_clangcl_asan_runtime_dll "${ICCDEV_BUILD_DIR}" ICCDEV_CLANGCL_ASAN_RUNTIME_DLL)
+iccdev_read_cache_value(_clangcl_asan_runtime_dll "${ICCDEV_BUILD_DIR}" ICCDEV_CLANGCL_MSVC_ASAN_DLL)
+if(NOT _clangcl_asan_runtime_dll)
+  iccdev_read_cache_value(_clangcl_asan_runtime_dll "${ICCDEV_BUILD_DIR}" ICCDEV_CLANGCL_ASAN_RUNTIME_DLL)
+endif()
 if(NOT "${_clangcl_asan_runtime_dll}" STREQUAL "")
   if(NOT EXISTS "${_clangcl_asan_runtime_dll}")
     message(FATAL_ERROR "Configured ClangCL ASan runtime DLL does not exist: ${_clangcl_asan_runtime_dll}")

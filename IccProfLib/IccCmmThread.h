@@ -82,6 +82,16 @@ public:
   virtual icStatusCMM Apply(icFloatNumber *DstPixel, const icFloatNumber *SrcPixel);
   virtual icStatusCMM Apply(icFloatNumber *DstPixel, const icFloatNumber *SrcPixel, icUInt32Number nPixels);
 
+#ifdef ICCDEV_LOCAL_PACKED_CPU
+  /// Each active worker processes one disjoint [first, first+count) span.
+  /// The callback may use workerIndex for private scratch. ApplySpans waits
+  /// for all callbacks, including when one returns an error.
+  using SpanCallback = icStatusCMM (*)(CIccApplyCmm &worker, unsigned workerIndex,
+                                       icUInt32Number first, icUInt32Number count,
+                                       void *userData) noexcept;
+  icStatusCMM ApplySpans(icUInt32Number pixels, SpanCallback callback, void *userData);
+#endif
+
 protected:
   CIccApplyThreadedCmm(CIccCmm *pCmm);
   bool Init(CIccCmm *pCmm, int nThreads);

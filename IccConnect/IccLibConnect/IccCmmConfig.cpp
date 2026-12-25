@@ -441,6 +441,7 @@ void CIccCfgImageApply::reset()
   m_dstEmbedIcc = icDstBoolTrue;
   m_dstTileWidth = m_dstTileHeight = 0;
   m_dstBigTiff = false;
+  m_dstStripRows = 0;
 }
 
 int CIccCfgImageApply::fromArgs(const char** args, int nArg, bool bReset)
@@ -584,8 +585,18 @@ bool CIccCfgImageApply::fromJson(json j, bool bReset)
         height = static_cast<unsigned int>(dimension);
     }
   }
+  icUInt8Number stripRows = m_dstStripRows;
+  if (j.contains("dstStripRows")) {
+    const json &value = j["dstStripRows"];
+    if (!value.is_number())
+      return false;
+    const double rows = value.get<double>();
+    if (!std::isfinite(rows) || rows < 1 || rows > 64 || std::floor(rows) < rows)
+      return false;
+    stripRows = static_cast<icUInt8Number>(rows);
+  }
   if ((width == 0) != (height == 0) ||
-      (width && (width % 16 || height % 16)))
+      (width && (stripRows || width % 16 || height % 16)))
     return false;
   if (j.contains("dstBigTiff")) {
     if (!j["dstBigTiff"].is_boolean())
@@ -594,6 +605,7 @@ bool CIccCfgImageApply::fromJson(json j, bool bReset)
   }
   m_dstTileWidth = width;
   m_dstTileHeight = height;
+  m_dstStripRows = stripRows;
 
   return true;
 }
@@ -621,6 +633,8 @@ void CIccCfgImageApply::toJson(json& j) const
   }
   if (m_dstBigTiff)
     j["dstBigTiff"] = true;
+  if (m_dstStripRows)
+    j["dstStripRows"] = m_dstStripRows;
 }
 
 CIccCfgConnectOptions::CIccCfgConnectOptions()

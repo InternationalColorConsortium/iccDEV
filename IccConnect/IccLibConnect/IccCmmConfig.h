@@ -115,6 +115,7 @@ public:
   unsigned int m_dstTileWidth;
   unsigned int m_dstTileHeight;
   bool m_dstBigTiff;
+  icUInt8Number m_dstStripRows;  ///< 1..64 rows per strip, or 0 for the default layout.
 };
 
 class CIccCfgConnectOptions

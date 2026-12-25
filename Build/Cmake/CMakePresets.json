@@ -43,6 +43,17 @@
       }
     },
     {
+      "name": "packed-gpu-base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ICCDEV_LOCAL_PACKED_GPU": "ON",
+        "ICCDEV_LOCAL_PACKED_CPU": "ON",
+        "ENABLE_TESTS": "OFF",
+        "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
       "name": "vs2022-x64",
       "inherits": "default-base",
       "displayName": "Windows MSVC (VS2022)",
@@ -102,6 +113,37 @@
         "ICCDEV_ENABLE_CTEST": "ON",
         "ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS": "ON",
         "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
+      "name": "vs2022-clangcl-x64-gpu",
+      "inherits": ["vs2022-clangcl-x64", "packed-gpu-base"],
+      "displayName": "Windows ClangCL x64 packed OpenCL",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "ICCDEV_ENABLE_AVX2": "ON"
+      }
+    },
+    {
+      "name": "vs2022-clangcl-x64-gpu-debug-asan-ubsan-telemetry",
+      "inherits": ["vs2022-clangcl-x64-gpu", "telemetry-base"],
+      "binaryDir": "${sourceDir}/../../out/win-asan",
+      "displayName": "Windows ClangCL x64 packed CPU and OpenCL Debug with ASan, UBSan and telemetry",
+      "description": "Run from VS 2022 Developer PowerShell with the C++ AddressSanitizer component installed.",
+      "cacheVariables": {
+        "ENABLE_ASAN": "ON",
+        "ICCDEV_CLANGCL_USE_MSVC_ASAN": "ON",
+        "ENABLE_UBSAN": "ON",
+        "ENABLE_INTEGER_SANITIZER": "ON",
+        "ENABLE_FLOAT_SANITIZER": "ON",
+        "SANITIZER_RECOVER": "ON",
+        "ENABLE_LTO": "OFF",
+        "CMAKE_C_FLAGS_DEBUG": "/Od /Zi",
+        "CMAKE_CXX_FLAGS_DEBUG": "/Od /Zi"
       }
     },
     {
@@ -166,6 +208,7 @@
       "name": "vs2022-clangcl-x64-avx512-qa-flags",
       "inherits": ["vs2022-clangcl-x64-avx2-qa-flags"],
       "displayName": "Windows ClangCL (VS2022) AVX-512 QA flags",
+      "description": "Compile AVX-512 for QA; Windows runtime dispatch remains on AVX2/SSE pending a measured win.",
       "cacheVariables": {
         "ICCDEV_ENABLE_AVX512": "ON"
       }
@@ -275,6 +318,57 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
       }
+    },
+    {
+      "name": "linux-clang-gpu",
+      "inherits": ["linux-clang", "packed-gpu-base"],
+      "displayName": "Linux Clang packed CUDA",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "linux-clang-gpu-debug",
+      "inherits": "linux-clang-gpu",
+      "displayName": "Linux Clang packed CPU and CUDA Debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-clang-gpu-debug-telemetry",
+      "inherits": ["linux-clang-gpu-debug", "telemetry-base"],
+      "displayName": "Linux Clang packed CPU and CUDA Debug (telemetry)"
+    },
+    {
+      "name": "linux-clang-gpu-debug-asan-ubsan",
+      "inherits": "linux-clang-gpu-debug",
+      "displayName": "Linux Clang packed CPU and CUDA Debug with ASan and UBSan",
+      "cacheVariables": {
+        "ENABLE_ASAN": "ON",
+        "ENABLE_UBSAN": "ON",
+        "ENABLE_LTO": "OFF"
+      }
+    },
+    {
+      "name": "linux-clang-gpu-debug-asan-ubsan-telemetry",
+      "inherits": ["linux-clang-gpu-debug-asan-ubsan", "telemetry-base"],
+      "displayName": "Linux Clang packed CPU and CUDA Debug with ASan and UBSan (telemetry)"
+    },
+    {
+      "name": "linux-clang-gpu-release",
+      "inherits": "linux-clang-gpu",
+      "displayName": "Linux Clang packed CPU and CUDA Release"
+    },
+    {
+      "name": "linux-clang-gpu-release-telemetry",
+      "inherits": ["linux-clang-gpu-release", "telemetry-base"],
+      "displayName": "Linux Clang packed CPU and CUDA Release (telemetry)"
     },
     {
       "name": "linux-gcc-telemetry",
@@ -561,6 +655,17 @@
       "cacheVariables": {
         "ICCDEV_ENABLE_CTEST": "ON",
         "ENABLE_WXWIDGETS": "OFF"
+      }
+    },
+    {
+      "name": "macos-clang-arm64-gpu",
+      "inherits": ["macos-clang", "packed-gpu-base"],
+      "displayName": "macOS Apple Silicon packed OpenCL and NEON",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_C_COMPILER": "/usr/bin/clang",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+        "ICCDEV_ENABLE_APPLE_NEON": "ON"
       }
     },
     {
@@ -856,6 +961,71 @@
       "configurePreset": "macos-clang-json-qa",
       "configuration": "Release",
       "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"}
+    },
+    {
+      "name": "packed-gpu-tools",
+      "hidden": true,
+      "targets": ["iccFromXml", "iccApplyProfiles", "iccApplyToLink", "iccRoundTrip"]
+    },
+    {
+      "name": "vs2022-clangcl-x64-gpu",
+      "configurePreset": "vs2022-clangcl-x64-gpu",
+      "targets": ["iccFromXml", "iccApplyProfiles", "iccApplyToLink", "iccRoundTrip", "iccdev-stage-windows-runtime-only"],
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64-gpu-debug-asan-ubsan-telemetry",
+      "configurePreset": "vs2022-clangcl-x64-gpu-debug-asan-ubsan-telemetry",
+      "configuration": "Debug"
+    },
+    {
+      "name": "macos-clang-arm64-gpu",
+      "inherits": "packed-gpu-tools",
+      "configurePreset": "macos-clang-arm64-gpu",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "linux-clang-gpu",
+      "inherits": "packed-gpu-tools",
+      "configurePreset": "linux-clang-gpu",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
+    {
+      "name": "linux-clang-gpu-all-tools",
+      "hidden": true,
+      "targets": ["all"],
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
+    {
+      "name": "linux-clang-gpu-debug",
+      "inherits": "linux-clang-gpu-all-tools",
+      "configurePreset": "linux-clang-gpu-debug"
+    },
+    {
+      "name": "linux-clang-gpu-debug-telemetry",
+      "inherits": "linux-clang-gpu-all-tools",
+      "configurePreset": "linux-clang-gpu-debug-telemetry"
+    },
+    {
+      "name": "linux-clang-gpu-debug-asan-ubsan",
+      "inherits": "linux-clang-gpu-all-tools",
+      "configurePreset": "linux-clang-gpu-debug-asan-ubsan"
+    },
+    {
+      "name": "linux-clang-gpu-debug-asan-ubsan-telemetry",
+      "inherits": "linux-clang-gpu-all-tools",
+      "configurePreset": "linux-clang-gpu-debug-asan-ubsan-telemetry"
+    },
+    {
+      "name": "linux-clang-gpu-release",
+      "inherits": "linux-clang-gpu-all-tools",
+      "configurePreset": "linux-clang-gpu-release"
+    },
+    {
+      "name": "linux-clang-gpu-release-telemetry",
+      "inherits": "linux-clang-gpu-all-tools",
+      "configurePreset": "linux-clang-gpu-release-telemetry"
     },
     {
       "name": "linux-clang-tiff-telemetry-qa",

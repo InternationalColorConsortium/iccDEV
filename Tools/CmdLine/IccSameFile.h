@@ -79,19 +79,26 @@
 // A path that does not exist yet -- the usual state of an output -- cannot be the
 // input, so it answers false.  So does a path that cannot be examined: this guards
 // against clobbering, and the open that follows reports any real error.
-inline bool icIsSameFile(const char* szA, const char* szB)
+// A Windows batch may supply a native TIFF path on either side. The other
+// operand can still be an ordinary command-line argument in the ANSI code page.
+inline bool icIsSameFile(const char* szA, const char* szB,
+                         [[maybe_unused]] const wchar_t *wideA=nullptr,
+                         [[maybe_unused]] const wchar_t *wideB=nullptr)
 {
   if (!szA || !szA[0] || !szB || !szB[0])
     return false;
 
 #if defined(_WIN32)
-  HANDLE hA = CreateFileA(szA, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                          NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  const auto openPath = [](const char *name, const wchar_t *wide) {
+    const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    return wide ? CreateFileW(wide, 0, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL)
+                : CreateFileA(name, 0, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  };
+  HANDLE hA = openPath(szA, wideA);
   if (hA == INVALID_HANDLE_VALUE)
     return false;
 
-  HANDLE hB = CreateFileA(szB, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                          NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  HANDLE hB = openPath(szB, wideB);
   if (hB == INVALID_HANDLE_VALUE) {
     CloseHandle(hA);
     return false;
@@ -116,6 +123,16 @@ inline bool icIsSameFile(const char* szA, const char* szB)
 #endif
 }
 
+inline bool icSameOutputPathName(const std::filesystem::path &pathA,
+                                 const std::filesystem::path &pathB) {
+#if defined(_WIN32)
+  return CompareStringOrdinal(pathA.c_str(), -1, pathB.c_str(), -1, TRUE) ==
+         CSTR_EQUAL;
+#else
+  return pathA == pathB;
+#endif
+}
+
 // Compare output paths before either file exists.  File identity alone cannot
 // catch two spellings of the same future destination (for example, out.json
 // and ./out.json).  weakly_canonical also resolves an existing symlink parent.
@@ -136,21 +153,17 @@ inline bool icOutputPathsAlias(const char* szA, const char* szB)
   if (errorA || errorB)
     return false; // The following open reports an unusable path.
 
-#if defined(_WIN32)
-  return CompareStringOrdinal(pathA.c_str(), -1, pathB.c_str(), -1, TRUE) ==
-         CSTR_EQUAL;
-#else
-  return pathA == pathB;
-#endif
+  return icSameOutputPathName(pathA, pathB);
 }
 
 // When szOutput names the same file as szInput, say so on stderr and return true,
 // so the caller refuses BEFORE it opens -- and truncates -- the output.  One message
 // for every tool, with both paths sanitised for the console as #2414 requires of
 // any echoed operand.
-inline bool icOutputIsInput(const char* szOutput, const char* szInput)
+inline bool icOutputIsInput(const char* szOutput, const char* szInput,
+                            const wchar_t *wideOutput=nullptr, const wchar_t *wideInput=nullptr)
 {
-  if (!icIsSameFile(szOutput, szInput))
+  if (!icIsSameFile(szOutput, szInput, wideOutput, wideInput))
     return false;
 
   fprintf(stderr, "Error! - Output '%s' is the same file as input '%s'; "

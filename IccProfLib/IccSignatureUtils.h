@@ -79,6 +79,8 @@ Copyright:  (c) see Software License
   #include <chrono>
   #include <cstdlib>
   #include <cstring>
+  #include <mutex>
+  #include <new>
 #endif
 
 
@@ -397,6 +399,7 @@ enum IccPerfClutPath {
   icPerfClutSse2,
   icPerfClutAvx2,
   icPerfClutAvx512,
+  icPerfClutNeon,
   icPerfClutPathCount
 };
 
@@ -428,7 +431,72 @@ struct IccPerfStats {
   std::atomic<unsigned long long> threadedElapsedNanoseconds = {};
 };
 
-inline IccPerfStats g_iccPerfStats;
+inline void IccPerfMergeCounters(std::atomic<unsigned long long> *total,
+                                 const std::atomic<unsigned long long> *counters, int count)
+{
+  for (int i = 0; i < count; i++)
+    total[i].fetch_add(counters[i].load(std::memory_order_relaxed), std::memory_order_relaxed);
+}
+
+inline void IccPerfMerge(IccPerfStats &total, const IccPerfStats &stats)
+{
+  IccPerfMergeCounters(total.clutCalls, stats.clutCalls, icPerfClutPathCount);
+  IccPerfMergeCounters(total.clutOutputChannels, stats.clutOutputChannels, 17);
+  IccPerfMergeCounters(&total.clutElapsedNanoseconds, &stats.clutElapsedNanoseconds, 1);
+  IccPerfMergeCounters(total.clutAllCalls, stats.clutAllCalls, icPerfClutKindCount);
+  IccPerfMergeCounters(total.clutAllTimedSamples, stats.clutAllTimedSamples,
+                       icPerfClutKindCount);
+  IccPerfMergeCounters(total.clutAllElapsedNanoseconds, stats.clutAllElapsedNanoseconds,
+                       icPerfClutKindCount);
+  IccPerfMergeCounters(total.clutAllOutputChannels, stats.clutAllOutputChannels, 17);
+  IccPerfMergeCounters(&total.clutAllOutputChannelsOver16,
+                       &stats.clutAllOutputChannelsOver16, 1);
+  IccPerfMergeCounters(&total.threadedCalls, &stats.threadedCalls, 1);
+  IccPerfMergeCounters(&total.threadedPixels, &stats.threadedPixels, 1);
+  IccPerfMergeCounters(&total.threadedWorkerStrips, &stats.threadedWorkerStrips, 1);
+  IccPerfMergeCounters(&total.threadedActiveWorkers, &stats.threadedActiveWorkers, 1);
+  IccPerfMergeCounters(&total.threadedElapsedNanoseconds, &stats.threadedElapsedNanoseconds, 1);
+}
+
+// Each thread counts into its own block, so CLUT calls on different threads
+// never contend for a shared counter. Only the owning thread writes a block;
+// the report reads it. The padding keeps the next allocation off its last
+// cache line.
+struct IccPerfThreadStats : IccPerfStats {
+  IccPerfThreadStats *prev = nullptr;
+  IccPerfThreadStats *next = nullptr;
+  unsigned char padding[64] = {};
+};
+
+struct IccPerfRegistry {
+  std::timed_mutex mutex;
+  IccPerfThreadStats *threads = nullptr;
+  IccPerfStats exited;
+};
+
+// Never destroyed: a thread can exit, and the report can run, during static
+// destruction in either order, and Windows ends worker threads without
+// running their exit hooks.
+inline IccPerfRegistry &IccPerfGetRegistry()
+{
+  static IccPerfRegistry *registry = new IccPerfRegistry;
+  return *registry;
+}
+
+// Windows ends other threads before the exit report runs, so a thread ended
+// while holding the lock never releases it. After a bounded wait, report the
+// totals of exited threads, which are atomic, and return false.
+inline bool IccPerfCollect(IccPerfStats &total)
+{
+  IccPerfRegistry &registry = IccPerfGetRegistry();
+  std::unique_lock<std::timed_mutex> lock(registry.mutex, std::chrono::seconds(1));
+  IccPerfMerge(total, registry.exited);
+  if (!lock.owns_lock())
+    return false;
+  for (const IccPerfThreadStats *stats = registry.threads; stats; stats = stats->next)
+    IccPerfMerge(total, *stats);
+  return true;
+}
 
 inline bool IccPerfMonitoringEnabled()
 {
@@ -466,18 +534,22 @@ inline void IccPerfWriteReport()
     return;
   }
 
+  IccPerfStats stats;
+  const bool complete = IccPerfCollect(stats);
   std::fprintf(stream, "format=iccdev-perf-v1\n");
+  if (!complete)
+    std::fprintf(stream, "report_partial=1\n");
   std::fprintf(stream, "clut_timing_stride=%u\n", IccPerfClutTimingStride());
   std::fprintf(stream, "clut_elapsed_ns=%llu\n",
-               g_iccPerfStats.clutElapsedNanoseconds.load(std::memory_order_relaxed));
+               stats.clutElapsedNanoseconds.load(std::memory_order_relaxed));
   for (int pathIndex = 0; pathIndex < icPerfClutPathCount; pathIndex++) {
-    static const char *const pathNames[] = {"scalar", "sse2", "avx2", "avx512"};
+    static const char *const pathNames[] = {"scalar", "sse2", "avx2", "avx512", "neon"};
     std::fprintf(stream, "clut_calls_%s=%llu\n", pathNames[pathIndex],
-                 g_iccPerfStats.clutCalls[pathIndex].load(std::memory_order_relaxed));
+                 stats.clutCalls[pathIndex].load(std::memory_order_relaxed));
   }
   for (int outputChannels = 0; outputChannels <= 16; outputChannels++) {
     const unsigned long long calls =
-      g_iccPerfStats.clutOutputChannels[outputChannels].load(std::memory_order_relaxed);
+      stats.clutOutputChannels[outputChannels].load(std::memory_order_relaxed);
     if (calls)
       std::fprintf(stream, "clut_calls_outputs_%d=%llu\n", outputChannels, calls);
   }
@@ -488,12 +560,12 @@ inline void IccPerfWriteReport()
   unsigned long long allElapsedNanoseconds = 0;
   for (int kind = 0; kind < icPerfClutKindCount; kind++) {
     const unsigned long long calls =
-      g_iccPerfStats.clutAllCalls[kind].load(std::memory_order_relaxed);
+      stats.clutAllCalls[kind].load(std::memory_order_relaxed);
     const unsigned long long elapsed =
-      g_iccPerfStats.clutAllElapsedNanoseconds[kind].load(std::memory_order_relaxed);
+      stats.clutAllElapsedNanoseconds[kind].load(std::memory_order_relaxed);
     std::fprintf(stream, "clut_all_calls_%s=%llu\n", kindNames[kind], calls);
     std::fprintf(stream, "clut_all_timed_samples_%s=%llu\n", kindNames[kind],
-                 g_iccPerfStats.clutAllTimedSamples[kind].load(std::memory_order_relaxed));
+                 stats.clutAllTimedSamples[kind].load(std::memory_order_relaxed));
     std::fprintf(stream, "clut_all_elapsed_ns_%s=%llu\n", kindNames[kind], elapsed);
     allCalls += calls;
     allElapsedNanoseconds += elapsed;
@@ -501,34 +573,37 @@ inline void IccPerfWriteReport()
   std::fprintf(stream, "clut_all_calls_total=%llu\n", allCalls);
   std::fprintf(stream, "clut_all_elapsed_ns_total=%llu\n", allElapsedNanoseconds);
   const unsigned long long sse2Calls =
-    g_iccPerfStats.clutCalls[icPerfClutSse2].load(std::memory_order_relaxed);
+    stats.clutCalls[icPerfClutSse2].load(std::memory_order_relaxed);
   const unsigned long long avx2Calls =
-    g_iccPerfStats.clutCalls[icPerfClutAvx2].load(std::memory_order_relaxed);
+    stats.clutCalls[icPerfClutAvx2].load(std::memory_order_relaxed);
   const unsigned long long avx512Calls =
-    g_iccPerfStats.clutCalls[icPerfClutAvx512].load(std::memory_order_relaxed);
+    stats.clutCalls[icPerfClutAvx512].load(std::memory_order_relaxed);
+  const unsigned long long neonCalls =
+    stats.clutCalls[icPerfClutNeon].load(std::memory_order_relaxed);
   std::fprintf(stream, "clut_all_calls_scalar=%llu\n",
-               allCalls - sse2Calls - avx2Calls - avx512Calls);
+               allCalls - sse2Calls - avx2Calls - avx512Calls - neonCalls);
   std::fprintf(stream, "clut_all_calls_sse2=%llu\n", sse2Calls);
   std::fprintf(stream, "clut_all_calls_avx2=%llu\n", avx2Calls);
   std::fprintf(stream, "clut_all_calls_avx512=%llu\n", avx512Calls);
+  std::fprintf(stream, "clut_all_calls_neon=%llu\n", neonCalls);
   for (int outputChannels = 0; outputChannels <= 16; outputChannels++) {
     const unsigned long long calls =
-      g_iccPerfStats.clutAllOutputChannels[outputChannels].load(std::memory_order_relaxed);
+      stats.clutAllOutputChannels[outputChannels].load(std::memory_order_relaxed);
     if (calls)
       std::fprintf(stream, "clut_all_calls_outputs_%d=%llu\n", outputChannels, calls);
   }
   std::fprintf(stream, "clut_all_calls_outputs_over_16=%llu\n",
-               g_iccPerfStats.clutAllOutputChannelsOver16.load(std::memory_order_relaxed));
+               stats.clutAllOutputChannelsOver16.load(std::memory_order_relaxed));
   std::fprintf(stream, "threaded_calls=%llu\n",
-               g_iccPerfStats.threadedCalls.load(std::memory_order_relaxed));
+               stats.threadedCalls.load(std::memory_order_relaxed));
   std::fprintf(stream, "threaded_pixels=%llu\n",
-               g_iccPerfStats.threadedPixels.load(std::memory_order_relaxed));
+               stats.threadedPixels.load(std::memory_order_relaxed));
   std::fprintf(stream, "threaded_worker_strips=%llu\n",
-               g_iccPerfStats.threadedWorkerStrips.load(std::memory_order_relaxed));
+               stats.threadedWorkerStrips.load(std::memory_order_relaxed));
   std::fprintf(stream, "threaded_active_workers=%llu\n",
-               g_iccPerfStats.threadedActiveWorkers.load(std::memory_order_relaxed));
+               stats.threadedActiveWorkers.load(std::memory_order_relaxed));
   std::fprintf(stream, "threaded_elapsed_ns=%llu\n",
-               g_iccPerfStats.threadedElapsedNanoseconds.load(std::memory_order_relaxed));
+               stats.threadedElapsedNanoseconds.load(std::memory_order_relaxed));
   std::fclose(stream);
 }
 
@@ -546,6 +621,81 @@ inline void IccPerfEnsureReportWriter()
   (void)writer;
 }
 
+inline thread_local IccPerfThreadStats *g_iccPerfThreadStats = nullptr;
+inline thread_local bool g_iccPerfThreadExited = false;
+
+// Folds a thread's block into the shared totals when the thread exits.
+class IccPerfThreadRetirer {
+public:
+  ~IccPerfThreadRetirer()
+  {
+    IccPerfThreadStats *stats = g_iccPerfThreadStats;
+    g_iccPerfThreadStats = nullptr;
+    g_iccPerfThreadExited = true;
+    if (!stats)
+      return;
+
+    IccPerfRegistry &registry = IccPerfGetRegistry();
+    {
+      std::lock_guard<std::timed_mutex> lock(registry.mutex);
+      IccPerfMerge(registry.exited, *stats);
+      if (stats->prev)
+        stats->prev->next = stats->next;
+      else
+        registry.threads = stats->next;
+      if (stats->next)
+        stats->next->prev = stats->prev;
+    }
+    delete stats;
+  }
+};
+
+// Where the current thread counts. An owned block takes a relaxed load and
+// store; the shared totals need an atomic add.
+struct IccPerfSink {
+  IccPerfStats *m_stats;
+  bool m_shared;
+
+  void Add(std::atomic<unsigned long long> &counter, unsigned long long value) const
+  {
+    if (m_shared)
+      counter.fetch_add(value, std::memory_order_relaxed);
+    else
+      counter.store(counter.load(std::memory_order_relaxed) + value, std::memory_order_relaxed);
+  }
+};
+
+inline IccPerfSink IccPerfAttachThread()
+{
+  IccPerfEnsureReportWriter();
+  IccPerfRegistry &registry = IccPerfGetRegistry();
+  if (!g_iccPerfThreadExited) {
+    IccPerfThreadStats *stats = new (std::nothrow) IccPerfThreadStats;
+    if (stats) {
+      static thread_local IccPerfThreadRetirer retirer;
+      (void)retirer;
+      std::lock_guard<std::timed_mutex> lock(registry.mutex);
+      stats->next = registry.threads;
+      if (registry.threads)
+        registry.threads->prev = stats;
+      registry.threads = stats;
+      g_iccPerfThreadStats = stats;
+      return {stats, false};
+    }
+  }
+
+  // The thread is past its exit hook, or the block could not be allocated.
+  return {&registry.exited, true};
+}
+
+inline IccPerfSink IccPerfThreadSink()
+{
+  IccPerfThreadStats *stats = g_iccPerfThreadStats;
+  if (stats)
+    return {stats, false};
+  return IccPerfAttachThread();
+}
+
 class IccPerfClutScope {
 public:
   explicit IccPerfClutScope(int outputChannels, IccPerfClutKind kind)
@@ -553,7 +703,6 @@ public:
       m_enabled(IccPerfMonitoringEnabled()), m_timed(false)
   {
     if (m_enabled) {
-      IccPerfEnsureReportWriter();
       static thread_local unsigned long long callsByKind[icPerfClutKindCount] = {};
       m_timed = (++callsByKind[m_kind] & (IccPerfClutTimingStride() - 1)) == 0;
       if (m_timed)
@@ -573,26 +722,23 @@ public:
           std::chrono::steady_clock::now() - m_start).count()) *
         IccPerfClutTimingStride();
     }
-    g_iccPerfStats.clutAllCalls[m_kind].fetch_add(1, std::memory_order_relaxed);
+    const IccPerfSink sink = IccPerfThreadSink();
+    IccPerfStats &stats = *sink.m_stats;
+    sink.Add(stats.clutAllCalls[m_kind], 1);
     if (m_timed) {
-      g_iccPerfStats.clutAllTimedSamples[m_kind].fetch_add(
-        1, std::memory_order_relaxed);
-      g_iccPerfStats.clutAllElapsedNanoseconds[m_kind].fetch_add(
-        elapsedNanoseconds, std::memory_order_relaxed);
+      sink.Add(stats.clutAllTimedSamples[m_kind], 1);
+      sink.Add(stats.clutAllElapsedNanoseconds[m_kind], elapsedNanoseconds);
     }
     if (m_outputChannels >= 0 && m_outputChannels <= 16)
-      g_iccPerfStats.clutAllOutputChannels[m_outputChannels].fetch_add(
-        1, std::memory_order_relaxed);
+      sink.Add(stats.clutAllOutputChannels[m_outputChannels], 1);
     else if (m_outputChannels > 16)
-      g_iccPerfStats.clutAllOutputChannelsOver16.fetch_add(1, std::memory_order_relaxed);
+      sink.Add(stats.clutAllOutputChannelsOver16, 1);
     if (m_kind == icPerfClut3dLinear) {
-      g_iccPerfStats.clutCalls[m_path].fetch_add(1, std::memory_order_relaxed);
+      sink.Add(stats.clutCalls[m_path], 1);
       if (m_outputChannels >= 0 && m_outputChannels <= 16)
-        g_iccPerfStats.clutOutputChannels[m_outputChannels].fetch_add(
-          1, std::memory_order_relaxed);
+        sink.Add(stats.clutOutputChannels[m_outputChannels], 1);
       if (m_timed)
-        g_iccPerfStats.clutElapsedNanoseconds.fetch_add(
-          elapsedNanoseconds, std::memory_order_relaxed);
+        sink.Add(stats.clutElapsedNanoseconds, elapsedNanoseconds);
     }
   }
 
@@ -615,13 +761,12 @@ inline void IccPerfRecordThreadedCmm(icUInt32Number pixels, int activeWorkers)
   if (!IccPerfMonitoringEnabled())
     return;
 
-  IccPerfEnsureReportWriter();
-  g_iccPerfStats.threadedCalls.fetch_add(1, std::memory_order_relaxed);
-  g_iccPerfStats.threadedPixels.fetch_add(pixels, std::memory_order_relaxed);
-  g_iccPerfStats.threadedWorkerStrips.fetch_add(
-    static_cast<unsigned long long>(activeWorkers - 1), std::memory_order_relaxed);
-  g_iccPerfStats.threadedActiveWorkers.fetch_add(
-    static_cast<unsigned long long>(activeWorkers), std::memory_order_relaxed);
+  const IccPerfSink sink = IccPerfThreadSink();
+  IccPerfStats &stats = *sink.m_stats;
+  sink.Add(stats.threadedCalls, 1);
+  sink.Add(stats.threadedPixels, pixels);
+  sink.Add(stats.threadedWorkerStrips, static_cast<unsigned long long>(activeWorkers - 1));
+  sink.Add(stats.threadedActiveWorkers, static_cast<unsigned long long>(activeWorkers));
 }
 
 class IccPerfThreadedScope {
@@ -638,8 +783,8 @@ public:
       const unsigned long long elapsedNanoseconds =
         static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now() - m_start).count());
-      g_iccPerfStats.threadedElapsedNanoseconds.fetch_add(
-        elapsedNanoseconds, std::memory_order_relaxed);
+      const IccPerfSink sink = IccPerfThreadSink();
+      sink.Add(sink.m_stats->threadedElapsedNanoseconds, elapsedNanoseconds);
     }
   }
 

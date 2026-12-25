@@ -7054,6 +7054,21 @@ void CIccXform3DLut::Apply(CIccApplyXform*  /* pApply */, icFloatNumber *DstPixe
     }
   }
 
+#if defined(ICCDEV_LOCAL_PACKED_CPU) && !defined(_MSC_VER)
+  // The runtime-length copy becomes 8-byte loads (GCC) or a memmove call
+  // (AppleClang). After Interp3d writes a 3-channel pixel in smaller pieces,
+  // those loads stall store forwarding, which made the whole 3-output
+  // transform more than twice as slow with GCC. MSVC and clang-cl do not
+  // stall, and the extra branch cost clang-cl about 6% on tetrahedral
+  // 3-output transforms, so they keep the loop below.
+  if (m_pTag->m_nOutput == 3) {
+    DstPixel[0] = Pixel[0];
+    DstPixel[1] = Pixel[1];
+    DstPixel[2] = Pixel[2];
+    return;
+  }
+#endif
+
   for (i=0; i<m_pTag->m_nOutput; i++) {
     DstPixel[i] = Pixel[i];
   }

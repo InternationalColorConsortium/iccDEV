@@ -57,6 +57,10 @@
 #include <vector>
 #include <new>
 #include "IccProfLibConf.h"
+#ifdef ICC_USE_APPLE_NEON
+  #include <arm_neon.h>
+  #include <functional>
+#endif
 #ifdef ICC_USE_SSE2
   #include <emmintrin.h>
 #endif
@@ -83,19 +87,21 @@ CIccCurve::~CIccCurve()
 {
 }
 
+#if defined(ICC_USE_AVX2) || defined(ICC_USE_AVX512)
+#if defined(_MSC_VER)
+  #define ICC_CLUT_NOINLINE __declspec(noinline)
+#else
+  #define ICC_CLUT_NOINLINE __attribute__((noinline))
+#endif
+#endif
+
 #ifdef ICC_USE_AVX2
 static inline bool iccUseAvx2ClutOutput(int outputChannels)
 {
   return outputChannels == 15;
 }
 
-#if defined(_MSC_VER)
-  #define ICC_CLUT_NOINLINE __declspec(noinline)
-#else
-  #define ICC_CLUT_NOINLINE __attribute__((noinline))
-#endif
-
-static ICC_CLUT_NOINLINE bool iccTryInterp3dAvx2(
+static bool iccTryInterp3dAvx2(
   icFloatNumber *destPixel, const icFloatNumber *data,
   const icUInt32Number offsets[8], const icFloatNumber weights[8],
   int outputChannels)
@@ -131,6 +137,74 @@ static ICC_CLUT_NOINLINE bool iccTryInterp3dAvx2(
 
   iccCLUTInterp3dAvx2(destPixel, data, offsets, weights, outputChannels);
   return true;
+}
+#endif
+
+#if (defined(ICC_USE_AVX512) && !defined(_WIN32)) || defined(ICC_USE_AVX2)
+enum {
+  icClutWideNone,
+  icClutWideAvx512,
+  icClutWideAvx2
+};
+
+// The offset and weight arrays live here, not in Interp3d. A local array gives
+// every Interp3d call a stack frame and canary under the default hardening
+// (/GS, -fstack-protector-strong), which cost 3-output CLUTs 15-20% even though
+// only 8 to 16 outputs reach a wide kernel. The arguments are the three grid
+// strides and the cell fractions, so the call stays cheap; the other offsets
+// and the eight weights are rebuilt exactly as CIccCLUT::Init and Interp3d do.
+static ICC_CLUT_NOINLINE int iccTryInterp3dWide(
+  icFloatNumber *destPixel, const icFloatNumber *p, int outputChannels,
+  icUInt32Number n001, icUInt32Number n010, icUInt32Number n100,
+  icFloatNumber u, icFloatNumber t, icFloatNumber s)
+{
+  const icFloatNumber ns = 1.0f - s;
+  const icFloatNumber nt = 1.0f - t;
+  const icFloatNumber nu = 1.0f - u;
+  const icUInt32Number n110 = n100 + n010;
+  const icUInt32Number offsets[] = {0, n001, n010, n001 + n010,
+                                    n100, n100 + n001, n110, n110 + n001};
+  const icFloatNumber weights[] = {ns * nt * nu, ns * nt * u, ns * t * nu, ns * t * u,
+                                   s * nt * nu, s * nt * u, s * t * nu, s * t * u};
+
+// Windows measurements did not justify AVX-512 dispatch over AVX2/SSE.
+#if defined(ICC_USE_AVX512) && !defined(_WIN32)
+  static const bool hasAvx512 = []() {
+#if defined(_MSC_VER)
+    int cpuid[4];
+    __cpuidex(cpuid, 0, 0);
+    if (cpuid[0] < 7)
+      return false;
+
+    __cpuidex(cpuid, 1, 0);
+    if (!(cpuid[2] & (1 << 27)) || !(cpuid[2] & (1 << 28)))
+      return false;
+    if ((_xgetbv(0) & 0xe6) != 0xe6)
+      return false;
+
+    __cpuidex(cpuid, 7, 0);
+    return (cpuid[1] & (1 << 16)) != 0;
+#elif defined(__i386__) || defined(__x86_64__)
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("avx512f");
+#else
+    return false;
+#endif
+  }();
+
+  if (hasAvx512) {
+    iccCLUTInterp3dAvx512(destPixel, p, offsets, weights, outputChannels);
+    return icClutWideAvx512;
+  }
+#endif
+
+#ifdef ICC_USE_AVX2
+  if (iccUseAvx2ClutOutput(outputChannels) &&
+      iccTryInterp3dAvx2(destPixel, p, offsets, weights, outputChannels))
+    return icClutWideAvx2;
+#endif
+
+  return icClutWideNone;
 }
 
 #undef ICC_CLUT_NOINLINE
@@ -3110,6 +3184,23 @@ void CIccCLUT::Interp3d(icFloatNumber *destPixel, const icFloatNumber *srcPixel)
   int i;
   icFloatNumber *p = &m_pData[ix*n001 + iy*n010 + iz*n100];
 
+#if (defined(ICC_USE_AVX512) && !defined(_WIN32)) || defined(ICC_USE_AVX2)
+  // Call the helper only for outputs a wide kernel can take, so other CLUTs
+  // do not pay for the call. It rebuilds the weights from u, t and s.
+#if defined(ICC_USE_AVX512) && !defined(_WIN32)
+  if (m_nOutput >= 8 && m_nOutput <= 16) {
+#else
+  if (iccUseAvx2ClutOutput((int)m_nOutput)) {
+#endif
+    const int widePath = iccTryInterp3dWide(
+      destPixel, p, (int)m_nOutput, n001, n010, n100, u, t, s);
+    if (widePath != icClutWideNone) {
+      ICC_PERF_CLUT_PATH(widePath == icClutWideAvx512 ? icPerfClutAvx512 : icPerfClutAvx2);
+      return;
+    }
+  }
+#endif
+
   //Normalize grid units
   icFloatNumber dF0, dF1, dF2, dF3, dF4, dF5, dF6, dF7;
 
@@ -3122,48 +3213,26 @@ void CIccCLUT::Interp3d(icFloatNumber *destPixel, const icFloatNumber *srcPixel)
   dF6 =  s*  t* nu;
   dF7 =  s*  t*  u;
 
-#ifdef ICC_USE_AVX512
-  static const bool hasAvx512 = []() {
-#if defined(_MSC_VER)
-    int cpuid[4];
-    __cpuidex(cpuid, 0, 0);
-    if (cpuid[0] < 7)
-      return false;
-
-    __cpuidex(cpuid, 1, 0);
-    if (!(cpuid[2] & (1 << 27)) || !(cpuid[2] & (1 << 28)))
-      return false;
-    if ((_xgetbv(0) & 0xe6) != 0xe6)
-      return false;
-
-    __cpuidex(cpuid, 7, 0);
-    return (cpuid[1] & (1 << 16)) != 0;
-#elif defined(__i386__) || defined(__x86_64__)
-    __builtin_cpu_init();
-    return __builtin_cpu_supports("avx512f");
-#else
-    return false;
-#endif
-  }();
-
-  if (hasAvx512 && m_nOutput >= 8 && m_nOutput <= 16) {
-    const icUInt32Number offsets[] = {n000, n001, n010, n011,
-                                      n100, n101, n110, n111};
-    const icFloatNumber weights[] = {dF0, dF1, dF2, dF3, dF4, dF5, dF6, dF7};
-    ICC_PERF_CLUT_PATH(icPerfClutAvx512);
-    iccCLUTInterp3dAvx512(destPixel, p, offsets, weights, (int)m_nOutput);
-    return;
-  }
-#endif
-
-#ifdef ICC_USE_AVX2
-  if (iccUseAvx2ClutOutput((int)m_nOutput)) {
-    const icUInt32Number offsets[] = {n000, n001, n010, n011,
-                                      n100, n101, n110, n111};
-    const icFloatNumber weights[] = {dF0, dF1, dF2, dF3, dF4, dF5, dF6, dF7};
-    if (iccTryInterp3dAvx2(
-          destPixel, p, offsets, weights, (int)m_nOutput)) {
-      ICC_PERF_CLUT_PATH(icPerfClutAvx2);
+#ifdef ICC_USE_APPLE_NEON
+  if (m_nOutput == 8) {
+    // A caller can obtain writable table data from GetData(). Preserve the
+    // ordinary channel-by-channel behavior if the destination overlaps this cell.
+    const std::less<const icFloatNumber *> before;
+    if (!before(destPixel, p + n111 + 8) || !before(p, destPixel + 8)) {
+      ICC_PERF_CLUT_PATH(icPerfClutNeon);
+      // Keep the scalar expression's operand order and FP contraction policy.
+      // Under default AppleClang this rounds the second product, then fuses
+      // the first and remaining six. With contraction off, each product rounds.
+      const auto interpolate4 = [&](const icFloatNumber *node) {
+        return vld1q_f32(node + n000) * dF0 + vld1q_f32(node + n001) * dF1
+             + vld1q_f32(node + n010) * dF2 + vld1q_f32(node + n011) * dF3
+             + vld1q_f32(node + n100) * dF4 + vld1q_f32(node + n101) * dF5
+             + vld1q_f32(node + n110) * dF6 + vld1q_f32(node + n111) * dF7;
+      };
+      const float32x4_t low = interpolate4(p);
+      const float32x4_t high = interpolate4(p + 4);
+      vst1q_f32(destPixel, low);
+      vst1q_f32(destPixel + 4, high);
       return;
     }
   }

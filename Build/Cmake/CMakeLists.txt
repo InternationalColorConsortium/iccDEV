@@ -635,8 +635,8 @@ if(WIN32 AND ICCDEV_WINDOWS_UNIFIED_RUNTIME)
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}")
   set(CMAKE_PDB_OUTPUT_DIRECTORY "${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}")
   if(DEFINED VCPKG_TARGET_TRIPLET)
-    # iccdev-stage-windows-runtime owns dependency staging for the shared bin
-    # directory. Per-target applocal hooks race while copying the same DLLs.
+    # Stage dependencies once per build. Per-target applocal hooks race
+    # while copying the same DLLs into the shared bin directory.
     set(VCPKG_APPLOCAL_DEPS OFF CACHE BOOL
         "Let iccDEV stage vcpkg runtime dependencies into its unified bin directory" FORCE)
   endif()
@@ -699,6 +699,16 @@ option(ICCDEV_ENABLE_AVX2
 option(ICCDEV_ENABLE_AVX512
   "Build runtime-dispatched AVX-512 CLUT interpolation on supported x86-64 toolchains"
   OFF)
+option(ICCDEV_ENABLE_APPLE_NEON
+  "Build experimental eight-output trilinear NEON interpolation for arm64 macOS and iOS (device or simulator)"
+  OFF)
+option(ICCDEV_LOCAL_PACKED_CPU "Build the local packed CPU TIFF worker experiment" OFF)
+option(ICCDEV_LOCAL_PACKED_GPU "Build local GPU experiments (Windows/macOS OpenCL or Linux CUDA)" OFF)
+if(ICCDEV_LOCAL_PACKED_GPU AND NOT WIN32 AND
+    NOT (ICCDEV_IS_MACOS AND CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin") AND
+    NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux"))
+  message(FATAL_ERROR "ICCDEV_LOCAL_PACKED_GPU requires Windows, native desktop macOS, or Linux")
+endif()
 option(ICCDEV_ENABLE_PERF_MONITORING
   "Deprecated alias for ICCDEV_ENABLE_TELEMETRY"
   OFF)
@@ -727,6 +737,7 @@ set_property(CACHE ICCDEV_LIBCPP_HARDENING_MODE PROPERTY STRINGS
   none fast extensive debug)
 option(ENABLE_SANITIZERS          "Enable supported ASan, UBSan, integer and float runtime sanitizers" OFF)
 option(ENABLE_ASAN                "Enable AddressSanitizer only"                        OFF)
+option(ICCDEV_CLANGCL_USE_MSVC_ASAN "Use the x64 Visual C++ ASan libraries and DLL with clang-cl" OFF)
 option(ENABLE_FUZZING             "Enable libFuzzer harnesses (Clang only)"             OFF)
 option(ENABLE_UBSAN               "Enable UndefinedBehaviorSanitizer only"              OFF)
 option(ENABLE_INTEGER_SANITIZER   "Enable IntegerSanitizer (unsigned overflow, etc.)"   OFF)
@@ -1110,6 +1121,9 @@ message(STATUS "ICCDEV_ENABLE_STRICT_WARNINGS = ${ICCDEV_ENABLE_STRICT_WARNINGS}
 message(STATUS "ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS = ${ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS}")
 message(STATUS "ICCDEV_ENABLE_AVX2         = ${ICCDEV_ENABLE_AVX2}")
 message(STATUS "ICCDEV_ENABLE_AVX512       = ${ICCDEV_ENABLE_AVX512}")
+message(STATUS "ICCDEV_ENABLE_APPLE_NEON   = ${ICCDEV_ENABLE_APPLE_NEON}")
+message(STATUS "ICCDEV_LOCAL_PACKED_CPU    = ${ICCDEV_LOCAL_PACKED_CPU}")
+message(STATUS "ICCDEV_LOCAL_PACKED_GPU    = ${ICCDEV_LOCAL_PACKED_GPU}")
 message(STATUS "ICCDEV_ENABLE_TELEMETRY     = ${ICCDEV_ENABLE_TELEMETRY}")
 message(STATUS "ICCDEV_LIBCPP_HARDENING_MODE = ${ICCDEV_LIBCPP_HARDENING_MODE}")
 message(STATUS "ENABLE_SANITIZERS          = ${ENABLE_SANITIZERS}")
@@ -1248,7 +1262,10 @@ else()
   endif()
   if(ENABLE_UBSAN)
     message(STATUS ">>> UndefinedBehaviorSanitizer enabled")
-    if(MSVC)
+    if(MSVC AND ICCDEV_COMPILER_IS_CLANG AND ENABLE_ASAN)
+      # The Windows ASan DLL also exports the UBSan handlers.
+      list(APPEND SANITIZER_LIST "undefined" "bounds")
+    elseif(MSVC)
       message(WARNING "UndefinedBehaviorSanitizer not available on MSVC")
     else()
       list(APPEND SANITIZER_LIST "undefined")
@@ -1264,7 +1281,7 @@ else()
   endif()
   if(ENABLE_FLOAT_SANITIZER)
     message(STATUS ">>> Float sanitizers enabled (float-divide-by-zero, float-cast-overflow)")
-    if(MSVC)
+    if(MSVC AND NOT (ICCDEV_COMPILER_IS_CLANG AND ENABLE_ASAN))
       message(WARNING "Float sanitizers not available on MSVC")
     else()
       list(APPEND SANITIZER_LIST "float-divide-by-zero" "float-cast-overflow")
@@ -1363,8 +1380,8 @@ endif()
 
 # Apply all sanitizer flags
 if(SANITIZER_FLAGS)
-  if(MSVC AND ICCDEV_COMPILER_IS_CLANG AND ENABLE_SANITIZERS)
-    # Keep the GNU-style options intact for clang-cl and away from link.exe.
+  if(MSVC AND ICCDEV_COMPILER_IS_CLANG AND SANITIZER_LIST AND (ENABLE_SANITIZERS OR ENABLE_ASAN))
+    # Pass Clang-only switches through the CL driver as individual arguments.
     list(TRANSFORM SANITIZER_FLAGS PREPEND "/clang:" REGEX "^-f")
     add_compile_options(${SANITIZER_FLAGS})
     string(JOIN " " FINAL_SAN_FLAGS ${SANITIZER_FLAGS})
@@ -1372,15 +1389,16 @@ if(SANITIZER_FLAGS)
     string(JOIN " " FINAL_SAN_FLAGS ${SANITIZER_FLAGS})
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${FINAL_SAN_FLAGS}")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${FINAL_SAN_FLAGS}")
-    if(NOT MSVC)
-      set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
-      set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
-    endif()
+  endif()
+  if(NOT MSVC)
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
+    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
   endif()
   message(STATUS ">>> Final sanitizer flags: ${FINAL_SAN_FLAGS}")
 endif()
 
 if(MSVC)
+  unset(ICCDEV_CLANGCL_MSVC_ASAN_DLL CACHE)
   set(_iccdev_clangcl_asan OFF)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND (ENABLE_ASAN OR ENABLE_SANITIZERS OR ENABLE_FUZZING))
     set(_iccdev_clangcl_asan ON)
@@ -1403,13 +1421,6 @@ if(MSVC)
       set(_iccdev_clangcl_asan_arch "aarch64")
     endif()
 
-    execute_process(
-      COMMAND "${CMAKE_CXX_COMPILER}" --print-resource-dir
-      OUTPUT_VARIABLE _iccdev_clangcl_resource_dir
-      OUTPUT_STRIP_TRAILING_WHITESPACE
-      ERROR_QUIET
-    )
-    set(_iccdev_clangcl_asan_lib_dir "${_iccdev_clangcl_resource_dir}/lib/windows")
     # LLVM can be upgraded in place; refresh paths derived from its resource dir.
     foreach(_iccdev_clangcl_runtime_var
         _iccdev_clangcl_asan_dynamic
@@ -1418,23 +1429,52 @@ if(MSVC)
       unset(${_iccdev_clangcl_runtime_var} CACHE)
       unset(${_iccdev_clangcl_runtime_var})
     endforeach()
-    find_library(_iccdev_clangcl_asan_dynamic
-      NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}"
-      PATHS "${_iccdev_clangcl_asan_lib_dir}"
-      NO_DEFAULT_PATH)
-    find_library(_iccdev_clangcl_asan_thunk
-      NAMES "clang_rt.asan_dynamic_runtime_thunk-${_iccdev_clangcl_asan_arch}"
-      PATHS "${_iccdev_clangcl_asan_lib_dir}"
-      NO_DEFAULT_PATH)
-    if(NOT _iccdev_clangcl_asan_dynamic OR NOT _iccdev_clangcl_asan_thunk)
-      message(FATAL_ERROR "ClangCL AddressSanitizer runtime libraries were not found in ${_iccdev_clangcl_asan_lib_dir}")
-    endif()
-    find_file(_iccdev_clangcl_asan_runtime_dll
-      NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}.dll"
-      PATHS "${_iccdev_clangcl_asan_lib_dir}"
-      NO_DEFAULT_PATH)
-    if(NOT _iccdev_clangcl_asan_runtime_dll)
-      message(FATAL_ERROR "ClangCL AddressSanitizer runtime DLL was not found in ${_iccdev_clangcl_asan_lib_dir}")
+    # VS 2022's LLVM 19 ASan can fail during interception before main.
+    # Select the import library, thunk and DLL as a unit. Never swap just the DLL.
+    if(ICCDEV_CLANGCL_USE_MSVC_ASAN)
+      if(NOT CMAKE_VS_PLATFORM_NAME STREQUAL "x64" OR "$ENV{VCToolsInstallDir}" STREQUAL "")
+        message(FATAL_ERROR "MSVC ASan requires an x64 build from Visual Studio Developer PowerShell (VCToolsInstallDir).")
+      endif()
+      if(NOT CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "MultiThreadedDLL")
+        message(FATAL_ERROR "MSVC ASan with ClangCL requires CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL (/MD).")
+      endif()
+      file(TO_CMAKE_PATH "$ENV{VCToolsInstallDir}" _iccdev_vc_tools)
+      set(_iccdev_clangcl_asan_dynamic "${_iccdev_vc_tools}/lib/x64/clang_rt.asan_dynamic-x86_64.lib")
+      set(_iccdev_clangcl_asan_thunk "${_iccdev_vc_tools}/lib/x64/clang_rt.asan_dynamic_runtime_thunk-x86_64.lib")
+      set(_iccdev_msvc_asan_dll "${_iccdev_vc_tools}/bin/Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll")
+      foreach(_file IN ITEMS "${_iccdev_clangcl_asan_dynamic}" "${_iccdev_clangcl_asan_thunk}" "${_iccdev_msvc_asan_dll}")
+        if(NOT EXISTS "${_file}")
+          message(FATAL_ERROR "Missing Visual C++ AddressSanitizer runtime file: ${_file}")
+        endif()
+      endforeach()
+      set(ICCDEV_CLANGCL_MSVC_ASAN_DLL "${_iccdev_msvc_asan_dll}" CACHE INTERNAL "Selected Visual C++ ASan runtime")
+      set(_iccdev_clangcl_asan_runtime_dll "${_iccdev_msvc_asan_dll}")
+    else()
+      execute_process(
+        COMMAND "${CMAKE_CXX_COMPILER}" --print-resource-dir
+        OUTPUT_VARIABLE _iccdev_clangcl_resource_dir
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+      )
+      set(_iccdev_clangcl_asan_lib_dir "${_iccdev_clangcl_resource_dir}/lib/windows")
+      find_library(_iccdev_clangcl_asan_dynamic
+        NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}"
+        PATHS "${_iccdev_clangcl_asan_lib_dir}"
+        NO_DEFAULT_PATH)
+      find_library(_iccdev_clangcl_asan_thunk
+        NAMES "clang_rt.asan_dynamic_runtime_thunk-${_iccdev_clangcl_asan_arch}"
+        PATHS "${_iccdev_clangcl_asan_lib_dir}"
+        NO_DEFAULT_PATH)
+      if(NOT _iccdev_clangcl_asan_dynamic OR NOT _iccdev_clangcl_asan_thunk)
+        message(FATAL_ERROR "ClangCL AddressSanitizer runtime libraries were not found in ${_iccdev_clangcl_asan_lib_dir}")
+      endif()
+      find_file(_iccdev_clangcl_asan_runtime_dll
+        NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}.dll"
+        PATHS "${_iccdev_clangcl_asan_lib_dir}"
+        NO_DEFAULT_PATH)
+      if(NOT _iccdev_clangcl_asan_runtime_dll)
+        message(FATAL_ERROR "ClangCL AddressSanitizer runtime DLL was not found in ${_iccdev_clangcl_asan_lib_dir}")
+      endif()
     endif()
     set(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL
         "${_iccdev_clangcl_asan_runtime_dll}"
@@ -2106,6 +2146,44 @@ target_sources(IccVizEngine INTERFACE "${ICCDEV_ICCVIZ_DIR}/IccVizModel.cpp")
 IF(ENABLE_TOOLS)
   include_directories(${TOP_SOURCE_DIR}/Tools/CmdLine)
 
+  if(ICCDEV_LOCAL_PACKED_GPU AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Both grid tools use the same CUDA module. Keep the TIFF module separate.
+    find_program(ICCDEV_PTX_CLANG NAMES clang-22 clang++-22 REQUIRED)
+    set(ICCDEV_PTX_ARCH "sm_86" CACHE STRING "Minimum CUDA architecture for the packed and grid kernels")
+    set_property(CACHE ICCDEV_PTX_ARCH PROPERTY STRINGS sm_75 sm_80 sm_86 sm_89 sm_90 sm_100 sm_120)
+    # Clang defaults to PTX 4.2 without a CUDA toolkit. Select a compatible
+    # ISA for both modules and use the same minimum in device selection.
+    if(ICCDEV_PTX_ARCH MATCHES "^sm_(75|80|86)$")
+      set(_iccdev_ptx_isa "+ptx71")
+    elseif(ICCDEV_PTX_ARCH MATCHES "^sm_(89|90)$")
+      set(_iccdev_ptx_isa "+ptx78")
+    elseif(ICCDEV_PTX_ARCH MATCHES "^sm_(100|120)$")
+      set(_iccdev_ptx_isa "+ptx87")
+    else()
+      message(FATAL_ERROR "Unsupported ICCDEV_PTX_ARCH=${ICCDEV_PTX_ARCH}")
+    endif()
+    string(SUBSTRING "${ICCDEV_PTX_ARCH}" 3 -1 _iccdev_ptx_capability)
+    set(_iccdev_ptx_flags -x cuda --cuda-device-only "--cuda-gpu-arch=${ICCDEV_PTX_ARCH}"
+        -Xclang -target-feature -Xclang "${_iccdev_ptx_isa}" -O2 -ffp-contract=off -S -nocudainc -nocudalib)
+    set(_grid_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../Tools/CmdLine/IccApplyProfiles")
+    set(_grid_ptx "${CMAKE_CURRENT_BINARY_DIR}/GridGpuKernel.ptx")
+    set(_grid_header "${CMAKE_CURRENT_BINARY_DIR}/GridGpuCudaPtx.h")
+    set(_embed_ptx "${CMAKE_CURRENT_SOURCE_DIR}/Tools/IccApplyProfiles/EmbedPtx.cmake")
+    add_custom_command(
+      OUTPUT "${_grid_header}"
+      BYPRODUCTS "${_grid_ptx}"
+      COMMAND "${ICCDEV_PTX_CLANG}" ${_iccdev_ptx_flags} "${_grid_dir}/GridGpuKernel.cu" -o "${_grid_ptx}"
+      COMMAND "${CMAKE_COMMAND}" "-DPTX=${_grid_ptx}" "-DHEADER=${_grid_header}" -P "${_embed_ptx}"
+      DEPENDS "${_grid_dir}/GridGpuKernel.cu" "${_embed_ptx}"
+      COMMENT "Compiling and embedding the ${ICCDEV_PTX_ARCH} grid kernels"
+      VERBATIM)
+    add_library(IccGridGpuCuda OBJECT "${_grid_dir}/PackedGpuCuda.cpp" "${_grid_header}")
+    target_include_directories(IccGridGpuCuda PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(IccGridGpuCuda PRIVATE ICCDEV_CUDA_GRID_TOOLS=1
+      ICCDEV_PTX_CAPABILITY=${_iccdev_ptx_capability})
+    target_link_libraries(IccGridGpuCuda INTERFACE ${CMAKE_DL_LIBS})
+  endif()
+
   # Add XML-related tools
   IF(ENABLE_ICCXML)
     ADD_SUBDIRECTORY(Tools/IccFromXml)
@@ -2283,14 +2361,20 @@ IF(ENABLE_TOOLS)
       set(_iccdev_windows_stage_config "${CMAKE_BUILD_TYPE}")
     endif()
 
-    add_custom_target(iccdev-stage-windows-runtime ALL
-      COMMAND "${CMAKE_COMMAND}"
-        "-DICCDEV_BUILD_DIR=${CMAKE_BINARY_DIR}"
-        "-DICCDEV_RUNTIME_DIR=${_iccdev_windows_stage_runtime_dir}"
-        "-DICCDEV_CONFIG=${_iccdev_windows_stage_config}"
-        -P "${CMAKE_CURRENT_LIST_DIR}/StageWindowsRuntime.cmake"
-      COMMENT "Stage Windows runtime DLL dependencies into ${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}"
-      VERBATIM)
+    function(iccdev_add_windows_runtime_stage TARGET_NAME)
+      add_custom_target(${TARGET_NAME} ${ARGN}
+        COMMAND "${CMAKE_COMMAND}"
+          "-DICCDEV_BUILD_DIR=${CMAKE_BINARY_DIR}"
+          "-DICCDEV_RUNTIME_DIR=${_iccdev_windows_stage_runtime_dir}"
+          "-DICCDEV_CONFIG=${_iccdev_windows_stage_config}"
+          -P "${CMAKE_CURRENT_LIST_DIR}/StageWindowsRuntime.cmake"
+        COMMENT "Stage Windows runtime DLL dependencies into ${ICCDEV_WINDOWS_RUNTIME_OUTPUT_DIR}"
+        VERBATIM)
+    endfunction()
+
+    # Explicit tool subsets need the external DLLs without building every CLI.
+    iccdev_add_windows_runtime_stage(iccdev-stage-windows-runtime-only)
+    iccdev_add_windows_runtime_stage(iccdev-stage-windows-runtime ALL)
 
     set(_iccdev_windows_runtime_dependencies
       ${_iccdev_tool_targets}
