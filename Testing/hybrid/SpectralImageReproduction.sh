@@ -15,7 +15,7 @@
 #
 #         Requires BuildAndTest.sh to have run first: it builds the ICC profiles
 #         in ICC/ and produces Results/MS_smCows.tif, the 8-channel
-#         multispectral image this consumes.
+#         multispectral image this consumes. Release Build Suggested!
 #################################################################################
 set -eu
 
