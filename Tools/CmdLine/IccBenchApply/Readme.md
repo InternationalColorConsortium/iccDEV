@@ -129,7 +129,11 @@ accessors. Reported in Mval/s.
    hash is over raw float bit patterns, which is what makes it an exact
    equivalence oracle — and also what makes it sensitive to legitimate
    floating-point reassociation. A checksum difference between two different
-   builds means *investigate*, not *regression*.
+   builds warrants investigation. Compare each optimized path with a
+   baseline from the same host, compiler and floating-point settings.
+   In earlier tests, x86-64 Windows and Linux checksums agreed. On arm64,
+   disabling multiply-add contraction with `-ffp-contract=off` reproduced
+   those checksums with NEON both on and off.
 
 3. **`spectral-6ch` measures an MPE chain, not `InterpND`.** `SixChanCameraRef`
    is MPE-based, so it resolves to an `Mpe` xform and never reaches

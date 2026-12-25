@@ -69,11 +69,12 @@ iccApplyToLink rgb.cube 1 2 0 RGB 0.125 0.875 1 0 Testing/sRGB_v4_ICC_preference
 ```
 
 The endpoints and their positive difference must fit in a 32-bit float.
-If a transform fails or returns NaN or infinity, the tool reports the
-one-based node number and exits before opening the destination. A non-finite
-sample also identifies the output channel. Cube domains and samples must
-lie within `[-1e37, 1e37]` (Adobe Cube 1.0 section 5.4). Within those limits,
-values outside `[0, 1]` are preserved subject to the chosen decimal precision.
+If a transform fails, the tool reports the one-based node number or the
+first node in the failed block. For NaN or infinity it identifies the exact
+node and output channel. Both errors stop processing before the destination
+is opened. Cube domains and samples must lie within `[-1e37, 1e37]`
+(Adobe Cube 1.0 section 5.4). Within those limits, values outside `[0, 1]`
+are preserved subject to the chosen decimal precision.
 
 Each transform stage accepts the following arguments. An environment
 signature is exactly four characters.
@@ -114,6 +115,27 @@ not require the legacy V4 tables.
 
 Malformed command-line arguments are diagnosed on standard error. Successful
 generation and legacy progress output remain on standard output.
+
+## Sampling a DeviceLink on the GPU or CPU
+
+On Windows and Linux/WSL, builds with `ICCDEV_LOCAL_PACKED_GPU=ON` provide
+`--gpu-grid` and `--cpu-grid-threads N`. Both accept a single forward
+RGB-to-`8CLR` DeviceLink, trilinear interpolation, intent 0 or 1 and V5
+DeviceLink output. The input must have a single forward `A2B0` tag of type
+`mpet` with exactly one 3-to-8 CLUT, equal grid dimensions and values in
+`[0, 1]`. To create an eligible input, use option 1 (V5) and range 0 to 1.
+The V4 `mAB` output of option 0 is ineligible. If the GPU rounding check
+fails, use the CPU path. From the repository root, sample the same 17 × 17 × 17
+grid with the GPU or four CPU workers.
+
+```sh
+iccFromXml Testing/CLUT/avx2-3d-8-output.xml eight.icc
+iccApplyToLink --gpu-grid gpu-link.icc 0 17 1 "Eight inks" 0 1 1 0 eight.icc 1
+iccApplyToLink --cpu-grid-threads 4 cpu-link.icc 0 17 1 "Eight inks" 0 1 1 0 eight.icc 1
+```
+
+Compare the 4,913 nodes in the output profiles' `A2B0` tables. ICC headers
+can differ in creation time and profile ID.
 
 ## Telemetry and Evidence
 

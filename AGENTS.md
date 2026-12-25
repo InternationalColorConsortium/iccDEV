@@ -112,6 +112,7 @@ restating this section.
 | Manual iOS example app helpers | `examples/ios-apply-preview/README.md`, `examples/ios-benchapply/README.md`, `examples/ios-clut-editor/README.md`, `.github/skills/ios-manual-examples/SKILL.md` |
 | iOS CLUT editor POC | `examples/ios-clut-editor/README.md`, `.github/skills/ios-clut-editor/SKILL.md` |
 | AVX2 CLUT diagnostics and optimization handoff | `docs/avx2-clut-diagnostics.md` |
+| CPU and GPU presets, packed TIFFs and historical benchmarks | `docs/build.md`, `Tools/CmdLine/IccApplyProfiles/Readme.md`, `Testing/gpu-local/CLI-results.md` |
 | Pull request screening, readiness and handoff | `docs/pre-pr-security-cycle.md`, `.github/skills/pre-pr-security-cycle/SKILL.md` |
 | Release version bump | `.github/skills/version-bump/SKILL.md`, `.github/prompts/version-bump.prompt.md` |
 | Maintainer local Git/devenv defaults | `docs/linear-stack-workflow.md` |
@@ -221,3 +222,6 @@ Trace linear interpolation (`0`) with `vs2022-clangcl-x64-avx2-diagnostics`.
 For timing, compare `vs2022-clangcl-x64-avx2-qa-flags` with its ClangCL
 baseline and require identical `iccBenchApply` checksums for every
 `Testing/CLUT` profile. AVX2 dispatch requires 15 outputs. Native MSVC uses SSE2.
+Windows ClangCL compiles AVX-512 for QA but keeps AVX2 and SSE2 dispatch.
+For packed CPU and GPU work, compare against the same host's single-threaded
+CMM and verify actual backend use before reporting timings.
