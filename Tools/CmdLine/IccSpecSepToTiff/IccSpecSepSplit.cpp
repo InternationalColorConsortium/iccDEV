@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -305,13 +306,14 @@ int splitTiffBands(const char *input, const char *outputDirectory,
   if (!stagedDirectory && !directory.Create(outputDirectory))
     return splitFailure(telemetry, "output_directory_create_failed", "create_bands",
                         inputIfd, bands, 0, totalRows);
-  // Avoid the virtual array-deleting destructor path on Windows (#3273).
-  // Keep the size fixed so open TIFF owners are never copied or relocated.
-  std::vector<CTiffImg> writers(bands);
+  std::vector<std::unique_ptr<CTiffImg>> writers;
+  writers.reserve(bands);
+  for (unsigned int b = 0; b < bands; b++)
+    writers.emplace_back(std::make_unique<CTiffImg>());
   for (unsigned int b = 0; b < bands; b++) {
     std::string path;
     TIFF *staged = directory.OpenBand(b + 1, bigTiff, path);
-    if (!staged || !writers[b].Create(path.c_str(), width, height, depth,
+    if (!staged || !writers[b]->Create(path.c_str(), width, height, depth,
                                      PHOTO_MINISBLACK, 1, 0, xRes, yRes, false,
                                      false, unit, imageDepth > 1 ? 16u : 0u,
                                      imageDepth > 1 ? 16u : 0u, bigTiff, 0, staged,
@@ -345,7 +347,7 @@ int splitTiffBands(const char *input, const char *outputDirectory,
       for (size_t x = 0; x < width; x++)
         memcpy(bandRow.data() + x * sampleBytes,
                row.data() + x * pixelStride + sampleOffset, sampleBytes);
-      if (!writers[b].WriteLine(bandRow.data())) {
+      if (!writers[b]->WriteLine(bandRow.data())) {
         fprintf(stderr, "Cannot write band_%u at slice %u, row %u (zero-based) for main IFD %u\n",
                 b + 1, z, y, inputIfd);
         return splitFailure(telemetry, "band_write_failed", "write_bands",
@@ -380,7 +382,7 @@ int splitTiffBands(const char *input, const char *outputDirectory,
 
   setSplitStage(telemetry, "finalize_bands");
   for (unsigned int b = 0; b < bands; b++) {
-    if (!writers[b].Close()) {
+    if (!writers[b]->Close()) {
       fprintf(stderr, "Unable to finalize band_%u for main IFD %u\n", b + 1, inputIfd);
       return splitFailure(telemetry, "band_finalize_failed", "finalize_bands",
                           inputIfd, bands, totalRows, totalRows);

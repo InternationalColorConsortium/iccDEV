@@ -44,11 +44,8 @@ done
 echo "========== Spectral image reproduction (full 600x420) =========="
 echo "This runs an inverse search per pixel; expect minutes, not seconds."
 
-# The config defaults connect.threads to 0 (hardware concurrency); this driver
-# overrides it with four repeatable workers.  A search CMM gives every worker
-# its own CIccApplyCmmSearch with private sub-chain apply objects, so the
-# threaded result is identical to the scalar one -- only faster.
-iccApplyProfiles -threads 4 -cfg config/msCowsToCmyk.json
+# Use the available hardware threads for the full-resolution inverse search.
+iccApplyProfiles -threads 0 -cfg config/msCowsToCmyk.json
 iccTiffDump   Results/MS_smCowsCmyk.tif
 
 echo "Wrote Results/MS_smCowsCmyk.tif"

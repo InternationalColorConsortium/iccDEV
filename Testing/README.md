@@ -314,12 +314,17 @@ They create `ICC/`, `Results/`, and `config/`, then execute these phases:
    four observing conditions. `MS_smCowsIcon.tif` is 8-channel multispectral
    data whose only colour description is the `mspc` sub-profile embedded in it,
    so the chain's first entry has an empty `iccFile` with `useV5SubProfile`.
-   This step is driven by `config/msCowsIconToCmyk.json` rather than
-   `-exportcfg`, because `connect.useSearch` is `-cfg` only; that config and
-   `config/msCowsToCmyk.json` are the only tracked files in `config/`.
+   Both `config/msCowsIconToCmyk.json` and `config/msCowsToCmyk.json`
+   use `connect.useSearch`, which requires `-cfg`.
 7. Render CMYKW and KW TIFF overprint previews. The background variants use
    `-ENV:bkgX`, `-ENV:bkgY`, and `-ENV:bkgZ`; the MCS variants add the
    `-ENV:0ni? 1` control before the v5 MCS profile sequence.
+
+The `RunTests.sh --coverage-apply` group uses three more configurations in
+`hybrid/config/`. `rgbPageTo8Clr.json` converts the second TIFF page to
+eight channels with three rows per strip. `grayBaseToGsdf.json` processes
+only its grayscale base. `art1ToCmyk.json` writes a tiled, planar CMYK
+BigTIFF that the next command converts back to sRGB using its embedded profile.
 
 The generated TIFFs and JSON configuration exports are intentional local
 artifacts. Do not treat their presence as profile fixtures or commit them.

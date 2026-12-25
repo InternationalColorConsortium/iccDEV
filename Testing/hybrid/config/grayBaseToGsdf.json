@@ -1,0 +1,23 @@
+{
+  "imageFiles": {
+    "srcImageFile": "Results/page2-8clr.tif",
+    "srcBase": true,
+    "dstImageFile": "Results/page2-gray-gsdf.tif",
+    "dstEncoding": "float",
+    "dstCompression": "sameAsSource",
+    "dstPlanar": "sameAsSource",
+    "dstEmbedIcc": "sameAsSource"
+  },
+  "connect": {
+    "threads": 1
+  },
+  "profileSequence": [
+    {
+      "iccFile": "../Display/GrayGSDF.icc",
+      "intent": "perceptual",
+      "iccEnvVars": [
+        { "name": "ambL", "value": 20 }
+      ]
+    }
+  ]
+}

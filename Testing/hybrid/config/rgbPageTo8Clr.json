@@ -1,0 +1,23 @@
+{
+  "imageFiles": {
+    "srcImageFile": "Data/seed-tiff-multi-ifd-3pages.tif",
+    "srcIfd": 1,
+    "dstImageFile": "Results/page2-8clr.tif",
+    "dstEncoding": "8Bit",
+    "dstCompression": false,
+    "dstPlanar": false,
+    "dstEmbedIcc": false,
+    "dstStripRows": 3
+  },
+  "connect": {
+    "threads": 4
+  },
+  "profileSequence": [
+    {
+      "iccFile": "../CLUT/generated-avx2-3d-8.icc",
+      "intent": "relative",
+      "transform": "default",
+      "interpolation": "linear"
+    }
+  ]
+}

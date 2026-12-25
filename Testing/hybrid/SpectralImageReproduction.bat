@@ -26,7 +26,9 @@
 @ECHO This runs an inverse search per pixel; expect minutes, not seconds.
 @ECHO *****************************************************************
 
-%TOOLDIR%iccApplyProfiles -threads 4 -cfg config/msCowsToCmyk.json
+%TOOLDIR%iccApplyProfiles -threads 0 -cfg config/msCowsToCmyk.json
+@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
 %TOOLDIR%iccTiffDump Results\MS_smCowsCmyk.tif
+@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
 
 @ECHO Wrote Results\MS_smCowsCmyk.tif
