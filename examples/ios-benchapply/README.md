@@ -6,20 +6,23 @@ registration and no CI gate. Build and run by hand, then review on device.
 
 ## What it does
 
-Builds a fixed two-link chain (the bundled `sRGB_D65_MAT.icc` matrix/curve
-profile applied to itself, relative colorimetric), times
-`CIccCmm::Apply` over 65536 pixels for 3 repeats, and reports median/min/max
-Mpx/s plus an FNV-1a checksum of the output -- using the exact timing,
-checksum, and buffer-fill primitives (`BenchTimer.h`) the desktop
-`iccBenchApply` CLI uses, so the on-device number is comparable in kind, not
-just in appearance, to a desktop run. See `Tools/CmdLine/IccBenchApply/Readme.md`
-for what those primitives measure and how not to misread them.
+The app uses the desktop `BenchTimer.h` primitives to time `Apply` and hash
+the output float bytes. Standard runs use three timed repeats per row.
 
-This is intentionally not a full port of `iccBenchApply -suite`: the desktop
-case table and `-suite`/`-perxform`/`-leaf`/`-csv` argv handling resolve a
-`Testing/` tree of generated profiles that does not exist in a sandboxed
-mobile app. The POC uses the one ICC profile already bundled for the
-`Build/AppleMobile` core smoke app.
+| Case | Pixels | Seed | Threads | Required checksum |
+| --- | ---: | ---: | ---: | --- |
+| Matrix/curve, `sRGB_D65_MAT.icc` to itself, relative colorimetric | 65,536 | 20260907 | 1 | `0x97803a50` |
+| RGB to 8CLR DeviceLink, perceptual, trilinear | 1,048,576 | 20260820 | 1 and 4 | `0xa6eced7f` on both |
+
+Quick and Large change the matrix pixel count and the repeat count for
+all rows. Only Standard checks the matrix hash. The CLUT always uses the
+same input as desktop `iccBenchApply` and checks both the single-threaded
+CMM and `CIccThreadedCmm`. A mismatch fails the run.
+
+The helper builds the macOS `iccFromXml` target in `out/ios-benchapply-host`
+using host libxml2. It converts `Testing/CLUT/avx2-3d-8-output.xml` into
+the app build directory and bundles the result. This keeps the table in
+one tracked fixture and the iOS core free of XML dependencies.
 
 ## Quick start from a fresh clone
 
@@ -28,15 +31,17 @@ the helper from its root. It builds the matching `apple-ios-*-core` static
 library, configures the Xcode app, and builds the app bundle.
 
 ```bash
-git clone https://github.com/InternationalColorConsortium/iccDEV.git
+git clone --single-branch --branch ci-qa-cpu-gpu https://github.com/InternationalColorConsortium/iccDEV.git
 cd iccDEV
 examples/ios-benchapply/build-ios.sh simulator --open
 ```
 
-Use a booted simulator for a terminal smoke run:
+Compare checksums in a booted arm64 simulator. Use a physical device for
+throughput measurements.
 
 ```bash
-examples/ios-benchapply/build-ios.sh simulator --run-tests
+APPLE_NEON=OFF examples/ios-benchapply/build-ios.sh simulator --run-tests
+APPLE_NEON=ON examples/ios-benchapply/build-ios.sh simulator --run-tests
 ```
 
 Use an unlocked, paired iPhone or iPad for a physical-device build. Set
@@ -53,6 +58,44 @@ TEAM_ID="$TEAM_ID" DEVICE_ID="$DEVICE_ID" \
   examples/ios-benchapply/build-ios.sh device --launch
 ```
 
+## Compare NEON on an iPhone or iPad
+
+`APPLE_NEON` defaults to `OFF`. Set it to `ON` for the arm64 iOS device or
+simulator. The helper configures the core with `ICCDEV_ENABLE_APPLE_NEON`
+and appends `-neon` to both build directories for ON builds.
+
+```bash
+APPLE_NEON=OFF TEAM_ID="$TEAM_ID" DEVICE_ID="$DEVICE_ID" \
+  examples/ios-benchapply/build-ios.sh device --run-tests
+APPLE_NEON=ON TEAM_ID="$TEAM_ID" DEVICE_ID="$DEVICE_ID" \
+  examples/ios-benchapply/build-ios.sh device --run-tests
+```
+
+The screen and `Documents/bench-results.json` identify the core setting
+(`appleNeon`). The original top-level timing and checksum fields describe
+the matrix case. `clut` and `clutThreaded` hold the one- and four-thread
+results. The top-level `passed` covers all enabled rows.
+
+### Historical device measurements
+
+The original measurements in `37968c04` on `ci-cpu-gpu-support` used
+Release, AppleClang 21, iOS and iPadOS 27.3.1. Each device ran five
+alternating OFF/ON pairs with Standard selected. Values are the median
+of the five launch medians in Mpx/s, with the full range in parentheses.
+All launches, including the first pair, matched the checksums above.
+
+| Device | Case | NEON OFF | NEON ON | ON / OFF |
+| --- | --- | ---: | ---: | ---: |
+| iPhone 16 Pro Max (A18 Pro) | Matrix | 15.172 (15.001-16.107) | 15.429 (15.352-15.792) | 1.02x |
+| A18 Pro | CLUT, 1 thread | 56.087 (55.192-56.728) | 122.055 (116.386-124.445) | 2.18x |
+| A18 Pro | CLUT, 4 threads | 115.757 (110.076-131.645) | 255.904 (242.219-264.761) | 2.21x |
+| iPad Pro 13-inch (M4) | Matrix | 15.583 (14.303-16.038) | 15.722 (15.103-15.814) | 1.01x |
+| M4 | CLUT, 1 thread | 59.759 (59.017-60.435) | 123.699 (120.807-128.007) | 2.07x |
+| M4 | CLUT, 4 threads | 210.183 (208.435-216.454) | 366.070 (345.286-370.260) | 1.74x |
+
+The matrix case bypasses CLUT interpolation. Use it as a control. Timing
+varies with device load and temperature.
+
 ## Build and run on an iPhone or iPad
 
 Use an unlocked, paired device with Developer Mode enabled and an Apple
@@ -64,6 +107,13 @@ outputs. Override the default `org.color.iccdev.BenchApplyPOC` bundle ID with
 `-DICCDEV_BENCHAPPLY_BUNDLE_IDENTIFIER=...` when configuring CMake directly.
 Do not export placeholder values; use values that Xcode can sign for the
 selected device.
+
+The manual CMake commands below and in the simulator section build the
+matrix case alone in a fresh tree. To include the CLUT, pass
+`-DICCDEV_BENCHAPPLY_CLUT_PROFILE="$PWD/eight.icc"` to the app
+configure after converting the tracked XML with the host tool. Set the
+cache entry to an empty string to clear it. An unset profile reports a
+skip. A configured profile missing from the bundle fails the run.
 
 ```bash
 bundle_id="${BUNDLE_ID:-org.color.iccdev.BenchApplyPOC}"
@@ -165,9 +215,7 @@ examples/ios-benchapply/build-ios.sh simulator --run-tests
 
 ## Scope and gaps
 
-- One fixed chain and one matrix/curve profile. The UI can vary pixel/repeat
-  budget, but it is not the desktop
-  `-suite` table, not `-perxform`/`-leaf` breakdowns, not `-csv`.
+- The app omits the desktop `-suite`, `-perxform`, `-leaf` and `-csv` modes.
 - No CTest registration and no CI gate; this is reviewed manually on device.
 - Universal `TARGETED_DEVICE_FAMILY "1,2"`: one build targets both iPhone and
   iPad. tvOS/watchOS are out of scope for this POC.

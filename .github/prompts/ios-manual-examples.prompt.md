@@ -10,6 +10,9 @@ Use this prompt when adding or updating local build helpers for
   target name, persisted report path, and launch command as one surface.
 - Keep simulator and device builds linked against matching `apple-ios-*-core`
   static archives.
+- For `ios-benchapply`, compare the matrix and one- and four-thread CLUT
+  checksums with NEON off and on. Use the simulator for correctness and a
+  physical device for throughput.
 - Keep command-line helpers friendly for local developers with Apple developer
   accounts: support `--open`, `--run-tests`, and `--launch`; accept `TEAM_ID`,
   `DEVICE_ID`, `SIMULATOR_UDID`, `BUNDLE_ID`, `BUILD_CONFIG`, `DEPLOYMENT`,
@@ -37,7 +40,8 @@ Run the helper for every changed example, using the smallest meaningful target:
 ```bash
 git diff --check
 examples/ios-apply-preview/build-ios.sh simulator --run-tests
-examples/ios-benchapply/build-ios.sh simulator --run-tests
+APPLE_NEON=OFF examples/ios-benchapply/build-ios.sh simulator --run-tests
+APPLE_NEON=ON examples/ios-benchapply/build-ios.sh simulator --run-tests
 examples/ios-clut-editor/build-ios.sh simulator --run-tests
 doxygen .github/ci/doxygen/Doxyfile
 test ! -s docs/generated/doxygen-warnings.log

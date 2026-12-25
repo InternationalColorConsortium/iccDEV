@@ -385,6 +385,12 @@ arm64; change `CMAKE_OSX_ARCHITECTURES` for an Xcode-supported simulator
 architecture when needed. watchOS devices use the platform's `arm64_32`
 architecture.
 
+For eight-output trilinear CPU interpolation, `-DICCDEV_ENABLE_APPLE_NEON=ON`
+requires AppleClang and a single `arm64` architecture on macOS, iOS or the
+iOS simulator. It defaults to off. The
+[iOS benchmark](../examples/ios-benchapply/README.md) accepts `APPLE_NEON=ON`
+and uses separate core and app directories for the comparison.
+
 ```bash
 cmake --preset apple-ios-device-core -S Build/Cmake
 (cd Build/Cmake && cmake --build --preset apple-ios-device-core --parallel)
@@ -557,7 +563,7 @@ or Mac Catalyst launch behavior aligned as one surface.
 
 | Example | Purpose | Start here |
 | --- | --- | --- |
-| `ios-benchapply` | On-device `CIccCmm::Apply` timing POC using the desktop benchmark primitives. | [examples/ios-benchapply/README.md](../examples/ios-benchapply/README.md) |
+| `ios-benchapply` | Matrix and eight-output CLUT timing with one- and four-thread checksum checks. | [examples/ios-benchapply/README.md](../examples/ios-benchapply/README.md) |
 | `ios-apply-preview` | Visual profile-apply preview with source, applied, and delta panels. | [examples/ios-apply-preview/README.md](../examples/ios-apply-preview/README.md) |
 | `ios-clut-editor` | Live profile-chain plus editable 3D CLUT preview for a selected or default image. | [examples/ios-clut-editor/README.md](../examples/ios-clut-editor/README.md) |
 

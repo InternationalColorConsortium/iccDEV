@@ -30,21 +30,111 @@
 #import "BenchApplyHost.h"
 #include "BenchTimer.h"
 #include "IccCmm.h"
+#include "IccCmmThread.h"
 #include "IccProfLibVer.h"
 #include "IccProfile.h"
 
 #include <cstdlib>
 #include <cstdio>
+#include <memory>
 #include <vector>
 
-// Proof-of-concept only: a fixed single-profile round-trip chain
-// (bundled RGB matrix/curve profile -> itself, relative colorimetric),
-// timed and checksummed with the exact primitives
-// iccBenchApply's desktop CLI uses (BenchTimer.h). This intentionally
-// does not reuse RunSuite()/DecodeIntent() from iccBenchApply.cpp: those
-// resolve a Testing/ tree and a multi-case chain table from argv, neither
-// of which exists in a sandboxed mobile app with one bundled profile.
-// A faithful "-suite" port is future work, not this proof of concept.
+// Keep allocation, deterministic input generation and hashing outside the
+// timer. The RGB round trip and the DeviceLink have different output widths.
+static NSDictionary *IccDevMeasure(CIccCmm &cmm, icUInt32Number nPixels,
+                                   int nRepeats, icUInt32Number seed,
+                                   NSString *expected, NSMutableString *summary,
+                                   int nThreads = 1)
+{
+  const icUInt16Number nSrc = cmm.GetSourceSamples();
+  const icUInt16Number nDst = cmm.GetDestSamples();
+  std::vector<icFloatNumber> src((size_t)nPixels * nSrc);
+  std::vector<icFloatNumber> dst((size_t)nPixels * nDst);
+  icBenchFill(src.data(), nPixels, nSrc, seed);
+
+  icStatusCMM status = cmm.Apply(dst.data(), src.data(), nPixels);
+  const BenchStats stats = icBenchRun(
+    [&]() {
+      if (status == icCmmStatOk)
+        status = cmm.Apply(dst.data(), src.data(), nPixels);
+    },
+    nPixels, nRepeats);
+  if (status != icCmmStatOk) {
+    [summary appendFormat:@"FAIL: Apply: %s\n", CIccCmm::GetStatusText(status)];
+    return nil;
+  }
+
+  NSString *checksum = [NSString stringWithFormat:@"0x%08x",
+    icBenchChecksum(dst.data(), dst.size())];
+  const bool passed = !expected || [checksum isEqualToString:expected];
+  [summary appendFormat:
+    @"Threads: %d\nPixels: %u\nRepeats: %d\n"
+     "Median: %.3f Mpx/s\nMin:    %.3f Mpx/s\nMax:    %.3f Mpx/s\n"
+     "Hash:   %@\n",
+    nThreads, nPixels, nRepeats, stats.medianMpxPerSec, stats.minMpxPerSec,
+    stats.maxMpxPerSec, checksum];
+  if (!passed)
+    [summary appendFormat:@"FAIL: expected %@\n", expected];
+
+  return @{
+    @"passed": @(passed),
+    @"threads": @(nThreads),
+    @"pixels": @(nPixels),
+    @"repeats": @(nRepeats),
+    @"medianMpxPerSec": @(stats.medianMpxPerSec),
+    @"minMpxPerSec": @(stats.minMpxPerSec),
+    @"maxMpxPerSec": @(stats.maxMpxPerSec),
+    @"checksum": checksum
+  };
+}
+
+#ifdef ICCDEV_BENCHAPPLY_CLUT_NAME
+static bool IccDevMeasureClut(NSMutableString *summary, int nRepeats,
+                              NSMutableDictionary *report)
+{
+  NSString *path = [[NSBundle mainBundle] pathForResource:@ICCDEV_BENCHAPPLY_CLUT_NAME
+                                                   ofType:nil];
+  if (!path) {
+    [summary appendString:@"FAIL: Bundled CLUT fixture not found\n"];
+    return false;
+  }
+
+  CIccCmm cmm(icSigUnknownData, icSigUnknownData, true);
+  icStatusCMM status = cmm.AddXform(path.fileSystemRepresentation, icPerceptual,
+                                     icInterpLinear);
+  if (status == icCmmStatOk)
+    status = cmm.Begin();
+  if (status != icCmmStatOk) {
+    [summary appendFormat:@"FAIL: Build CLUT CMM: %s\n", CIccCmm::GetStatusText(status)];
+    return false;
+  }
+  if (cmm.GetSourceSamples() != 3 || cmm.GetDestSamples() != 8) {
+    [summary appendString:@"FAIL: Expected a 3-to-8 channel DeviceLink\n"];
+    return false;
+  }
+
+  [summary appendString:@"\nCLUT: RGB -> 8CLR, trilinear\nIntent: perceptual\n"];
+  // Match the desktop thread sweep. Each row must independently match the
+  // same reference, even when both implementations agree with each other.
+  auto measure = [&](CIccCmm &chain, int threads) {
+    return IccDevMeasure(chain, 1048576, nRepeats, 20260820u, @"0xa6eced7f",
+                         summary, threads);
+  };
+  report[@"clut"] = measure(cmm, 1);
+  if (!report[@"clut"])
+    return false;
+
+  std::unique_ptr<CIccThreadedCmm> threaded(CIccThreadedCmm::Attach(&cmm, 4, false));
+  if (!threaded) {
+    [summary appendString:@"FAIL: Attach threaded CLUT CMM\n"];
+    return false;
+  }
+  [summary appendString:@"\nCLUT: threaded RGB -> 8CLR\n"];
+  report[@"clutThreaded"] = measure(*threaded, threaded->GetNumThreads());
+  return report[@"clutThreaded"] != nil;
+}
+#endif
+
 static NSString *IccDevFinishBenchApply(NSMutableString *summary,
                                         bool bPassed,
                                         int nChecks)
@@ -77,10 +167,11 @@ NSString *IccDevRunBenchApply(icUInt32Number nPixels, int nRepeats)
        "ICC: https://www.color.org/\n"
        "Repo: https://github.com/InternationalColorConsortium/iccDEV\n"
        "Library: IccProfLib %s\n"
-       "Platform: iOS %ld.%ld.%ld\n\n",
+       "Platform: iOS %ld.%ld.%ld\n"
+       "Apple NEON: %s\n\n",
       runDate, shortVersion, buildVersion, ICCPROFLIBVER,
       static_cast<long>(os.majorVersion), static_cast<long>(os.minorVersion),
-      static_cast<long>(os.patchVersion)];
+      static_cast<long>(os.patchVersion), ICCDEV_BENCHAPPLY_NEON];
 
     NSFileManager *fileManager = [NSFileManager defaultManager];
     NSURL *documents = [[fileManager
@@ -123,71 +214,46 @@ NSString *IccDevRunBenchApply(icUInt32Number nPixels, int nRepeats)
       return IccDevFinishBenchApply(summary, false, 0);
     }
 
-    const icUInt16Number nSamples = cmm.GetSourceSamples();
-
-    std::vector<icFloatNumber> src((size_t)nPixels * nSamples);
-    std::vector<icFloatNumber> dst((size_t)nPixels * nSamples);
-    icBenchFill(src.data(), nPixels, nSamples, 20260907u);
-
-    icStatusCMM applyStat = cmm.Apply(dst.data(), src.data(), nPixels);
-    if (applyStat != icCmmStatOk) {
-      [summary appendFormat:@"FAIL\n\nApply RGB round-trip CMM: %s\n",
-        CIccCmm::GetStatusText(applyStat)];
-      return IccDevFinishBenchApply(summary, false, 0);
-    }
-
-    icStatusCMM timedApplyStat = icCmmStatOk;
-    const BenchStats stats = icBenchRun(
-      [&]() {
-        if (timedApplyStat == icCmmStatOk)
-          timedApplyStat = cmm.Apply(dst.data(), src.data(), nPixels);
-      },
-      nPixels, nRepeats);
-    if (timedApplyStat != icCmmStatOk) {
-      [summary appendFormat:@"FAIL\n\nTimed RGB round-trip CMM: %s\n",
-        CIccCmm::GetStatusText(timedApplyStat)];
-      return IccDevFinishBenchApply(summary, false, 0);
-    }
-    const icUInt32Number checksum = icBenchChecksum(dst.data(), dst.size());
-
-    [summary appendFormat:
-      @"PASS\n\n"
-       "Chain: sRGB_D65_MAT.icc -> sRGB_D65_MAT.icc\n"
+    [summary appendString:
+      @"Chain: sRGB_D65_MAT.icc -> sRGB_D65_MAT.icc\n"
        "Intent: relative colorimetric\n"
-       "Profile path: matrix/curve, no CLUT interpolation\n"
-       "Pixels: %u\n"
-       "Repeats: %d\n\n"
-       "Median: %.3f Mpx/s\n"
-       "Min:    %.3f Mpx/s\n"
-       "Max:    %.3f Mpx/s\n"
-       "Hash:   0x%08x\n\n"
-       "Report: Documents/bench-results.json\n",
-      nPixels, nRepeats,
-      stats.medianMpxPerSec, stats.minMpxPerSec, stats.maxMpxPerSec, checksum];
-
-    NSDictionary *report = @{
-      @"passed": @YES,
-      @"pixels": @(nPixels),
-      @"repeats": @(nRepeats),
-      @"profilePath": @"matrix/curve",
-      @"medianMpxPerSec": @(stats.medianMpxPerSec),
-      @"minMpxPerSec": @(stats.minMpxPerSec),
-      @"maxMpxPerSec": @(stats.maxMpxPerSec),
-      @"checksum": [NSString stringWithFormat:@"0x%08x", checksum],
-      @"libraryVersion": @ICCPROFLIBVER
-    };
+       "Profile path: matrix/curve\n"];
+    // Only the Standard matrix workload uses the reference pixel count.
+    NSString *expected = nPixels == 65536 ? @"0x97803a50" : nil;
+    NSMutableDictionary *report = [IccDevMeasure(cmm, nPixels, nRepeats, 20260907u,
+                                                 expected, summary) mutableCopy];
+    if (!report)
+      return IccDevFinishBenchApply(summary, false, 0);
+    report[@"profilePath"] = @"matrix/curve";
+    report[@"libraryVersion"] = @ICCPROFLIBVER;
+    report[@"appleNeon"] = @ICCDEV_BENCHAPPLY_NEON;
+    bool passed = [report[@"passed"] boolValue];
+    int checks = 1;
+#ifdef ICCDEV_BENCHAPPLY_CLUT_NAME
+    if (!IccDevMeasureClut(summary, nRepeats, report))
+      return IccDevFinishBenchApply(summary, false, checks);
+    passed = passed && [report[@"clut"][@"passed"] boolValue] &&
+      [report[@"clutThreaded"][@"passed"] boolValue];
+    checks += 2;
+#else
+    [summary appendString:@"\nSKIP: No CLUT profile configured\n"];
+    report[@"clut"] = @{@"skipped": @YES};
+#endif
+    report[@"passed"] = @(passed);
     NSData *json = [NSJSONSerialization dataWithJSONObject:report
                       options:NSJSONWritingPrettyPrinted error:&error];
     bool written = json &&
       [json writeToURL:reportURL options:NSDataWritingAtomic error:&error];
     if (!written) {
-      NSRange status = [summary rangeOfString:@"PASS\n\n"];
-      if (status.location != NSNotFound)
-        [summary replaceCharactersInRange:status withString:@"FAIL\n\n"];
       [summary appendFormat:@"Persist device results: %s\n",
         error ? error.localizedDescription.UTF8String : "no output location"];
+      passed = false;
+    }
+    else {
+      [summary appendString:@"\nReport: Documents/bench-results.json\n"];
     }
 
-    return IccDevFinishBenchApply(summary, written, 1);
+    [summary appendString:passed ? @"PASS\n" : @"FAIL\n"];
+    return IccDevFinishBenchApply(summary, passed, checks);
   }
 }

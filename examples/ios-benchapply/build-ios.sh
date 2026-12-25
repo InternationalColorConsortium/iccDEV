@@ -30,6 +30,7 @@ Environment:
   DEPLOYMENT      iOS deployment target for the core and app. Defaults to 17.0.
   ARCH            Target architecture. Defaults to arm64.
   SANITIZERS      Set to ON for ASan, UBSan, IntSan, and float sanitizer builds.
+  APPLE_NEON      Set to ON for arm64 eight-output CLUT interpolation (default OFF).
   BUNDLE_ID       App bundle identifier. Defaults to
                   org.color.iccdev.BenchApplyPOC.
 
@@ -121,27 +122,27 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+parse_switch() {
+  case "$2" in
+    1|ON|On|on|YES|Yes|yes|TRUE|True|true) echo ON ;;
+    ""|0|OFF|Off|off|NO|No|no|FALSE|False|false) echo OFF ;;
+    *)
+      echo "error: $1 must be ON or OFF" >&2
+      return 2
+      ;;
+  esac
+}
+
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 configuration="${BUILD_CONFIG:-Release}"
 deployment="${DEPLOYMENT:-17.0}"
 arch="${ARCH:-arm64}"
-sanitizers="${SANITIZERS:-OFF}"
+sanitizers="$(parse_switch SANITIZERS "${SANITIZERS:-OFF}")"
+apple_neon="$(parse_switch APPLE_NEON "${APPLE_NEON:-OFF}")"
 default_bundle_id="org.color.iccdev.BenchApplyPOC"
 bundle_id="${BUNDLE_ID:-$default_bundle_id}"
 bundle_id_is_placeholder=0
-sanitizer_enabled=0
-case "$sanitizers" in
-  1|ON|On|on|YES|Yes|yes|TRUE|True|true)
-    sanitizer_enabled=1
-    ;;
-  ""|0|OFF|Off|off|NO|No|no|FALSE|False|false)
-    ;;
-  *)
-    echo "error: SANITIZERS must be ON or OFF" >&2
-    exit 2
-    ;;
-esac
 if is_placeholder_bundle_id "$bundle_id"; then
   bundle_id_is_placeholder=1
 fi
@@ -178,10 +179,26 @@ else
     exit 2
   fi
 fi
-if [[ "$sanitizer_enabled" -eq 1 ]]; then
+if [[ "$sanitizers" == ON ]]; then
   core_dir="${core_dir}-sanitizers"
   app_build_dir="${app_build_dir}-sanitizers"
 fi
+if [[ "$apple_neon" == ON ]]; then
+  core_dir="${core_dir}-neon"
+  app_build_dir="${app_build_dir}-neon"
+fi
+
+# The mobile core has no XML reader. Build only the native converter and
+# keep the generated profile in the app tree, separate from the source XML.
+host_dir="$repo_root/out/ios-benchapply-host"
+cmake -S "$repo_root/Build/Cmake" -B "$host_dir" -G "Unix Makefiles" \
+  -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED_LIBS=OFF -DENABLE_ICCJSON=OFF \
+  -DENABLE_IMAGE_TOOLS=OFF -DENABLE_WXWIDGETS=OFF -DENABLE_TESTS=OFF
+cmake --build "$host_dir" --target iccFromXml --parallel "$(sysctl -n hw.ncpu)"
+mkdir -p "$app_build_dir"
+clut_profile="$app_build_dir/avx2-3d-8-output.icc"
+"$host_dir/Tools/IccFromXml/iccFromXml" \
+  "$repo_root/Testing/CLUT/avx2-3d-8-output.xml" "$clut_profile"
 
 core_config_args=(
   --preset "$core_preset"
@@ -190,8 +207,9 @@ core_config_args=(
   -DCMAKE_OSX_ARCHITECTURES="$arch"
   -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment"
   -DCMAKE_BUILD_TYPE="$configuration"
+  -DICCDEV_ENABLE_APPLE_NEON="$apple_neon"
 )
-if [[ "$sanitizer_enabled" -eq 1 ]]; then
+if [[ "$sanitizers" == ON ]]; then
   core_config_args+=(
     -DENABLE_SANITIZERS=ON
     -DSANITIZER_RECOVER=ON
@@ -209,9 +227,10 @@ app_config_args=(
   -DCMAKE_OSX_ARCHITECTURES="$arch"
   -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment"
   -DRefIccMAX_DIR="$core_dir"
+  -DICCDEV_BENCHAPPLY_CLUT_PROFILE="$clut_profile"
   -DICCDEV_BENCHAPPLY_BUNDLE_IDENTIFIER="$bundle_id"
 )
-if [[ "$sanitizer_enabled" -eq 1 ]]; then
+if [[ "$sanitizers" == ON ]]; then
   app_config_args+=("-DICCDEV_BENCHAPPLY_ENABLE_SANITIZERS=ON")
 fi
 if [[ "$target" == "device" ]]; then
