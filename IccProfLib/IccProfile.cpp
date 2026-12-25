@@ -2387,13 +2387,10 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
     icFloatNumber X = icFtoD(m_Header.illuminant.X);
     icFloatNumber Y = icFtoD(m_Header.illuminant.Y);
     icFloatNumber Z = icFtoD(m_Header.illuminant.Z);
-    if (m_Header.version<icVersionNumberV5
-        && (
-               (!compare_float(X, 0.9642f, 0.0004f))
-            || (!compare_float(Y, 1.0f, 0.0004f))
-            || (!compare_float(Z, 0.8249f, 0.0004f))
-            )
-        ){
+    const bool isD50 = compare_float(X, 0.9642f, 0.0004f) &&
+                       compare_float(Y, 1.0f, 0.0004f) &&
+                       compare_float(Z, 0.8249f, 0.0004f);
+    if (m_Header.version < icVersionNumberV5 && !isD50) {
       // Non-D50 here is non-critical: the PCS is D50-adapted by definition, so
       // the illuminant header field is informational and a CMM can ignore a
       // non-D50 value. Report as a warning rather than non-compliant.
@@ -2401,6 +2398,22 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
       sReport += "Non D50 Illuminant XYZ values";
       sReport +="\r\n";
       rv = icMaxStatus(rv, icValidateWarning);
+    }
+    else if (m_Header.version >= icVersionNumberV5 && m_Header.deviceClass == icSigLinkClass) {
+      // ICC.2:2023 7.2.18 applies to the header even though a DeviceLink
+      // uses the PCS field for its output colour space (7.2.9).
+      if (!isD50 && !GetTag(icSigSpectralViewingConditionsTag, pParentProfile)) {
+        sReport += icMsgValidateNonCompliant;
+        sReport += "DeviceLink with a non-D50 PCS illuminant requires spectralViewingConditionsTag (svcn).\n";
+        rv = icMaxStatus(rv, icValidateNonCompliant);
+      }
+
+      // Bit 0 identifies embedding in a file, not the type of container.
+      if (!pParentProfile && (m_Header.flags & icEmbeddedProfileTrue)) {
+        sReport += icMsgValidateWarning;
+        sReport += "DeviceLink marked as embedded. Verify the container, as ICC.2 section 8.6 prohibits embedding in images.\n";
+        rv = icMaxStatus(rv, icValidateWarning);
+      }
     }
   }
 
@@ -3061,6 +3074,10 @@ bool CIccProfile::IsTypeValid(icTagSignature tagSig, icTagTypeSignature typeSig,
         return false;
       else return true;
     }
+
+  case icSigSpectralViewingConditionsTag:
+    // ICC.2:2023 9.2.111 specifies a single permitted tag type.
+    return typeSig == icSigSpectralViewingConditionsType;
 
   case icSigViewingConditionsTag:
     {

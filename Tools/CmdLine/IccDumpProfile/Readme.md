@@ -14,6 +14,18 @@ iccDumpProfile
 Validation messages start with `Warning!`, `Error!`, or `NonCompliant!`. The
 overall validation status appears near the `Validation Report` section.
 
+From `Testing`, run `iccDumpProfile -v 1 Display/GrayGSDF.icc` after profile
+generation. This standalone DeviceLink uses D50 (0.9642, 1, 0.8249) and
+clears the embedded flag. ICC.2:2023 section 7.2.18 requires a non-D50
+illuminant to derive from the observer and illuminant in
+`spectralViewingConditionsTag` (`svcn`, section 9.2.111). A missing tag
+on a non-D50 v5 DeviceLink yields `NonCompliant!` even when the tool exits 0.
+
+Bit 0 of the flags records embedding in a file (section 7.2.13, Table 18).
+A top-level DeviceLink with that bit set warrants checking the container.
+Section 8.6 prohibits embedding DeviceLinks in images. The bit alone cannot
+identify the container, so this diagnostic is a warning.
+
 ## QA target flag evidence
 
 Builds configured with `-DICCDEV_ENABLE_QA_FLAGS=ON` also accept

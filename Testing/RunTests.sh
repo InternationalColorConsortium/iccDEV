@@ -150,6 +150,7 @@ iccApplyNamedCmm Named/NamedColorTest.txt 3 0 Named/NamedColor.icc 3 -pcc PCC/Sp
 
 echo "==========================================================================="
 echo "Test Grayscale GSDF Display link profile with ambient luminance of 20cd/m^2"
+iccDumpProfile -v 1 Display/GrayGSDF.icc
 iccApplyNamedCmm Display/GrayTest.txt 3 0 -ENV:ambL 20 Display/GrayGSDF.icc 0
 
 echo "==========================================================================="
