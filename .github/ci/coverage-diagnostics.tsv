@@ -37,6 +37,7 @@ RunBadTests.sh	1	NonCompliant! - AToB0Tag: - Reserved Value must be zero.
 RunBadTests.sh	1	NonCompliant! - BToA1Tag textType: Invalid tag type (Might be critical!).
 RunBadTests.sh	1	NonCompliant! - Bad Header File Size
 RunBadTests.sh	2	NonCompliant! - Bad Profile ID
+RunBadTests.sh	1	NonCompliant! - DeviceLink with a non-D50 PCS illuminant requires spectralViewingConditionsTag (svcn).
 RunBadTests.sh	2	NonCompliant! - Header Illuminant - XYZNumber: Negative X value!
 RunBadTests.sh	3	NonCompliant! - Required tags missing.
 RunBadTests.sh	2	NonCompliant! - Reserved device attributes (bits 4-31) are non-zero.
@@ -50,6 +51,7 @@ RunBadTests.sh	1	NonCompliant! - namedColor2Tag>spectralDataInfoTag: - Reserved 
 RunBadTests.sh	1	NonCompliant! - namedColor2Tag>tagStructType>Unknown 'spec' = 73706563: - Non zero padding in matrices used.
 RunBadTests.sh	1	NonCompliant! - profileDescriptionTag Unknown 'B2A2' = 42324132: Invalid tag type (Might be critical!).
 RunBadTests.sh	1	NonCompliant! - spectralDataInfoTag: - Reserved Value must be zero.
+RunBadTests.sh	1	NonCompliant! - spectralViewingConditionsTag Unknown '?j??' = 3F6A92A3: Invalid tag type (Might be critical!).
 RunBadTests.sh	1	NonCompliant! - tagStructType>Unknown 'spec' = 73706563: - Non zero padding in matrices used.
 RunBadTests.sh	4	TIFFReadDirectory: Warning, Bogus "StripByteCounts" field, ignoring and calculating from imagelength.
 RunBadTests.sh	1	TIFFReadDirectory: Warning, Sum of Photometric type-related color channels and ExtraSamples doesn't match SamplesPerPixel. Defining non-color channels as ExtraSamples..
@@ -59,6 +61,7 @@ RunBadTests.sh	1	TIFFReadDirectoryCheckOrder: Warning, Invalid TIFF directory; t
 RunBadTests.sh	1	Warning! -  - 287 bytes of data after the last tag.
 RunBadTests.sh	1	Warning! -  - Unknown tag - Cannot validate input and output channels!
 RunBadTests.sh	1	Warning! -  - Unknown tag array type 'nmc)' = 6E6D6329 with 4 entries; validating array sub-tags.
+RunBadTests.sh	1	Warning! - DeviceLink marked as embedded. Verify the container, as ICC.2 section 8.6 prohibits embedding in images.
 RunBadTests.sh	1	Warning! - Header Illuminant - XYZNumber: Negative Z value!
 RunBadTests.sh	2	Warning! - Header date - 0: Invalid day!
 RunBadTests.sh	2	Warning! - Header date - 0: Invalid month!
@@ -93,7 +96,7 @@ RunBadTests.sh	1	[FAIL] S5  Is PCS Lab or XYZ (unless DeviceLink profile)?
 RunBadTests.sh	2	[FAIL] S6  Are tags correctly aligned - offset and length correspond to tag table, no overlapping tags or gaps between tags - and correctly encoded?
 RunBadTests.sh	4	[FAIL] S9  Does EOF follow last tag (including four-byte boundary), with no additional bytes before or after?
 RunBadTests.sh	1	[WARN] C12 Is the white point correctly encoded (D50 for v4 display; or valid value for other profile classes)?
-RunBadTests.sh	3	[WARN] C13 Are reserved bytes zero?
+RunBadTests.sh	1	[WARN] C13 Are reserved bytes zero?
 RunBadTests.sh	2	[WARN] C2  Are cprt and desc tags encoded as Unicode or text according to specification version?
 RunBadTests.sh	4	[WARN] C4  Are all required tags for profile class present?
 RunBadTests.sh	2	[WARN] C5  Is the profile free of additional tags not required for profile class (other than allowed optional tags); if present are they flagged as private tags?
@@ -103,7 +106,7 @@ RunBadTests.sh	4	[WARN] C8  Are any undocumented private tags identified?
 RunBadTests.sh	2	[WARN] C9  Is the profile class consistent with the data colour space?
 RunBadTests.sh	4	[WARN] S11 Are private tags absent?
 RunBadTests.sh	5	[WARN] S3  Do Platform, Creator, Manufacturer and CMM fields correspond to registered signatures or are zero?
-RunBadTests.sh	4	[WARN] S4  Does illuminant correspond to D50?
+RunBadTests.sh	3	[WARN] S4  Does illuminant correspond to D50?
 RunBadTests.sh	2	[WARN] S7  Is the tag table correctly encoded?
 hybrid/BuildAndTest.sh	3	Error! - embeddedV5ProfileTag: - Embedded profile device space 0x0005ChannelData does not match the parent profile's CmykData.
 hybrid/BuildAndTest.sh	2	Error! - embeddedV5ProfileTag: - Embedded profile device space MCH8Data/8ColorData does not match the parent profile's RgbData.
