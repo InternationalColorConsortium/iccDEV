@@ -313,6 +313,15 @@ jobs:
               thread = $(NF-4); count[thread]++; sum[thread] = $(NF-1)
             }
             END {exit !(count["t=1"] == 1 && count["t=2"] == 1 && sum["t=1"] == sum["t=2"])}' "$log_dir/apply.log"
+          # Match the red sample and yellow tolerance in test_destination_bpc.m (#3257).
+          # shellcheck disable=SC2016
+          awk 'NF == 8 && $5 == ";" && $6 == 1 && $7 == 0 && $8 == 0 {
+              red++; delta = $3 - 0.7730560303
+            }
+            END {exit !(red == 1 && delta >= -1e-6 && delta <= 1e-6)}' "$log_dir/apply.log" || {
+            echo "Destination BPC: expected one red sample with yellow 0.7730560303 +/- 1e-6" >&2
+            exit 1
+          }
           for pdf in plots/named_luts.pdf plots/plot_luts.pdf; do
             pdfinfo "$pdf" | grep -E '^Pages: +3$'
           done
