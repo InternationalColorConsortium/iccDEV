@@ -2178,6 +2178,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   bool tagAlignmentOk = raw.hasTagTable;
   bool tagLayoutOk = raw.hasTagTable;
   bool eofOk = raw.hasTagTable && raw.declaredSize == fileSize;
+  const bool requiresFinalPadding = raw.version >= icVersionNumberV4;
   bool missingFinalPadding = false;
   std::string tagDetail = raw.hasTagTable ? "tag table parsed" : raw.readError;
 
@@ -2185,6 +2186,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
     uint64_t expected = 132ULL + raw.tags.size() * 12ULL;
     std::vector<RawTag> regions = SortedUniqueTagRegions(raw);
     uint64_t lastEnd = expected;
+    uint64_t lastDataEnd = expected;
     uint64_t badPadding = fileSize;
     for (size_t i = 0; i < regions.size(); ++i) {
       const RawTag &tag = regions[i];
@@ -2195,7 +2197,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
       // Tag sizes exclude padding. S9 and C14 assess the padded end separately.
       const uint64_t end = (uint64_t)tag.offset + tag.size;
       const uint64_t roundEnd = Round4(end);
-      if (tag.offset % 4 || roundEnd > fileSize)
+      if (tag.offset % 4 || (requiresFinalPadding && roundEnd > fileSize))
         tagAlignmentOk = false;
       if (tag.offset != lastEnd)
         tagLayoutOk = false;
@@ -2211,9 +2213,13 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
         }
       }
       lastEnd = std::max(lastEnd, roundEnd);
+      lastDataEnd = std::max(lastDataEnd, end);
     }
-    missingFinalPadding = eofOk && tagTableBoundsOk && lastEnd > fileSize;
-    eofOk = eofOk && lastEnd == fileSize;
+    // ICC.1:2001-04 6.2.2-3 requires aligned starts, not a padded final EOF.
+    // V4 and later require the final four-byte boundary (ICC.1:2022 7.1.2).
+    missingFinalPadding = requiresFinalPadding && eofOk && tagTableBoundsOk && lastEnd > fileSize;
+    eofOk = eofOk && (requiresFinalPadding ? lastEnd == fileSize :
+                     lastDataEnd <= fileSize && fileSize <= lastEnd);
     if (!tagTableBoundsOk || !tagLayoutOk)
       tagDetail = "tag bounds, overlap, or gap issue detected";
     else if (badPadding != fileSize) {
@@ -2286,7 +2292,8 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   AddItem(items, "S9",
           "Does EOF follow last tag (including four-byte boundary), with no additional bytes before or after?",
           eofOk ? PawgVerdict::Ok : PawgVerdict::Fail,
-          eofOk ? "last padded tag end matches EOF" :
+          eofOk ? (requiresFinalPadding ? "last padded tag end matches EOF" :
+                   "v2 EOF follows the final tag data with optional padding") :
           missingFinalPadding ? "tag data fits, but EOF precedes the four-byte boundary" :
           "declared size or last tag end does not match EOF");
 
@@ -2462,7 +2469,9 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   AddItem(items, "C14",
           "Do tags start and end on four-byte boundaries?",
           tagAlignmentOk ? PawgVerdict::Ok : PawgVerdict::Fail,
-          tagAlignmentOk ? "tag data starts are four-byte aligned and padded ends stay within file"
+          tagAlignmentOk ? (requiresFinalPadding ?
+                           "tag data starts are four-byte aligned and padded ends stay within file" :
+                           "v2 tag data starts are four-byte aligned; final padding is optional")
                          : "a tag offset is misaligned or a padded end exceeds EOF");
 
   std::string q1Detail;

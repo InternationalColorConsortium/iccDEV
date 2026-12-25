@@ -426,10 +426,10 @@ jobs:
           # V2.4 leaves the three padding bytes after desc undefined (#3254).
           grep -Fx 'Profile has warning(s) for version 2.40' "$log/SC_paper_eci.icc.dump"
           if grep -iF 'padding bytes' "$log/SC_paper_eci.icc.dump"; then exit 1; fi
-          # Tag data fits. PAWG separately checks the final four-byte boundary.
+          # V2 permits an unpadded final tag; its declared size still matches EOF.
           jq -e 'INDEX(.items[]; .id) |
             .S6.verdict == "OK" and .S7.verdict == "OK" and
-            .S9.verdict == "FAIL" and .C14.verdict == "FAIL"' "$log/SC_paper_eci.icc.json"
+            .S9.verdict == "OK" and .C14.verdict == "OK"' "$log/SC_paper_eci.icc.json"
           [[ $(wc -l < "$log/results.tsv") == 30 ]]
           diff -u "$reference" "$log/lab.tsv"
           iccRoundTrip Coated_Fogra39L_VIGC_300.icc > "$log/roundtrip.log"
