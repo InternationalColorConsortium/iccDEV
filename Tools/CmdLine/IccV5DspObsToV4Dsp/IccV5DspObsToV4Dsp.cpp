@@ -79,7 +79,7 @@ void Usage() {
 
 // Fit the observer's RGB primaries to the display white. The emission matrix
 // adds the black offset on every call, but a v4 matrix has no offset term.
-static bool DisplayMatrix(CIccMultiProcessElement *emission, CIccApplyMpe *apply,
+static bool DisplayMatrix(const CIccMultiProcessElement *emission, CIccApplyMpe *apply,
                           icFloatNumber matrix[9])
 {
   const icFloatNumber zero[3] = { 0, 0, 0 }, one[3] = { 1, 1, 1 };
@@ -113,7 +113,7 @@ static bool DisplayMatrix(CIccMultiProcessElement *emission, CIccApplyMpe *apply
 // reference white. Adapt the residual after c2sp. A nonlinear PCC can only
 // be approximated by sampling the three primaries in a matrix/TRC profile.
 static bool AdaptDisplay(CIccProfile &profile, icFloatNumber matrix[9],
-                         CIccTagMultiProcessElement *c2sp, CIccApplyTagMpe *apply)
+                         const CIccTagMultiProcessElement *c2sp, CIccApplyTagMpe *apply)
 {
   icFloatNumber pcs[9];
   for (int col=0; col<3; col++) {
@@ -256,14 +256,15 @@ int main(int argc, char* argv[])
     return -2;
   }
 
-  CIccTagMultiProcessElement* pTagIn = (CIccTagMultiProcessElement*)dspIcc->FindTagOfType(icSigAToB1Tag, icSigMultiProcessElementType);
+  auto *pTagIn = static_cast<CIccTagMultiProcessElement*>(
+    dspIcc->FindTagOfType(icSigAToB1Tag, icSigMultiProcessElementType));
 
   if (!pTagIn) {
     printf("%s doesn't have an AToB1Tag of type mulitProcessElementType\n", dspName.c_str());
     return -2;
   }
 
-  CIccMultiProcessElement *curveMpe, *matrixMpe;
+  const CIccMultiProcessElement *curveMpe, *matrixMpe;
 
   if (pTagIn->NumElements() != 2 ||
       pTagIn->NumInputChannels() != 3 ||
@@ -291,8 +292,10 @@ int main(int argc, char* argv[])
     return -2;
   }
 
-  CIccTagSpectralViewingConditions* pTagSvcn = (CIccTagSpectralViewingConditions*)pccIcc->FindTagOfType(icSigSpectralViewingConditionsTag, icSigSpectralViewingConditionsType);
-  CIccTagMultiProcessElement* pTagC2S = (CIccTagMultiProcessElement*)pccIcc->FindTagOfType(icSigCustomToStandardPccTag, icSigMultiProcessElementType);
+  const auto *pTagSvcn = static_cast<const CIccTagSpectralViewingConditions*>(
+    pccIcc->FindTagOfType(icSigSpectralViewingConditionsTag, icSigSpectralViewingConditionsType));
+  auto *pTagC2S = static_cast<CIccTagMultiProcessElement*>(
+    pccIcc->FindTagOfType(icSigCustomToStandardPccTag, icSigMultiProcessElementType));
 
   // Require both PCC pieces the conversion actually uses: a customToStandardPcc
   // 3->3 transform, and a spectralViewingConditions tag that carries a usable
@@ -344,7 +347,7 @@ int main(int argc, char* argv[])
   pIcc->m_Header.colorSpace = icSigRgbData;
   pIcc->m_Header.pcs        = icSigXYZData;
 
-  CIccTag* pDesc = dspIcc->FindTag(icSigProfileDescriptionTag);
+  const CIccTag *pDesc = dspIcc->FindTag(icSigProfileDescriptionTag);
 
   CIccTagMultiLocalizedUnicode* pDspText = new CIccTagMultiLocalizedUnicode();
   std::string text;
