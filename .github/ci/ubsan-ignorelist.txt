@@ -14,9 +14,15 @@
 [unsigned-integer-overflow]
 fun:*MD5Transform*
 
-# MSVC STL uses unsigned wraparound for FNV-1a and drive-letter range checks.
+# MSVC STL uses unsigned wraparound for FNV-1a, drive-letter range
+# checks and negative vector<bool> iterator increments.
 fun:*_Fnv1a_append_bytes@std@@*
 fun:*_Is_drive_prefix@filesystem@std@@*
+fun:*_Vb_const_iterator@*std@@*
+
+# MSVC vector::_Resize subtracts unsigned sizes before casting the shrink
+# delta to difference_type for its ASan container annotation.
+fun:*_Resize@*vector@*std@@*
 
 # MSVC vector<bool> iterators use unsigned wrap for negative offsets.
 fun:*_Vb_const_iterator@*std@@*
