@@ -1,8 +1,8 @@
 # Code coverage
 
 `ci-code-coverage.yml` builds the selected ICC command line tools with Clang
-coverage instrumentation and runs the registered direct CLI CTests with
-`ctest -V`. Each CTest names the actual target binary and its literal arguments
+coverage instrumentation and runs CLI and native CTests with
+`ctest -V`. Each direct CLI test names the target binary and its literal arguments
 in `Build/Cmake/Testing/ToolCoverage.cmake` or an issue-specific CMake file.
 The verbose job log contains each tool's output and process status.
 `ENABLE_TESTS=ON` includes the Testing definitions; `ICCDEV_ENABLE_CTEST=ON`
@@ -16,6 +16,12 @@ before merging, then reports each core library and built CLI executable from
 executable's source directory. Linked libraries and shared sources outside
 that directory are reported separately or excluded. The workflow fails if a
 built command line tool has no matched profile or is missing from the CLI table.
+The native D50 test emits separate profiles for `iccV5D50Test` and
+`IccProfLib2`. The workflow records the executable's ELF build ID and raw
+profile in `ctest/test-executables.tsv` and counts its library coverage in
+both reports. Test code stays outside product totals. An unmatched build ID
+still fails the job.
+
 Clang coverage builds use atomic counters so threaded tools retain consistent
 branch totals.
 The coverage preset is a Debug build without sanitizers. A local Clang 22
