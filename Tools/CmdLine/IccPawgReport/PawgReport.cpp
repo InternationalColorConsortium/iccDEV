@@ -416,9 +416,11 @@ bool IsD50HeaderIlluminant(const RawProfile &raw)
   const double x = (int32_t)ReadU32BE(raw.data.data() + 68) / 65536.0;
   const double y = (int32_t)ReadU32BE(raw.data.data() + 72) / 65536.0;
   const double z = (int32_t)ReadU32BE(raw.data.data() + 76) / 65536.0;
-  return std::fabs(x - 0.9642) <= 0.0001 &&
-         std::fabs(y - 1.0000) <= 0.0001 &&
-         std::fabs(z - 0.8249) <= 0.0001;
+  // Use the library's D50 tolerance for the ICC.2 header.
+  const double tolerance = raw.data[8] == 5 ? 0.0004 : 0.0001;
+  return std::fabs(x - 0.9642) <= tolerance &&
+         std::fabs(y - 1.0000) <= tolerance &&
+         std::fabs(z - 0.8249) <= tolerance;
 }
 
 bool IsD50ProfileIlluminant(CIccProfile *pIcc)
@@ -1238,6 +1240,17 @@ static const icTagSignature kLinkRequired[] = {
   icSigProfileSequenceDescTag
 };
 
+// ICC.2 section 8.6 permits either forward transform and does not require pseq.
+static const icTagSignature kV5LinkRequired[] = {
+  icSigProfileDescriptionTag,
+  icSigCopyrightTag
+};
+
+static const icTagSignature kV5LinkAlternative[] = {
+  icSigAToB0Tag,
+  icSigDToB0Tag
+};
+
 static const icTagSignature kA2B0Required[] = {
   icSigProfileDescriptionTag,
   icSigCopyrightTag,
@@ -1306,6 +1319,13 @@ static const icTagSignature kNamedColorRequired[] = {
 
 static const icTagSignature kCommonOptional[] = {
   PAWG_COMMON_OPTIONAL_TAGS
+};
+
+static const icTagSignature kV5LinkOptional[] = {
+  PAWG_COMMON_OPTIONAL_TAGS,
+  icSigProfileSequenceDescTag,
+  icSigProfileSequenceInformationTag,
+  icSigSpectralViewingConditionsTag
 };
 
 // ICC.1:2022 permits DToB0Tag to DToB3Tag and BToD0Tag to BToD3Tag in an
@@ -1379,7 +1399,7 @@ bool HasAnyRequiredAlternative(CIccProfile *pIcc, const RuleTable &rule)
   return rule.alternativeCount == 0;
 }
 
-const RuleTable *GetRuleTable(icProfileClassSignature cls)
+const RuleTable *GetRuleTable(const CIccProfile &profile)
 {
   static const RuleTable inputRule = {
     kCommonRequired, CountOf(kCommonRequired),
@@ -1407,7 +1427,14 @@ const RuleTable *GetRuleTable(icProfileClassSignature cls)
     NULL, 0,
     kCommonOptional, CountOf(kCommonOptional),
     NULL,
-    "ICC.1-2022-05 section 8.5"
+    "ICC.1-2022-05 section 8.6"
+  };
+  static const RuleTable v5LinkRule = {
+    kV5LinkRequired, CountOf(kV5LinkRequired),
+    kV5LinkAlternative, CountOf(kV5LinkAlternative),
+    kV5LinkOptional, CountOf(kV5LinkOptional),
+    "A2B0 or D2B0",
+    "ICC.2:2023 section 8.6"
   };
   static const RuleTable colorSpaceRule = {
     kA2B0B2A0Required, CountOf(kA2B0B2A0Required),
@@ -1431,7 +1458,7 @@ const RuleTable *GetRuleTable(icProfileClassSignature cls)
     "ICC.1-2022-05 section 8.8"
   };
 
-  switch (cls) {
+  switch (profile.m_Header.deviceClass) {
     case icSigInputClass:
       return &inputRule;
     case icSigDisplayClass:
@@ -1439,7 +1466,7 @@ const RuleTable *GetRuleTable(icProfileClassSignature cls)
     case icSigOutputClass:
       return &outputRule;
     case icSigLinkClass:
-      return &linkRule;
+      return profile.m_Header.version >= icVersionNumberV5 ? &v5LinkRule : &linkRule;
     case icSigColorSpaceClass:
       return &colorSpaceRule;
     case icSigAbstractClass:
@@ -1451,23 +1478,13 @@ const RuleTable *GetRuleTable(icProfileClassSignature cls)
   }
 }
 
-bool IsRequiredForClass(icProfileClassSignature cls, icTagSignature sig)
+bool IsAllowedForClass(const RuleTable *rule, icTagSignature sig)
 {
-  const RuleTable *rule = GetRuleTable(cls);
   if (!rule) {
     return false;
   }
   return ContainsTag(rule->required, rule->requiredCount, sig) ||
-         ContainsTag(rule->alternative, rule->alternativeCount, sig);
-}
-
-bool IsAllowedForClass(icProfileClassSignature cls, icTagSignature sig)
-{
-  const RuleTable *rule = GetRuleTable(cls);
-  if (!rule) {
-    return false;
-  }
-  return IsRequiredForClass(cls, sig) ||
+         ContainsTag(rule->alternative, rule->alternativeCount, sig) ||
          ContainsTag(rule->optional, rule->optionalCount, sig);
 }
 
@@ -1480,7 +1497,7 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
 
   std::vector<std::string> missing;
   icProfileClassSignature cls = (icProfileClassSignature)pIcc->m_Header.deviceClass;
-  const RuleTable *rule = GetRuleTable(cls);
+  const RuleTable *rule = GetRuleTable(*pIcc);
   if (!rule) {
     detail = "profile class has no local PAWG required-tag rule";
     return false;
@@ -1715,7 +1732,7 @@ bool IsKnownColorSpace(uint32_t sig)
          icGetSpaceSamples((icColorSpaceSignature)sig) > 0;
 }
 
-HeaderCheck ValidateHeaderContent(const RawProfile &raw)
+HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool hasSvcn)
 {
   HeaderCheck check;
   check.verdict = PawgVerdict::Ok;
@@ -1748,7 +1765,11 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw)
     addWarning("profile major version is not one of v2, v4, or v5");
   }
   if (raw.data[10] != 0 || raw.data[11] != 0) {
-    addWarning("reserved version bytes 10-11 are non-zero");
+    // ICC.2 section 7.2.6 assigns these bytes to the profile sub-class.
+    if (major != 5)
+      addWarning("reserved version bytes 10-11 are non-zero");
+    else if (!ReadU32BE(raw.data.data() + 120))
+      addWarning("non-zero sub-class version without a profile sub-class");
   }
   if (!IsKnownProfileClass(raw.profileClass)) {
     addFailure("unknown profile/device class signature");
@@ -1756,6 +1777,8 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw)
   if (!IsKnownColorSpace(raw.colorSpace)) {
     addFailure("unknown data colour-space signature");
   }
+  // A DeviceLink stores its output colour space in the PCS field
+  // (ICC.2:2023 section 7.2.9).
   if (raw.profileClass != icSigLinkClass &&
       raw.pcs != icSigLabData && raw.pcs != icSigXYZData) {
     addFailure("PCS is not Lab or XYZ for a non-DeviceLink profile");
@@ -1772,8 +1795,12 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw)
   if (renderingIntent > 3) {
     addWarning("rendering intent is outside the ICC.1 range 0-3");
   }
-  if (!IsD50HeaderIlluminant(raw)) {
-    addWarning("PCS illuminant is not D50");
+  // A readable svcn does not verify the header XYZ against its illuminant
+  // and observer as required by ICC.2:2023 section 7.2.18.
+  const bool illuminantUnverified = major == 5 && !illumD50 && hasSvcn;
+  if (!illumD50 && !hasSvcn) {
+    addWarning(major == 5 ? "non-D50 PCS illuminant without verified spectral viewing conditions (svcn)"
+                          : "PCS illuminant is not D50");
   }
   if (!IsZeroOrPrintable(raw.cmm) ||
       !IsZeroOrPrintable(raw.manufacturer) ||
@@ -1787,10 +1814,14 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw)
   else if (!warnings.empty()) {
     check.verdict = PawgVerdict::Warn;
   }
+  else if (illuminantUnverified) {
+    check.verdict = PawgVerdict::Gap;
+  }
 
   std::ostringstream detail;
   if (check.verdict == PawgVerdict::Ok) {
-    detail << "header fields conform to ICC.1-2022-05 section 7.2";
+    detail << (major == 5 ? "header fields checked against ICC.2:2023 section 7.2"
+                          : "header fields conform to ICC.1-2022-05 section 7.2");
   }
   else {
     for (size_t i = 0; i < failures.size(); ++i) {
@@ -1811,6 +1842,12 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw)
         detail << warnings[i];
       }
     }
+  }
+  if (illuminantUnverified) {
+    if (!failures.empty() || !warnings.empty())
+      detail << "; ";
+    detail << "readable svcn present; header XYZ consistency with its illuminant and observer "
+              "is not verified (ICC.2:2023 section 7.2.18)";
   }
   check.detail = detail.str();
   return check;
@@ -1925,6 +1962,19 @@ PawgVerdict MediaWhitePointVerdict(CIccProfile *pIcc, std::string &detail)
 
   CIccTag *tag = pIcc->FindTag(icSigMediaWhitePointTag);
   if (!tag) {
+    // ICC.1 and ICC.2 section 8.2 exempt DeviceLink. ICC.2 also makes
+    // wtpt conditional on the profile class and the colorimetric PCS field.
+    const icHeader &header = pIcc->m_Header;
+    const bool optional = header.deviceClass == icSigLinkClass ||
+      (header.version >= icVersionNumberV5 &&
+       (header.deviceClass == icSigColorEncodingClass ||
+        header.deviceClass == icSigMultiplexIdentificationClass ||
+        header.deviceClass == icSigMultiplexLinkClass ||
+        header.pcs == icSigNoColorData));
+    if (optional && !HasTag(pIcc, icSigMediaWhitePointTag)) {
+      detail = "mediaWhitePointTag is not required for this profile";
+      return PawgVerdict::NotApplicable;
+    }
     detail = "mediaWhitePointTag is not present";
     return PawgVerdict::Warn;
   }
@@ -2172,7 +2222,10 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   const uint64_t fileSize = raw.data.size();
   const int privateCount = CountPrivateTags(raw);
   const PrivateTagStatus privateStatus = AssessPrivateTags(raw);
-  const HeaderCheck headerCheck = ValidateHeaderContent(raw);
+  const bool isV5 = raw.hasHeader && raw.data[8] == 5;
+  const bool illumD50 = IsD50HeaderIlluminant(raw);
+  const bool hasSvcn = isV5 && !illumD50 && pIcc && pIcc->getPccViewingConditions();
+  const HeaderCheck headerCheck = ValidateHeaderContent(raw, illumD50, hasSvcn);
 
   bool tagTableBoundsOk = raw.hasTagTable;
   bool tagAlignmentOk = raw.hasTagTable;
@@ -2256,11 +2309,13 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
           sigsOk ? PawgVerdict::Ok : PawgVerdict::Warn,
           HeaderSignatureDetail(raw, cmmOk, platformOk, manufacturerOk, creatorOk));
 
-  bool illumD50 = pIcc ? IsD50ProfileIlluminant(pIcc) : IsD50HeaderIlluminant(raw);
+  std::string illuminantDetail = illumD50 ? "PCS illuminant is D50" : "PCS illuminant is not D50";
+  if (isV5 && !illumD50)
+    illuminantDetail += hasSvcn ? " (svcn present)" : " (svcn missing or unreadable)";
   AddItem(items, "S4",
           "Does illuminant correspond to D50?",
           illumD50 ? PawgVerdict::Ok : PawgVerdict::Warn,
-          illumD50 ? "PCS illuminant is D50" : "PCS illuminant is not D50");
+          illuminantDetail);
 
   bool pcsOk = raw.hasHeader &&
                (raw.profileClass == icSigLinkClass ||
@@ -2375,12 +2430,12 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   bool extraTags = false;
   std::ostringstream extraTagDetail;
   if (pIcc) {
-    icProfileClassSignature cls = (icProfileClassSignature)pIcc->m_Header.deviceClass;
+    const RuleTable *rule = GetRuleTable(*pIcc);
     for (TagEntryList::iterator it = pIcc->m_Tags.begin(); it != pIcc->m_Tags.end(); ++it) {
       icTagSignature ruleSig = it->TagInfo.sig;
       if (ruleSig == NamedColorTagFor(pIcc))
         ruleSig = icSigNamedColor2Tag;
-      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(cls, ruleSig)) {
+      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(rule, ruleSig)) {
         if (extraTags) {
           extraTagDetail << ", ";
         }
@@ -2452,9 +2507,11 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
           wtptVerdict,
           wtptDetail);
 
+  // ICC.2 Table 12 assigns bytes 100-123 to spectral, MCS and sub-class fields.
+  const size_t reservedStart = isV5 ? 124 : 100;
   bool reservedZero = raw.hasHeader;
   if (reservedZero) {
-    for (size_t i = 100; i < 128; ++i) {
+    for (size_t i = reservedStart; i < 128; ++i) {
       if (raw.data[i] != 0) {
         reservedZero = false;
         break;
@@ -2464,7 +2521,8 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
   AddItem(items, "C13",
           "Are reserved bytes zero?",
           reservedZero ? PawgVerdict::Ok : PawgVerdict::Warn,
-          reservedZero ? "header reserved bytes 100-127 are zero" : "one or more header reserved bytes are non-zero");
+          reservedZero ? (isV5 ? "header reserved bytes 124-127 are zero" : "header reserved bytes 100-127 are zero")
+                       : "one or more header reserved bytes are non-zero");
 
   AddItem(items, "C14",
           "Do tags start and end on four-byte boundaries?",
