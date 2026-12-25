@@ -135,12 +135,15 @@ jobs:
                 missing_required=1
                 failed=1
               fi
-              if ! grep -Fq "'Named/NamedColorV4.icc' to transform chain (status 19: Unsupported profile class)" "$log"; then
+              if ! grep -Fq \
+                "'Named/NamedColorV4.icc' to transform chain (status 19: Unsupported profile class)" "$log"; then
                 missing_rejections+=("expected unsupported profile class for NamedColorV4.icc")
                 missing_required=1
                 failed=1
               fi
-              if [[ $(grep -Fxc "The profile's color spaces do not connect with the previous transform in the chain." "$log") != 1 ]]; then
+              if [[ $(grep -Fxc \
+                "The profile's color spaces do not connect with the previous transform in the chain." \
+                "$log") != 1 ]]; then
                 missing_rejections+=("expected one color space mismatch")
                 missing_required=1
                 failed=1
