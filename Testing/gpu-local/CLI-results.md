@@ -30,16 +30,6 @@ All five environments processed the same eight 4096 × 1024 inputs with one-row 
 
 In a separate six-trial Dell Windows strip-height sweep, packed CPU16 processed eight 4096 × 1024 TIFFs in 228.70 ms with one-row strips, 182.63 ms with 16-row strips and 176.83 ms with 32-row strips. Decoded pixels and non-layout tags matched across strip heights.
 
-## Telemetry overhead
-
-The earlier telemetry comparison in `cd6eac58` measured throughput relative
-to an uninstrumented build. On an M1 with NEON and a one-megapixel,
-eight-output CLUT, the telemetry build reached 0.74–0.75× with reporting
-off, 0.31× with `ICC_PERF_STATS_FILE` set and 0.56–0.60× with
-`ICC_PERF_CLUT_TIMING_STRIDE=64`. The sweep used 1, 4 and 8 threads.
-Linux x86-64 Clang reached 0.29–0.35× with reporting on and 0.72–0.88×
-at stride 64 using 1, 8 and 16 threads. Checksums matched within each sweep.
-
 ## Output comparisons
 
 The M1 comparison covered all 16,777,216 RGB8 inputs on an affine 2³ and a nonlinear 17³ CLUT. Four- and eight-worker NEON, both packed CPU modes and the GPU each matched the native M1 CPU reference byte for byte at the same strip height. WSL CUDA also matched its native CPU across both exhaustive tables.

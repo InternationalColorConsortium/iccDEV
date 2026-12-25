@@ -926,7 +926,7 @@ struct TiffHostPhases {
   };
 
   template <typename F>
-  auto Measure(Ns &elapsed, const F &operation) -> decltype(operation()) {
+  auto Measure(Ns &elapsed, F operation) -> decltype(operation()) {
     Span span(enabled ? &elapsed : nullptr);
     return operation();
   }

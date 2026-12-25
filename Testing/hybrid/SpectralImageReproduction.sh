@@ -9,11 +9,7 @@
 #         observing conditions (D93 / Illuminant A / D50 / F11) that the
 #         cmykGrays search in BuildAndTest.sh uses.
 #
-#         This is deliberately NOT part of BuildAndTest.sh.  Every pixel runs a
-#         Nelder-Mead search across four weighted PCCs, so the full image costs
-#         minutes rather than the seconds the 92x64 icon step costs -- far too
-#         long for the sanitizer legs that run the hybrid pipeline.  Run this by
-#         hand when you want the full-resolution result.
+#         Every pixel runs a Nelder-Mead search across four weighted PCCs.
 #
 # Usage:  ./SpectralImageReproduction.sh          (from Testing/hybrid)
 #
@@ -43,7 +39,7 @@ for required in Results/MS_smCows.tif \
 done
 
 echo "========== Spectral image reproduction (full 600x420) =========="
-echo "This runs an inverse search per pixel; expect minutes, not seconds."
+echo "This runs an inverse search per pixel"
 
 # Use automatic worker selection, matching connect.threads in the config.
 iccApplyProfiles -threads 0 -cfg config/msCowsToCmyk.json

@@ -28,7 +28,7 @@ opening an image. The same versions appear at the top of the usage banner.
 
 ## Packed CPU and GPU conversion
 
-Use the [CPU and GPU build presets](../../../docs/build.md) or set `ICCDEV_LOCAL_PACKED_CPU=ON`
+The packed paths are opt-in CMake builds. Set `ICCDEV_LOCAL_PACKED_CPU=ON`
 for `--cpu-packed` or `ICCDEV_LOCAL_PACKED_GPU=ON` for `--gpu-packed`.
 Windows and native desktop macOS use OpenCL. The Linux/WSL build uses the
 NVIDIA CUDA driver and Clang with NVPTX support (default `sm_86`).
@@ -40,23 +40,18 @@ core does not include the desktop packed TIFF tools or OpenCL backend.
 From the repository root, with the tools on your PATH, convert the 64 × 64
 RGB16 fixture to uncompressed RGB8. This gives the CPU enough pixels to use
 all four workers. Apply the same RGB-to-eight-channel DeviceLink on both
-backends and compare the output TIFFs with the single-threaded CMM.
+backends and compare the output TIFFs.
 
 ```sh
 iccFromXml Testing/CLUT/avx2-3d-8-output.xml eight.icc
 iccApplyProfiles --quiet --threads 1 Testing/hybrid/Data/art1-small.tiff rgb8.tif 1 0 0 0 0 Testing/sRGB_v4_ICC_preference.icc 1 Testing/sRGB_v4_ICC_preference.icc 1
-iccApplyProfiles --quiet --threads 1 rgb8.tif reference.tif 1 0 0 0 0 eight.icc 0
 iccApplyProfiles --cpu-packed --threads 4 rgb8.tif cpu.tif 1 0 0 0 0 eight.icc 0
 iccApplyProfiles --gpu-packed rgb8.tif gpu.tif 1 0 0 0 0 eight.icc 0
 cmp cpu.tif gpu.tif
-tiffcmp -t reference.tif cpu.tif
 ```
 
-For this 64 × 64 fixture the ordinary output uses 16 rows per strip and
-the packed outputs use one. Expect `tiffcmp -t` to report the strip layout
-difference and no sample differences. On Windows, `fc.exe /b cpu.tif gpu.tif`
-compares the packed files. Check stderr for `packed-cpu-all-workers images=1`.
-The `threads=4` counter alone reports the configured worker count.
+Check stderr for `packed-cpu-all-workers images=1`. The `threads=4` counter
+alone reports the configured worker count. Small images can use fewer workers.
 
 The GPU path accepts top-left, uncompressed, contiguous RGB8 strips without
 extra samples and writes uncompressed, contiguous `8CLR` byte strips. Use a
@@ -98,9 +93,12 @@ iccApplyProfiles --gpu-packed --batch-list pairs.json 1 0 0 0 0 eight.icc 0
 
 For this two-image batch, stderr reports `images=2 contexts=1 programs=1 table_uploads=1`.
 GPU processing bands adapt to TIFF width. `ICCDEV_GPU_BAND_ROWS` caps
-rows per launch from 1 to 4,096. The separate `--dst-strip-rows` option
-controls the on-disk layout. `--exportcfg` saves an explicit row count in
-`imageFiles.dstStripRows` for replay.
+rows per launch from 1 to 4,096. To change the **on-disk strip layout**,
+use `--dst-strip-rows N` with either packed mode and uncompressed,
+contiguous output. The default is one row. Values up to 64 are supported
+subject to a 4 MiB strip-buffer limit. `--exportcfg` saves an explicit
+row count in `imageFiles.dstStripRows`. A packed `--dst-strip-rows` option
+overrides the saved value on replay.
 
 `ICCDEV_GPU_DEVICE` selects a zero-based GPU index. OpenCL counts GPU
 devices across platforms in enumeration order. CUDA uses the driver's
@@ -159,14 +157,9 @@ to the image dimensions. Subsampled YCbCr strips and tiles are rejected before
 pixel processing: convert to full-resolution samples in the device space
 expected by the first ICC profile.
 
-Output remains classic stripped TIFF by default. For uncompressed, contiguous
-8-bit `8CLR` output, set `imageFiles.dstStripRows` to an integer from 1 to 64.
-Multi-row strips are limited to 4 MiB. With `--cpu-packed` or `--gpu-packed`,
-`--dst-strip-rows N` overrides the saved row count. Omit `dstStripRows` for
-tiled output.
-
-For tiled output, set `dstTileWidth` and `dstTileHeight` in `imageFiles`
-to positive multiples of 16. Use `dstBigTiff: true` for BigTIFF.
+Output remains classic stripped TIFF by default. In the `imageFiles` JSON block,
+set `dstTileWidth` and `dstTileHeight` to positive multiples of 16 to request
+tiled output, and `dstBigTiff: true` to request BigTIFF. For example:
 
 ```json
 {

@@ -72,6 +72,28 @@ if not "%errorlevel%"=="0" goto :fail
 rem Assess both transform directions and copy the authored optional tags.
 iccRoundTrip Format/generated-format-feature-xml.icc
 if not "%errorlevel%"=="0" goto :fail
+iccDumpProfile --read --diag 100 Format/generated-sequence-metadata-json.icc ALL
+if not "%errorlevel%"=="0" goto :fail
+iccDumpProfile -v 100 Format/generated-response-curve-xml.icc resp
+if not "%errorlevel%"=="0" goto :fail
+iccDumpProfile 100 Format/generated-compressed-text-json.icc ALL
+if not "%errorlevel%"=="0" goto :fail
+iccV5DspObsToV4Dsp Display/LCDDisplay.icc PCC/XYZ_float-D65_2deg-MAT.icc Format/generated-lcd-d65-v4.icc
+if not "%errorlevel%"=="0" goto :fail
+iccDumpProfile -v 100 Format/generated-lcd-d65-v4.icc wtpt
+if not "%errorlevel%"=="0" goto :fail
+iccPawgReport Format/generated-lcd-d65-v4.icc
+if not "%errorlevel%"=="0" goto :fail
+iccRoundTrip Format/generated-lcd-d65-v4.icc
+if not "%errorlevel%"=="0" goto :fail
+iccToJson Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-v4.json
+if not "%errorlevel%"=="0" goto :fail
+iccFromJson Format/generated-lcd-d65-v4.json Format/generated-lcd-d65-json.icc
+if not "%errorlevel%"=="0" goto :fail
+iccToXml Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-v4.xml
+if not "%errorlevel%"=="0" goto :fail
+iccFromXml Format/generated-lcd-d65-v4.xml Format/generated-lcd-d65-xml.icc
+if not "%errorlevel%"=="0" goto :fail
 goto :success
 
 :coverage_apply
@@ -98,6 +120,18 @@ rem Resolve the sRGB reference by rfnm and apply the local overrides (ICC.2 8.7,
 cd /d Encoding
 if not "%errorlevel%"=="0" goto :fail
 iccApplyNamedCmm ../JsonCli/cli-16bit.txt 3 1 sRgbEncodingOverrides.icc 1 ../sRGB_v4_ICC_preference.icc 1
+if not "%errorlevel%"=="0" goto :fail
+cd /d ../hybrid
+if not "%errorlevel%"=="0" goto :fail
+if not exist Results mkdir Results
+if not "%errorlevel%"=="0" goto :fail
+iccApplyProfiles --cfg config/rgbPageTo8Clr.json
+if not "%errorlevel%"=="0" goto :fail
+iccApplyProfiles --cfg config/grayBaseToGsdf.json
+if not "%errorlevel%"=="0" goto :fail
+iccApplyProfiles --cfg config/art1ToCmyk.json
+if not "%errorlevel%"=="0" goto :fail
+iccApplyProfiles --quiet --threads 2 Results/art1-cmyk.tif Results/art1-srgb.tif 3 0 0 0 1 -embedded 1 ../sRGB_v4_ICC_preference.icc 1
 if not "%errorlevel%"=="0" goto :fail
 goto :success
 
