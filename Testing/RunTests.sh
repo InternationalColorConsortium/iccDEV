@@ -461,9 +461,6 @@ iccApplyProfiles JsonCli/rgb-4x4-16bit.tif JsonCli/generated-16to-float.tif 3 0 
 set -x
 # 119: cli named: float enc(3) prec(10)
 iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 Display/sRGB_D65_MAT.icc 1
-# FOGRA39 relative colorimetric, with identical inputs and interpolation (#3260).
-iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 1 Issues/987/Coated_Fogra39L_VIGC_300.icc 1
-iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 41 Issues/987/Coated_Fogra39L_VIGC_300.icc 41
 # 120: cli named: BPC intent(40)
 iccApplyNamedCmm JsonCli/cli-float.txt 3 1 Display/sRGB_D65_MAT.icc 40
 # 124: search cli: BPC intent(40)

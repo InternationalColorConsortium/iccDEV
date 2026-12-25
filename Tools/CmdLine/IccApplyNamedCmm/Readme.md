@@ -131,8 +131,7 @@ ICS look as though no tint had been supplied.
 ## FOGRA39 black point compensation
 
 From `Testing`, compare relative colorimetric intent with and without black
-point compensation (BPC) on both profiles. The coverage workflow captures
-both transforms in `scripts/RunTests.log`.
+point compensation (BPC) on both profiles.
 
 ```bash
 iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 1 Issues/987/Coated_Fogra39L_VIGC_300.icc 1
@@ -146,6 +145,13 @@ ClangCL and Ubuntu Clang agree. The table gives K as a percentage of full ink.
 | --- | ---: | ---: |
 | iccDEV, tetrahedral | 41.43426418 | 41.44916236 |
 | Little CMS 2.17, precalculation off | 41.4313 | 41.4313 |
+
+The issue #3260 CTest samples the BPC-enabled transform with
+`iccApplyToLink`. It checks the binary DeviceLink layout and the encoded
+CMYK values at blue, mid-gray and red. Mid-gray K rounds to 27164 with BPC
+and 27154 without it. These are regression values for this profile pair.
+See the [coverage guide](../../../docs/code-coverage.md) for the ICC.1
+encoding requirements and the focused command.
 
 MATLAB R2026b provides an independent relative-colorimetric baseline.
 Its [ICC transform](https://www.mathworks.com/help/images/ref/makecform.html)
