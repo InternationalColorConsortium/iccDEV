@@ -248,6 +248,25 @@ a recurrence of the incorrect binary encoding. Run the focused tests with
 ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3245-' -V
 ```
 
+Issue #3258 checks relative and absolute paper white with two positive
+`iccApplyToLink` conversions of the FOGRA39 profile. Each uses a 2-point
+grid in four CMYK dimensions, placing unprinted paper at the first CLUT node.
+The dependent checks read the generated `mAB` tag and compare its v4 Lab16
+values with the ICC equations and the independent MATLAB calculation in the
+[white-point example](../Tools/CmdLine/IccApplyNamedCmm/Readme.md).
+
+Compared with the combined profiles from
+<a href="https://github.com/InternationalColorConsortium/iccDEV/actions/runs/51704995866">run 51704995866</a>,
+the pair adds 34 library lines, 6 functions, 9 branches and 21 regions.
+The absolute conversion supplies this gain. The relative conversion guards
+the D50 white and legacy Lab-to-v4 encoding with zero incremental coverage.
+The pair retains the measured gain of the two replaced text-output commands
+and checks the stored colour values.
+
+```bash
+ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3258-' -V
+```
+
 Issue #3260 uses the FOGRA39 profile from #987. The fixture invokes
 `iccApplyToLink` with relative colorimetric intent and BPC on both profiles.
 The dependent check follows the tag table to the RGB-to-CMYK DeviceLink's

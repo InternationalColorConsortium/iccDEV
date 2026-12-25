@@ -18,6 +18,46 @@ supports `40`-`42`, not absolute intent. For named colors, use `110`-`113`
 for colorimetric data, `120`-`123` for spectral data or `130`-`133` for
 device coordinates. The profile must provide the requested data.
 
+## Media white under relative and absolute colorimetric intents
+
+From `Testing/`, apply the same v2.1 CMYK profile with tetrahedral interpolation
+and change only the final argument.
+
+```sh
+iccApplyNamedCmm ApplyDataFiles/cmykFloat.txt 0:8 1 Issues/987/Coated_Fogra39L_VIGC_300.icc 1
+iccApplyNamedCmm ApplyDataFiles/cmykFloat.txt 0:8 1 Issues/987/Coated_Fogra39L_VIGC_300.icc 3
+```
+
+The fifth sample has no ink (CMYK 0, 0, 0, 0). Media-relative intent (`1`)
+maps paper white to Lab (100, 0, 0). ICC-absolute intent (`3`) gives
+Lab (95.02734375, -0.00512695, -2.00608826) for this paper.
+
+Equations (4)–(6) in ICC.1:2022 section 6.3.2.2 scale each relative XYZ
+component by the ratio of media white to PCS white. At paper white, the
+result is the profile's `mediaWhitePointTag` (`wtpt`) in XYZ. To check this
+sample independently in MATLAB, use the ICC D50 white from section 6.3.4.3,
+Table 14, as the Lab reference.
+
+```matlab
+f = iccread('Issues/987/Coated_Fogra39L_VIGC_300.icc');
+lab = xyz2lab(f.MediaWhitePoint, 'WhitePoint', [0.9642 1 0.8249]);
+fprintf('%.15g %.15g %.15g\n', lab)
+```
+
+MATLAB gives (95.0273472628145, -0.00515020128982746, -2.00608697062314).
+Each Lab component differs from the CLI result by less than 0.000024.
+
+The issue #3258 CTests sample each intent with `iccApplyToLink` and read
+paper white at the first CLUT node of the generated CMYK-to-Lab DeviceLink.
+The expected v4 Lab16 words are (65535, 32896, 32896) for relative intent
+and (62276, 32895, 32380) for absolute intent, with one code of rounding
+tolerance per channel. This also checks conversion of the source's legacy
+Lab encoding to the v4 encoding in the `mAB` tag.
+
+```sh
+ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3258-' -V
+```
+
 ## Named Color Overprint Variants
 
 The JSON `transform` field for a NamedColor stage selects on two
