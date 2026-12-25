@@ -67,21 +67,29 @@ def parse_sarif(path):
         run_results = run.get("results", [])
         if not isinstance(run_results, list):
             raise ValueError("SARIF results must be an array")
-        # Build rule lookup
-        rules = {}
         tool = run.get("tool", {}).get("driver", {})
         tool_name = tool.get("name", "unknown")
-        for ext in run.get("tool", {}).get("extensions", []):
-            for rule in ext.get("rules", []):
-                rules[rule["id"]] = rule
-        for rule in tool.get("rules", []):
-            rules[rule["id"]] = rule
+        extensions = run.get("tool", {}).get("extensions", [])
 
         for result in run_results:
             if not isinstance(result, dict):
                 raise ValueError("each SARIF result must be an object")
-            rule_id = result.get("ruleId", "unknown")
-            level = result.get("level", "warning")
+            reference = result.get("rule", {})
+            component = tool
+            component_index = reference.get("toolComponent", {}).get("index")
+            if isinstance(component_index, int) and 0 <= component_index < len(extensions):
+                component = extensions[component_index]
+            rules = component.get("rules", [])
+            rule_id = result.get("ruleId", reference.get("id"))
+            rule_meta = next((rule for rule in rules if rule["id"] == rule_id), {})
+            rule_index = reference.get("index", result.get("ruleIndex"))
+            if isinstance(rule_index, int) and 0 <= rule_index < len(rules):
+                rule_meta = rules[rule_index]
+            rule_id = rule_id or rule_meta.get("id", "unknown")
+            # SARIF 2.1.0 sections 3.27.10 and 3.49.14: an explicit result
+            # level takes precedence over the rule's default configuration.
+            default_level = rule_meta.get("defaultConfiguration", {}).get("level", "warning")
+            level = result.get("level", default_level)
             msg = result.get("message", {}).get("text", "")
             locs = result.get("locations", [])
             loc_str = ""
@@ -96,7 +104,6 @@ def parse_sarif(path):
                 file_path = art
 
             # Get rule metadata
-            rule_meta = rules.get(rule_id, {})
             severity = rule_meta.get("properties", {}).get("problem.severity", level)
             properties = rule_meta.get("properties", {})
             if not isinstance(properties, dict):
@@ -150,7 +157,7 @@ def main():
     print("Total findings: {}".format(len(all_results)))
     print()
 
-    by_sarif = defaultdict(int)
+    by_sarif = dict.fromkeys(sarif_files, 0)
     for result in all_results:
         by_sarif[result["sarif"]] += 1
     print("--- Findings by SARIF Input ---")
