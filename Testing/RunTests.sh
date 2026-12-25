@@ -334,6 +334,11 @@ iccApplyNamedCmm JsonCli/cli-float.txt 3 0 V2/v2RgbMatrixTRC.icc 1
 iccApplyNamedCmm hybrid/Data/cmykGrays.txt 3 0 V2/v2CmykLut16.icc 1
 
 echo "==========================================================================="
+echo "Compare media-relative and ICC-absolute colorimetry for the same CMYK samples"
+iccApplyNamedCmm ApplyDataFiles/cmykFloat.txt 0:8 1 Issues/987/Coated_Fogra39L_VIGC_300.icc 1
+iccApplyNamedCmm ApplyDataFiles/cmykFloat.txt 0:8 1 Issues/987/Coated_Fogra39L_VIGC_300.icc 3
+
+echo "==========================================================================="
 echo "Exercise positive Spectral TIFF inspection and separation paths"
 # The four-channel MCS selector uses just the CMYK base of the six-sample TIFF.
 iccApplyProfiles -threads 0 mcs/CMYKSS-Numbered-Overprint.tif mcs/generated-cmyk-preview.tif 1 0 1 0 1 mcs/Flexo-CMYKOGP/4ChanSelect-MID.icc 0 mcs/18ChanWithSpots-MVIS.icc 0 sRGB_v4_ICC_preference.icc 1
