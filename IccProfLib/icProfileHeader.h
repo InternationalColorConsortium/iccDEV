@@ -538,6 +538,7 @@ typedef enum {
     icSigUcrBgTag                          = 0x62666420,  /* 'bfd ' Removed in V4 */
     icSigViewingCondDescTag                = 0x76756564,  /* 'vued' */
     icSigViewingConditionsTag              = 0x76696577,  /* 'view' */
+    icSigHeadroomAdaptiveGainCurveTag      = 0x48414743,  /* 'HAGC' ICC.1 HAGC amendment 1.1 */
 
 /* Third party tags */
     icSigAppleAltBlueTRC                   = 0x61616267,  /* 'aabg' */
@@ -624,6 +625,7 @@ typedef enum {
     icSigEmbeddedNormalImageType        = 0x656e696d,  /* 'enim' */
     icSigFloatArrayType                 = 0x66637420,  /* 'fct ' */
     icSigFloat16ArrayType               = 0x666c3136,  /* 'fl16' */
+    icSigHeadroomAdaptiveGainCurveType   = 0x68616763,  /* 'hagc' ICC.1 HAGC amendment 1.2 */
     icSigFloat32ArrayType               = 0x666c3332,  /* 'fl32' */
     icSigFloat64ArrayType               = 0x666c3634,  /* 'fl64' */
     icSigGamutBoundaryDescType	        = 0x67626420,  /* 'gbd ' */

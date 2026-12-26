@@ -39,6 +39,7 @@
  */
 #include <cstdio>
 #include "IccProfileXml.h"
+#include "IccTagFactory.h"
 #include "IccTagXml.h"
 #include "IccUtilXml.h"
 #include "IccFileUtil.h" /* icSanitizeConsoleText (#2698) */
@@ -224,7 +225,9 @@ bool CIccProfileXml::ToXmlWithBlanks(std::string &xml, std::string blanks)
   xml += blanks + "  <Tags>\n";
   TagEntryList::iterator i, j;
   std::set<icTagSignature> sigSet;
-  CIccInfo Fmt;
+  // Only factory names have a matching XML reader. CIccInfo also supplies
+  // human-readable labels for opaque vendor tags (#3217).
+  //
   // A tag attached under several signatures is one CIccTag object, and that
   // is what every other path shares on: CIccProfile::Write() compares pTag,
   // the SameAs reader re-attaches the object it finds, and the JSON writer
@@ -246,7 +249,7 @@ bool CIccProfileXml::ToXmlWithBlanks(std::string &xml, std::string blanks)
         CIccTagXml *pTagXml = (CIccTagXml*)(pTag->GetExtension());
         if (pTagXml) {
           std::map<CIccTag*, icTagSignature>::iterator prevTag = sharedTags.find(pTag);
-          const icChar *tagName = Fmt.GetTagSigName(i->TagInfo.sig);
+          const icChar *tagName = CIccTagCreator::GetTagSigName(i->TagInfo.sig);
           if (prevTag == sharedTags.end()) {
             const icChar* tagSig = icGetTagSigTypeName(pTag->GetType());
 
@@ -324,7 +327,7 @@ bool CIccProfileXml::ToXmlWithBlanks(std::string &xml, std::string blanks)
             sharedTags[pTag] = i->TagInfo.sig;
           }
           else {
-            const icChar *prevTagName = Fmt.GetTagSigName(prevTag->second);
+            const icChar *prevTagName = CIccTagCreator::GetTagSigName(prevTag->second);
             char nameBuf[200], fix2[200];
             if (!prevTagName || !strncmp(prevTagName, "Unknown ", 8)) {
               strcpy(nameBuf, "PrivateTag");

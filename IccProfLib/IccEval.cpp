@@ -144,6 +144,16 @@ icStatusCMM CIccEvalCompare::EvaluateProfile(CIccProfile *pProfile, icUInt8Numbe
 
   result = Lab2Dev2Lab.AddXform(*pProfile, nIntent, nInterp, NULL, nLutType, buseMpeTags);
   if (result != icCmmStatOk) {
+    // Only this call builds the reverse leg. Without a B2A/B2D tag,
+    // spaces other than RGB and gray have no matrix/TRC fallback and
+    // fail here instead of in Begin() (#3217).
+    if (result == icCmmStatBadXform &&
+        pProfile->m_Header.deviceClass == icSigInputClass &&
+        pProfile->m_Header.colorSpace != icSigRgbData &&
+        pProfile->m_Header.colorSpace != icSigGrayData &&
+        !pProfile->HasPcsToDeviceTransform()) {
+      return icCmmStatProfileMissingTag;
+    }
     return result;
   }
 

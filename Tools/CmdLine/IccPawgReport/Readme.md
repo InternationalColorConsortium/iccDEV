@@ -74,6 +74,15 @@ C6–C8 count `dscm`, `vcgt` and `mmod` as three registered private tags.
 C5 accepts them. C1 still reports the four locale warnings with their
 one-based record numbers and the separate negative red Z value.
 
+Apple's alternate curves (`aarg`, `aagg`, `aabg`) also count as private.
+The report checks registration independently of the labels shown by
+`iccDumpProfile`. C5 recognizes `ciis` and `vued` as standard optional tags
+([ICC.1:2022 §§9.2.21 and 9.2.50](https://www.color.org/specifications/ICC.1-2022-05.pdf)).
+For `HAGC`, C3 checks the `hagc` type and C5 checks that the profile is
+RGB Input, Display or ColorSpace under the
+[HAGC amendment §§1.1–1.2](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf#page=2).
+These checks do not evaluate gain curves.
+
 ## Tag padding by profile version
 
 [ICC.1:2001-04](https://archive.color.org/files/ICC_Minor_Revision_for_Web.pdf)

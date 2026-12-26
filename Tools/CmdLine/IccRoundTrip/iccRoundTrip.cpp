@@ -51,6 +51,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <memory>
+#include "IccProfile.h"
 #include "IccUtil.h"
 #include "IccEval.h"
 #include "IccPrmg.h"
@@ -205,9 +207,19 @@ int main(int argc, char* argv[])
 
   CIccMinMaxEval eval;
 
-  icStatusCMM stat = eval.EvaluateProfile(argv[1], 0, nIntent, icInterpLinear, nUseMPE);
+  std::unique_ptr<CIccProfile> profile(ReadIccProfile(argv[1]));
+  icStatusCMM stat = eval.EvaluateProfile(profile.get(), 0, nIntent, icInterpLinear, nUseMPE);
 
   if (stat!=icCmmStatOk) {
+    // ICC.1 8.3.2 allows a forward-only LUT input profile. Check after
+    // evaluation so that a working matrix/TRC inverse still takes priority.
+    if (stat == icCmmStatProfileMissingTag && profile &&
+        profile->m_Header.deviceClass == icSigInputClass &&
+        profile->HasDeviceToPcsTransform() && !profile->HasPcsToDeviceTransform()) {
+      printf("Unable to perform round trip on '%s': input profile has no reverse "
+             "PCS-to-device transform (B2A or B2D)\n", srcName.c_str());
+      return 1;
+    }
     // Decode the status so callers can tell an outright failure (e.g. an
     // unreadable profile) from a deliberate refusal such as "Too many samples
     // used", which guards the round trip against wide device spaces (#1405).
@@ -219,6 +231,7 @@ int main(int argc, char* argv[])
     return -1;
   }
 
+  profile.reset();
   CIccPRMG prmg;
 
   stat = prmg.EvaluateProfile(argv[1], nIntent, icInterpLinear, nUseMPE);

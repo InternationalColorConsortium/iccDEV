@@ -55,6 +55,8 @@ function invoke_without_arguments(name)
       iccdev.docker_validate();
     case 'audit_pawg_q1'
       iccdev.qa.audit_pawg_q1();
+    case 'check_hdr_carrier_3217'
+      iccdev.qa.check_hdr_carrier_3217();
     case 'delta_e_2000'
       iccdev.qa.delta_e_2000();
     case 'add_docker_path'

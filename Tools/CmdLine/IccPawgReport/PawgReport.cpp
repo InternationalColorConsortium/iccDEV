@@ -53,6 +53,7 @@
 #include "IccTagEmbedIcc.h"
 #include "IccTag.h"
 #include "IccTagBasic.h"
+#include "IccTagFactory.h"
 #include "IccTagLut.h"
 #include "IccUtil.h"
 #include "IccProfLibVer.h"
@@ -303,13 +304,16 @@ const char *FindRegisteredManufacturer(uint32_t sig)
 
 bool IsSpecTag(icTagSignature sig)
 {
-  // The library recognizes Apple's 'dscm' as altDescriptionMulti, but it
-  // remains a private tag. Assess its registration with the other vendors.
-  if (sig == icSigAppleDescriptionMulti)
+  // Display labels do not determine registration. Apple's factory-named
+  // tags remain private, and the ICC.1 HAGC amendment defines an opaque
+  // tag whose payload the factory does not yet interpret.
+  if (sig == icSigAppleDescriptionMulti || sig == icSigAppleAltBlueTRC ||
+      sig == icSigAppleAltGreenTRC || sig == icSigAppleAltRedTRC)
     return false;
+  if (sig == icSigHeadroomAdaptiveGainCurveTag)
+    return true;
 
-  CIccInfo info;
-  const char *name = info.GetTagSigName(sig);
+  const char *name = CIccTagCreator::GetTagSigName(sig);
   return name && !StartsWith(name, "Unknown");
 }
 
@@ -1294,19 +1298,16 @@ static const icTagSignature kNamedColorRequired[] = {
 // The optional tags every class allows, expanded into kCommonOptional and into
 // the per-class lists below, so the lists cannot drift apart.
 //
-// #2000-adjacent, filed as #2001: cicpTag was missing here, so C5 warned on
-// every profile that carries one. The reason it reached the warning rather
-// than the private-tag bucket is not obvious from this array: IsSpecTag()
-// asks CIccInfo::GetTagSigName, which resolves 'cicp' to "cicpTag" via
-// CIccTagCreator, so the name does not begin with "Unknown" and the tag is
-// never treated as private -- it falls straight through IsAllowedForClass()
-// to the C5 warning. This affects ordinary SDR profiles, not just HDR ones.
+// IsSpecTag() recognizes 'cicp' through CIccTagCreator. C5 also needs it
+// in this list to accept it as optional in SDR and HDR profiles (#2001).
+// CIccInfo display labels do not determine whether a tag is private.
 #define PAWG_COMMON_OPTIONAL_TAGS \
   icSigCalibrationDateTimeTag, \
   icSigCharTargetTag, \
   icSigCicpTag, \
   icSigChromaticAdaptationTag, \
   icSigChromaticityTag, \
+  icSigColorimetricIntentImageStateTag, \
   icSigColorantTableTag, \
   icSigColorantTableOutTag, \
   icSigDeviceMfgDescTag, \
@@ -1321,6 +1322,7 @@ static const icTagSignature kNamedColorRequired[] = {
   icSigProfileSequceIdTag, \
   icSigSaturationRenderingIntentGamutTag, \
   icSigTechnologyTag, \
+  icSigViewingCondDescTag, \
   icSigViewingConditionsTag, \
   icSigAToB1Tag, \
   icSigAToB2Tag, \
@@ -2495,6 +2497,13 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
       icTagSignature ruleSig = it->TagInfo.sig;
       if (ruleSig == NamedColorTagFor(pIcc))
         ruleSig = icSigNamedColor2Tag;
+      // ICC.1 headroomAdaptiveGainCurveTag amendment, section 1.1.
+      if (ruleSig == icSigHeadroomAdaptiveGainCurveTag &&
+          pIcc->m_Header.colorSpace == icSigRgbData &&
+          (pIcc->m_Header.deviceClass == icSigInputClass ||
+           pIcc->m_Header.deviceClass == icSigDisplayClass ||
+           pIcc->m_Header.deviceClass == icSigColorSpaceClass))
+        continue;
       if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(rule, ruleSig)) {
         if (extraTags) {
           extraTagDetail << ", ";

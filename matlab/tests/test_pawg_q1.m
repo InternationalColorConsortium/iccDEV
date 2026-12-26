@@ -1,5 +1,6 @@
-function test_pawg_q1()
+function test_pawg_q1(hdr_profile)
 %TEST_PAWG_Q1 Compare the MATLAB and native PAWG Check Q1 implementations.
+%   test_pawg_q1(hdr_profile) also checks a local issue 3217 ICC profile.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.
@@ -41,6 +42,26 @@ function test_pawg_q1()
     'second avg=%.15g max=%.15g\n'], ...
     result.native.firstAverage, result.native.firstMaximum, ...
     result.native.secondAverage, result.native.secondMaximum);
+
+  if nargin > 0
+    independent = iccdev.qa.check_hdr_carrier_3217(hdr_profile);
+    audit = iccdev.qa.audit_pawg_q1(hdr_profile);
+    assert(audit.passed && strcmp(audit.native.verdict, 'FAIL'));
+    assert(independent.samples == 729 && audit.native.samples == 729);
+    fields = {'firstAverage', 'firstMaximum', 'secondAverage', 'secondMaximum'};
+    actual = cellfun(@(f) independent.(f), fields);
+    native = cellfun(@(f) audit.native.(f), fields);
+    reference = [50.83142085 70.66766586 15.55577616 20.37555402];
+    assert(all(abs(actual - reference) < 1e-7), 'HDR reference metrics changed.');
+    assert(all(abs(actual - native) <= audit.tolerance), ...
+      'Native Q1 disagrees with independent HDR LUT evaluation.');
+    q3 = independent.smoothness;
+    assert(q3.samples == 256 && ...
+      max(abs([q3.averageStep q3.maximumStep q3.maximumCurvature] - ...
+      [2.16099349 14.81480768 13.73732578])) < 1e-7, 'HDR Q3 reference changed.');
+    fprintf('HDR carrier Q1 FAIL confirmed, 729 samples, max absolute difference %.9g\n', ...
+      max(abs(actual - native)));
+  end
 end
 
 function test_reference_math()

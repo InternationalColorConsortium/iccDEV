@@ -157,6 +157,7 @@ cmm.close();
 | `iccdev.plot(profile, ...)` | Render all graph visualizations exposed by `iccProfilePlot` |
 | `iccdev.qa.delta_e_2000(lab1, lab2)` | Calculate CIEDE2000 for equal-sized `N`-by-3 CIELAB arrays |
 | `iccdev.qa.audit_pawg_q1(profile, ...)` | Calculate PAWG Q1 metrics and compare them with `iccPawgReport --json` |
+| `iccdev.qa.check_hdr_carrier_3217(profile)` | Evaluate the issue 3217 static LUTs in MATLAB for Q1 and Q3, without a MEX or native CMM |
 | `iccdev.qa.check_luminance_normalization()` | Reproduce spectral-viewing luminance scaling and warning-window checks |
 | `iccdev.qa.check_colorimetry_issue_1475()` | Compare legacy and registry D50 spectral reductions |
 | `iccdev.docker_available(image)` | Check Docker daemon and image availability |
@@ -487,6 +488,19 @@ result = iccdev.qa.audit_pawg_q1( ...
   fullfile('Testing', 'sRGB_v4_ICC_preference.icc'));
 assert(result.passed);
 ```
+
+For the [issue 3217 HDR example](../docs/matlab-bindings.md#independent-check-of-the-hdr-carrier-in-issue-3217),
+extract the ICC file locally first. The independent calculation runs offline.
+
+```matlab
+profile_path = 'lynx-3217.icc';
+metrics = iccdev.qa.check_hdr_carrier_3217(profile_path)
+metrics.smoothness
+```
+
+With the MEX, Java and `iccPawgReport` available, run
+`test_pawg_q1(profile_path)` from the MATLAB tests path to compare the Q1
+numbers. A successful comparison confirms the profile's Q1 `FAIL` verdict.
 
 For a focused check, verify the ICC.1 `curveType` gamma calculation used by issue
 [#815](https://github.com/InternationalColorConsortium/iccDEV/issues/815)

@@ -1715,6 +1715,23 @@ const icChar *CIccInfo::GetTagSigName(icTagSignature sig)
   if (rv) {
     return rv;
   }
+
+  // Display labels only (#3217). A known signature does not imply a
+  // decoder or a serialization name. Preserve private payloads verbatim.
+  switch ((icUInt32Number)sig) {
+  case icSigHeadroomAdaptiveGainCurveTag: return "headroomAdaptiveGainCurveTag";
+  // Registered private signatures, https://registry.color.org/tag-signatures/
+  case 0x41533030: return "Adobe private (AS00)";
+  case 0x676d7073: return "GretagMacbeth private (gmps)";
+  case 0x6d6d6f64: return "Apple make and model (mmod)";
+  case 0x6e637069: return "Apple private (ncpi)";
+  case 0x6e64696e: return "Apple native display (ndin)";
+  case 0x76636774: return "Apple video card gamma (vcgt)";
+  // Observed in Apple profiles. Do not infer registration or semantics.
+  case 0x61617079: return "Private data (aapy)";
+  case 0x6864676d: return "Private gain map (hdgm)";
+  case 0x76636770: return "Private tag (vcgp)";
+  }
   return GetUnknownName(sig);
 }
 
@@ -1841,6 +1858,16 @@ const icChar *CIccInfo::GetTagTypeSigName(icTagTypeSignature sig)
     return rv;
   }
 
+  // These types remain opaque to the tag factory.
+  switch ((icUInt32Number)sig) {
+  case icSigHeadroomAdaptiveGainCurveType: return "headroomAdaptiveGainCurveType";
+  case 0x676d6170: return "Private gain map type (gmap)";
+  case 0x6d6d6f64: return "Apple make and model type (mmod)";
+  case 0x6e637069: return "Apple private type (ncpi)";
+  case 0x6e64696e: return "Apple native display type (ndin)";
+  case 0x76636770: return "Private type (vcgp)";
+  case 0x76636774: return "Apple video card gamma type (vcgt)";
+  }
   return GetUnknownName(sig);
 }
 

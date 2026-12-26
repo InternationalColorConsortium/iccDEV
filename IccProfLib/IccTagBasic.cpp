@@ -580,9 +580,10 @@ void CIccTagUnknown::Describe(std::string &sDescription, int nVerboseness)
   const size_t bufSize = 128;
   icChar buf[bufSize];
 
-  sDescription = "Unknown Tag Type of ";
-  snprintf(buf, bufSize, "%u Bytes.", (unsigned int) m_nSize);
-  sDescription += buf;
+  // Read() stores the four-byte type signature separately. A recognized
+  // type name does not mean that we can interpret its payload.
+  snprintf(buf, bufSize, "Opaque data: %u bytes after the type signature.", (unsigned int)m_nSize);
+  sDescription = buf;
 
   if (nVerboseness > 50) {
     sDescription += "\n\nData Follows:\n";
@@ -9409,7 +9410,13 @@ void CIccTagData::Describe(std::string &sDescription, int /* nVerboseness */)
   // overwrite the leading newline and, more importantly, the "Compressed " marker
   // set just above, so a compressed data tag would never be labelled as such in
   // any dump. Keep the "\n"/"Compressed " prefix and add the data-kind label to it.
-  if (IsTypeAscii()) {
+  if (m_nDataFlag == 0x01000000) {
+    // Some Apple 'aapy' tags store 1 in little-endian order. The low
+    // bits alone would mislabel the binary payload as ASCII (#3217).
+    sDescription += "Binary data (apparent byte-swapped flag 0x01000000):\n";
+    icMemDump(sDescription, m_pData, m_nSize);
+  }
+  else if (IsTypeAscii()) {
     sDescription += "Ascii Data:\n";
 
     for (int i=0; i<(int)m_nSize; i++)
@@ -9505,6 +9512,15 @@ icValidateStatus CIccTagData::Validate(std::string sigPath, std::string &sReport
     sReport += sSigPathName;
     sReport += " - Data size exceeds sane maximum.\n";
     return icMaxStatus(rv, icValidateCriticalError);
+  }
+
+  // Diagnose the apparent byte swap before the mask treats it as ASCII.
+  // Leave UTF and compression extensions to the existing checks below.
+  if (m_nDataFlag == 0x01000000) {
+    sReport += icMsgValidateNonCompliant;
+    sReport += sSigPathName;
+    sReport += " - Invalid data flag 0x01000000 (apparent byte-swapped binary flag 0x00000001).\n";
+    return icMaxStatus(rv, icValidateNonCompliant);
   }
 
   // Mask bits to match processing in Describe() so warnings are appropriate

@@ -7,5 +7,6 @@ heif_dump|iccdev:heifImageRequired|report = iccdev.heif_dump(image_path);
 sig_to_str|iccdev:signatureRequired|iccdev.sig_to_str(uint32(hex2dec('52474220')));
 docker_validate|iccdev:dockerProfileRequired|iccdev.docker_validate(profile_path)
 audit_pawg_q1|iccdev:pawgQ1ProfileRequired|iccdev.qa.audit_pawg_q1(profile_path)
+check_hdr_carrier_3217|iccdev:hdrCarrierRequired|iccdev.qa.check_hdr_carrier_3217(profile_path)
 delta_e_2000|iccdev:deltaEInputsRequired|lab1 = [50 2.6772 -79.7751; 60 10 20];
 add_docker_path|iccdev:dockerPathRequired|add_docker_path(docker_cli_directory)
