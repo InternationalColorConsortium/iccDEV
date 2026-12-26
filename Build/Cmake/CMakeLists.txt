@@ -1385,6 +1385,8 @@ if(MSVC)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND (ENABLE_ASAN OR ENABLE_SANITIZERS OR ENABLE_FUZZING))
     set(_iccdev_clangcl_asan ON)
   endif()
+  unset(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL CACHE)
+  unset(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL)
 
   if(_iccdev_clangcl_asan)
     if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "")
@@ -1408,6 +1410,14 @@ if(MSVC)
       ERROR_QUIET
     )
     set(_iccdev_clangcl_asan_lib_dir "${_iccdev_clangcl_resource_dir}/lib/windows")
+    # LLVM can be upgraded in place; refresh paths derived from its resource dir.
+    foreach(_iccdev_clangcl_runtime_var
+        _iccdev_clangcl_asan_dynamic
+        _iccdev_clangcl_asan_thunk
+        _iccdev_clangcl_asan_runtime_dll)
+      unset(${_iccdev_clangcl_runtime_var} CACHE)
+      unset(${_iccdev_clangcl_runtime_var})
+    endforeach()
     find_library(_iccdev_clangcl_asan_dynamic
       NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}"
       PATHS "${_iccdev_clangcl_asan_lib_dir}"
@@ -1423,11 +1433,12 @@ if(MSVC)
       NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}.dll"
       PATHS "${_iccdev_clangcl_asan_lib_dir}"
       NO_DEFAULT_PATH)
-    if(_iccdev_clangcl_asan_runtime_dll)
-      set(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL
-          "${_iccdev_clangcl_asan_runtime_dll}"
-          CACHE FILEPATH "ClangCL AddressSanitizer runtime DLL staged with Windows tools")
+    if(NOT _iccdev_clangcl_asan_runtime_dll)
+      message(FATAL_ERROR "ClangCL AddressSanitizer runtime DLL was not found in ${_iccdev_clangcl_asan_lib_dir}")
     endif()
+    set(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL
+        "${_iccdev_clangcl_asan_runtime_dll}"
+        CACHE FILEPATH "ClangCL AddressSanitizer runtime DLL staged with Windows tools" FORCE)
 
     add_link_options(
       "${_iccdev_clangcl_asan_dynamic}"
