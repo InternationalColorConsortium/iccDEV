@@ -348,13 +348,11 @@ class TestNativeToolEndpoints(unittest.TestCase):
         from iccdev_mcp import _native as iccdev
         if not iccdev.native_validation_available():
             self.skipTest("Native C validation ABI is not available")
-        profiles = self.client.get("/api/profiles").json()["profiles"]
-        if not profiles:
-            self.skipTest("No test profiles available")
 
+        # The profile list also contains intentionally invalid fixtures.
         resp = self.client.get(
             "/api/validate-profile",
-            params={"path": profiles[0]["path"]},
+            params={"path": "sRGB_v4_ICC_preference.icc"},
         )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
