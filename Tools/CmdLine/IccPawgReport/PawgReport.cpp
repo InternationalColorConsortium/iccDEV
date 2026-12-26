@@ -1759,8 +1759,21 @@ bool IsKnownColorSpace(uint32_t sig)
 
 bool IsNamedColorDataSpace(uint32_t major, uint32_t space)
 {
-  if (major != 2 && major != 4)
-    return space == icSigNamedData;
+  // ICC.2:2023 Tables 14 and 15, section 8.10. Device coordinates
+  // are optional. 'nmcl' identifies the class, not the data space.
+  if (major == 5) {
+    if (space == icSigNoColorData || space == icSigLmsData || space == icSig1colorData)
+      return true;
+    if (icGetColorSpaceType(space) == icSigNChannelData)
+      return icNumColorSpaceChannels(space) != 0;
+
+    // Check the signature here. CIccProfile validates the spectral range.
+    CIccInfo info;
+    if (info.IsValidSpectralSpace((icColorSpaceSignature)space))
+      return icNumColorSpaceChannels(space) != 0;
+  }
+  else if (major != 2 && major != 4)
+    return false;
 
   // ICC.1:2004-10 Table 15 and 10.14: 'nmcl' is the profile class.
   // The header describes the device coordinates, when present, in ncl2.
@@ -1831,7 +1844,7 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
   }
   if (raw.profileClass == icSigNamedColorClass && !IsNamedColorDataSpace(major, raw.colorSpace)) {
     addWarning(major == 2 || major == 4 ? "NamedColor profile has an invalid ICC.1 data colour space"
-                                        : "NamedColor profile class does not use named colour data space");
+                                        : "NamedColor profile has an invalid data colour space for its version");
   }
   if (raw.profileClass != icSigNamedColorClass &&
       raw.colorSpace == icSigNamedData) {

@@ -102,13 +102,20 @@ aligned offsets, zero inter-tag and final padding, and a one-entry
 14 data bytes, and section 7.3.5 excludes the two following padding bytes
 from the tag-table size.
 
-## Named colours in ICC.1 profiles
+## Named colour profiles
 
 For v2 and v4 profiles, C9 and C10 treat `nmcl` as the profile class.
 The data colour space describes the device coordinates in `ncl2` when
 present. For example, `Named/NamedColorV4.icc` uses `CMYK` and four device
 coordinates. See [ICC.1:2004-10, Table 15](https://archive.color.org/files/ICC1v42_2006-05.pdf#page=31)
 and [section 10.14](https://archive.color.org/files/ICC1v42_2006-05.pdf#page=68).
+
+For v5, C9 and C10 use the data colour spaces in
+[ICC.2:2023, Table 15](https://archive.color.org/specification/ICC.2-2023.pdf#page=39).
+Device coordinates are optional under
+[section 8.10](https://archive.color.org/specification/ICC.2-2023.pdf#page=52).
+`Named/NamedColorSilverOverGray.icc` has a zero data colour space and Lab PCS.
+Its separate C5 tag assessment is independent of these header checks.
 
 ## Assessing DeviceLinks
 
