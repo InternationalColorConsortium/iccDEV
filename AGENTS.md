@@ -1,9 +1,8 @@
 # AGENTS.md -- iccDEV
 
 This is the single agent entry point for iccDEV. GitHub Copilot, Claude Code
-and other `AGENTS.md`-aware agents read it directly; `.gemini/settings.json`
-points Gemini CLI here. Repository-wide Copilot rules are in
-`.github/copilot-instructions.md`, and path-specific rules are in
+and other `AGENTS.md`-aware agents read it directly. Repository-wide Copilot
+rules are in `.github/copilot-instructions.md`, and path-specific rules are in
 `.github/instructions/*.instructions.md`.
 
 ## Maintainer Authority
