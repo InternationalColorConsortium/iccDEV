@@ -17,9 +17,9 @@ three-component (RGB) color encoding registry, colorimetry data, profile library
 
 **Defect:** S3 validated the header `manufacturer` and `creator` fields against
 the registered *private tag-signature ranges* (`FindRegisteredPrivateTag`) - the
-wrong registry. ICC.1:2022-05 section 7.2.17 requires these fields to match a signature
-in the **device manufacturer** section of the ICC signature registry (the
-Manufacturer Signatures registry), or be zero.
+wrong registry. ICC.1:2022 sections 7.2.12 and 7.2.17 require a registered
+manufacturer signature and recommend a registered creator signature when used.
+Both fields must be zero when unused.
 
 **Magnitude:** of the **279** signatures in the Manufacturer Signatures registry,
 **271** fall in *no* private tag-signature range - i.e. the old code would have
@@ -150,13 +150,13 @@ corpus with the #1459-fixed tool:
 | `ICC ` | `0x49434320` | 23 | ICC reference profiles (sRGB_D65_*), iccDEV fixtures | register/clarify consortium sig |
 | `none` | `0x6E6F6E65` | 25 | AdobeRGB1998, ROMM-RGB, sRGB displayclass | **ruled 2026-07-24 (#1472): spec says `00h`, not registrable** |
 | `LOGO` | `0x4C4F474F` | 2 | MCPPiPF5000Glossy | investigate/submit |
-| `ccox` | `0x63636F78` | 1 | corpus | investigate/submit (likely CHROMiX) |
+| `ccox` | `0x63636F78` | 1 | corpus | Registered to Chris Cox in the 2026-12-26 snapshot. |
 
 (`XRIT` = X-Rite `0x58524954` *is* registered and validates OK; `XRCM` is the
 distinct unregistered one.)
 
-**Code behavior (per #1459 review decision):** S3 still WARNs on all of the above
-(spec-correct under section 7.2.17). For the two pervasive conventions `'none'` and
+S3 now accepts `ccox` and warns on the remaining unregistered signatures.
+For the two pervasive conventions `'none'` and
 `'ICC '`, the WARN wording is *softened* (via `KnownUnregisteredConventionNote`)
 to identify them as known placeholders/consortium signatures rather than suspect
 data - but the verdict stays WARN and nothing is silently accepted. The other
