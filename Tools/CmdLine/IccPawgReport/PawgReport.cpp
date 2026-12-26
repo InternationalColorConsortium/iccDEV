@@ -322,24 +322,17 @@ bool IsZeroOrPrintable(uint32_t sig)
   return true;
 }
 
-// Per ICC.1:2022-05 section 7.2.17, the profile header 'manufacturer' and
-// 'creator' fields shall correspond to a signature in the device manufacturer
-// section of the ICC signature registry (the Manufacturer Signatures registry),
-// or be zero. The previous implementation validated these header fields against
-// the private *tag* signature ranges instead -- the wrong registry -- which
-// caused false 'unregistered' warnings for legitimately registered
-// manufacturers (e.g. 'KODA' for Kodak, which is in the Manufacturer Signatures
-// registry but not in any private tag-signature range).
+// ICC.1:2022 sections 7.2.12 and 7.2.17: when used, the manufacturer shall
+// match this registry and the creator should match it. Unused fields are zero.
+// S3 checks both fields against manufacturer signatures, including KODA (#1459).
 bool IsRegisteredManufacturerOrZero(uint32_t sig)
 {
   return sig == 0 || FindRegisteredManufacturer(sig) != NULL;
 }
 
 // Some signatures are pervasive conventions that are not the zero signature, so
-// they still fail the strict ICC.1:2022-05 section 7.2.17 check and warrant a
-// WARN -- but they are well-understood 4CCs rather than malformed/unknown data,
-// so S3 reports them with softened wording rather than presenting them as
-// suspect. The two differ in whether ICC registration is even possible, so each
+// they still warrant an S3 warning when absent from the registry.
+// The two differ in whether ICC registration is even possible, so each
 // carries its own complete explanation instead of a shared "not yet in the
 // registry" suffix (ICC ruling on issue #1472, 2026-07-24):
 //   'none' (0x6E6F6E65) -- "no manufacturer" placeholder. NOT registrable: the

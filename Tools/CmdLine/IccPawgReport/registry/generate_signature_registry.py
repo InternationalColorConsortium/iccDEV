@@ -194,8 +194,9 @@ def emit(manuf, cmm, ranges, fetched_on, notes):
     w("")
     # Manufacturer signatures (exact match) -----------------------------------
     w("/* Manufacturer Signatures registry (registry.color.org/manufacturer-signatures).")
-    w("   Per ICC.1:2022-05 section 7.2.17 the profile header 'manufacturer' and")
-    w("   'creator' fields shall match a signature in this registry (or be zero). */")
+    w("   ICC.1:2022 sections 7.2.12 and 7.2.17 require a registered manufacturer")
+    w("   signature and recommend a registered creator signature when used.")
+    w("   Both fields must be zero when unused. */")
     w("struct IccManufacturerSig {")
     w("  uint32_t sig;")
     w("  const char *company;")

@@ -35,7 +35,7 @@
                 used by IccPawgReport's S3 header-signature assessment.
 
     DO NOT EDIT BY HAND. Regenerate with registry/generate_signature_registry.py.
-    Snapshot of the public ICC registries fetched on 2026-06-20.
+    Snapshot of the public ICC registries fetched on 2026-12-26.
     See issue #1459 and registry/generate_signature_registry.py for scope and
     privacy notes (only (signature, company) pairs are encoded; no PII).
 */
@@ -45,13 +45,13 @@
 
 #include <cstdint>
 
-#define ICCPAWG_REGISTRY_SNAPSHOT_DATE "2026-06-20"
+#define ICCPAWG_REGISTRY_SNAPSHOT_DATE "2026-12-26"
 
-/* manufacturer rows skipped (malformed signature): TOSH-544F538 */
 
 /* Manufacturer Signatures registry (registry.color.org/manufacturer-signatures).
-   Per ICC.1:2022-05 section 7.2.17 the profile header 'manufacturer' and
-   'creator' fields shall match a signature in this registry (or be zero). */
+   ICC.1:2022 sections 7.2.12 and 7.2.17 require a registered manufacturer
+   signature and recommend a registered creator signature when used.
+   Both fields must be zero when unused. */
 struct IccManufacturerSig {
   uint32_t sig;
   const char *company;
@@ -92,7 +92,6 @@ static const IccManufacturerSig kIccManufacturerSignatures[] = {
   {0x43454c78, "Crossfield"},
   {0x43475320, "CGS Publishing Technologies International GmbH"},
   {0x43484d20, "Rochester Robotics"},
-  {0x63636F78, "Chris Cox"},
   {0x4349474c, "Colour Imaging Group, London"},
   {0x43495449, "Citizen"},
   {0x434c3030, "Candela, Ltd."},
@@ -127,12 +126,13 @@ static const IccManufacturerSig kIccManufacturerSignatures[] = {
   {0x44532020, "Dainippon Screen"},
   {0x44534f4c, "DOOSOL"},
   {0x4455504e, "DuPont"},
+  {0x45434f33, "ECO3"},
   {0x4550534f, "Epson"},
   {0x45534b4f, "Esko-Graphics"},
   {0x45545249, "Electronics and Telecommunications Research Institute"},
   {0x45564552, "Everex Systems, Inc."},
   {0x45584143, "ExactCODE GmbH"},
-  {0x45697a6f, "EIZO NANAO CORPORATION"},
+  {0x45697a6f, "EIZO Corporation"},
   {0x46414c43, "Falco Data Products, Inc."},
   {0x46462020, "Fujifilm Corporation"},
   {0x46464549, "FFEI Limited"},
@@ -321,6 +321,7 @@ static const IccManufacturerSig kIccManufacturerSignatures[] = {
   {0x5a656272, "Zebra Technologies Inc"},
   {0x62494343, "basICColor GmbH"},
   {0x62657267, "bergdesign incorporated"},
+  {0x63636f78, "Chris Cox"},
   {0x63657964, "Integrated Color Solutions, Inc."},
   {0x636c7370, "MacDermid ColorSpan, Inc."},
   {0x64732020, "Dainippon Screen"},
@@ -340,11 +341,9 @@ static const IccManufacturerSig kIccManufacturerSignatures[] = {
   {0x7978796d, "YxyMaster GmbH"},
 };
 
-/* The CMM Signatures registry (registry.color.org/cmm-signatures) is parsed by
-   generate_signature_registry.py and reported in its run summary / the hand-
-   maintained PERMISSIVENESS_DELTAS.md, but is intentionally NOT emitted here:
-   the live S3 CMM check uses the core IccProfLib GetCmmSigName() table, so a
-   second C++ copy would be a never-referenced static (CodeQL #1474). */
+/* CMM Signatures registry (registry.color.org/cmm-signatures) is parsed and
+   reported in the run summary / PERMISSIVENESS_DELTAS.md, but is NOT emitted
+   here: the live S3 CMM check uses IccProfLib GetCmmSigName(). */
 
 /* Registered private tag-signature ranges (registry.color.org/tag-signatures,
    non-ICC rows). Used to attribute private tags found in a profile body. */
@@ -375,6 +374,7 @@ static const IccTagSigRange kIccPrivateTagSigRanges[] = {
   {0x44455653, 0x44455653, "Monaco Systems Inc."},
   {0x44555000, 0x445550ff, "Dupont"},
   {0x44657644, 0x44657644, "GretagMacbeth"},
+  {0x45434f33, 0x45434f33, "ECO3"},
   {0x45474244, 0x45474244, "Esko Graphics"},
   {0x45503030, 0x45503039, "SEIKO EPSON"},
   {0x45554c41, 0x45554c41, "Color Solutions Software"},
@@ -438,6 +438,7 @@ static const IccTagSigRange kIccPrivateTagSigRanges[] = {
   {0x61727473, 0x61727473, "Graham Gill"},
   {0x626c6765, 0x626c6765, "Heidelberger Druckmaschinen AG"},
   {0x63627238, 0x63627238, "YxyMaster GMBH"},
+  {0x63636169, 0x63636169, "Reprointelligence"},
   {0x63637064, 0x63637064, "Creo"},
   {0x63637073, 0x63637073, "Creo"},
   {0x63637078, 0x63637078, "Creo"},
@@ -503,6 +504,7 @@ static const IccTagSigRange kIccPrivateTagSigRanges[] = {
   {0x70727374, 0x70727374, "Heidelberger Druckmaschinen AG"},
   {0x7073766d, 0x7073766d, "Apple Computer"},
   {0x7265736f, 0x7265736f, "SEIKO EPSON"},
+  {0x7269636d, 0x7269636d, "Reprointelligence"},
   {0x73663634, 0x73663634, "Sun Microsystems"},
   {0x73693038, 0x73693038, "Sun Microsystems"},
   {0x73693136, 0x73693136, "Sun Microsystems"},
