@@ -65,6 +65,7 @@ namespace {
 
 const char *kPawgUrl = "https://www.color.org/profiles/assessment/index.xalter";
 const char *kIccTagRegistryUrl = "https://registry.color.org/tag-signatures/";
+const char *kPrivateTagDocsUrl = "https://www.color.org/privatetag-documentation/";
 
 const double kRoundTripWarnAvg = 2.0;
 const double kRoundTripWarnMax = 10.0;
@@ -276,8 +277,8 @@ size_t CountOf(const T (&)[N])
 
 // Attribute a private (non-spec) tag signature found in a profile body to the
 // vendor that registered its signature range. Backed by the registered private
-// tag-signature ranges from registry.color.org/tag-signatures (the non-ICC
-// rows), encoded in the generated IccSignatureRegistry.h snapshot.
+// tag-signature ranges, including the ICC's own private tags, encoded in
+// the generated IccSignatureRegistry.h snapshot.
 const IccTagSigRange *FindRegisteredPrivateTag(uint32_t sig)
 {
   for (size_t i = 0; i < CountOf(kIccPrivateTagSigRanges); ++i) {
@@ -561,7 +562,8 @@ PrivateTagStatus AssessPrivateTags(const RawProfile &raw)
       registered << SigString(tag.sig) << "=" << entry->owner;
       ++status.registered;
     }
-    else {
+    // Registration (C6) does not imply public documentation (C7/C8).
+    if (!entry || !entry->documented) {
       if (status.undocumented) {
         undocumented << ", ";
       }
@@ -577,12 +579,13 @@ PrivateTagStatus AssessPrivateTags(const RawProfile &raw)
     std::ostringstream detail;
     detail << status.total << " private tag(s): "
            << status.registered << " registered in " << kIccTagRegistryUrl
-           << ", " << status.undocumented << " undocumented";
+           << ", " << status.undocumented << " without public documentation in "
+           << kPrivateTagDocsUrl;
     if (status.registered) {
       detail << "; registered: " << registered.str();
     }
     if (status.undocumented) {
-      detail << "; undocumented: " << undocumented.str();
+      detail << "; not listed: " << undocumented.str();
     }
     status.detail = detail.str();
   }
@@ -2363,7 +2366,6 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
 {
   std::vector<PawgItem> items;
   const uint64_t fileSize = raw.data.size();
-  const int privateCount = CountPrivateTags(raw);
   const PrivateTagStatus privateStatus = AssessPrivateTags(raw);
   const bool isV5 = raw.hasHeader && raw.data[8] == 5;
   const bool illumD50 = IsD50HeaderIlluminant(raw);
@@ -2501,7 +2503,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
 
   AddItem(items, "S11",
           "Are private tags absent?",
-          privateCount == 0 ? PawgVerdict::Ok : PawgVerdict::Warn,
+          privateStatus.total == 0 ? PawgVerdict::Ok : PawgVerdict::Warn,
           privateStatus.detail);
 
   std::string privateMalwareDetail;
@@ -2600,14 +2602,12 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
 
   AddItem(items, "C6",
           "If present, do private tags have a registered signature?",
-          privateCount == 0 ? PawgVerdict::Ok :
-                              (privateStatus.undocumented == 0 ? PawgVerdict::Ok : PawgVerdict::Warn),
+          privateStatus.registered == privateStatus.total ? PawgVerdict::Ok : PawgVerdict::Warn,
           privateStatus.detail);
 
   AddItem(items, "C7",
           "If present, is documentation for private tags available through the tag registry?",
-          privateCount == 0 ? PawgVerdict::Ok :
-                              (privateStatus.undocumented == 0 ? PawgVerdict::Ok : PawgVerdict::Warn),
+          privateStatus.undocumented == 0 ? PawgVerdict::Ok : PawgVerdict::Warn,
           privateStatus.detail);
 
   AddItem(items, "C8",
@@ -2758,6 +2758,7 @@ void PrintJsonReport(const char *szFilename, const RawProfile &raw,
   printf("  \"references\": [\n");
   printf("    \"%s\",\n", kPawgUrl);
   printf("    \"%s\",\n", kIccTagRegistryUrl);
+  printf("    \"%s\",\n", kPrivateTagDocsUrl);
   printf("    \"%s section 7.2 and section 8 class tag tables\"\n",
          raw.hasHeader && raw.data[8] >= 5 ? "ICC.2:2023" : "ICC.1-2022-05");
   printf("  ],\n");

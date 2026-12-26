@@ -2185,6 +2185,9 @@ const icChar *CIccInfo::GetCmmSigName(icCmmSignature sig)
   case icSigColorGearC:
     return "ColorGear C";
 
+  case icSigECO3:
+    return "ECO3 Advanced CMM";
+
   case icSigEFI:
     return "EFI";
 

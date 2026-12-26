@@ -120,10 +120,16 @@ carry any of the four values.
 
 ---
 
-## C. Private tag-signature ranges - refreshed (data only)
+### B6. ECO3 Advanced CMM (2026-12-26)
+
+The [CMM registry](https://registry.color.org/cmm-signatures/) assigns
+`ECMS` (`0x45434D53`) to ECO3 Advanced CMM. S3 and header validation now
+recognize it. The manufacturer and private tag use `ECO3` instead.
+
+## C. Private tag-signature ranges
 
 The private-tag range table was regenerated from registry.color.org/tag-signatures
-(non-ICC rows). Prior in-source table: **171** ranges; live snapshot: **174**.
+(non-ICC rows). Prior in-source table: **171** ranges; June snapshot: **174**.
 Differences are minor and data-only (the code path is unchanged):
 
 - Adobe `AS00` narrowed from range `0x41533030-0x41533939` to the single
@@ -131,7 +137,10 @@ Differences are minor and data-only (the code path is unchanged):
 - X-Rite `gbd0` expanded from range `0x67626430-0x67626433` to four explicit
   single signatures `gbd0`,`gbd1`,`gbd2`,`gbd3`.
 
-Net effect on attribution is negligible; no behavioral flag.
+The [December refresh](GOVERNANCE_SUBMISSIONS.md) includes 177 vendor ranges
+and four ICC-owned private tags. C6 checks registration. C7 and C8 use the
+[ICC public documentation index](https://www.color.org/privatetag-documentation/)
+independently.
 
 ---
 

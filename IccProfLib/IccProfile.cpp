@@ -2379,6 +2379,7 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
     case icSigColorGear:
     case icSigColorGearLite:
     case icSigColorGearC:
+    case icSigECO3:
     case icSigEFI:
     case icSigExactScan:
     case icSigFujiFilm:

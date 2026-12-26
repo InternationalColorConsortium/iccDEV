@@ -1117,7 +1117,7 @@ typedef enum {
 } icPlatformSignature;
 
 
-/** CMM signatures from the signature registry (as of Mar 6, 2018) */
+/** CMM signatures from the ICC registry and legacy identifiers */
 typedef enum {
     icSigAdobe                          = 0x41444245,  /* 'ADBE' */
     icSigMicrosoftCMM                   = 0x4D534654,  /* 'MSFT' */
@@ -1127,6 +1127,7 @@ typedef enum {
     icSigColorGear                      = 0x43434D53,  /* 'CCMS' */
     icSigColorGearLite                  = 0x5543434D,  /* 'UCCM' */
     icSigColorGearC                     = 0x55434D53,  /* 'UCMS' */
+    icSigECO3                           = 0x45434D53,  /* 'ECMS' */
     icSigEFI                            = 0x45464920,  /* 'EFI ' */
     icSigExactScan                      = 0x45584143,  /* 'EXAC' */
     icSigFujiFilm                       = 0x46462020,  /* 'FF  ' */

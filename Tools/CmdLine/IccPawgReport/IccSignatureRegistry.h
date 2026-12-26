@@ -346,16 +346,19 @@ static const IccManufacturerSig kIccManufacturerSignatures[] = {
    here: the live S3 CMM check uses IccProfLib GetCmmSigName(). */
 
 /* Registered private tag-signature ranges (registry.color.org/tag-signatures,
-   non-ICC rows). Used to attribute private tags found in a profile body. */
+   including ICC-owned private tags). Documentation is listed separately
+   at https://www.color.org/privatetag-documentation/. */
 struct IccTagSigRange {
   uint32_t first;
   uint32_t last;
   const char *owner;
+  bool documented = false;
 };
 
 static const IccTagSigRange kIccPrivateTagSigRanges[] = {
   {0x00000000, 0x0000005a, "Sun Microsystems"},
   {0x33324254, 0x33324254, "the imaging factory"},
+  {0x41325333, 0x41325333, "ICC", true},
   {0x41413030, 0x41413939, "Apple Computer"},
   {0x41475054, 0x41475054, "AGFA"},
   {0x414d3030, 0x414d3939, "Amiable Technologies Inc."},
@@ -366,6 +369,7 @@ static const IccTagSigRange kIccPrivateTagSigRanges[] = {
   {0x43494544, 0x43494544, "GretagMacbeth"},
   {0x43505061, 0x4350507a, "Canon"},
   {0x43784620, 0x43784620, "X-Rite"},
+  {0x44325333, 0x44325333, "ICC", true},
   {0x44433030, 0x44433939, "Datacolor"},
   {0x44435064, 0x44435064, "Dry Creek Photo"},
   {0x44435068, 0x44435068, "Dry Creek Photo"},
@@ -385,6 +389,7 @@ static const IccTagSigRange kIccPrivateTagSigRanges[] = {
   {0x46583030, 0x46583939, "FUJIFILM Business Innovation Corp."},
   {0x48443030, 0x48443939, "Heidelberger Druckmaschinen AG"},
   {0x48503030, 0x48503939, "Hewlett Packard"},
+  {0x49434350, 0x49434350, "ICC", true},
   {0x4b303030, 0x4b303939, "Kodak"},
   {0x4b313030, 0x4b313939, "Kodak"},
   {0x4b434658, 0x4b434658, "Kodak"},
@@ -509,6 +514,7 @@ static const IccTagSigRange kIccPrivateTagSigRanges[] = {
   {0x73693038, 0x73693038, "Sun Microsystems"},
   {0x73693136, 0x73693136, "Sun Microsystems"},
   {0x73693332, 0x73693332, "Sun Microsystems"},
+  {0x73706d33, 0x73706d33, "ICC", true},
   {0x73747970, 0x73747970, "SEIKO EPSON"},
   {0x744b0000, 0x744b00ff, "Tektronix"},
   {0x74616374, 0x74616374, "Heidelberger Druckmaschinen AG"},

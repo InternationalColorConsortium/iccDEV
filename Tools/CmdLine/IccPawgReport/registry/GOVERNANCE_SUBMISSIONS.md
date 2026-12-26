@@ -9,14 +9,17 @@ Both fields must be zero when unused.
 
 ## 2026-12-26 refresh
 
-The snapshot contains 281 manufacturer signatures and 177 private tag
-ranges. It adds manufacturers `ccox` and `ECO3` and private tags `ccai`,
-`ricm` and `ECO3`. The generator also read 31 CMM signatures.
+The snapshot contains 281 manufacturer signatures and 181 private tag
+ranges. It adds manufacturers `ccox` and `ECO3` and vendor tags `ccai`,
+`ricm` and `ECO3`. The [ICC public documentation index](https://www.color.org/privatetag-documentation/)
+lists four ICC-owned private tags, `A2S3`, `D2S3`, `ICCP` and `spm3`.
+The generator also read 31 [CMM signatures](https://registry.color.org/cmm-signatures/),
+including `ECMS` for ECO3 Advanced CMM.
 
 The [ICC tag registry](https://registry.color.org/tag-signatures/) exports
-the Sun Microsystems range as `0` through `0000005a`. For this snapshot,
-the local CSV used `00000000` for that lower bound, preserving the entire
-range. Set `snapshot/FETCHED_ON` to the retrieval date and run
+the Sun Microsystems range as `0` through `0000005a`. The generator accepts
+this exact range. Review `DOCUMENTED_PRIVATE_TAGS` against the index's tag
+rows, set `snapshot/FETCHED_ON` to the retrieval date and run
 `python3 generate_signature_registry.py` from this directory with the
 three CSVs in `_raw/`. Keep the raw exports local. Review any rejected rows
 before replacing the snapshot.
