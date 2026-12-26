@@ -303,6 +303,11 @@ const char *FindRegisteredManufacturer(uint32_t sig)
 
 bool IsSpecTag(icTagSignature sig)
 {
+  // The library recognizes Apple's 'dscm' as altDescriptionMulti, but it
+  // remains a private tag. Assess its registration with the other vendors.
+  if (sig == icSigAppleDescriptionMulti)
+    return false;
+
   CIccInfo info;
   const char *name = info.GetTagSigName(sig);
   return name && !StartsWith(name, "Unknown");
@@ -609,23 +614,33 @@ PawgVerdict ValidationStatusVerdict(icValidateStatus status)
   return PawgVerdict::Fail;
 }
 
-std::string FirstReportLine(const std::string &report)
+std::string ReportLines(const std::string &report, size_t limit = 1)
 {
   std::istringstream in(report);
-  std::string line;
+  std::string line, detail;
+  size_t count = 0;
   while (std::getline(in, line)) {
     while (!line.empty() && (line[0] == ' ' || line[0] == '\t' || line[0] == '\r')) {
       line.erase(line.begin());
     }
     if (!line.empty()) {
+      if (count == limit) {
+        detail += "; ... (see iccDumpProfile -v)";
+        break;
+      }
       if (line.size() > 240) {
         line.resize(240);
         line += "...";
       }
-      return line;
+      if (limit == 1)
+        return line;
+      if (count)
+        detail += "; ";
+      detail += line;
+      ++count;
     }
   }
-  return "validation reported an issue without detail";
+  return detail.empty() ? "validation reported an issue without detail" : detail;
 }
 
 std::string FirstCriticalReportLine(const std::string &report)
@@ -636,9 +651,9 @@ std::string FirstCriticalReportLine(const std::string &report)
   while (std::getline(in, line)) {
     const size_t pos = line.find(criticalPrefix);
     if (pos != std::string::npos)
-      return FirstReportLine(line.substr(pos));
+      return ReportLines(line.substr(pos));
   }
-  return FirstReportLine(report);
+  return ReportLines(report);
 }
 
 // The first line of the report at the level of the status given, so that a
@@ -654,9 +669,9 @@ std::string FirstReportLineAt(const std::string &report, icValidateStatus status
   while (std::getline(in, line)) {
     const size_t pos = line.find(prefix);
     if (pos != std::string::npos)
-      return FirstReportLine(line.substr(pos));
+      return ReportLines(line.substr(pos));
   }
-  return FirstReportLine(report);
+  return ReportLines(report);
 }
 
 typedef bool (*SigValidator)(const RawProfile &raw, size_t offset, size_t end);
@@ -1574,7 +1589,11 @@ PawgVerdict TagValueEncodingVerdict(CIccProfile *pIcc, std::string &detail)
     const icValidateStatus status = tag->Validate(icGetSigPath(it->TagInfo.sig), report, pIcc);
     worst = icMaxStatus(worst, status);
     if (status != icValidateOK && issues.size() < 4) {
-      issues.push_back(SigString(it->TagInfo.sig) + ": " + FirstReportLine(report));
+      // Several locales can warn in a single mluc. Keep them in one tag slot
+      // so they cannot crowd out the next tag (e.g. rXYZ in #3219).
+      const bool mlucWarnings = status == icValidateWarning &&
+                                tag->GetType() == icSigMultiLocalizedUnicodeType;
+      issues.push_back(SigString(it->TagInfo.sig) + ": " + ReportLines(report, mlucWarnings ? 4 : 1));
     }
   }
 
@@ -1740,8 +1759,21 @@ bool IsKnownColorSpace(uint32_t sig)
 
 bool IsNamedColorDataSpace(uint32_t major, uint32_t space)
 {
-  if (major != 2 && major != 4)
-    return space == icSigNamedData;
+  // ICC.2:2023 Tables 14 and 15, section 8.10. Device coordinates
+  // are optional. 'nmcl' identifies the class, not the data space.
+  if (major == 5) {
+    if (space == icSigNoColorData || space == icSigLmsData || space == icSig1colorData)
+      return true;
+    if (icGetColorSpaceType(space) == icSigNChannelData)
+      return icNumColorSpaceChannels(space) != 0;
+
+    // Check the signature here. CIccProfile validates the spectral range.
+    CIccInfo info;
+    if (info.IsValidSpectralSpace((icColorSpaceSignature)space))
+      return icNumColorSpaceChannels(space) != 0;
+  }
+  else if (major != 2 && major != 4)
+    return false;
 
   // ICC.1:2004-10 Table 15 and 10.14: 'nmcl' is the profile class.
   // The header describes the device coordinates, when present, in ncl2.
@@ -1812,7 +1844,7 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
   }
   if (raw.profileClass == icSigNamedColorClass && !IsNamedColorDataSpace(major, raw.colorSpace)) {
     addWarning(major == 2 || major == 4 ? "NamedColor profile has an invalid ICC.1 data colour space"
-                                        : "NamedColor profile class does not use named colour data space");
+                                        : "NamedColor profile has an invalid data colour space for its version");
   }
   if (raw.profileClass != icSigNamedColorClass &&
       raw.colorSpace == icSigNamedData) {
