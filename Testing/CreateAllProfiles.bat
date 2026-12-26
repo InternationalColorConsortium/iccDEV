@@ -744,7 +744,9 @@ del /F/Q SDR\*.icc HDR\*.icc 2>NUL
 goto end_ColorSpace
 :do_ColorSpace
 @echo on
-for %%F in (SDR\*.xml HDR\*.xml) do iccFromXml "%%F" "%%~dpnF.icc"
+for %%F in (SDR\*.xml HDR\*.xml) do (
+  iccFromXml "%%F" "%%~dpnF.icc" || exit /b 1
+)
 @echo off
 :end_ColorSpace
 
