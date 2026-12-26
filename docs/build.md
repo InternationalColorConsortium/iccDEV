@@ -136,12 +136,12 @@ The resulting intermediate rounding can change output bytes or grid floats.
 The tools check native rounding before using a GPU. If the check fails,
 use the ordinary CPU path or rebuild with compatible arithmetic.
 
-The Linux packed build in `ci-qa-pr` and the Windows ClangCL job compare
-packed TIFF samples and DeviceLink grids with the single-threaded CMM.
-They also replay an exported TIFF strip layout. Linux checks that
-the fused CPU worker ran. A missing GPU is reported as a device test skip.
-To require device parity locally, run the following from the repository
-root after the Linux preset build.
+The local smoke command compares packed TIFF samples and DeviceLink grids
+with the single-threaded CMM and replays an exported TIFF strip layout.
+`--require-fused` checks that both images used the fused CPU path.
+`--require-gpu` makes an unavailable GPU a failure. Omit that flag to
+allow a device skip on a CPU-only host. Run from the repository root
+after building the `linux-clang-gpu` preset.
 
 ```sh
 python3 .github/scripts/iccdev-packed-cli-smoke.py --require-fused --require-gpu \

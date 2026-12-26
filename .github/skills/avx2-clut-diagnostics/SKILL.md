@@ -33,4 +33,6 @@ Use the build and benchmark commands in
    a timing result to that implementation. Keep telemetry off for timing.
 
 Report branch, SHA, CPU, compiler, dispatch trace, benchmark command,
-p50/p95 timing, output comparison and unresolved Windows issues.
+repeat count, median Mpx/s, output comparison and unresolved Windows issues.
+`iccBenchApply -csv` reports the median, minimum and maximum. A p95
+requires individual measurements from a separate source.

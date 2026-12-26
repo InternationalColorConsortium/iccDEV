@@ -148,7 +148,7 @@ Each group has a two-minute limit.
 | Group | Checks |
 |---|---|
 | `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Assess the bidirectional matrix/TRC display profile with `iccRoundTrip`. Expect two spectral luminance warnings, the D50-adapted display's negative red Z warning and a valid format-feature dump. |
-| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. Apply the named sRGB encoding with local overrides. Exercise TIFF page selection, three-row 8CLR strips, grayscale base conversion and a planar CMYK BigTIFF round trip. |
+| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. With two timed repeats the median averages both rates. The benchmark suite uses one repeat. Apply the named sRGB encoding with local overrides. Exercise TIFF page selection, three-row 8CLR strips, grayscale base conversion and a planar CMYK BigTIFF round trip. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
 
@@ -256,13 +256,15 @@ with `master` and for the head, using GCC, Clang, and Clang with
 `ICCDEV_ENABLE_AVX2=ON`. `.github/scripts/perf-ab-compare.py` then runs both
 builds on the 8, 9 and 15-output CLUTs, a matrix profile, a v4 LUT profile,
 and an RGB-to-CMYK chain whose three-input LUT has four outputs. Rounds
-interleave base and head and alternate which goes first; use at least 6, the
-fewest that can reach p below 0.05. Each row reports the median Mpx/s, the
-median head/base ratio, the rounds the head won, and a two-sided sign-test
-p-value. A row is `faster` or `slower` only when p is below 0.05 and the
-change is at least 5%. A row within 5% is `same`; a larger change that the
-sign test does not confirm is `inconclusive`. With the default 7 rounds only
-a 7/7 split reaches p below 0.05, so a 6/7 gain is `inconclusive`.
+interleave base and head and alternate which goes first. By default each
+build uses five timed repeats per case in each of seven rounds. The report
+gives each build's median Mpx/s and the median of the paired head/base
+ratios. The two-sided sign test excludes ties. Six wins and one tie give
+6/6 (p = 0.03125). Six wins and one loss give 6/7 (p = 0.125).
+
+A change below 5% in the median ratio is `same`. For changes of at least
+5%, the report gives `faster` or `slower` when p is below 0.05 and
+`inconclusive` otherwise.
 
 Output checksums hash the raw float results, so they must be identical; a
 difference fails the job. Timing is report-only because hosted runners vary
