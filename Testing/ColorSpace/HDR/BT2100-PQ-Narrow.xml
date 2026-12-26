@@ -35,9 +35,9 @@
     <AToB0Tag><lutAtoBType>
       <Channels InputChannels="3" OutputChannels="3"/>
       <MCurves>
-        <ParametricCurve FunctionType="4">2.4 1.1689319349 -0.0730593607 0 0.0625009537 0 0</ParametricCurve>
-        <ParametricCurve FunctionType="4">2.4 1.1689319349 -0.0730593607 0 0.0625009537 0 0</ParametricCurve>
-        <ParametricCurve FunctionType="4">2.4 1.1689319349 -0.0730593607 0 0.0625009537 0 0</ParametricCurve>
+        <ParametricCurve FunctionType="1">2.4 1.1689319349 -0.0730593607</ParametricCurve>
+        <ParametricCurve FunctionType="1">2.4 1.1689319349 -0.0730593607</ParametricCurve>
+        <ParametricCurve FunctionType="1">2.4 1.1689319349 -0.0730593607</ParametricCurve>
       </MCurves>
       <Matrix e1="0.3367452323" e2="0.0828368673" e3="0.0625252568"
               e4="0.1395234213" e5="0.3376774005" e6="0.0228068077"

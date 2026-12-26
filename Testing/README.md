@@ -455,7 +455,11 @@ The inverse search's simplex stopping tolerance does not bound colour error.
   The fallback matrices encode PCSXYZ unity as 0x8000 (ICC.1 Table 11).
   PQ and HLG use approximate SDR power curves of 2.4 and 2.0 respectively.
   Linear uses an identity curve. The 16-bit narrow-range endpoints are
-  4096 and 60160. Compare nominal white against D50 in each direction.
+  4096 and 60160. The forward type 1 curve derives the black cutoff from
+  its stored coefficients. Rounding a separate type 4 breakpoint to
+  0.0625 gave a negative power base at the breakpoint. See the
+  [MATLAB calculations](../docs/matlab-bindings.md#narrow-range-colorspace-fallbacks).
+  Compare nominal white against D50 in each direction.
   Reciprocal scale errors can cancel in a round trip.
 
   `SDR/invalid/` omits `A2B0` or `B2A0`. The three `HDR/invalid/` profiles
@@ -469,7 +473,9 @@ The inverse search's simplex stopping tolerance does not bound colour error.
   also deliberately mismatches the RGB PNG. See the
   [PNG iCCP requirements](https://www.w3.org/TR/png-3/#11iCCP).
 
-  HAGC variants await iccDEV tag/type support under the
+  The validator recognizes the `HAGC` tag with type `hagc` for the
+  alternate transfer exception and warns that it cannot validate the gain
+  metadata. Full processing awaits support for the
   [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
 - [`Display`](Display) contains colorimetric and spectral display profiles. The four `sRGB_D65_*` examples retain the original 0.0405 curve breakpoint to preserve the generated profiles (#2804).
 - [`Encoding`](Encoding) contains three-channel encoding-class profiles, including name-only and fully specified variants.

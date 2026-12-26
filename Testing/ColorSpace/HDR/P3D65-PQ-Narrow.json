@@ -38,9 +38,9 @@
       {"AToB0Tag": {"data": {
         "type": "lutAtoBType", "inputChannels": 3, "outputChannels": 3,
         "mCurves": [
-          {"type": "ParametricCurve", "functionType": 4, "params": [2.4, 1.1689319349, -0.0730593607, 0, 0.0625009537, 0, 0]},
-          {"type": "ParametricCurve", "functionType": 4, "params": [2.4, 1.1689319349, -0.0730593607, 0, 0.0625009537, 0, 0]},
-          {"type": "ParametricCurve", "functionType": 4, "params": [2.4, 1.1689319349, -0.0730593607, 0, 0.0625009537, 0, 0]}
+          {"type": "ParametricCurve", "functionType": 1, "params": [2.4, 1.1689319349, -0.0730593607]},
+          {"type": "ParametricCurve", "functionType": 1, "params": [2.4, 1.1689319349, -0.0730593607]},
+          {"type": "ParametricCurve", "functionType": 1, "params": [2.4, 1.1689319349, -0.0730593607]}
         ],
         "matrix": {"e": [
           0.2575632806, 0.1459911437, 0.0785529321,

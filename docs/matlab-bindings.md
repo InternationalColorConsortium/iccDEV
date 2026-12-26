@@ -902,6 +902,46 @@ and self-transform accuracy. The gamma example also parses the checked-in
 from issue
 [#815](https://github.com/InternationalColorConsortium/iccDEV/issues/815).
 
+## Narrow-range ColorSpace fallbacks
+
+The three `Testing/ColorSpace/HDR/*-Narrow` profiles use static SDR
+approximations under the [ICC.1 HDR amendment §8.7.1.2](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf#page=7).
+The exponents below describe these fallbacks only. They do not implement
+the PQ or HLG transfer functions signalled by `cicp`.
+
+[ICC.1:2022 §§4.6 and 10.18, Table 68](https://www.color.org/specifications/ICC.1-2022-05.pdf#page=85)
+defines the signed fixed-point coefficients and type 1 cutoff. For each
+exponent, MATLAB can evaluate the entire 16-bit domain independently.
+
+```matlab
+k = 0:65535;
+for g = [2 2.4]
+    p = round(65536 * [g 65535/56064 -4096/56064]) / 65536;
+    y = max(0,p(2)*(k/65535) + p(3)).^p(1);
+    reference = (max(0,k-4096)/56064).^g;
+    disp([y(4097) y(60161) max(abs(y-reference)) min(diff(y))])
+end
+```
+
+The encoded slope and offset are 76607/65536 and -4788/65536. At the
+former type 4 breakpoint 1/16 the power base was -2^-20. Type 1 starts
+the power branch at 4788/76607 and retains above-white excursions.
+Reading the big-endian `A2B0` M curves in MATLAB R2026b confirmed these
+coefficients in all three channels. Both sweeps were finite and monotonic.
+
+| Fallback | At code 4096 | At code 60160 | Maximum absolute error over all codes |
+| --- | ---: | ---: | ---: |
+| HLG, exponent 2 | 2.596e-14 | 0.999997104 | 3.513e-6 |
+| PQ, exponent 2.4 | 4.980e-17 | 0.999996524 | 5.069e-6 |
+
+Check the matrices in each direction separately. For forward matrix `A`,
+reverse matrix `B` and D50 `w = [0.9642;1;0.8249]`, Table 11 gives
+`A*ones(3,1)*y(60161)*65535/32768` for white XYZ and
+`B*w*32768/65535` for the reverse linear RGB. The largest component
+errors across these profiles were below 1.88e-5 against D50 and 3.22e-6
+against unit RGB. Inverting the rounded forward matrix can improve a
+self-transform while increasing the independent reverse white error.
+
 ## curveType Gamma Cross-Check
 
 ICC.1:2022 section 4.9 defines `u8Fixed8Number` as an unsigned 16-bit value
