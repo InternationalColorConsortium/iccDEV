@@ -303,6 +303,11 @@ const char *FindRegisteredManufacturer(uint32_t sig)
 
 bool IsSpecTag(icTagSignature sig)
 {
+  // The library recognizes Apple's 'dscm' as altDescriptionMulti, but it
+  // remains a private tag. Assess its registration with the other vendors.
+  if (sig == icSigAppleDescriptionMulti)
+    return false;
+
   CIccInfo info;
   const char *name = info.GetTagSigName(sig);
   return name && !StartsWith(name, "Unknown");
