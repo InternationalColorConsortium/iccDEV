@@ -241,6 +241,7 @@ iccFromJson Format/format-feature-coverage.json Format/generated-format-feature-
 iccFromJson Format/metadata-numeric-coverage.json Format/generated-metadata-numeric-json.icc
 iccFromJson Format/response-curve-coverage.json Format/generated-response-curve-json.icc
 iccFromJson Format/sequence-metadata-coverage.json Format/generated-sequence-metadata-json.icc
+iccFromJson Format/u16fixed16-xml-precision-coverage.json Format/generated-u16fixed16-json.icc
 iccFromXml Format/acs-bookends-coverage.xml Format/generated-acs-bookends-xml.icc
 iccPawgReport --json Format/generated-acs-bookends-xml.icc
 iccFromXml Format/compressed-text-coverage.xml Format/generated-compressed-text-xml.icc
@@ -265,6 +266,12 @@ iccToXml Format/generated-format-feature-json.icc Format/generated-format-featur
 iccToXml Format/generated-metadata-numeric-json.icc Format/generated-metadata-numeric-from-json.xml
 iccToXml Format/generated-response-curve-json.icc Format/generated-response-curve-from-json.xml
 iccToXml Format/generated-sequence-metadata-json.icc Format/generated-sequence-metadata-from-json.xml
+iccToXml Format/generated-u16fixed16-json.icc Format/generated-u16fixed16-from-json.xml
+
+# Both uf32 arrays must preserve the first nonzero step and the maximum word.
+iccFromXml Format/generated-u16fixed16-from-json.xml Format/generated-u16fixed16-via-xml.icc
+cmp Format/generated-u16fixed16-xml-precision.icc Format/generated-u16fixed16-json.icc
+cmp Format/generated-u16fixed16-xml-precision.icc Format/generated-u16fixed16-via-xml.icc
 
 echo "Reimport localized text after XML and JSON conversion (#1199)"
 iccFromJson Format/generated-dict-localization-from-xml.json Format/generated-dict-localization-via-json.icc
