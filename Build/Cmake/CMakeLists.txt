@@ -725,7 +725,7 @@ set(ICCDEV_LIBCPP_HARDENING_MODE "none" CACHE STRING
   "Apple libc++ hardening mode: none, fast, extensive, or debug")
 set_property(CACHE ICCDEV_LIBCPP_HARDENING_MODE PROPERTY STRINGS
   none fast extensive debug)
-option(ENABLE_SANITIZERS          "Enable runtime sanitizers (ASan, UBSan, etc.)"       OFF)
+option(ENABLE_SANITIZERS          "Enable supported ASan, UBSan, integer and float runtime sanitizers" OFF)
 option(ENABLE_ASAN                "Enable AddressSanitizer only"                        OFF)
 option(ENABLE_FUZZING             "Enable libFuzzer harnesses (Clang only)"             OFF)
 option(ENABLE_UBSAN               "Enable UndefinedBehaviorSanitizer only"              OFF)
@@ -1178,6 +1178,9 @@ if(ENABLE_FUZZING OR ENABLE_SANITIZERS)
   if(ENABLE_INTEGER_SANITIZER)
     list(APPEND _ignored_options "ENABLE_INTEGER_SANITIZER")
   endif()
+  if(ENABLE_FLOAT_SANITIZER)
+    list(APPEND _ignored_options "ENABLE_FLOAT_SANITIZER")
+  endif()
   if(ENABLE_TSAN)
     list(APPEND _ignored_options "ENABLE_TSAN")
   endif()
@@ -1214,9 +1217,14 @@ if(ENABLE_FUZZING)
   # Fuzzer targets get flags via target_compile_options/target_link_options
 elseif(ENABLE_SANITIZERS)
   if(MSVC)
-    message(STATUS ">>> Sanitizers enabled: ASan")
     list(APPEND SANITIZER_FLAGS "/fsanitize=address")
-    # MSVC doesn't have UBSan/IntSan, but has runtime checks via /RTC1 in debug
+    if(ICCDEV_COMPILER_IS_CLANG)
+      message(STATUS ">>> Sanitizers enabled: ASan + UBSan + bounds + IntSan + float-divide-by-zero + float-cast-overflow")
+      list(APPEND SANITIZER_LIST "undefined" "bounds" "integer"
+           "float-divide-by-zero" "float-cast-overflow")
+    else()
+      message(STATUS ">>> Sanitizers enabled: ASan (native MSVC)")
+    endif()
   else()
     list(APPEND SANITIZER_LIST "address" "undefined")
     if(ICCDEV_COMPILER_IS_CLANG)
@@ -1306,7 +1314,11 @@ endif()
 if(SANITIZER_LIST)
   string(REPLACE ";" "," SANITIZER_STRING "${SANITIZER_LIST}")
   list(APPEND SANITIZER_FLAGS "-fsanitize=${SANITIZER_STRING}")
-  list(APPEND SANITIZER_FLAGS "-fno-omit-frame-pointer")
+  if(MSVC)
+    list(APPEND SANITIZER_FLAGS "/Oy-")
+  else()
+    list(APPEND SANITIZER_FLAGS "-fno-omit-frame-pointer")
+  endif()
   if(NOT SANITIZER_RECOVER)
     # Make UndefinedBehaviorSanitizer violations fatal (abort on first UB)
     list(FIND SANITIZER_LIST "undefined" _ubsan_idx)
@@ -1351,12 +1363,19 @@ endif()
 
 # Apply all sanitizer flags
 if(SANITIZER_FLAGS)
-  string(JOIN " " FINAL_SAN_FLAGS ${SANITIZER_FLAGS})
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${FINAL_SAN_FLAGS}")
-  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${FINAL_SAN_FLAGS}")
-  if(NOT MSVC)
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
-    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
+  if(MSVC AND ICCDEV_COMPILER_IS_CLANG AND ENABLE_SANITIZERS)
+    # Keep the GNU-style options intact for clang-cl and away from link.exe.
+    list(TRANSFORM SANITIZER_FLAGS PREPEND "/clang:" REGEX "^-f")
+    add_compile_options(${SANITIZER_FLAGS})
+    string(JOIN " " FINAL_SAN_FLAGS ${SANITIZER_FLAGS})
+  else()
+    string(JOIN " " FINAL_SAN_FLAGS ${SANITIZER_FLAGS})
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${FINAL_SAN_FLAGS}")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${FINAL_SAN_FLAGS}")
+    if(NOT MSVC)
+      set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
+      set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${FINAL_SAN_FLAGS}")
+    endif()
   endif()
   message(STATUS ">>> Final sanitizer flags: ${FINAL_SAN_FLAGS}")
 endif()
@@ -1366,6 +1385,8 @@ if(MSVC)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND (ENABLE_ASAN OR ENABLE_SANITIZERS OR ENABLE_FUZZING))
     set(_iccdev_clangcl_asan ON)
   endif()
+  unset(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL CACHE)
+  unset(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL)
 
   if(_iccdev_clangcl_asan)
     if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "")
@@ -1389,6 +1410,14 @@ if(MSVC)
       ERROR_QUIET
     )
     set(_iccdev_clangcl_asan_lib_dir "${_iccdev_clangcl_resource_dir}/lib/windows")
+    # LLVM can be upgraded in place; refresh paths derived from its resource dir.
+    foreach(_iccdev_clangcl_runtime_var
+        _iccdev_clangcl_asan_dynamic
+        _iccdev_clangcl_asan_thunk
+        _iccdev_clangcl_asan_runtime_dll)
+      unset(${_iccdev_clangcl_runtime_var} CACHE)
+      unset(${_iccdev_clangcl_runtime_var})
+    endforeach()
     find_library(_iccdev_clangcl_asan_dynamic
       NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}"
       PATHS "${_iccdev_clangcl_asan_lib_dir}"
@@ -1404,11 +1433,12 @@ if(MSVC)
       NAMES "clang_rt.asan_dynamic-${_iccdev_clangcl_asan_arch}.dll"
       PATHS "${_iccdev_clangcl_asan_lib_dir}"
       NO_DEFAULT_PATH)
-    if(_iccdev_clangcl_asan_runtime_dll)
-      set(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL
-          "${_iccdev_clangcl_asan_runtime_dll}"
-          CACHE FILEPATH "ClangCL AddressSanitizer runtime DLL staged with Windows tools")
+    if(NOT _iccdev_clangcl_asan_runtime_dll)
+      message(FATAL_ERROR "ClangCL AddressSanitizer runtime DLL was not found in ${_iccdev_clangcl_asan_lib_dir}")
     endif()
+    set(ICCDEV_CLANGCL_ASAN_RUNTIME_DLL
+        "${_iccdev_clangcl_asan_runtime_dll}"
+        CACHE FILEPATH "ClangCL AddressSanitizer runtime DLL staged with Windows tools" FORCE)
 
     add_link_options(
       "${_iccdev_clangcl_asan_dynamic}"

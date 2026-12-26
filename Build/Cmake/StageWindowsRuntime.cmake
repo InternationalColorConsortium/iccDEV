@@ -61,18 +61,6 @@ foreach(_library_cache_name
   endif()
 endforeach()
 
-iccdev_read_cache_value(_clangcl_asan_runtime_dll "${ICCDEV_BUILD_DIR}" ICCDEV_CLANGCL_ASAN_RUNTIME_DLL)
-if(NOT "${_clangcl_asan_runtime_dll}" STREQUAL "" AND EXISTS "${_clangcl_asan_runtime_dll}")
-  execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${_clangcl_asan_runtime_dll}"
-      "${ICCDEV_RUNTIME_DIR}"
-    RESULT_VARIABLE _copy_result)
-  if(NOT _copy_result EQUAL 0)
-    message(FATAL_ERROR "Failed to copy ${_clangcl_asan_runtime_dll} to ${ICCDEV_RUNTIME_DIR}")
-  endif()
-endif()
-
 list(REMOVE_DUPLICATES _runtime_dependency_dirs)
 if(NOT (DEFINED ICCDEV_CONFIG AND ICCDEV_CONFIG MATCHES "^[Dd][Ee][Bb][Uu][Gg]$"))
   list(FILTER _runtime_dependency_dirs EXCLUDE REGEX "/debug/bin$")
@@ -94,5 +82,22 @@ foreach(_runtime_dependency_dir IN LISTS _runtime_dependency_dirs)
     endif()
   endforeach()
 endforeach()
+
+# Copy the compiler-selected ASan runtime last so a dependency bundle cannot
+# replace it with a runtime built for another Clang version.
+iccdev_read_cache_value(_clangcl_asan_runtime_dll "${ICCDEV_BUILD_DIR}" ICCDEV_CLANGCL_ASAN_RUNTIME_DLL)
+if(NOT "${_clangcl_asan_runtime_dll}" STREQUAL "")
+  if(NOT EXISTS "${_clangcl_asan_runtime_dll}")
+    message(FATAL_ERROR "Configured ClangCL ASan runtime DLL does not exist: ${_clangcl_asan_runtime_dll}")
+  endif()
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${_clangcl_asan_runtime_dll}"
+      "${ICCDEV_RUNTIME_DIR}"
+    RESULT_VARIABLE _copy_result)
+  if(NOT _copy_result EQUAL 0)
+    message(FATAL_ERROR "Failed to copy ${_clangcl_asan_runtime_dll} to ${ICCDEV_RUNTIME_DIR}")
+  endif()
+endif()
 
 message(STATUS "Staged Windows runtime DLL dependencies into ${ICCDEV_RUNTIME_DIR}")

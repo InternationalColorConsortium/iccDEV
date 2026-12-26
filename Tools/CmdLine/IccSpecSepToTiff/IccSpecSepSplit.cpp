@@ -39,7 +39,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -306,7 +305,9 @@ int splitTiffBands(const char *input, const char *outputDirectory,
   if (!stagedDirectory && !directory.Create(outputDirectory))
     return splitFailure(telemetry, "output_directory_create_failed", "create_bands",
                         inputIfd, bands, 0, totalRows);
-  auto writers = std::make_unique<CTiffImg[]>(bands);
+  // Avoid the virtual array-deleting destructor path on Windows (#3273).
+  // Keep the size fixed so open TIFF owners are never copied or relocated.
+  std::vector<CTiffImg> writers(bands);
   for (unsigned int b = 0; b < bands; b++) {
     std::string path;
     TIFF *staged = directory.OpenBand(b + 1, bigTiff, path);

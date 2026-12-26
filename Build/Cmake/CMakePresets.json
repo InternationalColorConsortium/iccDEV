@@ -68,6 +68,22 @@
       "toolset": "ClangCL"
     },
     {
+      "name": "vs2022-clangcl-x64-sanitizers",
+      "inherits": "vs2022-clangcl-x64",
+      "displayName": "Windows ClangCL with ASan, UBSan, IntSan, and float sanitizers",
+      "description": "Combined sanitizer Debug build using the non-debug MSVC DLL runtime (/MD).",
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "ENABLE_SANITIZERS": "ON",
+        "ENABLE_TOOLS": "ON",
+        "ENABLE_WXWIDGETS": "OFF",
+        "ENABLE_LTO": "OFF",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL",
+        "ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS": "ON"
+      }
+    },
+    {
       "name": "vs2022-x64-ctest",
       "inherits": "vs2022-x64",
       "displayName": "Windows MSVC direct CLI CTests",
@@ -861,6 +877,11 @@
       "name": "vs2022-clangcl-x64-telemetry",
       "configurePreset": "vs2022-clangcl-x64-telemetry",
       "configuration": "Release"
+    },
+    {
+      "name": "vs2022-clangcl-x64-sanitizers",
+      "configurePreset": "vs2022-clangcl-x64-sanitizers",
+      "configuration": "Debug"
     },
     {
       "name": "mingw-x64-telemetry",

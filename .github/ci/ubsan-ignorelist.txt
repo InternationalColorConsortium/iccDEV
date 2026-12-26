@@ -14,6 +14,12 @@
 [unsigned-integer-overflow]
 fun:*MD5Transform*
 
+# MSVC STL uses wrapping subtraction to classify drive prefixes and FNV-1a
+# wrapping multiplication to hash bytes (filesystem and type_traits, #3273).
+# Match only these library helpers, not whole headers or project arithmetic.
+fun:*_Is_drive_prefix*
+fun:*_Fnv1a_append_bytes*
+
 # libstdc++ 15 container internals use unsigned decrement / subtract idioms at
 # loop and capacity boundaries. IntegerSanitizer reports these implementation
 # details before iccDEV code has an actionable frame. Keep this scoped to
