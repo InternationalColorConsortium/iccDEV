@@ -72,6 +72,8 @@ using BuildNotify = void (ICC_CL_CALL *)(Program, void *);
 
 constexpr Bits kGpu = 1u << 2;
 constexpr UInt kDeviceSingleFpConfig = 0x101B;
+constexpr Bits kFpDenorm = 1u << 0;
+constexpr Bits kFpRoundToNearest = 1u << 2;
 constexpr Bits kFpCorrectlyRoundedDivideSqrt = 1u << 7;
 constexpr Bits kWriteOnly = 1u << 1;
 constexpr Bits kReadOnly = 1u << 2;
@@ -364,7 +366,12 @@ struct PackedGpu::State {
     int requested;
     if (!ReadDeviceIndex(requested, error))
       return false;
-    bool skippedRounding = false;
+    // DeviceLink grids serialize FP32 samples directly, including subnormals.
+    const Bits requiredFp = mode == Mode::Grid ? (kFpDenorm | kFpRoundToNearest) :
+                            mode == Mode::Packed ? kFpCorrectlyRoundedDivideSqrt : 0;
+    const char *fpRequirement = mode == Mode::Grid ? "FP32 denormals and round-to-nearest" :
+                                                    "correctly rounded FP32 division";
+    bool skippedFp = false;
     {
       HostPhase load(m_times.enabled(), m_times.driverLoad);
       if (!m_api.Load(error))
@@ -397,17 +404,17 @@ struct PackedGpu::State {
             --requested;
             continue;
           }
-          if (mode == Mode::Packed) {
+          if (requiredFp) {
             Bits config = 0;
             if (!Check(m_api.clGetDeviceInfo(device, kDeviceSingleFpConfig, sizeof(config), &config, nullptr),
                        "clGetDeviceInfo(CL_DEVICE_SINGLE_FP_CONFIG)", error))
               return false;
-            if (!(config & kFpCorrectlyRoundedDivideSqrt)) {
+            if ((config & requiredFp) != requiredFp) {
               if (requested == 0) {
-                error = "Selected OpenCL GPU lacks correctly rounded FP32 division";
+                error = std::string("Selected OpenCL GPU lacks ") + fpRequirement;
                 return false;
               }
-              skippedRounding = true;
+              skippedFp = true;
               continue;
             }
           }
@@ -427,8 +434,8 @@ struct PackedGpu::State {
         return true;
       }
     }
-    if (skippedRounding)
-      error = "No OpenCL GPU with correctly rounded FP32 division";
+    if (skippedFp)
+      error = std::string("No OpenCL GPU with ") + fpRequirement;
     else
       error = requested < 0 ? "No OpenCL GPU found" : "ICCDEV_GPU_DEVICE is outside the OpenCL GPU list";
     return false;
@@ -562,8 +569,11 @@ bool PackedGpu::PrepareMode(Mode mode, const float *table, unsigned grid, unsign
     return false;
   }
   try {
-    if (!m_state)
+    // Device selection depends on the mode's floating-point requirements.
+    if (!m_state || m_state->m_mode != mode) {
       m_state = std::make_unique<State>();
+      m_state->m_mode = mode;
+    }
     State &s = *m_state;
     if (!s.InitKernel(mode, outputs, error))
       return false;

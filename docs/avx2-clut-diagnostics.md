@@ -107,6 +107,33 @@ gives every call, including 3-output CLUTs, a stack frame and canary under
 `-fstack-protector-strong` or `/GS`. Confirm with a disassembly that
 `Interp3d()` has no stack-check reference.
 
+## Independent interpolation check
+
+The 2 × 2 × 2 grid in `nonlinear15.xml` stores 15 adjacent float32 outputs
+at each node, with the blue input changing fastest
+([ICC.2:2023 §11.2.3, Table 113](https://archive.color.org/specification/ICC.2-2023.pdf#page=147)).
+Only the white corner contributes to channel 1. Trilinear interpolation
+therefore gives `R*G*B` and tetrahedral interpolation gives `min(R,G,B)`.
+For the first input (0.25, 0.5, 0.75), the exact results are 0.09375 and
+0.25. For channels 2 through 15, both methods reproduce the affine function
+`0.32*R + 0.16*G + 0.08*B + (channel-1)/100` before float rounding.
+
+For an independent MATLAB calculation, let `V` be the 15-by-8 matrix of
+big-endian float32 table values read as doubles and `x` one RGB row.
+
+```matlab
+[v,j] = sort(x,'descend');
+corners = 1 + [0 cumsum(2.^(3-j))];
+tetra = -diff([1 v 0]) * V(:,corners).';
+linear = interpn(reshape(V(1,:),2,2,2),1+x(3),1+x(2),1+x(1));
+```
+
+Using each row of `V` in `interpn`, the six inputs in `nonlinear15.txt`
+gave maximum absolute differences of 4.10e-8 (linear) and 3.25e-8
+(tetrahedral) against the ten-decimal `iccApplyNamedCmm` output on Clang 22.
+These are observed differences across 180 components. They do not replace
+the byte comparison between optimized and reference implementations.
+
 ## Handoff Record
 
 Record the following with each optimization attempt:

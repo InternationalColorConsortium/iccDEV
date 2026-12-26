@@ -100,6 +100,10 @@ NEON for eight-output CPU interpolation. Linux and WSL2 use Clang 22 with
 the NVPTX backend to build `sm_86` kernels and the NVIDIA driver to run them.
 The CUDA Toolkit is optional. The `--gpu-grid` mode in `iccApplyToLink` and
 `iccRoundTrip` is available on Windows and Linux/WSL2.
+Windows OpenCL grid generation requires FP32 subnormal support and
+round-to-nearest. A device that flushes subnormals to zero can change the
+serialized DeviceLink samples. An explicit device selection fails if the
+device lacks either capability. Automatic selection skips that device.
 
 For the full Linux CLI suite, choose a matching configure and build preset
 from the table below. Each uses its own `out/<preset>` directory. The shorter
