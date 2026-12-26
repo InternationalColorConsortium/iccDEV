@@ -5252,6 +5252,22 @@ void CIccTagCicp::SetFields(icUInt8Number colorPrimaries,
   m_nVideoFullRangeFlag = videoFullRangeFlag;
 }
 
+// HAGC amendment 1.2.1-1.2.2, Tables 1-2. CIccTagUnknown retains everything
+// after the type signature. ICC.1 7.3.5 excludes alignment padding.
+static bool icHasValidHagcHeader(const CIccTagUnknown &tag)
+{
+  const icUInt8Number *data = tag.GetData();
+  const icUInt32Number size = tag.GetSize();
+  // Reserved word, metadata size, general information and global flags.
+  if (!data || size < 10 || data[0] || data[1] || data[2] || data[3] ||
+      (data[8] & 0x03) || (data[9] & 0x3f))
+    return false;
+
+  icUInt32Number metadataSize;
+  memcpy(&metadataSize, data + 4, sizeof(metadataSize));
+  icSwab32(metadataSize);
+  return metadataSize == size - 8;
+}
 
 /**
 ******************************************************************************
@@ -5311,19 +5327,22 @@ icValidateStatus CIccTagCicp::Validate(std::string sigPath, std::string& sReport
       report("HDR ColorSpace requires XYZ PCS (ICC.1 8.7.1.2).");
 
     // ICC.1 HDR amendment 8.7.1.2 permits other RGB transfers with
-    // HAGC. Recognize the tag/type pair (HAGC amendment 1.1-1.2)
-    // without claiming to validate the SMPTE ST 2094-50 payload.
+    // HAGC. Check the ICC header before accepting opaque SMPTE metadata.
     if (!reservedTransfer && tc != 8 && tc != 16 && tc != 18) {
-      const CIccTag *gain = pProfile->FindTagConst(0x48414743); // 'HAGC'
-      if (gain && gain->GetType() == 0x68616763) { // 'hagc'
+      const CIccTag *gain = pProfile->FindTagConst(icSigHeadroomAdaptiveGainCurveTag);
+      const auto *opaque = dynamic_cast<const CIccTagUnknown *>(gain);
+      if (!gain || gain->GetType() != icSigHeadroomAdaptiveGainCurveType) {
+        report("HDR ColorSpace TransferCharacteristics=" + std::to_string(tc) +
+               " requires 8, 16 or 18 without supported HAGC (ICC.1 8.7.1.2).");
+      }
+      else if (opaque && !icHasValidHagcHeader(*opaque)) {
+        report("Invalid HAGC header or metadata length (HAGC amendment 1.2.1-1.2.2).");
+      }
+      else {
         sReport += icMsgValidateWarning;
         sReport += sSigPathName;
         sReport += " HAGC present; gain curve metadata validation is unsupported.\r\n";
         rv = icMaxStatus(rv, icValidateWarning);
-      }
-      else {
-        report("HDR ColorSpace TransferCharacteristics=" + std::to_string(tc) +
-               " requires 8, 16 or 18 without supported HAGC (ICC.1 8.7.1.2).");
       }
     }
   }

@@ -473,10 +473,11 @@ The inverse search's simplex stopping tolerance does not bound colour error.
   also deliberately mismatches the RGB PNG. See the
   [PNG iCCP requirements](https://www.w3.org/TR/png-3/#11iCCP).
 
-  The validator recognizes the `HAGC` tag with type `hagc` for the
-  alternate transfer exception and warns that it cannot validate the gain
-  metadata. Full processing awaits support for the
-  [HAGC amendment](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf).
+  For the alternate transfer exception, the validator checks the `HAGC`
+  tag, its `hagc` type, reserved fields and metadata length against the
+  [HAGC amendment, Tables 1–2](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf#page=2).
+  The length excludes alignment padding. The validator warns that it
+  cannot verify the SMPTE gain curve itself.
 - [`Display`](Display) contains colorimetric and spectral display profiles. The four `sRGB_D65_*` examples retain the original 0.0405 curve breakpoint to preserve the generated profiles (#2804).
 - [`Encoding`](Encoding) contains three-channel encoding-class profiles, including name-only and fully specified variants.
 - [`Format`](Format) shows how to represent ICC tags in XML and JSON, including localized text, numeric arrays, and response curves.
