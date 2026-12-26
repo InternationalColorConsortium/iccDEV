@@ -643,33 +643,59 @@ directories, or `PATH`; use `BuildDir` or `PawgTool` to select it explicitly.
 
 ### Independent check of the HDR carrier in issue 3217
 
-The [issue attachments](https://github.com/InternationalColorConsortium/iccDEV/issues/3217)
-come from a carrier extraction and conversion workflow. The MacBook Pro
-display profiles used to check private tags and locales are separate controls.
-The two original HDR PNGs and the 16-bit TIFF yielded the same 26,760-byte
-ICC profile. The attached XML rebuilt a different layout of `A2B0`, with
-identical curve samples, CLUT, matrix and opaque `HAGC` and `hdgm` payloads.
+Download the [16-bit RGB PNG](https://xss.cx/2026/12/26/img/lynx-16-bits-per-channel.png)
+to a local working directory. Its SHA-256 is
+`97e8c97b2631dc5a241f292d5fa425370d04a85d13aafed05db66f71c4709dc2`.
+The MATLAB code and default test suite never download the image.
+With the native tools on your path, extract the profile and inspect the report.
 
-For an independent MATLAB R2026b calculation, read the five stage offsets
-relative to each tag, following [ICC.1:2022 §§10.12–10.13](https://www.color.org/specifications/ICC.1-2022-05.pdf#page=72).
-Start with `iccdev.qa.bounded_grid(3,9)`. For the forward transform,
-interpolate the three 1,024-entry A curves, evaluate the 13 × 13 × 13 CLUT
-with blue varying fastest, then apply the signed fixed-point matrix. The
-M and B curves are identity curves. For the reverse transform, apply its
-matrix and type 1 M curves, then the identity CLUT and sampled A curves.
-Normalize unsigned 16-bit samples by 65535 and signed matrix words by
-65536. Convert the three successive forward outputs with
-`iccdev.qa.pcs_to_lab` and compare consecutive results with
-`iccdev.qa.delta_e_2000`.
+```sh
+iccPngDump lynx-16-bits-per-channel.png lynx-3217.icc
+iccPawgReport --json lynx-3217.icc
+```
 
-| 729 RGB samples | Mean CIEDE2000 | Maximum CIEDE2000 |
+The extracted profile is 26,760 bytes with SHA-256
+`c239f56b2f63f58c6a77edb4a97e3ca06a03ce351bb83f6fe655bcb013354053`.
+The original uncompressed TIFF embeds the same bytes. The profile rebuilt
+from [the issue XML](https://github.com/InternationalColorConsortium/iccDEV/issues/3217)
+has a different A2B0 layout but the same transform. The MacBook Pro display
+profiles used for locale checks are separate controls.
+
+With the repository's `matlab` directory on the MATLAB path, run the
+independent calculation on either ICC file. It needs no Java, MEX or CMM.
+
+```matlab
+profile_path = fullfile(pwd, 'lynx-3217.icc');
+metrics = iccdev.qa.check_hdr_carrier_3217(profile_path)
+metrics.smoothness
+```
+
+The calculation uses tag-relative stage offsets and a 9 × 9 × 9 RGB grid.
+It interpolates 1,024-entry A curves and a blue-fastest 13 × 13 × 13 CLUT,
+then applies the forward matrix. The reverse path uses its own matrix,
+type 1 M curves, an identity CLUT and sampled A curves. Unsigned 16-bit
+samples use a divisor of 65535 and signed fixed-point coefficients use 65536.
+Both matrices clip their output to [0, 1] before the following curves, as
+required by [ICC.1:2022 §§10.12.5 and 10.13.3](https://www.color.org/specifications/ICC.1-2022-05.pdf#page=73).
+The type 1 equation is in [§10.18, Table 68](https://www.color.org/specifications/ICC.1-2022-05.pdf#page=85).
+This evaluates the static LUTs. It does not apply the private gain map.
+
+| MATLAB double precision, 729 samples | Mean CIEDE2000 | Maximum CIEDE2000 |
 | --- | ---: | ---: |
-| First round trip | 49.2043 | 68.9570 |
-| Second round trip | 22.2754 | 48.5114 |
+| First round trip | 50.831421 | 70.667666 |
+| Second round trip | 15.555776 | 20.375554 |
 
-The independent calculation matches the printed Q1 failure on the original
-and XML-rebuilt profiles. This measures the static LUTs. It does not
-measure HDR rendering with a gain map.
+Q1 is `FAIL`. The CLI therefore returns 1 with a complete JSON report.
+The MATLAB audit checks the reported failures before accepting that status.
+With the MEX, Java, native tools and `matlab/tests` on the appropriate paths,
+run `test_pawg_q1(profile_path)` to compare all four unrounded Q1 metrics
+within 0.0001. Calling `test_pawg_q1()` retains the offline sRGB control.
+
+Q3 measures the neutral ramp and each RGB axis with the other channels
+at 0.5. Each ramp contributes 64 steps. The 256 steps average 2.1610
+CIEDE2000 and peak at 14.8148. The largest change between successive steps
+on one ramp is 13.7373, above the PAWG curvature warning threshold of 8.
+The native report gives `WARN` with zero detected discontinuities.
 
 ## Validation
 
