@@ -46,6 +46,26 @@ The evidence can include these QA flags:
 | `ICCDEV_FLAG_TAG_PAYLOAD` | A private `qaFL` QA tag carried the expected marker and generated nonce when present. |
 | `ICCDEV_FLAG_CONTROLLED_PATTERN` | The `qaFL` payload included controlled `0x41` bytes. |
 
+## Vendor signatures and opaque data
+
+For [#3217](https://github.com/InternationalColorConsortium/iccDEV/issues/3217),
+use `iccPngDump IMG_0597.png IMG_0597.icc` and then
+`iccDumpProfile -v 1 IMG_0597.icc aapy`. The tag contains the bytes
+`01 00 00 00` at offset 8, followed by `03 00`. The first four bytes
+encode 16777216 in big-endian order. Reversing them gives 1, the binary
+flag. The tool displays the payload in hex and preserves the original
+word. [ICC.1:2022 §10.7, Table 36](https://www.color.org/specifications/ICC.1-2022-05.pdf)
+allows only 0 and 1, so the original tag still fails validation.
+
+The [ICC registry](https://registry.color.org/tag-signatures/) identifies
+Apple (`mmod`, `ndin`, `ncpi`, `vcgt`), Adobe (`AS00`) and GretagMacbeth
+(`gmps`). Labels for `aapy`, `hdgm` and `vcgp` describe observed private
+signatures. A label does not imply registration or a decoder.
+In particular, `hdgm` with type `gmap` differs from the ICC
+[`HAGC` tag with type `hagc`](https://media.color.org/icc1_amendment_headroom_adaptive_gain_curve.pdf#page=2).
+Both payloads remain opaque. XML and JSON use the original signatures and
+private containers for these gain maps.
+
 ## See Also
 
 - [CLI tool reference](../../../docs/tools-cli-reference.md)
