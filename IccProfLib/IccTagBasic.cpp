@@ -184,10 +184,30 @@ static void icFormatAlpha2Code(char *buf, size_t bufSize, icUInt16Number code)
     snprintf(buf, bufSize, "0x%04X", static_cast<unsigned int>(code));
 }
 
+// ISO 3166-1 reserves AA, QM-QZ, XA-XZ and ZZ for user assignment.
+// These codes and the exceptionally reserved UK are not assigned countries.
+static const char *icMlucCountryWarning(icCountryCode code)
+{
+  if (!code)
+    return nullptr;
+  if (!icIsIsoUpperAlpha2(code))
+    return "Malformed ISO-3166 country code";
+  if (icIsKnownIso3166Alpha2(code))
+    return nullptr;
+  if (code == 0x4141 || (code >= 0x514D && code <= 0x515A) ||
+      (code >= 0x5841 && code <= 0x585A) || code == 0x5A5A)
+    return "User-assigned ISO-3166 country code";
+  if (code == 0x554B)  // UK
+    return "Exceptionally reserved ISO-3166 country code";
+  return "Unknown ISO-3166 country code";
+}
+
 static void icAppendMlucIsoWarning(std::string &sReport,
                                    const std::string &sSigPathName,
                                    const char *message,
-                                   icUInt16Number code)
+                                   icUInt16Number code,
+                                   const CIccLocalizedUnicode &record,
+                                   size_t recordNumber)
 {
   char codeBuf[32];
   icFormatAlpha2Code(codeBuf, sizeof(codeBuf), code);
@@ -198,7 +218,15 @@ static void icAppendMlucIsoWarning(std::string &sReport,
   sReport += message;
   sReport += " ";
   sReport += codeBuf;
-  sReport += "\n";
+  sReport += " [mluc record " + std::to_string(recordNumber);
+  if (icIsIsoLowerAlpha2(record.m_nLanguageCode) && icIsIsoUpperAlpha2(record.m_nCountryCode)) {
+    sReport += ", ";
+    sReport += static_cast<char>(record.m_nLanguageCode >> 8);
+    sReport += static_cast<char>(record.m_nLanguageCode & 0xff);
+    sReport += static_cast<char>(record.m_nCountryCode >> 8);
+    sReport += static_cast<char>(record.m_nCountryCode & 0xff);
+  }
+  sReport += "]\n";
 }
 
 /**
@@ -8897,37 +8925,29 @@ icValidateStatus CIccTagMultiLocalizedUnicode::Validate(std::string sigPath, std
     rv = icMaxStatus(rv, icValidateWarning);
   }
 
-  CIccMultiLocalizedUnicode::iterator i;
-  for (i=m_Strings->begin(); i!=m_Strings->end(); i++) {
-    if (!icIsIsoLowerAlpha2(i->m_nLanguageCode)) {
+  size_t recordNumber = 0;
+  for (const auto &record : *m_Strings) {
+    ++recordNumber;
+    if (!icIsIsoLowerAlpha2(record.m_nLanguageCode)) {
       icAppendMlucIsoWarning(sReport, sSigPathName,
                              "Malformed ISO-639 language code",
-                             i->m_nLanguageCode);
+                             record.m_nLanguageCode, record, recordNumber);
       rv = icMaxStatus(rv, icValidateWarning);
     }
-    else if (!icIsKnownIso639Alpha2(i->m_nLanguageCode)) {
+    else if (!icIsKnownIso639Alpha2(record.m_nLanguageCode)) {
       icAppendMlucIsoWarning(sReport, sSigPathName,
                              "Unknown ISO-639 language code",
-                             i->m_nLanguageCode);
+                             record.m_nLanguageCode, record, recordNumber);
       rv = icMaxStatus(rv, icValidateWarning);
     }
 
-    if (i->m_nCountryCode) {
-      if (!icIsIsoUpperAlpha2(i->m_nCountryCode)) {
-        icAppendMlucIsoWarning(sReport, sSigPathName,
-                               "Malformed ISO-3166 country code",
-                               i->m_nCountryCode);
-        rv = icMaxStatus(rv, icValidateWarning);
-      }
-      else if (!icIsKnownIso3166Alpha2(i->m_nCountryCode)) {
-        icAppendMlucIsoWarning(sReport, sSigPathName,
-                               "Unknown ISO-3166 country code",
-                               i->m_nCountryCode);
-        rv = icMaxStatus(rv, icValidateWarning);
-      }
+    if (const char *warning = icMlucCountryWarning(record.m_nCountryCode)) {
+      icAppendMlucIsoWarning(sReport, sSigPathName, warning,
+                             record.m_nCountryCode, record, recordNumber);
+      rv = icMaxStatus(rv, icValidateWarning);
     }
 
-    if (!icIsValidUtf16(i->GetBuf(), i->GetLength())) {
+    if (!icIsValidUtf16(record.GetBuf(), record.GetLength())) {
       sReport += icMsgValidateNonCompliant;
       sReport += sSigPathName;
       sReport += " - Invalid UTF-16 string data.\n";
