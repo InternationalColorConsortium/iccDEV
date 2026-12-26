@@ -1298,13 +1298,9 @@ static const icTagSignature kNamedColorRequired[] = {
 // The optional tags every class allows, expanded into kCommonOptional and into
 // the per-class lists below, so the lists cannot drift apart.
 //
-// #2000-adjacent, filed as #2001: cicpTag was missing here, so C5 warned on
-// every profile that carries one. The reason it reached the warning rather
-// than the private-tag bucket is not obvious from this array: IsSpecTag()
-// asks CIccInfo::GetTagSigName, which resolves 'cicp' to "cicpTag" via
-// CIccTagCreator, so the name does not begin with "Unknown" and the tag is
-// never treated as private -- it falls straight through IsAllowedForClass()
-// to the C5 warning. This affects ordinary SDR profiles, not just HDR ones.
+// IsSpecTag() recognizes 'cicp' through CIccTagCreator. C5 also needs it
+// in this list to accept it as optional in SDR and HDR profiles (#2001).
+// CIccInfo display labels do not determine whether a tag is private.
 #define PAWG_COMMON_OPTIONAL_TAGS \
   icSigCalibrationDateTimeTag, \
   icSigCharTargetTag, \
