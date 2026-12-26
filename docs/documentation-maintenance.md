@@ -42,7 +42,7 @@ revision and environment that produced them.
 | CodeQL queries | `.github/codeql-queries/README.md` |
 | Security issue format | `.github/prompts/SECURITY_ISSUE_FORMAT.md` |
 | Agent routing | `.github/copilot-instructions.md` |
-| Agent instructions | `AGENTS.md` (single entry point; `.gemini/settings.json` points Gemini CLI to it) |
+| Agent instructions | `AGENTS.md` (single entry point) |
 | Build and sanitizer policy | `.github/instructions/build-system.instructions.md` |
 | Source coverage and configuration timing | `docs/code-coverage.md` and `.github/skills/code-coverage-analysis/SKILL.md` |
 | Test and regression policy | `.github/instructions/testing.instructions.md` |
@@ -121,8 +121,8 @@ revision and environment that produced them.
   CMake, YAML/JSON, Dockerfiles, and Unix scripts; preserve CRLF for
   Windows-native PowerShell, batch, and command scripts.
 - Keep agent rules in `AGENTS.md` only. Do not add per-agent copies such as
-  `CLAUDE.md` or `GEMINI.md`; Claude Code reads `AGENTS.md` when no
-  `CLAUDE.md` exists, and Gemini CLI reads it through `.gemini/settings.json`.
+  `CLAUDE.md` or `GEMINI.md`. Claude Code reads `AGENTS.md` when no
+  `CLAUDE.md` exists.
 
 ## Copilot Instruction and Review Model
 
