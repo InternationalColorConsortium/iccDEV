@@ -133,6 +133,7 @@ icSigNamePair g_icTagNameTable[] = {
   {icSigCalibrationDateTimeTag, "calibrationDateTimeTag"},
   {icSigCharTargetTag, "charTargetTag"},
   {icSigChromaticityTag, "chromaticityTag"},
+  {icSigColorimetricIntentImageStateTag, "colorimetricIntentImageStateTag"},
   {icSigCicpTag, "cicpTag"},
   {icSigCopyrightTag, "copyrightTag"},
   {icSigCrdInfoTag, "crdInfoTag"},

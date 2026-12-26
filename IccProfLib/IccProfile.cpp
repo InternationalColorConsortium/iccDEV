@@ -3129,6 +3129,10 @@ bool CIccProfile::IsTypeValid(icTagSignature tagSig, icTagTypeSignature typeSig,
   case icSigColorimetricIntentImageStateTag:
     return typeSig == icSigSignatureType;
 
+  case icSigHeadroomAdaptiveGainCurveTag:
+    // ICC.1 HAGC amendment 1.1-1.2. The payload remains opaque.
+    return typeSig == icSigHeadroomAdaptiveGainCurveType;
+
   //The Private Tag case
   default:
     {
