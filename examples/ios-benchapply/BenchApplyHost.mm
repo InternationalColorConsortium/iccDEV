@@ -52,7 +52,8 @@ static NSDictionary *IccDevMeasure(CIccCmm &cmm, icUInt32Number nPixels,
   std::vector<icFloatNumber> dst((size_t)nPixels * nDst);
   icBenchFill(src.data(), nPixels, nSrc, seed);
 
-  icStatusCMM status = cmm.Apply(dst.data(), src.data(), nPixels);
+  // icBenchRun performs the same single warm-up as the desktop CLI.
+  icStatusCMM status = icCmmStatOk;
   const BenchStats stats = icBenchRun(
     [&]() {
       if (status == icCmmStatOk)
