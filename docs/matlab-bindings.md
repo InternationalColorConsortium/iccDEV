@@ -641,6 +641,36 @@ than ICC profile-format conformance requirements.
 `iccPawgReport` is discovered through `ICCDEV_BUILD_DIR`, common build
 directories, or `PATH`; use `BuildDir` or `PawgTool` to select it explicitly.
 
+### Independent check of the HDR carrier in issue 3217
+
+The [issue attachments](https://github.com/InternationalColorConsortium/iccDEV/issues/3217)
+come from a carrier extraction and conversion workflow. The MacBook Pro
+display profiles used to check private tags and locales are separate controls.
+The two original HDR PNGs and the 16-bit TIFF yielded the same 26,760-byte
+ICC profile. The attached XML rebuilt a different layout of `A2B0`, with
+identical curve samples, CLUT, matrix and opaque `HAGC` and `hdgm` payloads.
+
+For an independent MATLAB R2026b calculation, read the five stage offsets
+relative to each tag, following [ICC.1:2022 §§10.12–10.13](https://www.color.org/specifications/ICC.1-2022-05.pdf#page=72).
+Start with `iccdev.qa.bounded_grid(3,9)`. For the forward transform,
+interpolate the three 1,024-entry A curves, evaluate the 13 × 13 × 13 CLUT
+with blue varying fastest, then apply the signed fixed-point matrix. The
+M and B curves are identity curves. For the reverse transform, apply its
+matrix and type 1 M curves, then the identity CLUT and sampled A curves.
+Normalize unsigned 16-bit samples by 65535 and signed matrix words by
+65536. Convert the three successive forward outputs with
+`iccdev.qa.pcs_to_lab` and compare consecutive results with
+`iccdev.qa.delta_e_2000`.
+
+| 729 RGB samples | Mean CIEDE2000 | Maximum CIEDE2000 |
+| --- | ---: | ---: |
+| First round trip | 49.2043 | 68.9570 |
+| Second round trip | 22.2754 | 48.5114 |
+
+The independent calculation matches the printed Q1 failure on the original
+and XML-rebuilt profiles. This measures the static LUTs. It does not
+measure HDR rendering with a gain map.
+
 ## Validation
 
 Run the MATLAB/MEX suite and local stress checks:
