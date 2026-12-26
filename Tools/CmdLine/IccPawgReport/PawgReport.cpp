@@ -1738,6 +1738,27 @@ bool IsKnownColorSpace(uint32_t sig)
          icGetSpaceSamples((icColorSpaceSignature)sig) > 0;
 }
 
+bool IsNamedColorDataSpace(uint32_t major, uint32_t space)
+{
+  if (major != 2 && major != 4)
+    return space == icSigNamedData;
+
+  // ICC.1:2004-10 Table 15 and 10.14: 'nmcl' is the profile class.
+  // The header describes the device coordinates, when present, in ncl2.
+  static const uint32_t spaces[] = {
+    icSigXYZData, icSigLabData, icSigLuvData, icSigYCbCrData, icSigYxyData,
+    icSigRgbData, icSigGrayData, icSigHsvData, icSigHlsData, icSigCmykData, icSigCmyData,
+    icSig2colorData, icSig3colorData, icSig4colorData, icSig5colorData, icSig6colorData,
+    icSig7colorData, icSig8colorData, icSig9colorData, icSig10colorData, icSig11colorData,
+    icSig12colorData, icSig13colorData, icSig14colorData, icSig15colorData
+  };
+  for (uint32_t sig : spaces) {
+    if (space == sig)
+      return true;
+  }
+  return false;
+}
+
 HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool hasSvcn)
 {
   HeaderCheck check;
@@ -1789,8 +1810,9 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
       raw.pcs != icSigLabData && raw.pcs != icSigXYZData) {
     addFailure("PCS is not Lab or XYZ for a non-DeviceLink profile");
   }
-  if (raw.profileClass == icSigNamedColorClass && raw.colorSpace != icSigNamedData) {
-    addWarning("NamedColor profile class does not use named colour data space");
+  if (raw.profileClass == icSigNamedColorClass && !IsNamedColorDataSpace(major, raw.colorSpace)) {
+    addWarning(major == 2 || major == 4 ? "NamedColor profile has an invalid ICC.1 data colour space"
+                                        : "NamedColor profile class does not use named colour data space");
   }
   if (raw.profileClass != icSigNamedColorClass &&
       raw.colorSpace == icSigNamedData) {
@@ -2479,7 +2501,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
     icProfileClassSignature cls = (icProfileClassSignature)pIcc->m_Header.deviceClass;
     icColorSpaceSignature cs = (icColorSpaceSignature)pIcc->m_Header.colorSpace;
     if (cls == icSigNamedColorClass) {
-      classSpaceOk = cs == icSigNamedData;
+      classSpaceOk = IsNamedColorDataSpace(pIcc->m_Header.version >> 24, cs);
     }
     else if (cls == icSigLinkClass) {
       classSpaceOk = cs != icSigNoColorData;
