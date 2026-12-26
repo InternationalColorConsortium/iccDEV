@@ -66,6 +66,14 @@ and second-pass average and maximum CIEDE2000 metrics, and the final verdict.
 MATLAB QA compares these fields through `iccdev.qa.audit_pawg_q1`; build and
 run `iccPawgReport` directly to inspect its structured JSON output.
 
+## Apple display descriptions
+
+Apple's `dscm` (`altDescriptionMulti`) is a [registered private tag](https://registry.color.org/tag-signatures/).
+From `Testing`, run `iccPawgReport Issues/3219/dscm-input.icc`. S11 and
+C6–C8 count `dscm`, `vcgt` and `mmod` as three registered private tags.
+C5 accepts them. C1 still reports the four locale warnings with their
+one-based record numbers and the separate negative red Z value.
+
 ## Tag padding by profile version
 
 [ICC.1:2001-04](https://archive.color.org/files/ICC_Minor_Revision_for_Web.pdf)
