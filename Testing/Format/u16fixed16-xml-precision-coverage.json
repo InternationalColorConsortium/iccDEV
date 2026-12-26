@@ -1,0 +1,29 @@
+{
+  "IccProfile": {
+    "Header": {
+      "ProfileVersion": "4.40",
+      "ProfileDeviceClass": "mntr",
+      "DataColourSpace": "GRAY",
+      "PCS": "XYZ ",
+      "CreationDateTime": "2026-11-18T12:34:56",
+      "ProfileFileSignature": "acsp",
+      "PrimaryPlatform": "",
+      "RenderingIntent": "Perceptual",
+      "PCSIlluminant": [0.964202880859375, 1.0, 0.8249053955078125]
+    },
+    "Tags": [
+      {"profileDescriptionTag": {"data": {"type": "multiLocalizedUnicodeType", "localizedStrings": [
+        {"text": "Unsigned fixed-point XML precision", "language": "en", "country": "US"}
+      ]}}},
+      {"copyrightTag": {"data": {"type": "multiLocalizedUnicodeType", "localizedStrings": [
+        {"text": "Copyright 2026 International Color Consortium", "language": "en", "country": "US"}
+      ]}}},
+      {"mediaWhitePointTag": {"data": {"type": "XYZArrayType", "XYZ": [[0.964202880859375, 1.0, 0.8249053955078125]]}}},
+      {"grayTRCTag": {"data": {"type": "curveType", "curveType": "gamma", "gamma": 2.19921875}}},
+      {"PrivateTag_1": {"sig": "ufix", "data": {"type": "u16Fixed16ArrayType",
+        "values": [0, 0.0000152587890625, 1.5, 32768, 65534, 65535.5, 65535.9999847412109375]}}},
+      {"PrivateTag_2": {"sig": "uflf", "data": {"type": "u16Fixed16ArrayType",
+        "values": [0, 0.0000152587890625, 1.5, 32768, 65534, 65535.5, 65535.9999847412109375]}}}
+    ]
+  }
+}
