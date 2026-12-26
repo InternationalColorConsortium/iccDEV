@@ -433,16 +433,6 @@ bool IsD50HeaderIlluminant(const RawProfile &raw)
          std::fabs(z - 0.8249) <= tolerance;
 }
 
-bool IsD50ProfileIlluminant(CIccProfile *pIcc)
-{
-  if (!pIcc) {
-    return false;
-  }
-  return std::fabs(icFtoD(pIcc->m_Header.illuminant.X) - 0.9642) <= 0.0001 &&
-         std::fabs(icFtoD(pIcc->m_Header.illuminant.Y) - 1.0000) <= 0.0001 &&
-         std::fabs(icFtoD(pIcc->m_Header.illuminant.Z) - 0.8249) <= 0.0001;
-}
-
 uint64_t Round4(uint64_t v)
 {
   return (v + 3ULL) & ~3ULL;
@@ -1515,7 +1505,6 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
   }
 
   std::vector<std::string> missing;
-  icProfileClassSignature cls = (icProfileClassSignature)pIcc->m_Header.deviceClass;
   const RuleTable *rule = GetRuleTable(*pIcc);
   if (!rule) {
     detail = "profile class has no local PAWG required-tag rule";
@@ -1544,12 +1533,8 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
     missing.push_back(rule->alternativeName ? rule->alternativeName : "required transform alternative");
   }
 
-  if (cls != icSigLinkClass && cls != icSigNamedColorClass &&
-      !IsD50ProfileIlluminant(pIcc) &&
-      !HasTag(pIcc, icSigChromaticAdaptationTag)) {
-    missing.push_back("chad when PCS illuminant is not D50");
-  }
-
+  // ICC.1:2022 8.2 conditions 'chad' on the adopted white of the measurement
+  // data. The PCS illuminant checked by S4 and C10 cannot establish it.
   if (!missing.empty()) {
     std::ostringstream oss;
     for (size_t i = 0; i < missing.size(); ++i) {

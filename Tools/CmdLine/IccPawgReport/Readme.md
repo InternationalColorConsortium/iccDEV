@@ -126,6 +126,20 @@ Device coordinates are optional under
 `Named/NamedColorSilverOverGray.icc` has a zero data colour space and Lab PCS.
 Its separate C5 tag assessment is independent of these header checks.
 
+## C4 and chromatic adaptation
+
+C4 checks the tags required for the profile class. The PCS illuminant in
+header bytes 68–79 cannot establish which white the measurements used.
+S4 and C10 assess the header separately.
+
+* [ICC.1:2001-04 §6.4.11](https://archive.color.org/files/ICC_Minor_Revision_for_Web.pdf#page=40)
+  defines `chad` as an optional v2.4 tag.
+* [ICC.1:2022 §8.2](https://archive.color.org/specifications/ICC.1-2022-05.pdf#page=40)
+  requires `chad` for non-DeviceLink profiles when the adopted white of the
+  measurement data differs in chromaticity from the PCS adopted white.
+* [ICC.2:2023 §8.2](https://archive.color.org/specification/ICC.2-2023.pdf#page=49)
+  does not list `chad` as a common requirement.
+
 ## Assessing DeviceLinks
 
 Section 8.2 of [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf#page=39)
