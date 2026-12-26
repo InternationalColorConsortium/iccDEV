@@ -52,6 +52,11 @@ matching. The same code means different things in the two families (#2270).
 | `-suite` | run the built-in case table; takes no chain arguments |
 | `-csv` | machine-readable output |
 
+Each case runs one untimed warm-up before the timed repeats. Throughput is
+the median of the individual rates. For an even repeat count, it is the
+mean of the two middle rates. With `-repeats 2 -csv`, `mpx_per_sec` is
+the midpoint of `min` and `max` before rounding to three decimals.
+
 Examples:
 
 ```sh
