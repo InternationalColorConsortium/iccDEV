@@ -32,7 +32,13 @@ Build/Tools/IccFromXml/iccFromXml /tmp/srgb.xml /tmp/srgb-roundtrip.icc
 `iccDumpProfile -v` can report a profile violation and exit zero. Read the
 verdict and exit status together. When a conversion writes a file, inspect that
 file and record whether it was produced. A shell status of 255 can be a normal
-program return; use the sanitizer and process report to identify a signal.
+program return. Use the sanitizer and process report to identify a signal.
+For a forward-only LUT input profile, `iccRoundTrip` reports the missing
+reverse direction and exits 1. For vendor tags, compare the extracted
+tag signatures and bytes across XML and JSON conversions. A shared
+`mluc` string can be stored at different offsets after serialization.
+Compare each language, country and text field. A zero two-byte country
+in `dscm` is encoded as `"\u0000\u0000"` in JSON, distinct from two spaces.
 
 `Testing/CreateAllProfiles.sh` remains a profile generation aid. It does not
 replace an exact command line reproduction.

@@ -1818,8 +1818,10 @@ bool CIccTagJsonMultiLocalizedUnicode::ToJson(IccJson &j)
       lang[1]    = (char)(i->m_nLanguageCode & 0xFF);
       country[0] = (char)(i->m_nCountryCode >> 8);
       country[1] = (char)(i->m_nCountryCode & 0xFF);
-      loc["language"] = lang;
-      loc["country"]  = country;
+      // ICC.1:2022 10.15 uses two-byte fields. A zero country in an Apple
+      // dscm record must survive JSON as two escaped NULs (#3217).
+      loc["language"] = std::string(lang, 2);
+      loc["country"]  = std::string(country, 2);
       std::string text;
       if (i->GetBuf() && i->GetLength() > 0)
         icUtf16ToUtf8(text, i->GetBuf(), (int)i->GetLength());
@@ -3137,8 +3139,8 @@ static IccJson dictLocalizedToJson(const CIccTagMultiLocalizedUnicode *pTag)
     if (i->GetBuf() && i->GetLength() > 0)
       icUtf16ToUtf8(text, i->GetBuf(), (int)i->GetLength());
     IccJson loc;
-    loc["language"] = lang;
-    loc["country"]  = country;
+    loc["language"] = std::string(lang, 2);
+    loc["country"]  = std::string(country, 2);
     icJsonSetLocalizedText(loc, text);
     arr.push_back(loc);
   }
