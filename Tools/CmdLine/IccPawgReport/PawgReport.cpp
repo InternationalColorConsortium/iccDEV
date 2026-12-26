@@ -1250,8 +1250,8 @@ static const icTagSignature kLinkRequired[] = {
   icSigProfileSequenceDescTag
 };
 
-// ICC.2 section 8.6 permits either forward transform and does not require pseq.
-static const icTagSignature kV5LinkRequired[] = {
+// ICC.2 sections 8.2 and 8.6. The white points depend on the PCS fields.
+static const icTagSignature kV5CommonRequired[] = {
   icSigProfileDescriptionTag,
   icSigCopyrightTag
 };
@@ -1359,14 +1359,14 @@ static const icTagSignature kOutputColorSpaceOptional[] = {
   icSigPreview2Tag
 };
 
-// kOutputColorSpaceOptional plus BToA0Tag, for Input and Display.  Only C5 reads
-// optional lists; C4 reads the required and alternative ones.
+// kOutputColorSpaceOptional plus BToA0Tag, for Input and Display. Only C5 reads
+// optional lists. ICC.2 has separate requirements in HasRequiredTags().
 //
 // BToA0Tag: ICC.1:2022 permits it in every Input and Display profile (8.3.2 to
 // 8.3.4, 8.4.3, 8.4.4) and requires it of an N-component LUT-based Display
 // profile (8.4.2), so C5 reported a profile doing what the specification
 // demands as carrying a "standard tag outside the local class rule table".
-// C4 does not require it for 8.4.2: by class alone it cannot tell a LUT-based
+// ICC.1 C4 does not require it for 8.4.2: by class alone it cannot tell a LUT-based
 // Display profile from a matrix-based one.  It cannot go in kCommonOptional,
 // which every class reads, or in kMatrixTrcAlternative, C4's any-of set, where
 // it would let C4 pass an Input or Display profile with no forward transform.
@@ -1439,7 +1439,7 @@ const RuleTable *GetRuleTable(const CIccProfile &profile)
     "8.6", "8.6"
   };
   static const RuleTable v5LinkRule = {
-    kV5LinkRequired, CountOf(kV5LinkRequired),
+    kV5CommonRequired, CountOf(kV5CommonRequired),
     kV5LinkAlternative, CountOf(kV5LinkAlternative),
     kV5LinkOptional, CountOf(kV5LinkOptional),
     "A2B0 or D2B0",
@@ -1487,10 +1487,41 @@ const RuleTable *GetRuleTable(const CIccProfile &profile)
   }
 }
 
-bool IsAllowedForClass(const RuleTable *rule, icTagSignature sig)
+bool UsesV5IntentTransforms(const icHeader &header)
+{
+  return header.version >= icVersionNumberV5 &&
+         (header.deviceClass == icSigInputClass || header.deviceClass == icSigDisplayClass ||
+          header.deviceClass == icSigOutputClass || header.deviceClass == icSigColorSpaceClass);
+}
+
+bool IsAllowedForClass(const RuleTable *rule, const icHeader &header, icTagSignature sig)
 {
   if (!rule) {
     return false;
+  }
+  if (header.version >= icVersionNumberV5) {
+    // ICC.2:2023 6.3.2 and 8.2. PCC tags also describe a colorimetric PCS.
+    if (header.deviceClass != icSigLinkClass &&
+        (sig == icSigSpectralViewingConditionsTag || sig == icSigCustomToStandardPccTag ||
+         sig == icSigStandardToCustomPccTag || (header.spectralPCS && sig == icSigSpectralWhitePointTag)))
+      return true;
+    // Sections 8.3-8.6 recommend colourant information for xCLR and ncXXXX.
+    if (sig == icSigColorantInfoTag && icIsSpaceCLR(header.colorSpace) &&
+        (header.deviceClass == icSigInputClass || header.deviceClass == icSigDisplayClass ||
+         header.deviceClass == icSigOutputClass || header.deviceClass == icSigLinkClass))
+      return true;
+    if (header.deviceClass == icSigLinkClass && sig == icSigColorantInfoOutTag && icIsSpaceCLR(header.pcs))
+      return true;
+  }
+  if (UsesV5IntentTransforms(header)) {
+    // Sections 8.3-8.5 and 8.8 also permit gamut boundary descriptions.
+    if (sig == icSigAToB3Tag || sig == icSigBToA3Tag ||
+        sig == icSigGamutBoundaryDescription0Tag || sig == icSigGamutBoundaryDescription1Tag ||
+        sig == icSigGamutBoundaryDescription2Tag || sig == icSigGamutBoundaryDescription3Tag)
+      return true;
+    if (header.deviceClass == icSigInputClass && header.mcs &&
+        (sig == icSigAToM0Tag || sig == icSigMultiplexTypeArrayTag))
+      return true;
   }
   return ContainsTag(rule->required, rule->requiredCount, sig) ||
          ContainsTag(rule->alternative, rule->alternativeCount, sig) ||
@@ -1511,26 +1542,51 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
     return false;
   }
 
-  auto requireTag = [&](icTagSignature sig, const char *name) {
+  auto requireTag = [&](icTagSignature sig) {
     if (!HasTag(pIcc, sig)) {
-      missing.push_back(name);
+      missing.push_back(SigString(sig));
     }
   };
 
-  // CWE-400/CWE-834: the RuleTable entries are static, trusted definitions whose
-  // required[] arrays hold only a handful of tags; clamp to an explicit upper bound
-  // so the walk can never run unbounded if a count is ever miswired.
-  const size_t nMaxRuleTags = 64;
-  size_t nReq = (rule->requiredCount > nMaxRuleTags) ? nMaxRuleTags : rule->requiredCount;
-  for (size_t i = 0; i < nReq; ++i) {
-    icTagSignature sig = rule->required[i];
-    if (sig == icSigNamedColor2Tag)
-      sig = NamedColorTagFor(pIcc);
-    requireTag(sig, SigString(sig).c_str());
-  }
+  const icHeader &header = pIcc->m_Header;
+  const bool isV5 = header.version >= icVersionNumberV5;
+  if (isV5 && header.deviceClass != icSigLinkClass) {
+    // ICC.2:2023 8.2. GetRuleTable limits this path to the supported classes.
+    for (icTagSignature sig : kV5CommonRequired)
+      requireTag(sig);
+    if (header.pcs)
+      requireTag(icSigMediaWhitePointTag);
+    if (header.spectralPCS)
+      requireTag(icSigSpectralWhitePointTag);
 
-  if (!HasAnyRequiredAlternative(pIcc, *rule)) {
-    missing.push_back(rule->alternativeName ? rule->alternativeName : "required transform alternative");
+    // Sections 8.3-8.5 and 8.8 require a direction, not a particular intent.
+    if (UsesV5IntentTransforms(header)) {
+      if (!pIcc->HasDeviceToPcsTransform())
+        missing.push_back("forward transform (A2B0-3 or D2B0-3)");
+      if (header.deviceClass != icSigInputClass && !pIcc->HasPcsToDeviceTransform())
+        missing.push_back("reverse transform (B2A0-3 or B2D0-3)");
+      if (header.deviceClass == icSigInputClass && header.mcs) {
+        requireTag(icSigAToM0Tag);
+        requireTag(icSigMultiplexTypeArrayTag);
+      }
+    }
+    else if (header.deviceClass == icSigAbstractClass) {
+      // Sections 7.2.9 and 8.9 restrict the spectral-only case to D2B0.
+      if (!header.pcs && header.colorSpace && header.spectralPCS)
+        requireTag(icSigDToB0Tag);
+      else if (!HasAnyTag(pIcc, {icSigAToB0Tag, icSigDToB0Tag}))
+        missing.push_back("A2B0 or D2B0");
+    }
+    else if (header.deviceClass == icSigNamedColorClass) {
+      requireTag(icSigNamedColorTag);
+    }
+  }
+  else {
+    const size_t nReq = std::min<size_t>(rule->requiredCount, 64);
+    for (size_t i = 0; i < nReq; ++i)
+      requireTag(rule->required[i]);
+    if (!HasAnyRequiredAlternative(pIcc, *rule))
+      missing.push_back(rule->alternativeName ? rule->alternativeName : "required transform alternative");
   }
 
   // ICC.1:2022 8.2 conditions 'chad' on the adopted white of the measurement
@@ -1547,7 +1603,10 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
     return false;
   }
 
-  const bool isV5 = pIcc->m_Header.version >= icVersionNumberV5;
+  if (header.version < icVersionNumberV4) {
+    detail = "required tags present under the local profile class rules";
+    return true;
+  }
   detail = "required tags present for profile class (";
   detail += isV5 ? "ICC.2:2023 section " : "ICC.1-2022-05 section ";
   detail += isV5 ? rule->icc2Section : rule->icc1Section;
@@ -1778,6 +1837,22 @@ bool IsNamedColorDataSpace(uint32_t major, uint32_t space)
   return false;
 }
 
+bool HasPcsSignature(const RawProfile &raw)
+{
+  if (!raw.hasHeader)
+    return false;
+  if (raw.profileClass == icSigLinkClass || raw.pcs == icSigLabData || raw.pcs == icSigXYZData)
+    return true;
+
+  // ICC.2:2023 7.2.9 Table 16 permits zero with a spectral PCS (7.2.21).
+  // Check the signature here. CIccProfile verifies the wavelength ranges.
+  if (raw.data[8] != 5 || raw.pcs != icSigNoColorData)
+    return false;
+  const auto spectral = (icColorSpaceSignature)ReadU32BE(raw.data.data() + 100);
+  CIccInfo info;
+  return info.IsValidSpectralSpace(spectral) && icNumColorSpaceChannels(spectral) != 0;
+}
+
 HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool hasSvcn)
 {
   HeaderCheck check;
@@ -1823,11 +1898,8 @@ HeaderCheck ValidateHeaderContent(const RawProfile &raw, bool illumD50, bool has
   if (!IsKnownColorSpace(raw.colorSpace)) {
     addFailure("unknown data colour-space signature");
   }
-  // A DeviceLink stores its output colour space in the PCS field
-  // (ICC.2:2023 section 7.2.9).
-  if (raw.profileClass != icSigLinkClass &&
-      raw.pcs != icSigLabData && raw.pcs != icSigXYZData) {
-    addFailure("PCS is not Lab or XYZ for a non-DeviceLink profile");
+  if (!HasPcsSignature(raw)) {
+    addFailure("invalid PCS signature for the profile version and class");
   }
   if (raw.profileClass == icSigNamedColorClass && !IsNamedColorDataSpace(major, raw.colorSpace)) {
     addWarning(major == 2 || major == 4 ? "NamedColor profile has an invalid ICC.1 data colour space"
@@ -2364,14 +2436,11 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
           illumD50 ? PawgVerdict::Ok : PawgVerdict::Warn,
           illuminantDetail);
 
-  bool pcsOk = raw.hasHeader &&
-               (raw.profileClass == icSigLinkClass ||
-                raw.pcs == icSigLabData ||
-                raw.pcs == icSigXYZData);
+  const bool pcsOk = HasPcsSignature(raw);
   AddItem(items, "S5",
-          "Is PCS Lab or XYZ (unless DeviceLink profile)?",
+          "Is the PCS signature valid for the profile version and class?",
           pcsOk ? PawgVerdict::Ok : PawgVerdict::Fail,
-          pcsOk ? "PCS/profile-class rule satisfied" : "PCS is not Lab or XYZ for a non-DeviceLink profile");
+          pcsOk ? "PCS/profile-class rule satisfied" : "invalid PCS signature for the profile version and class");
 
   AddItem(items, "S6",
           "Are tags correctly aligned - offset and length correspond to tag table, no overlapping tags or gaps between tags - and correctly encoded?",
@@ -2489,7 +2558,7 @@ std::vector<PawgItem> EvaluatePawg(const RawProfile &raw, CIccProfile *pIcc,
            pIcc->m_Header.deviceClass == icSigDisplayClass ||
            pIcc->m_Header.deviceClass == icSigColorSpaceClass))
         continue;
-      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(rule, ruleSig)) {
+      if (IsSpecTag(it->TagInfo.sig) && !IsAllowedForClass(rule, pIcc->m_Header, ruleSig)) {
         if (extraTags) {
           extraTagDetail << ", ";
         }

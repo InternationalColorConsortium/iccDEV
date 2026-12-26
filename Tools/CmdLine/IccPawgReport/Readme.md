@@ -126,7 +126,7 @@ Device coordinates are optional under
 `Named/NamedColorSilverOverGray.icc` has a zero data colour space and Lab PCS.
 Its separate C5 tag assessment is independent of these header checks.
 
-## C4 and chromatic adaptation
+## C4 required tags and chromatic adaptation
 
 C4 checks the tags required for the profile class. The PCS illuminant in
 header bytes 68–79 cannot establish which white the measurements used.
@@ -139,6 +139,19 @@ S4 and C10 assess the header separately.
   measurement data differs in chromaticity from the PCS adopted white.
 * [ICC.2:2023 §8.2](https://archive.color.org/specification/ICC.2-2023.pdf#page=49)
   does not list `chad` as a common requirement.
+
+For ICC.2 Input, Display, Output and ColorSpace profiles, C4 accepts any
+forward intent in `A2B0`–`A2B3` or `D2B0`–`D2B3`. Display, Output and
+ColorSpace also require a reverse transform in `B2A0`–`B2A3` or
+`B2D0`–`B2D3` ([§§8.3–8.5 and 8.8](https://archive.color.org/specification/ICC.2-2023.pdf#page=49)).
+For example, `Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc`
+uses `A2B1` and `B2A1`. C5 accepts the profile connection condition tags
+defined in [§6.3.2](https://archive.color.org/specification/ICC.2-2023.pdf#page=30).
+
+In `Testing/Spectral/bispectral/gray-bs0004.icc`, the colorimetric PCS
+is zero and the spectral PCS is `bs0004`. S5 and C10 recognize this
+combination under [ICC.2:2023 §7.2.9, Table 16](https://archive.color.org/specification/ICC.2-2023.pdf#page=41).
+For this Input profile §8.2 requires `swpt` and permits omitting `wtpt`.
 
 ## Assessing DeviceLinks
 
