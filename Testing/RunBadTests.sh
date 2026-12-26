@@ -53,6 +53,7 @@ for input in \
   BadTests/uio-icUInt32Number-IccMpeCalc_cpp-Line4236.icc \
   BadTests/uio-pos-startPos-IccMpeBasic_cpp-Line2799.icc \
   BadTests/utf8-six-byte-invalid.icc \
+  BadTests/v4-legacy-display.icc \
   BadTests/zero-tags.icc \
   Display/sRGB_D65_MAT.icc \
   Spectral/ifd/gray-then-palette.tif \
@@ -75,6 +76,12 @@ if [ "$status" -ne 1 ]; then exit 1; fi
 iccPawgReport BadTests/missing-required.icc
 status=$?
 printf 'iccPawgReport missing-required exit status: %s (expected 1)\n' "$status"
+if [ "$status" -ne 1 ]; then exit 1; fi
+
+# The v4 display has a non-D50 white point (C1) and legacy v2 text tags (#3219).
+iccPawgReport BadTests/v4-legacy-display.icc
+status=$?
+printf 'iccPawgReport v4-legacy-display exit status: %s (expected 1)\n' "$status"
 if [ "$status" -ne 1 ]; then exit 1; fi
 
 iccApplyNamedCmm BadTests/test-data-rgb-8bit.txt 0 0 BadTests/huaf-CIccNamedColorCmm-AddXform-IccCmm_cpp-Line10564.icc 50

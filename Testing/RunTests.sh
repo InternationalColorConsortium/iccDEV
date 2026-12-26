@@ -117,7 +117,16 @@ iccPawgReport Display/GrayGSDF.icc
 iccFromXml HDR/BT2100HlgSceneToDisplayLink.xml HDR/BT2100HlgSceneToDisplayLink.icc
 iccPawgReport --json HDR/BT2100HlgSceneToDisplayLink.icc
 
-# Exercise namedColor2 XML serialization using the generated v4 profile.
+# Synthetic profiles for the ColorSync cases in #3219. The Spanish and
+# Portuguese dscm records share a string. C1 also reports the negative red Z.
+iccDumpProfile -v 1 Issues/3219/dscm-input.icc dscm
+iccPawgReport Issues/3219/dscm-input.icc
+iccDumpProfile -v 1 Issues/3219/gray-input.icc
+iccPawgReport Issues/3219/xyz-threshold.icc
+iccPawgReport Issues/3219/rgb-gamut.icc
+
+# Assess and serialize the generated v4 namedColor2 profile.
+iccPawgReport Named/NamedColorV4.icc
 iccToXml Named/NamedColorV4.icc Named/generated-NamedColorV4.xml
 
 echo "==========================================================================="
