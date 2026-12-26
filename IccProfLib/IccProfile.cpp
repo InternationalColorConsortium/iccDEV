@@ -1123,6 +1123,44 @@ bool CIccProfile::Read(CIccIO *pIO, bool bUseSubProfile/*=false*/)
 static icValidateStatus CheckProfileLayout(const CIccProfile &profile, CIccIO *pIO,
                                            std::string &sReport, icValidateStatus paddingStatus);
 
+// Explain a rejected namedColor2Type without interpreting any legacy records.
+// ICC.1:2001-04, Table 57: 84 header bytes, 32 name bytes, three 16-bit
+// PCS coordinates and an optional set of 16-bit device coordinates per entry.
+static std::string NamedColor2LayoutError(CIccIO *pIO, const icTag &tag,
+                                         icColorSpaceSignature space)
+{
+  const size_t headerBytes = 84;
+  const size_t length = pIO->GetLength();
+  if (tag.offset < sizeof(icHeader) || tag.size < headerBytes ||
+      tag.offset > length || tag.size > length - tag.offset)
+    return {};
+
+  const int64_t pos = pIO->Tell();
+  if (pos < 0 || pIO->Seek(tag.offset, icSeekSet) != tag.offset)
+    return {};
+
+  icUInt32Number fields[5];
+  const size_t words = pIO->Read32(fields, 5);
+  if (pIO->Seek(pos, icSeekSet) != pos || words != 5 || fields[0] != icSigNamedColor2Type)
+    return {};
+
+  const icUInt32Number count = fields[3], coords = fields[4];
+  const icUInt32Number channels = icGetSpaceSamples(space);
+  const icUInt64Number entryBytes = 38 + 2 * static_cast<icUInt64Number>(coords);
+  const icUInt64Number capacity = (tag.size - headerBytes) / entryBytes;
+  if (count <= capacity && (!coords || !channels || coords == channels))
+    return {};
+
+  std::string detail = "ncl2 declares " + std::to_string(count) + " colours and " +
+    std::to_string(coords) + " device coordinates per colour.";
+  if (coords && channels && coords != channels)
+    detail += " The profile data colour space has " + std::to_string(channels) + " channels.";
+  if (count > capacity)
+    detail += " The " + std::to_string(tag.size) + "-byte tag fits at most " +
+      std::to_string(capacity) + " entries of " + std::to_string(entryBytes) + " bytes.";
+  return detail;
+}
+
 /**
 ******************************************************************************
 * Name: CIccProfile::ReadValidate
@@ -1207,9 +1245,16 @@ icValidateStatus CIccProfile::ReadValidate(CIccIO *pIO, std::string &sReport)
     }
     if (!LoadTag((IccTagEntry*)&(i->TagInfo), pIO)) {
       sReport += icMsgValidateCriticalError;
-      sReport += " - ";
+      std::string detail;
+      if (i->TagInfo.sig == icSigNamedColor2Tag)
+        detail = NamedColor2LayoutError(pIO, i->TagInfo, m_Header.colorSpace);
+      if (detail.empty())
+        sReport += " - ";
       sReport += Info.GetTagSigName(i->TagInfo.sig);
-      sReport += " - Tag has invalid structure!\n";
+      sReport += " - Tag has invalid structure!";
+      if (!detail.empty())
+        sReport += " " + detail;
+      sReport += "\n";
 
       rv = icMaxStatus(rv, icValidateCriticalError);
     }

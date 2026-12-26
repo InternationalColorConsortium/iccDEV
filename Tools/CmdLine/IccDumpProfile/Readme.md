@@ -26,6 +26,29 @@ A top-level DeviceLink with that bit set warrants checking the container.
 Section 8.6 prohibits embedding DeviceLinks in images. The bit alone cannot
 identify the container, so this diagnostic is a warning.
 
+## Legacy named colours
+
+For [#3281](https://github.com/InternationalColorConsortium/iccDEV/issues/3281),
+`iccDumpProfile -v 1 profile.icc` reports inconsistent counts when it can
+read the header of a rejected `ncl2` tag. The profile still fails validation.
+
+[ICC.1:2001-04 §6.5.11, Table 57](https://archive.color.org/files/ICC_Minor_Revision_for_Web.pdf#page=62)
+places the colour count at byte 12 and the device coordinate count at byte 16.
+After the 84-byte header each entry needs 32 bytes for the name, six for
+PCS coordinates and two per device coordinate. Zero device coordinates
+are allowed.
+
+* The legacy SWOP sample declares four colours and 952 device coordinates
+  in a CMYK profile. Swapping those counts alone does not establish valid
+  names or PCS values.
+* The three Hexachrome samples declare four device coordinates in a
+  six-channel space. Their payloads average 44 bytes per declared colour.
+  At the declared 46-byte stride the two 41,972-byte tags fit only 910
+  of 952 entries. The 178,020-byte tag fits 3,868 of 4,044 entries.
+
+The diagnostic uses the declared fields. It does not guess a vendor
+encoding or rewrite the profile.
+
 ## QA target flag evidence
 
 Builds configured with `-DICCDEV_ENABLE_QA_FLAGS=ON` also accept
