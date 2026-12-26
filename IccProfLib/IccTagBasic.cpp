@@ -9514,17 +9514,12 @@ icValidateStatus CIccTagData::Validate(std::string sigPath, std::string &sReport
     return icMaxStatus(rv, icValidateCriticalError);
   }
 
-  // ICC.1:2022 10.7, Table 36 reserves all flags except ASCII and binary.
-  // Describe the apparent byte swap without normalizing the stored word.
-  if (m_nDataFlag == 0x01000000 ||
-      (pProfile && pProfile->m_Header.version < icVersionNumberV5 &&
-       m_nDataFlag != icAsciiData && m_nDataFlag != icBinaryData)) {
+  // Diagnose the apparent byte swap before the mask treats it as ASCII.
+  // Leave UTF and compression extensions to the existing checks below.
+  if (m_nDataFlag == 0x01000000) {
     sReport += icMsgValidateNonCompliant;
     sReport += sSigPathName;
-    if (m_nDataFlag == 0x01000000)
-      sReport += " - Invalid data flag 0x01000000 (apparent byte-swapped binary flag 0x00000001).\n";
-    else
-      sReport += " - Invalid data flag encoding (ICC.1 10.7 permits only 0 or 1).\n";
+    sReport += " - Invalid data flag 0x01000000 (apparent byte-swapped binary flag 0x00000001).\n";
     return icMaxStatus(rv, icValidateNonCompliant);
   }
 

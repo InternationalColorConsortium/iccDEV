@@ -20,7 +20,7 @@ function result = check_hdr_carrier_3217(profile_path)
   end
   cleanup = onCleanup(@() fclose(fid));
   % Both layouts are under 27 KiB. Bound reads even for a misplaced PNG.
-  bytes = fread(fid, 65537, 'uint8')';
+  bytes = fread(fid, 65537, 'uint8=>double')';
   require(numel(bytes) >= 132 && numel(bytes) <= 65536 && ...
     u32(bytes(1:4)) == numel(bytes) && bytes(9) == 4 && ...
     isequal(char(bytes(13:24)), 'mntrRGB XYZ ') && ...
@@ -119,6 +119,8 @@ function lut = read_lut(data, forward)
 
   identity = repmat([double('curv') zeros(1, 8)], 1, 3);
   require(isequal(data(offsets(1) + (1:36)), identity), 'identity B curves');
+  % ICC.1:2022 10.12.5 stores e1:e9 row by row, then offsets e10:e12.
+  % Column-major reshape gives [M.' offset] for the row samples in apply_matrix.
   lut.matrix = reshape(fixed(data(offsets(2) + (1:48))), 3, 4);
   grid = data(offsets(4) + (1:20));
   values = data(offsets(4) + (21:lengths(4)));
