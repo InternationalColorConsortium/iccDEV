@@ -5310,10 +5310,22 @@ icValidateStatus CIccTagCicp::Validate(std::string sigPath, std::string& sReport
     if (header.pcs != icSigXYZData)
       report("HDR ColorSpace requires XYZ PCS (ICC.1 8.7.1.2).");
 
-    // The alternate-transfer exception requires validated HAGC support.
-    if (!reservedTransfer && tc != 8 && tc != 16 && tc != 18)
-      report("HDR ColorSpace TransferCharacteristics=" + std::to_string(tc) +
-             " requires 8, 16 or 18 without supported HAGC (ICC.1 8.7.1.2).");
+    // ICC.1 HDR amendment 8.7.1.2 permits other RGB transfers with
+    // HAGC. Recognize the tag/type pair (HAGC amendment 1.1-1.2)
+    // without claiming to validate the SMPTE ST 2094-50 payload.
+    if (!reservedTransfer && tc != 8 && tc != 16 && tc != 18) {
+      const CIccTag *gain = pProfile->FindTagConst(0x48414743); // 'HAGC'
+      if (gain && gain->GetType() == 0x68616763) { // 'hagc'
+        sReport += icMsgValidateWarning;
+        sReport += sSigPathName;
+        sReport += " HAGC present; gain curve metadata validation is unsupported.\r\n";
+        rv = icMaxStatus(rv, icValidateWarning);
+      }
+      else {
+        report("HDR ColorSpace TransferCharacteristics=" + std::to_string(tc) +
+               " requires 8, 16 or 18 without supported HAGC (ICC.1 8.7.1.2).");
+      }
+    }
   }
   else if (header.colorSpace != icSigRgbData && header.colorSpace != icSigXYZData &&
            header.colorSpace != icSigYCbCrData) {
