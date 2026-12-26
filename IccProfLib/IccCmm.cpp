@@ -6958,6 +6958,23 @@ CIccXform3DLut::~CIccXform3DLut()
   return icCmmStatOk;
 }
 
+static inline void ApplyLutMatrix(const CIccMBB *pTag, const CIccMatrix *pMatrix, icFloatNumber *pixel)
+{
+  // Begin() skips identity arithmetic, but a present matrix still clips.
+  if (!pTag->GetMatrix())
+    return;
+  if (pMatrix)
+    pMatrix->Apply(pixel);
+
+  // ICC.1:2022 10.12.5 and 10.13.3 require clipping before B and M,
+  // respectively. Leave legacy lut8Type and lut16Type matrices unchanged.
+  const icTagTypeSignature type = pTag->GetType();
+  if (type == icSigLutAtoBType || type == icSigLutBtoAType) {
+    for (int i = 0; i < 3; i++)
+      pixel[i] = CIccPCSUtil::UnitClip(pixel[i]);
+  }
+}
+
 /**
  **************************************************************************
  * Name: CIccXform3DLut::Apply
@@ -6999,9 +7016,7 @@ void CIccXform3DLut::Apply(CIccApplyXform*  /* pApply */, icFloatNumber *DstPixe
       Pixel[2] = m_ApplyCurvePtrB[2]->Apply(Pixel[2]);
     }
 
-    if (m_ApplyMatrixPtr) {
-      m_ApplyMatrixPtr->Apply(Pixel);
-    }
+    ApplyLutMatrix(m_pTag, m_ApplyMatrixPtr, Pixel);
 
     if (m_ApplyCurvePtrM) {
       Pixel[0] = m_ApplyCurvePtrM[0]->Apply(Pixel[0]);
@@ -7043,9 +7058,7 @@ void CIccXform3DLut::Apply(CIccApplyXform*  /* pApply */, icFloatNumber *DstPixe
       }
     }
 
-    if (m_ApplyMatrixPtr) {
-      m_ApplyMatrixPtr->Apply(Pixel);
-    }
+    ApplyLutMatrix(m_pTag, m_ApplyMatrixPtr, Pixel);
 
     if (m_ApplyCurvePtrB) {
       for (i=0; i<m_pTag->m_nOutput; i++) {
@@ -7397,9 +7410,7 @@ void CIccXform4DLut::Apply(CIccApplyXform*  /* pApply */, icFloatNumber *DstPixe
       }
     }
 
-    if (m_ApplyMatrixPtr) {
-      m_ApplyMatrixPtr->Apply(Pixel);
-    }
+    ApplyLutMatrix(m_pTag, m_ApplyMatrixPtr, Pixel);
 
     if (m_ApplyCurvePtrB) {
       for (i=0; i<m_pTag->m_nOutput; i++) {
@@ -7915,9 +7926,7 @@ void CIccXformNDLut::Apply(CIccApplyXform* pApply, icFloatNumber *DstPixel, cons
       }
     }
 
-    if (m_ApplyMatrixPtr) {
-      m_ApplyMatrixPtr->Apply(Pixel);
-    }
+    ApplyLutMatrix(m_pTag, m_ApplyMatrixPtr, Pixel);
 
     if (m_ApplyCurvePtrB) {
       for (i=0; i<m_pTag->m_nOutput; i++) {
