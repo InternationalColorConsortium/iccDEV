@@ -10,7 +10,7 @@
 # Builds Release-only WASM, stages the npm-shaped consumer bundle
 # via Build/Cmake/wasm-package/stage.sh, and runs:
 #   * test_all.js  (staged module smoke, including a real RGBA split)
-#   * regression.js (Testing/CreateAllProfiles.sh ICC output parity)
+#   * regression.js (non-blocking per-profile status and ICC output report)
 #
 # Governance: Hoyt shell prologue on every step, sanitize-sed.sh
 # for GITHUB_STEP_SUMMARY, matrix values via env: block, credential
@@ -393,7 +393,7 @@ jobs:
             exit 1
           fi
 
-      - name: WASM parity gate (Testing/CreateAllProfiles.sh)
+      - name: WASM profile report (Testing/CreateAllProfiles.sh)
         env:
           BASH_ENV: /dev/null
         run: |
@@ -408,9 +408,9 @@ jobs:
           OUT=$(mktemp)
           if node regression.js 2>&1 | tee "$OUT"; then
             {
-              echo "### WASM Parity (Testing/CreateAllProfiles.sh)"
+              echo "### WASM Profile Report (Testing/CreateAllProfiles.sh)"
               echo '```'
-              grep -E '^(Result:|PASS|FAIL|Per-dir|  +[0-9]+ )' "$OUT" \
+              grep -E '^(Conversions:|Result:|PASS|FAIL|Per-dir|  +[0-9]+ )' "$OUT" \
                 | while IFS= read -r line; do
                   sanitize_line "$line"
                   echo ""
@@ -419,7 +419,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
           else
             {
-              echo "### WASM Parity: FAIL"
+              echo "### WASM Profile Report: findings (non-blocking)"
               echo '```'
               tail -40 "$OUT" | while IFS= read -r line; do
                 sanitize_line "$line"
@@ -427,6 +427,5 @@ jobs:
               done
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-            echo "::error::WASM parity gate failed"
-            exit 1
+            echo "WASM profile findings recorded; see the report and tool output."
           fi

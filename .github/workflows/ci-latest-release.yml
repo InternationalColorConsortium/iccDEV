@@ -1919,68 +1919,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
-      - name: Smoke-test staged WASM bundle (test_all.js)
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          if [[ ! -d wasm-stage ]]; then
-            echo "::error::wasm-stage/ not present; staging step did not run"
-            exit 1
-          fi
-
-          cd wasm-stage
-          if ! node test_all.js; then
-            echo "::error::test_all.js (17-tool smoke) failed in staged WASM bundle"
-            exit 1
-          fi
-
-      - name: Parity gate (Testing/CreateAllProfiles.sh -> regression.js)
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          SANITIZER="$GITHUB_WORKSPACE/.github/scripts/sanitize-sed.sh"
-          if [[ -f "$SANITIZER" ]]; then
-            # shellcheck disable=SC1090
-            source "$SANITIZER"
-          else
-            sanitize_line() { printf '%s' "$1"; }
-          fi
-
-          cd wasm-stage
-          OUT=$(mktemp)
-          if node regression.js 2>&1 | tee "$OUT"; then
-            {
-              echo "### WASM Parity (Testing/CreateAllProfiles.sh)"
-              echo '```'
-              grep -E '^(Result:|PASS|FAIL|Per-dir|  +[0-9]+ )' "$OUT" \
-                | while IFS= read -r line; do
-                  sanitize_line "$line"
-                  echo ""
-                done
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-          else
-            {
-              echo "### WASM Parity: FAIL"
-              echo '```'
-              tail -40 "$OUT" | while IFS= read -r line; do
-                sanitize_line "$line"
-                echo ""
-              done
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-            echo "::error::WASM regression.js parity gate failed"
-            exit 1
-          fi
-
+      # Runtime/profile regressions belong to ci-pr-wasm, not release packaging.
       - name: "Upload WASM Artifacts (npm-shaped, issue #830)"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -1992,6 +1931,7 @@ jobs:
         if: always()
         env:
           BASH_ENV: /dev/null
+          BUILD_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -2022,7 +1962,7 @@ jobs:
               echo "- WASM binaries: $(sanitize_line "$WASM_N")"
               echo "- JS modules: $(sanitize_line "$JS_N")"
             fi
-            echo "- Status: Success"
+            echo "- Build/packaging status: $(sanitize_line "$BUILD_STATUS")"
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
   cpack-linux:

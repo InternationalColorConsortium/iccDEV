@@ -46,7 +46,15 @@ Tool reference: ../../../docs/tools-cli-reference.md
 
 ```bash
 node test_all.js
+node regression.js
 ```
+
+`regression.js` converts each profile declared by `Testing/CreateAllProfiles.sh`
+and its HDR generator independently. It continues after a conversion fails,
+reports tool exit statuses and missing or unexpected paths, and exits nonzero
+when findings remain. The standalone `ci-pr-wasm` workflow records these profile
+findings without failing the build. Release packaging stages and archives the
+modules without executing these regression checks.
 
 ## Maintainer release publishing
 
