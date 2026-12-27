@@ -3633,27 +3633,56 @@ jobs:
             $allContent += Get-Content $wf.FullName -Raw -ErrorAction SilentlyContinue
           }
 
-          # Check SHA pinning (skip run: block content)
+          # Check SHA pinning and checkout inputs, ignoring comments and block scalars.
           $totalUses = 0
           $pinnedUses = 0
+          $checkoutSteps = [System.Collections.Generic.List[hashtable]]::new()
           foreach ($wf in $workflows) {
             $lines = Get-Content $wf.FullName -ErrorAction SilentlyContinue
-            $inRunBlock = $false
-            $runIndent = 0
+            $blockIndent = -1
+            $stepsIndent = -1
             foreach ($ln in $lines) {
-              if ($ln -match '^(\s*)run:\s*\|') {
-                $inRunBlock = $true
-                $runIndent = $matches[1].Length
-                continue
+              if ($ln -match '^\s*(?:#|$)') { continue }
+              $indent = $ln.Length - $ln.TrimStart().Length
+              if ($blockIndent -ge 0 -and $indent -gt $blockIndent) { continue }
+              $blockIndent = -1
+              if ($ln -match '^(\s*(?:-\s+)?)[\w-]+:\s*[|>]') {
+                $blockIndent = $Matches[1].Length
               }
-              if ($inRunBlock) {
-                if ($ln -match '^\S' -or ($ln -match '^(\s*)\S' -and $matches[1].Length -le $runIndent)) {
-                  $inRunBlock = $false
-                }
-              }
-              if (-not $inRunBlock -and $ln -match '^\s*-?\s*uses:\s' -and $ln -notmatch '^\s*#' -and $ln -notmatch 'docker://' -and $ln -notmatch '\./\.github/workflows/') {
+              if ($ln -match '^\s*-?\s*uses:\s' -and $ln -notmatch 'docker://' -and
+                  $ln -notmatch '\./\.github/workflows/') {
                 $totalUses++
                 if ($ln -match '@[0-9a-f]{40}') { $pinnedUses++ }
+              }
+
+              # Bind with: to its own step, even when it precedes uses:.
+              if ($ln -match '^\s*steps:\s*(?:#.*)?$') {
+                $stepsIndent = $indent
+                $step = $null
+                continue
+              }
+              if ($stepsIndent -lt 0) { continue }
+              if ($indent -ge $stepsIndent -and ($null -eq $step -or $indent -eq $stepIndent) -and
+                  $ln -match '^(\s*-\s+)(.*)$') {
+                $stepIndent = $indent
+                $keyIndent = $Matches[1].Length
+                $step = @{ PersistOff = $false }
+                $field = $Matches[2]
+              } elseif ($indent -le $stepsIndent) {
+                $stepsIndent = -1
+                continue
+              } elseif ($step -and $indent -eq $keyIndent) {
+                $field = $ln.TrimStart()
+              } else {
+                if ($step -and $inWith -and $indent -gt $keyIndent -and
+                    $ln -match '^\s*persist-credentials:\s*(?:false|"false"|''false'')(?:\s+#.*)?\s*$') {
+                  $step.PersistOff = $true
+                }
+                continue
+              }
+              $inWith = $field -match '^with:\s*(?:#.*)?$'
+              if ($field -match '^uses:\s*[''"]?actions/checkout@\S+') {
+                $checkoutSteps.Add($step)
               }
             }
           }
@@ -3678,8 +3707,8 @@ jobs:
           }
 
           # Check persist-credentials
-          $checkouts = ([regex]::Matches($allContent, 'actions/checkout')).Count
-          $persistFalse = ([regex]::Matches($allContent, 'persist-credentials:\s*false')).Count
+          $checkouts = $checkoutSteps.Count
+          $persistFalse = $checkoutSteps.Where({ $_.PersistOff }).Count
           if ($checkouts -gt 0 -and $persistFalse -lt $checkouts) {
             $deduct = [math]::Min(15, ($checkouts - $persistFalse) * 5)
             $score -= $deduct
