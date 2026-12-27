@@ -40,8 +40,10 @@ are allowed.
 
 The IccProfLib reader accepts at most 65,536 colours and 256 device
 coordinates per colour. These implementation limits apply even when the
-declared tag has room for all entries. The diagnostic also reports the
-profile's channel count when it differs from a nonzero coordinate count.
+declared tag has room for all entries. When a count exceeds a reader limit
+or the declared tag capacity, the diagnostic also reports any difference
+between the nonzero device coordinate count and the profile's channel count.
+A channel mismatch alone does not cause a read failure.
 
 * The legacy SWOP sample declares four colours and 952 device coordinates
   in a CMYK profile, exceeding the reader's 256-coordinate limit.
