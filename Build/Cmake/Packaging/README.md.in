@@ -18,6 +18,10 @@ configuration.
 
 MinGW archives require the matching MSYS2 UCRT64 runtime DLLs on `PATH`.
 
+When the Windows IIS sample installs the vcpkg runtime DLLs, the package
+includes the selected triplet's copyright files and available SPDX records
+in `@CMAKE_INSTALL_DOCDIR@/third-party-licenses/vcpkg/<port>/`.
+
 The rolling Linux release ZIP uses the dynamic configuration also used for
 DEB/RPM. Its tools locate bundled RefIccMAX libraries through relative install
 RPATHs (`$ORIGIN/../lib` and `$ORIGIN`). This ZIP still requires the system
