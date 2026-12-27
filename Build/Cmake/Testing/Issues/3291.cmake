@@ -12,15 +12,19 @@ endif()
 # Original libFuzzer input, unchanged. ICC.2:2023 11.2.4, Table 114 and
 # Formula (11) require product(grid) * spectral steps samples, not two.
 set(_issue_3291_output "${_iccdev_test_output}/issue-3291-rejected.icc")
-file(REMOVE "${_issue_3291_output}")
+add_test(NAME iccdev.issue-3291-clean-output
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${_issue_3291_output}")
+set_tests_properties(iccdev.issue-3291-clean-output PROPERTIES
+  FIXTURES_SETUP issue-3291-clean-output TIMEOUT 15)
 iccdev_add_cli_test(iccdev.issue-3291-clut-rejection iccFromXml
   "${_iccdev_test_root}/.github/ci/test-data/xml-clut-oom-3291.xml"
   "${_issue_3291_output}" -no-file-includes)
 set_tests_properties(iccdev.issue-3291-clut-rejection PROPERTIES
+  FIXTURES_REQUIRED issue-3291-clean-output
   FIXTURES_SETUP issue-3291-rejected-clut
   TIMEOUT 15
   PASS_REGULAR_EXPRESSION "Number of entries is not equal to the size of the CLUT Table[.]"
-  FAIL_REGULAR_EXPRESSION "AddressSanitizer|MemorySanitizer|UndefinedBehaviorSanitizer|runtime error:|out-of-memory|Error allocating|Profile parsed and saved")
+  FAIL_REGULAR_EXPRESSION "AddressSanitizer|MemorySanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|runtime error:|out-of-memory|Error allocating|Profile parsed and saved")
 # Append so the coverage profile environment set by iccdev_add_cli_test survives.
 # The unfixed parser hits these limits before its eventual table-count rejection.
 set_property(TEST iccdev.issue-3291-clut-rejection APPEND PROPERTY ENVIRONMENT
