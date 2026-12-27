@@ -11,10 +11,11 @@ set -e
 #################################################################################
 
 # Auto-source path.sh if present (sets PATH and LD_LIBRARY_PATH/DYLD_LIBRARY_PATH)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$SCRIPT_DIR/../path.sh" ]; then
-	. "$SCRIPT_DIR/../path.sh"
+hdr_dir="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+if [ -f "$hdr_dir/../path.sh" ]; then
+	. "$hdr_dir/../path.sh"
 fi
+cd "$hdr_dir"
 
 echo "====================== Entering HDR/mkprofiles.sh =========================="
 

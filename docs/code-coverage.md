@@ -145,7 +145,7 @@ Each group has a two-minute limit.
 
 | Group | Checks |
 |---|---|
-| `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Expect two spectral luminance warnings and a valid format-feature dump. |
+| `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Assess the bidirectional matrix/TRC display profile with `iccRoundTrip`. Expect two spectral luminance warnings and a valid format-feature dump. |
 | `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. Apply the named sRGB encoding with local overrides. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
@@ -171,6 +171,26 @@ intermediate float32 overflow at ±9.9e36. For this chain, each half-axis clips 
 one endpoint. Verify all 8,000 triples against the corresponding corners
 of the ordinary grid, the reimported CLUT and its input curves.
 `scripts/Cube/` contains the Cube text, CLUT XML and maximum errors.
+
+For an end-to-end manual recipe, see
+[XML, JSON and Cube interoperability](https://github.com/InternationalColorConsortium/iccDEV/blob/master/Testing/README.md#xml-json-and-cube-interoperability).
+Serialization checks compare ICC bytes and authored tag values. Application
+checks compare samples against an independent formula or reference. PAWG
+and validation verdicts assess the profile separately. `iccRoundTrip` assesses
+device-to-PCS-to-device transforms and requires both directions; it does
+not test file serialization or apply universally to DeviceLinks.
+
+The format-feature display fixture exercises bidirectional transforms and
+copies its authored optional tags into the CMM.
+Its `iccRoundTrip` output in `scripts/formats.log` must report relative
+colorimetric intent, two printed mean Delta E values of 0.00, two maxima of
+0.01 and 201,613 PRMG samples. These are fixture-specific regression values
+at the tool's printed precision, not ICC conformance thresholds. A same-build
+Clang 22 comparison for #3293 measured 47 additional library lines and no new
+CLI lines from this call. Cube-to-XML/JSON reimports and their applications
+preserved the pairwise fixture's bytes and all 72 checked output components,
+but added no lines, regions, functions or branches. That recipe remains a
+manual check without adding CI commands or inputs.
 
 `combined/line-gains.tsv` gives the line denominator, baseline covered lines
 and successive gains for each ELF object. The baseline includes CTests,

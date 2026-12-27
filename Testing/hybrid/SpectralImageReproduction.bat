@@ -13,12 +13,37 @@
 @REM it builds ICC/ and produces Results/MS_smCows.tif, the input consumed here.
 @REM ###############################################################################
 
-@REM setup directory to the tools used in this script
-@if exist ..\iccFromXml.exe (SET TOOLDIR=..\) else (SET TOOLDIR=)
+@setlocal EnableExtensions DisableDelayedExpansion
+@set "script_pushed="
+@pushd "%~dp0"
+@if not "%ERRORLEVEL%"=="0" goto :fail
+@set "script_pushed=1"
+@set "TOOLDIR="
+@if exist "..\iccApplyProfiles.exe" set "TOOLDIR=..\"
 
-@if not exist Results\MS_smCows.tif (
-  @ECHO missing Results\MS_smCows.tif -- run BuildAndTest.bat first
-  @EXIT /B 1
+@if not exist "Results\MS_smCows.tif" (
+  @echo missing Results\MS_smCows.tif -- run BuildAndTest.bat first
+  @goto :fail
+)
+@if not exist "ICC\CMYK_Hybrid_Profile.icc" (
+  @echo missing ICC\CMYK_Hybrid_Profile.icc -- run BuildAndTest.bat first
+  @goto :fail
+)
+@if not exist "ICC\Lab_float-D50_2deg.icc" (
+  @echo missing ICC\Lab_float-D50_2deg.icc -- run BuildAndTest.bat first
+  @goto :fail
+)
+@if not exist "ICC\Lab_float-D93_2deg-MAT.icc" (
+  @echo missing ICC\Lab_float-D93_2deg-MAT.icc -- run BuildAndTest.bat first
+  @goto :fail
+)
+@if not exist "ICC\Lab_float-F11_2deg-MAT.icc" (
+  @echo missing ICC\Lab_float-F11_2deg-MAT.icc -- run BuildAndTest.bat first
+  @goto :fail
+)
+@if not exist "ICC\Lab_float-IllumA_2deg-MAT.icc" (
+  @echo missing ICC\Lab_float-IllumA_2deg-MAT.icc -- run BuildAndTest.bat first
+  @goto :fail
 )
 
 @ECHO *****************************************************************
@@ -26,7 +51,19 @@
 @ECHO This runs an inverse search per pixel; expect minutes, not seconds.
 @ECHO *****************************************************************
 
-%TOOLDIR%iccApplyProfiles -threads 4 -cfg config/msCowsToCmyk.json
-%TOOLDIR%iccTiffDump Results\MS_smCowsCmyk.tif
+"%TOOLDIR%iccApplyProfiles" -threads 0 -cfg config/msCowsToCmyk.json
+@if not "%ERRORLEVEL%"=="0" goto :fail
+"%TOOLDIR%iccTiffDump" Results\MS_smCowsCmyk.tif
+@if not "%ERRORLEVEL%"=="0" goto :fail
 
 @ECHO Wrote Results\MS_smCowsCmyk.tif
+
+@set "script_status=0"
+@goto :done
+
+:fail
+@set "script_status=%ERRORLEVEL%"
+@if "%script_status%"=="0" set "script_status=1"
+:done
+@if defined script_pushed popd
+@endlocal & exit /b %script_status%

@@ -1,10 +1,11 @@
 @echo off
 rem The 77 tracked calculator profiles must fail validation with exit -1.
 rem Print the real CLI output and every status; do not write a report.txt.
-setlocal EnableExtensions EnableDelayedExpansion
+setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
 where iccDumpProfile
-if not "!ERRORLEVEL!"=="0" goto failure
+if not "%ERRORLEVEL%"=="0" goto failure
+setlocal EnableDelayedExpansion
 
 set /a count=0 >nul
 for %%F in (calcOverMem_*.icc calcUnderStack_*.icc) do (

@@ -1,7 +1,10 @@
 @echo off
 rem Run the calculator rejection and execution cases through the CLI tools.
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
+if exist "%~dp0..\path.bat" call "%~dp0..\path.bat"
+set "status=%ERRORLEVEL%"
+if not "%status%"=="0" goto failure
 where iccFromXml
 if not "%ERRORLEVEL%"=="0" goto missing_tool
 where iccApplyNamedCmm

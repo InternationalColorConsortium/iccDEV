@@ -21,19 +21,24 @@ set -e
 #################################################################################
 
 # Auto-source path.sh if present (sets PATH and LD_LIBRARY_PATH/DYLD_LIBRARY_PATH)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$SCRIPT_DIR/path.sh" ]; then
-	. "$SCRIPT_DIR/path.sh"
+script_dir="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+if [ -f "$script_dir/path.sh" ]; then
+	. "$script_dir/path.sh"
 fi
+cd "$script_dir"
 
 echo "====================== Entering Testing/CreateAllProfiles.sh =========================="
 
-if [ "$1" = "clean" ]
+if [ "$#" -gt 1 ]
+then
+	echo "Usage: CreateAllProfiles.sh [clean]" >&2
+	exit 1
+elif [ "$1" = "clean" ]
 then
 	echo CLEANING!
 elif [ "$#" -ge 1 ]
 then
-	echo "Unknown command line options"
+	echo "Usage: CreateAllProfiles.sh [clean]" >&2
 	exit 1
 elif ! command -v iccFromXml
 then

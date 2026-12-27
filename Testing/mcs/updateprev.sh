@@ -10,6 +10,9 @@ set -e
 # Intent: iccDEV CICD
 #################################################################################
 
+SCRIPT_DIR="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+
 echo "====================== Entering mcs/updateprev.sh =========================="
 
 echo "====================== Running iccFromXml 6ChanSelect-MID.xml 6ChanSelect-MID.icc =========================="

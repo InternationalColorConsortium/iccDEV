@@ -225,6 +225,13 @@ jobs:
             fi
           done
 
+          # These are fixture-specific values at iccRoundTrip's printed precision,
+          # not general ICC conformance or colour-accuracy tolerances.
+          grep -Fxq 'Rendering Intent: Relative Colorimetric' "$log_dir/formats.log"
+          test "$(grep -Fxc 'Mean DeltaE:       0.00' "$log_dir/formats.log")" -eq 2
+          test "$(grep -Fxc 'Max DeltaE:        0.01' "$log_dir/formats.log")" -eq 2
+          grep -Fxq 'Total     (  201613)' "$log_dir/formats.log"
+
           cd "$testing_dir"
           cmp Format/generated-spectral-observers.icc Format/generated-observer.icc
           cmp Named/NamedColorV4.icc Format/generated-named.icc
