@@ -66,9 +66,10 @@ encoding or rewrite the profile.
 Builds configured with `-DICCDEV_ENABLE_QA_FLAGS=ON` also accept
 `--qa-flags --evidence-json`. This mode is for maintainer QA and CI evidence,
 not normal user-facing dump output. It emits one JSON object using schema
-`iccdev-qa-evidence/v1`. With `-v`, a `validationStatus` of
-`non_compliant` returns 1. A failed load also returns 1 in JSON mode.
-Use `loaded` to distinguish the two results.
+`iccdev-qa-evidence/v1`. With `-v`, JSON mode returns 1 for both
+`non_compliant` and `critical_error`. Read `validationStatus` for the
+verdict and `loaded` for whether the profile could be read. A profile
+can load successfully and still have a critical validation error.
 
 ```sh
 iccDumpProfile --qa-flags --evidence-json --diag -v 100 profile.icc

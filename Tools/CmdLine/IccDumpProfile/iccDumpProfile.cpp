@@ -625,6 +625,10 @@ int main(int argc, char* argv[])
     }
 
     pIcc = ValidateIccProfile(argv[nArg], sReport, nStatus);
+    // An open failure can leave nStatus unchanged. Both output modes
+    // must report a critical error when validation could not load a profile.
+    if (!pIcc)
+      nStatus = icValidateCriticalError;
     bDumpValidation = true;
   }
   else {
@@ -765,7 +769,6 @@ int main(int argc, char* argv[])
   printf("Built with IccProfLib version " ICCPROFLIBVER "\n\n");
   if (!pIcc) {
     printf("Unable to parse '%s' as ICC profile!\n", srcName.c_str());
-    nStatus = icValidateCriticalError;
   }
   else {
     const size_t bufSize = 64;

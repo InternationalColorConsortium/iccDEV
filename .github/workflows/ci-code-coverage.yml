@@ -408,7 +408,8 @@ jobs:
             iccDumpProfile -v 25 "$profile" desc > "$log/$profile.dump" || dump_status=$?
             verdict=$(grep -E '^Profile (is valid|has warning|violates ICC specification)' "$log/$profile.dump")
             case "$dump_status:$verdict" in
-              0:"Profile is valid for version "*|0:"Profile has warning(s) for version "*|1:"Profile violates ICC specification for version "*) ;;
+              0:"Profile is valid for version "*|0:"Profile has warning(s) for version "*) ;;
+              1:"Profile violates ICC specification for version "*) ;;
               *) echo "Unexpected iccDumpProfile exit $dump_status for $profile ($verdict)" >&2; exit 1 ;;
             esac
             status=0
