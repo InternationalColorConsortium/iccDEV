@@ -9512,18 +9512,25 @@ icValidateStatus CIccTagData::Validate(std::string sigPath, std::string &sReport
     return icMaxStatus(rv, icValidateCriticalError);
   }
 
-  // Diagnose the apparent byte swap before the mask treats it as ASCII.
-  // Leave UTF and compression extensions to the existing checks below.
-  if (m_nDataFlag == 0x01000000) {
+  // ICC.1:2022 §10.7 Table 36 and ICC.2:2023 §10.2.4 Table 38 reserve
+  // every flag except 0 and 1. Validate the full word even when Read()
+  // and Describe() support the extension (#3282).
+  if (m_nDataFlag != icAsciiData && m_nDataFlag != icBinaryData) {
     sReport += icMsgValidateNonCompliant;
     sReport += sSigPathName;
-    sReport += " - Invalid data flag 0x01000000 (apparent byte-swapped binary flag 0x00000001).\n";
+    if (m_nDataFlag == 0x01000000) {
+      sReport += " - Invalid data flag 0x01000000 (apparent byte-swapped binary flag 0x00000001).\n";
+    }
+    else {
+      char msg[80];
+      snprintf(msg, sizeof(msg), " - Reserved data flag 0x%08X. Only 0 and 1 are defined.\n",
+               (unsigned int)m_nDataFlag);
+      sReport += msg;
+    }
     return icMaxStatus(rv, icValidateNonCompliant);
   }
 
-  // Mask bits to match processing in Describe() so warnings are appropriate
-  switch(m_nDataFlag&(icCompressedData|icDataTypeMask)) {
-  case icAsciiData:
+  if (m_nDataFlag == icAsciiData) {
     for (int i = 0; i < (int)m_nSize; i++) {
       if (m_pData[i] & 0x80) {
         sReport += icMsgValidateWarning;
@@ -9533,25 +9540,6 @@ icValidateStatus CIccTagData::Validate(std::string sigPath, std::string &sReport
         break;
       }
     }
-    break;
-  case icBinaryData:
-  case icUtfData:
-  case icCompressedAsciiData:
-  case icCompressedBinaryData:
-  case icCompressedUtfData:
-    break;
-  default:
-    sReport += icMsgValidateNonCompliant;
-    sReport += sSigPathName;
-    sReport += " - Invalid data flag encoding.\n";
-    rv = icMaxStatus(rv, icValidateNonCompliant);
-  }
-  
-  if (m_nDataFlag & ~(icCompressedData | icDataTypeMask)) {
-      sReport += icMsgValidateNonCompliant;
-      sReport += sSigPathName;
-      sReport += " - Invalid data flag encoding (reserved high order bits).\n";
-      rv = icMaxStatus(rv, icValidateNonCompliant);
   }
 
   return rv;
