@@ -1494,12 +1494,33 @@ bool UsesV5IntentTransforms(const icHeader &header)
           header.deviceClass == icSigOutputClass || header.deviceClass == icSigColorSpaceClass);
 }
 
+// The two CIccProfile transform inventories only count LUT tags. Match the
+// matrix/TRC alternatives in CheckRequiredTags and the PCS used by the CMM.
+bool HasMatrixOrGrayTransform(CIccProfile *profile)
+{
+  const icHeader &header = profile->m_Header;
+  const bool inputOrDisplay = header.deviceClass == icSigInputClass ||
+                              header.deviceClass == icSigDisplayClass;
+  if (header.colorSpace == icSigGrayData)
+    return (inputOrDisplay || header.deviceClass == icSigOutputClass) &&
+           (header.pcs == icSigXYZData || header.pcs == icSigLabData) &&
+           HasTag(profile, icSigGrayTRCTag);
+
+  return inputOrDisplay && header.colorSpace == icSigRgbData && header.pcs == icSigXYZData &&
+         HasTag(profile, icSigRedMatrixColumnTag) && HasTag(profile, icSigGreenMatrixColumnTag) &&
+         HasTag(profile, icSigBlueMatrixColumnTag) && HasTag(profile, icSigRedTRCTag) &&
+         HasTag(profile, icSigGreenTRCTag) && HasTag(profile, icSigBlueTRCTag);
+}
+
 bool IsAllowedForClass(const RuleTable *rule, const icHeader &header, icTagSignature sig)
 {
   if (!rule) {
     return false;
   }
   if (header.version >= icVersionNumberV5) {
+    if (header.deviceClass == icSigOutputClass && header.colorSpace == icSigGrayData &&
+        (header.pcs == icSigXYZData || header.pcs == icSigLabData) && sig == icSigGrayTRCTag)
+      return true;
     // ICC.2:2023 6.3.2 and 8.2. PCC tags also describe a colorimetric PCS.
     if (header.deviceClass != icSigLinkClass &&
         (sig == icSigSpectralViewingConditionsTag || sig == icSigCustomToStandardPccTag ||
@@ -1561,9 +1582,10 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
 
     // Sections 8.3-8.5 and 8.8 require a direction, not a particular intent.
     if (UsesV5IntentTransforms(header)) {
-      if (!pIcc->HasDeviceToPcsTransform())
+      const bool hasCurveModel = HasMatrixOrGrayTransform(pIcc);
+      if (!hasCurveModel && !pIcc->HasDeviceToPcsTransform())
         missing.push_back("forward transform (A2B0-3 or D2B0-3)");
-      if (header.deviceClass != icSigInputClass && !pIcc->HasPcsToDeviceTransform())
+      if (!hasCurveModel && header.deviceClass != icSigInputClass && !pIcc->HasPcsToDeviceTransform())
         missing.push_back("reverse transform (B2A0-3 or B2D0-3)");
       if (header.deviceClass == icSigInputClass && header.mcs) {
         requireTag(icSigAToM0Tag);

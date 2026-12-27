@@ -148,6 +148,12 @@ For example, `Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc`
 uses `A2B1` and `B2A1`. C5 accepts the profile connection condition tags
 defined in [§6.3.2](https://archive.color.org/specification/ICC.2-2023.pdf#page=30).
 
+For compatibility with IccProfLib, C4 also accepts an RGB Input or Display
+profile with XYZ PCS and all six matrix/TRC tags (`rXYZ`, `gXYZ`, `bXYZ`,
+`rTRC`, `gTRC`, `bTRC`). Gray Input, Display and Output profiles can use
+`kTRC` with XYZ or Lab PCS. These alternatives can supply both directions.
+They do not replace the transform tags in ColorSpace profiles.
+
 In `Testing/Spectral/bispectral/gray-bs0004.icc`, the colorimetric PCS
 is zero and the spectral PCS is `bs0004`. S5 and C10 recognize this
 combination under [ICC.2:2023 §7.2.9, Table 16](https://archive.color.org/specification/ICC.2-2023.pdf#page=41).
