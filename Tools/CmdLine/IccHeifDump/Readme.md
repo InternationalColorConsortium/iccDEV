@@ -3,9 +3,10 @@
 `iccHeifDump` validates HEIF, HEIC, and AVIF files with libheif, extracts every
 ICC `colr` property association from the file's `iprp` boxes, writes each raw
 blob unchanged, and reports whether IccProfLib can parse it. This includes
-profiles on non-top-level items. It is built with the default native tools
-when `ENABLE_TOOLS=ON`. Files larger than 256 MiB are rejected before the
-property parser buffers the carrier. The parser also limits property
+profiles on non-top-level items. CMake builds the tool when `ENABLE_TOOLS`
+and `ENABLE_IMAGE_TOOLS` are on and it finds libheif. Files larger than
+256 MiB are rejected before the property parser buffers the carrier.
+The parser also limits property
 associations to 4096 and cumulative extracted ICC bytes to 256 MiB; profile
 views share the carrier buffer rather than copying each association's payload.
 
@@ -51,12 +52,15 @@ path, and `proflib_parse` status:
 
 ## Local build
 
-The normal native build requires the libheif development package:
+Install the libheif development package before configuring CMake. On Unix,
+CMake uses `pkg-config` to find libheif. Install `pkg-config libheif-dev` on
+Ubuntu or `pkgconf libheif` with Homebrew on macOS. CMake skips the tool
+when it cannot find either dependency.
 
 ```sh
-cmake -S Build/Cmake -B build -DENABLE_TOOLS=ON
+cmake -S Build/Cmake -B build -DENABLE_TOOLS=ON -DENABLE_IMAGE_TOOLS=ON
 cmake --build build --target iccHeifDump --parallel
-build/Tools/IccHeifDump/iccHeifDump input.heic [existing-output-directory]
+build/Tools/IccHeifDump/iccHeifDump .github/ci/test-data/heif/valid-prof.heic
 ```
 
 The <a href="https://github.com/InternationalColorConsortium/iccDEV/blob/master/.github/ci/test-data/heif/Readme.md">native HEIF fixtures</a>
