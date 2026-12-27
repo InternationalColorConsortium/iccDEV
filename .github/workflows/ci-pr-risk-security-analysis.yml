@@ -3628,61 +3628,42 @@ jobs:
           $advisories = @()
 
           $workflows = @(Get-ChildItem -Path ".github/workflows" -Filter "*.yml" -ErrorAction SilentlyContinue; Get-ChildItem -Path ".github/workflows" -Filter "*.yaml" -ErrorAction SilentlyContinue)
-          $allContent = ""
-          foreach ($wf in $workflows) {
-            $allContent += Get-Content $wf.FullName -Raw -ErrorAction SilentlyContinue
-          }
+          # Use the Windows Actions worker's YAML parser. Never load assemblies from the target checkout.
+          $worker = (Get-Process -Id $PID).Parent
+          while ($worker -and $worker.ProcessName -ne 'Runner.Worker') { $worker = $worker.Parent }
+          if (!$worker.Path) { throw "Cannot locate the Actions worker for YAML parsing" }
+          Add-Type -LiteralPath (Join-Path (Split-Path -Parent $worker.Path) 'YamlDotNet.dll')
 
-          # Check SHA pinning and checkout inputs, ignoring comments and block scalars.
+          $allContent = ""
           $totalUses = 0
           $pinnedUses = 0
-          $checkoutSteps = [System.Collections.Generic.List[hashtable]]::new()
+          $checkouts = 0
+          $persistFalse = 0
           foreach ($wf in $workflows) {
-            $lines = Get-Content $wf.FullName -ErrorAction SilentlyContinue
-            $blockIndent = -1
-            $stepsIndent = -1
-            foreach ($ln in $lines) {
-              if ($ln -match '^\s*(?:#|$)') { continue }
-              $indent = $ln.Length - $ln.TrimStart().Length
-              if ($blockIndent -ge 0 -and $indent -gt $blockIndent) { continue }
-              $blockIndent = -1
-              if ($ln -match '^(\s*(?:-\s+)?)[\w-]+:\s*[|>]') {
-                $blockIndent = $Matches[1].Length
-              }
-              if ($ln -match '^\s*-?\s*uses:\s' -and $ln -notmatch 'docker://' -and
-                  $ln -notmatch '\./\.github/workflows/') {
-                $totalUses++
-                if ($ln -match '@[0-9a-f]{40}') { $pinnedUses++ }
-              }
+            $content = Get-Content -LiteralPath $wf.FullName -Raw
+            $allContent += $content
+            $yaml = [YamlDotNet.RepresentationModel.YamlStream]::new()
+            $reader = [System.IO.StringReader]::new($content)
+            try { $yaml.Load($reader) } finally { $reader.Dispose() }
 
-              # Bind with: to its own step, even when it precedes uses:.
-              if ($ln -match '^\s*steps:\s*(?:#.*)?$') {
-                $stepsIndent = $indent
-                $step = $null
-                continue
-              }
-              if ($stepsIndent -lt 0) { continue }
-              if ($indent -ge $stepsIndent -and ($null -eq $step -or $indent -eq $stepIndent) -and
-                  $ln -match '^(\s*-\s+)(.*)$') {
-                $stepIndent = $indent
-                $keyIndent = $Matches[1].Length
-                $step = @{ PersistOff = $false }
-                $field = $Matches[2]
-              } elseif ($indent -le $stepsIndent) {
-                $stepsIndent = -1
-                continue
-              } elseif ($step -and $indent -eq $keyIndent) {
-                $field = $ln.TrimStart()
-              } else {
-                if ($step -and $inWith -and $indent -gt $keyIndent -and
-                    $ln -match '^\s*persist-credentials:\s*(?:false|"false"|''false'')(?:\s+#.*)?\s*$') {
-                  $step.PersistOff = $true
+            foreach ($job in $yaml.Documents[0].RootNode.Children['jobs'].Children.Values) {
+              # A reusable workflow has a job-level uses key instead of steps.
+              $entries = $job.Children['steps'].Children
+              if ($job.Children['uses']) { $entries = ,$job }
+              foreach ($entry in $entries) {
+                $uses = $entry.Children['uses'].Value
+                if (!$uses -or $uses -match '^(docker://|\./\.github/workflows/)') { continue }
+                $totalUses++
+                if ($uses -match '@[0-9a-f]{40}$') { $pinnedUses++ }
+
+                if ($uses -match '^actions/checkout@') {
+                  $checkouts++
+                  $inputs = $entry.Children['with']
+                  if ($inputs -is [YamlDotNet.RepresentationModel.YamlMappingNode] -and
+                      $inputs.Children['persist-credentials'].Value -eq 'false') {
+                    $persistFalse++
+                  }
                 }
-                continue
-              }
-              $inWith = $field -match '^with:\s*(?:#.*)?$'
-              if ($field -match '^uses:\s*[''"]?actions/checkout@\S+') {
-                $checkoutSteps.Add($step)
               }
             }
           }
@@ -3707,8 +3688,6 @@ jobs:
           }
 
           # Check persist-credentials
-          $checkouts = $checkoutSteps.Count
-          $persistFalse = $checkoutSteps.Where({ $_.PersistOff }).Count
           if ($checkouts -gt 0 -and $persistFalse -lt $checkouts) {
             $deduct = [math]::Min(15, ($checkouts - $persistFalse) * 5)
             $score -= $deduct
