@@ -86,10 +86,17 @@ def test_release_windows_build_supports_manifest_and_pinned_dependencies():
     assert "$actualSha256 -ne $assetSha256" in pinned
     assert 'throw "Pinned vcpkg release asset SHA256 mismatch:' in pinned
     assert "'-DVCPKG_MANIFEST_MODE=OFF'" in pinned
-    assert "vcpkg integrate install" in manifest
-    assert "vcpkg install" in manifest
-    assert "(Get-Command vcpkg -CommandType Application -ErrorAction Stop).Source" in manifest
-    assert "$env:VCPKG_ROOT = Split-Path -Parent $vcpkgExecutable" in manifest
+    assert "$baseline = $manifest.'builtin-baseline'" in manifest
+    assert "Join-Path $env:RUNNER_TEMP 'iccdev-release-vcpkg'" in manifest
+    commands = (
+        "git clone --no-checkout https://github.com/microsoft/vcpkg.git $env:VCPKG_ROOT",
+        "git -C $env:VCPKG_ROOT checkout --detach $baseline",
+        "& (Join-Path $env:VCPKG_ROOT 'bootstrap-vcpkg.bat') -disableMetrics",
+        "& (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') install --triplet x64-windows",
+    )
+    positions = [manifest.index(command) for command in commands]
+    assert positions == sorted(positions)
+    assert '"-DVCPKG_INSTALLED_DIR=$env:VCPKG_INSTALLED_DIR"' in manifest
     assert "Join-Path $env:VCPKG_ROOT 'scripts\\buildsystems\\vcpkg.cmake'" in build
     assert "vcpkg toolchain file not found: $vcpkgToolchain" in build
     assert "cmake --preset vs2022-x64 -B msvc -S Build/Cmake" in build
