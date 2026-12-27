@@ -39,7 +39,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Keep one macOS runner for Release CTests to avoid capacity failures (#3293).
+        os:
+          # - macos-latest
+          - ubuntu-latest
     uses: ./.github/workflows/_build-test-unix.yml
     with:
       os: ${{ matrix.os }}
@@ -48,8 +51,21 @@ jobs:
       timeout-minutes: ${{ matrix.os == 'macos-latest' && 60 || 45 }}
 
   unix-direct-ctest:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Pause macOS Debug until hosted runner capacity recovers (#3293).
+          # - os: macos-latest
+          #   build_types: '["Debug"]'
+          - os: ubuntu-latest
+            build_types: '["Release", "Debug"]'
+          - os: macos-latest
+            build_types: '["Release"]'
     uses: ./.github/workflows/ci-pr-unix.yml
     with:
+      os-list: '["${{ matrix.os }}"]'
+      build-types: ${{ matrix.build_types }}
       target-sha: ${{ github.sha }}
 
   container-direct-ctest:
@@ -323,8 +339,8 @@ jobs:
           write_summary_line "|---|---|"
           summary_failed=false
           for result in \
-            "Standard builds:${STANDARD_RESULT}" \
-            "Unix and macOS direct CLI CTests:${UNIX_CTEST_RESULT}" \
+            "Standard Ubuntu build:${STANDARD_RESULT}" \
+            "Ubuntu Release and Debug, macOS Release direct CLI CTests:${UNIX_CTEST_RESULT}" \
             "Container direct CLI CTests:${CONTAINER_CTEST_RESULT}" \
             "Sanitizer builds:${SANITIZER_RESULT}" \
             "Option matrix:${OPTION_RESULT}" \

@@ -1015,7 +1015,11 @@ baseline and a release tag for a released image.
 ## Python Wheel Validation
 
 The comprehensive `_build-matrix.yml` caller uses Python 3.14 for its standard
-Ubuntu/macOS builds and full Windows build. This extends routine build
+Ubuntu build and full Windows build. To reduce runner demand and avoid
+capacity failures, `ci-qa-pr` temporarily pauses the standard macOS Python
+3.14 build and macOS Debug CTests (#3293). Its single macOS runner executes
+Clang Release CTests. The separate wheel jobs are unchanged.
+Using Python 3.14 extends routine build
 and test coverage to the newest supported CPython, alongside the reflectance
 CLUT ownership and CI-analysis work tracked in issue #2941. Both reusable
 build workflows pass that explicit input to `actions/setup-python`; their
