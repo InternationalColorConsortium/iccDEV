@@ -64,7 +64,9 @@ The sample install directory should contain at least:
 - `IccXML2.dll` (or `IccXML2d.dll` for Debug)
 - `iconv-2.dll`
 - `libxml2.dll`
-- `zlib1.dll` (or `zlibd1.dll` for Debug)
+- The matching zlib runtime, `libz.dll` for Release or `libzd.dll` for Debug
+  with vcpkg zlib 1.4. Older builds may use `z.dll` or `zlib1.dll` for
+  Release and `zd.dll` or `zlibd1.dll` for Debug.
 - `index.html`, `endpoints.html`, `error.html`
 - `index.js`
 - `site.css`, `site.js`, `sanitize.js`

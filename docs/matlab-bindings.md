@@ -186,7 +186,10 @@ if ($LASTEXITCODE -ne 0) {
 
 The build script selects a Release `IccProfLib2` library. If the selected CMake
 tree has `ICC_USE_ZLIB=ON`, it also links the matching Windows import library
-and stages the runtime DLL beside `icc_mex.mexw64`.
+and stages the runtime DLL beside `icc_mex.mexw64`. The Windows vcpkg
+manifest uses `libz.lib` and `libz.dll` for Release with zlib 1.4. Debug
+uses `libzd.lib` and `libzd.dll`. Older dependency exports can use `z.lib`
+and `z.dll`.
 
 The rolling release bundles include the MATLAB tree and a platform-native MEX
 gateway: `icc_mex.mexw64` for Windows x64, `icc_mex.mexa64` for Linux x86_64,

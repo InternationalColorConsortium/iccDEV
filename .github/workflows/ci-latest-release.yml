@@ -1197,7 +1197,7 @@ jobs:
             -Path (Join-Path $stage 'matlab\+iccdev\private') `
             -File `
             -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -in 'z.dll','zlib1.dll' } |
+            Where-Object { $_.Name -in 'libz.dll','z.dll','zlib1.dll' } |
             Select-Object -First 1
           if (-not $matlabRuntime) {
             throw "Required staged MATLAB zlib runtime missing"
@@ -2693,7 +2693,8 @@ jobs:
               exit 1
             fi
           done
-          if [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/z.dll" ] &&
+          if [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/libz.dll" ] &&
+             [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/z.dll" ] &&
              [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/zlib1.dll" ]; then
             echo "::error::Missing expected MATLAB zlib runtime"
             exit 1

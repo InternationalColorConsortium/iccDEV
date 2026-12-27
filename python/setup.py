@@ -16,6 +16,7 @@ existing build tree if you want to link against it; otherwise the portable
 IccProfLib .cpp files are compiled as part of the extension.
 """
 
+import errno
 import os
 import hashlib
 import shutil
@@ -77,8 +78,10 @@ def _vendor_iccproflib_sources():
 def _remove_empty_dir(path):
     try:
         os.rmdir(path)
-    except OSError:
-        pass
+    except OSError as exc:
+        # The parent may already be gone or contain other vendored libraries.
+        if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
+            raise
 
 
 def _iccproflib_cpp_sources(src_dir):
@@ -165,10 +168,9 @@ def _candidate_vcpkg_lib_dirs(build_dir):
     roots.append(os.path.join(REPO_ROOT, "vcpkg_installed"))
     roots.append(os.path.join(REPO_ROOT, "installed"))
 
-    triplets = []
-    if target_triplet:
-        triplets.append(target_triplet)
-    triplets.extend(["x64-windows", "x64-windows-static", "x64-windows-static-md"])
+    triplets = [target_triplet] if target_triplet else [
+        "x64-windows", "x64-windows-static", "x64-windows-static-md"
+    ]
 
     lib_dirs = []
     for root in roots:
@@ -210,14 +212,27 @@ def _find_zlib_library(build_dir):
                 return part
 
     for lib_dir in _candidate_zlib_lib_dirs(build_dir):
-        for name in ("z.lib", "zs.lib", "zlib.lib", "zlibstatic.lib", "zlib1.lib"):
+        for name in ("libz.lib", "libzs.lib", "z.lib", "zs.lib",
+                     "zlib.lib", "zlibstatic.lib", "zlib1.lib"):
             candidate = os.path.join(lib_dir, name)
             if os.path.isfile(candidate):
                 return candidate
     return None
 
 
-def _find_zlib_runtime_dll(build_dir):
+def _find_zlib_runtime_dll(build_dir, library):
+    # A vcpkg tree can contain both static and dynamic triplets.
+    triplet = _read_cmake_cache_value(build_dir, "VCPKG_TARGET_TRIPLET") or ""
+    library_name = os.path.basename(library or "").lower()
+    if "-static" in triplet or library_name in ("libzs.lib", "zs.lib", "zlibstatic.lib"):
+        return None
+
+    if triplet and library_name == "libz.lib":
+        runtime = os.path.join(os.path.dirname(os.path.dirname(library)), "bin", "libz.dll")
+        if not os.path.isfile(runtime):
+            raise RuntimeError(f"Missing zlib runtime for {library}: {runtime}")
+        return runtime
+
     lib_dirs = _candidate_zlib_lib_dirs(build_dir)
     runtime_dirs = []
 
@@ -230,7 +245,6 @@ def _find_zlib_runtime_dll(build_dir):
             runtime_dirs.append(os.path.join(os.path.dirname(parent), "debug", "bin"))
 
     installed_dir = _read_cmake_cache_value(build_dir, "VCPKG_INSTALLED_DIR")
-    target_triplet = _read_cmake_cache_value(build_dir, "VCPKG_TARGET_TRIPLET")
     roots = [
         root for root in (
             installed_dir,
@@ -240,13 +254,11 @@ def _find_zlib_runtime_dll(build_dir):
         )
         if root
     ]
-    triplets = [triplet for triplet in (target_triplet, "x64-windows") if triplet]
     for root in roots:
-        for triplet in triplets:
-            runtime_dirs.append(os.path.join(root, triplet, "bin"))
+        runtime_dirs.append(os.path.join(root, triplet or "x64-windows", "bin"))
 
     for runtime_dir in runtime_dirs:
-        for name in ("z.dll", "zlib1.dll", "zlib.dll"):
+        for name in ("z.dll", "zlib1.dll", "zlib.dll", "libz.dll"):
             candidate = os.path.join(runtime_dir, name)
             if os.path.isfile(candidate):
                 return candidate
@@ -342,15 +354,12 @@ if PREBUILT_LIBRARY:
             zlib_library = _find_zlib_library(BUILD_DIR)
             if zlib_library:
                 prebuilt_extra_link_args.append(zlib_library)
-                zlib_runtime_dll = _find_zlib_runtime_dll(BUILD_DIR)
-                if zlib_runtime_dll:
-                    prebuilt_runtime_dlls.append(zlib_runtime_dll)
             else:
                 libraries.append("zlib")
                 LIB_DIRS.extend(_candidate_zlib_lib_dirs(BUILD_DIR))
-                zlib_runtime_dll = _find_zlib_runtime_dll(BUILD_DIR)
-                if zlib_runtime_dll:
-                    prebuilt_runtime_dlls.append(zlib_runtime_dll)
+            zlib_runtime_dll = _find_zlib_runtime_dll(BUILD_DIR, zlib_library)
+            if zlib_runtime_dll:
+                prebuilt_runtime_dlls.append(zlib_runtime_dll)
         else:
             libraries.append("z")
     # IccWrapper.cpp is part of IccProfLib2 in current CMake builds.
@@ -359,17 +368,16 @@ else:
     # Standalone / PyPI mode: compile all IccProfLib sources inline.
     # Source checkout builds vendor just-in-time in build_ext so metadata and
     # sdist preparation do not leave generated files behind.
-    vendor_dir = os.path.join(SETUP_DIR, "vendor", "IccProfLib")
-    repo_src = os.path.join(REPO_ROOT, "IccProfLib")
+    VENDOR_SRC = os.path.join(SETUP_DIR, "vendor", "IccProfLib")
+    REPO_SRC = os.path.join(REPO_ROOT, "IccProfLib")
 
-    if os.path.isdir(vendor_dir):
-        if not os.path.isfile(os.path.join(vendor_dir, "MANIFEST.sha256")):
+    if os.path.isdir(VENDOR_SRC):
+        if not os.path.isfile(os.path.join(VENDOR_SRC, "MANIFEST.sha256")):
             _AUTO_VENDORED_ICCPROFLIB = _vendor_iccproflib_sources()
-        src_dir = vendor_dir
-        ICCPROFLIB_INCLUDE = _relpath(src_dir)
-    elif os.path.isdir(repo_src):
-        src_dir = repo_src
-        ICCPROFLIB_INCLUDE = _relpath(src_dir)
+        ICCPROFLIB_INCLUDE = _relpath(VENDOR_SRC)
+        extra_sources = _iccproflib_cpp_sources(VENDOR_SRC)
+    elif os.path.isdir(REPO_SRC):
+        ICCPROFLIB_INCLUDE = _relpath(REPO_SRC)
     else:
         raise RuntimeError(
             "Cannot find IccProfLib source directory.  Either install from "
@@ -377,7 +385,6 @@ else:
             "pre-built IccProfLib2 static library."
         )
 
-    extra_sources = _iccproflib_cpp_sources(src_dir) if os.path.isdir(vendor_dir) else []
     LIB_DIRS = []  # no external lib dirs needed
 
 
@@ -583,8 +590,8 @@ class sdist(_sdist):
 # dynamic extension build so setuptools does not emit overwrite warnings.
 # ---------------------------------------------------------------------------
 
-with open(os.path.join(os.path.dirname(__file__), "README.md"), encoding="utf-8") as f:
-    long_description = f.read()
+with open(os.path.join(os.path.dirname(__file__), "README.md"), encoding="utf-8") as readme:
+    long_description = readme.read()
 
 setup(
     name="iccdev",

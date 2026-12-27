@@ -51,8 +51,9 @@ cmake --install build --config Release --component runtime --prefix $prefix
 
 The install includes `bin\IccDEVCmm.dll`, `IccProfLib2.dll`, the required
 runtime DLLs, this README, and `share\doc\RefIccMAX\TOOL-CATALOG.md`. For a
-shared Windows vcpkg triplet, the CMM install selects the matching `z.dll`
-(`zd.dll` for Debug) and includes its license at
+shared Windows vcpkg triplet, the CMM install selects the DLL matching the
+zlib import library. With zlib 1.4 this is `libz.dll` (`libzd.dll` for Debug).
+Older exports use `z.dll` or `zd.dll`. The installer includes its license at
 `share\doc\RefIccMAX\licenses\zlib.txt`, even when IIS tools are disabled.
 The commands here use the default `bin` install directory.
 
@@ -91,7 +92,7 @@ so the CMM can resolve its runtime dependencies.
 To exercise Windows ICM dispatch, first copy the archive-root DLLs together to
 a stable directory and keep them there until after unregistering. The process
 calling `RegisterCMMW` and every later ICM host process must be able to resolve
-`IccProfLib2.dll`, `z.dll`, and other runtime dependencies. CMake install and
+`IccProfLib2.dll`, the matching zlib DLL, and other runtime dependencies. CMake install and
 CPack do not configure a system-wide DLL search path. Adding the package `bin`
 directory with `SetDllDirectoryW` affects only the calling process.
 
