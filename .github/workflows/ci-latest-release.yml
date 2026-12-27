@@ -957,13 +957,24 @@ jobs:
             Write-Host "Using verified pinned vcpkg release bundle (SHA256 $actualSha256)"
           } elseif ($env:WINDOWS_VCPKG_SOURCE -eq 'manifest') {
             Write-Host "========= Installing manifest dependencies... ================`n"
-            $vcpkgExecutable = (Get-Command vcpkg -CommandType Application -ErrorAction Stop).Source
-            $env:VCPKG_ROOT = Split-Path -Parent $vcpkgExecutable
-            vcpkg integrate install
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg integrate install failed with exit code $LASTEXITCODE" }
-            vcpkg install
+            $manifest = Get-Content -LiteralPath 'vcpkg.json' -Raw | ConvertFrom-Json
+            $baseline = $manifest.'builtin-baseline'
+            if ($baseline -notmatch '^[0-9a-f]{40}$') {
+              throw "Invalid builtin-baseline in vcpkg.json"
+            }
+            # Hosted vcpkg checkouts can predate the manifest's registry commit.
+            # Keep the registry, port helpers and bootstrap tool at one revision.
+            $env:VCPKG_ROOT = Join-Path $env:RUNNER_TEMP 'iccdev-release-vcpkg'
+            git clone --no-checkout https://github.com/microsoft/vcpkg.git $env:VCPKG_ROOT
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg clone failed with exit code $LASTEXITCODE" }
+            git -C $env:VCPKG_ROOT checkout --detach $baseline
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg baseline checkout failed with exit code $LASTEXITCODE" }
+            & (Join-Path $env:VCPKG_ROOT 'bootstrap-vcpkg.bat') -disableMetrics
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed with exit code $LASTEXITCODE" }
+            & (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') install --triplet x64-windows
             if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
             $env:VCPKG_INSTALLED_DIR = Join-Path $PWD 'vcpkg_installed'
+            $cmakeDependencyArgs = @("-DVCPKG_INSTALLED_DIR=$env:VCPKG_INSTALLED_DIR")
           } else {
             throw "Unsupported Windows vcpkg source: $env:WINDOWS_VCPKG_SOURCE"
           }

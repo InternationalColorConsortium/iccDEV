@@ -722,8 +722,10 @@ smoke and uploads the `reficcmax-runtime-packages-linux` artifact.
 Its Windows release bundle includes the tested `IccDEVCmm.dll` and usage guide
 under `IccDEVCmm/` as well as the DLL at the bundle root for runtime loading.
 The manual
-`windows_vcpkg_source` input defaults to manifest installation; the
-`pinned-release-bundle` choice uses the immutable
+`windows_vcpkg_source` input defaults to manifest installation. That path clones
+vcpkg into the runner's temporary directory, checks out the manifest's
+`builtin-baseline`, and bootstraps the matching tool before installing.
+The `pinned-release-bundle` choice uses the immutable
 <a href="https://github.com/InternationalColorConsortium/iccDEV/releases/tag/vcpkg-win-23241-libheif-deps">vcpkg-win-23241-libheif-deps release</a>
 in classic mode after checking its fixed SHA-256 digest. This option changes
 only the Windows release build's dependency source.
