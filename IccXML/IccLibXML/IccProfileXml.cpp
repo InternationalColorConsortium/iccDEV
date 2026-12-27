@@ -708,6 +708,9 @@ bool CIccProfileXml::ParseBasic(xmlNode *pNode, std::string &parseStr)
         parseStr += "Cannot parse RenderingIntent, no value specified\n";
         continue;
       }
+      // ICC.1:2022 7.2.15 (Table 23) and ICC.2:2023 7.2.17 (Table 20)
+      // define the binary values. Accept the same intent names and legacy
+      // aliases as the JSON reader.
       m_Header.renderingIntent = icGetRenderingIntentValue(
         reinterpret_cast<const icChar *>(pNode->children->content));
     }

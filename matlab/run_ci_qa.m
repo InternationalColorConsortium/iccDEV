@@ -20,6 +20,7 @@ function summary = run_ci_qa()
   addpath(fullfile(matlab_dir, 'tests'));
 
   test_heif_dump_native(build_dir);
+  test_profile_fields(build_dir);
   test_luminance_normalization();
   test_add_docker_path();
   test_plot();
