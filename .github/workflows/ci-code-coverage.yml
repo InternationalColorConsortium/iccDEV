@@ -54,7 +54,9 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           mkdir -p coverage-report
+          # Keep the final validation and PAWG verdicts in passing tests' JUnit output.
           ctest --test-dir out/linux-clang-coverage --no-tests=error -V \
+            --test-output-size-passed 65536 \
             --output-junit "$GITHUB_WORKSPACE/coverage-report/ctest-results.xml"
 
       - name: Exercise Testing CLI scripts for coverage
@@ -706,7 +708,9 @@ jobs:
             printf '%s%s\n' \
               '<!doctype html><html lang="en"><head><meta charset="utf-8">' \
               '<title>iccDEV code coverage</title></head><body>'
-            printf '<h1>iccDEV code coverage</h1><p>Open a report to inspect annotated source lines.</p>\n'
+            printf '<h1>iccDEV code coverage</h1><p>Commit <code>%s</code></p>\n' "$(git rev-parse HEAD)"
+            printf '<p>Combined coverage includes CTests and the offline Testing scripts. '
+            printf 'The optional ICC Registry sweep and isolated SIMD builds are excluded.</p>\n'
             for phase in combined ctest; do
               printf '<h2>%s libraries</h2><ul>\n' "$phase"
               # shellcheck disable=SC2016

@@ -4,8 +4,9 @@
 coverage instrumentation and runs CLI and native CTests with
 `ctest -V`. Each direct CLI test names the target binary and its literal arguments
 in `Build/Cmake/Testing/ToolCoverage.cmake` or an issue-specific CMake file.
-The CTest count includes fixture setup and CMake assertions. See the verbose
-job log or `LastTest.log` for tool output. A CTest verdict depends on the
+The CTest count includes fixture setup and CMake assertions. The JUnit report
+retains up to 64 KiB per passing test so validation and PAWG verdicts fit.
+See the verbose job log or `LastTest.log` for longer output. A CTest verdict depends on the
 test properties, including any required output pattern. Use the direct CLI
 to verify a process exit status.
 `ENABLE_TESTS=ON` includes the Testing definitions; `ICCDEV_ENABLE_CTEST=ON`
@@ -205,7 +206,8 @@ git log -1 --oneline
 cmake --preset linux-clang-coverage -S Build/Cmake -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
 cmake --build out/linux-clang-coverage --parallel 32
 mkdir -p coverage-report
-ctest --test-dir out/linux-clang-coverage --no-tests=error -V --output-junit "$PWD/coverage-report/ctest-results.xml"
+ctest --test-dir out/linux-clang-coverage --no-tests=error -V --test-output-size-passed 65536 \
+  --output-junit "$PWD/coverage-report/ctest-results.xml"
 export GITHUB_WORKSPACE="$PWD"
 export GIT_CONFIG_GLOBAL="$PWD/coverage-report/local.gitconfig"
 export GITHUB_STEP_SUMMARY="$PWD/coverage-report/local-summary.md"
