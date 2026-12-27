@@ -73,6 +73,22 @@ flare in both documents, compares all four profiles byte for byte and
 requires both `meas` dumps in `RunTests.log` to show `0x0000028F`.
 Comparing files alone would miss both readers replacing the value with zero.
 
+The coverage job checks the four-byte rendering intent at offset 64
+(ICC.1:2022 Table 23 and ICC.2:2023 Table 20). The generated RGB links
+record perceptual (0) and the Lab-to-RGB links record saturation (2) in
+both v4 and v5. The sRGB source has no `B2A2`, so these links exercise
+the perceptual table fallback. The v4 saturation link must round-trip
+byte for byte through XML and JSON. Cube text carries the sampled values
+without an ICC header or rendering-intent field.
+
+For #2387, the metadata and format-feature XML fixtures use the names
+`Media-relative colorimetric` (1) and `ICC-absolute colorimetric` (3).
+Their ICC headers must match the JSON imports. The profile ID alone cannot
+detect a changed intent. The gray input and the two format fixtures
+exercise measurement geometries 0 (unknown), 1 (0/45 or 45/0) and
+2 (0/d or d/0). For #3294, the PAWG log must print the unknown intent
+`0xF3000000` as unsigned decimal `4076863488`.
+
 For #3096 and #3231, `scripts/Cube/` holds the generated tables, aRGB
 profiles and JSON, and exported links. The replay checks both interpolation
 modes at all 125 pairwise grid points, the three imported precision-zero
@@ -133,6 +149,14 @@ Each group has a two-minute limit.
 | `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. Apply the named sRGB encoding with local overrides. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
+
+For #3293, `JsonCli/automatic-intent.json` omits both intents. The input
+profile prefers relative, while the output profile prefers perceptual.
+Automatic output selection inherits the input intent. The job checks the
+16-bit RGB result (32051, 32054, 32053) for mid-gray and compares the
+TIFF byte for byte with an explicit relative/relative conversion. Inverse
+search uses the destination profile as a forward input, so an omitted
+destination intent there uses that profile's own header.
 
 For #1993, `iccApplyNamedCmm` runs in `Encoding/` so `rfnm` can resolve
 the sRGB base profile. The `cept` tag supplies two overrides (ICC.2:2023
@@ -301,6 +325,18 @@ and checks the stored colour values.
 
 ```bash
 ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3258-' -V
+```
+
+Issue #3293 uses the same profile in reverse. Its `B2A2` saturation table
+differs from `B2A0` and `B2A1`. The CTests check the dump, header intent 2,
+Lab-to-CMYK endpoints and every 16-bit output in the 3-by-3-by-3 `A2B0`
+DeviceLink CLUT. The reference scales v4 Lab by 65280/65535 for the v2
+source, evaluates the input curves, tetrahedrally interpolates the
+37-by-37-by-37 table, then evaluates the output curves. The tolerance
+is one code per channel. These ink values are specific to FOGRA39.
+
+```bash
+ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3293-' -V
 ```
 
 Issue #3260 uses the FOGRA39 profile from #987. The fixture invokes

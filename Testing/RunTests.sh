@@ -31,6 +31,12 @@ case ${1-} in
     iccToXml Cube/generated-rgb.cube.icc Format/generated-cube.xml
     iccToXml Cube/generated-rgb-v5-link.icc Format/generated-link.xml
     iccFromXml Format/generated-link.xml Format/generated-link.icc
+    # Preserve the saturation header and Lab-to-RGB CLUT in both formats.
+    iccToXml Cube/generated-sRGB-v4-link.icc Format/generated-saturation.xml
+    iccFromXml Format/generated-saturation.xml Format/generated-saturation-xml.icc
+    iccToJson Cube/generated-sRGB-v4-link.icc Format/generated-saturation.json
+    iccFromJson Format/generated-saturation.json Format/generated-saturation-json.icc
+    iccDumpProfile -v 50 Issues/3219/gray-input.icc meas
     iccDumpProfile -v 50 Format/generated-spectral-observers.icc ALL
     iccDumpProfile -v 50 Format/generated-format-feature-json.icc ALL
     exit 0 ;;
@@ -42,6 +48,11 @@ case ${1-} in
     iccBenchApply -pixels 257 -repeats 1 -threads 1,2 -metrics -perxform -leaf 1 sRGB_v4_ICC_preference.icc 1 V2/v2CmykLut16.icc 1
     # Exercise the near-linear destination black point fit (#3257).
     iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 41 V2/v2CmykLut16.icc 41
+    # The input prefers relative (1). The output prefers perceptual (0),
+    # but an automatic output stage uses the preceding input intent.
+    iccApplyNamedCmm --table --cfg JsonCli/automatic-intent.json
+    iccApplyProfiles --cfg JsonCli/automatic-intent.json
+    iccApplyProfiles JsonCli/rgb-4x4-8bit.tif JsonCli/generated-relative.tif 1 0 0 0 1 ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc 1 sRGB_v4_ICC_preference.icc 1
     # Resolve the sRGB reference by rfnm and apply the local overrides (ICC.2 8.7, #1993).
     cd Encoding
     iccApplyNamedCmm ../JsonCli/cli-16bit.txt 3 1 sRgbEncodingOverrides.icc 1 ../sRGB_v4_ICC_preference.icc 1

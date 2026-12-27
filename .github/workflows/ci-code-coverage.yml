@@ -214,6 +214,9 @@ jobs:
               done
               [[ $(grep -Fxc -- '-PCC must immediately follow a profile and rendering intent' "$log") == 2 ]]
               grep -Fx 'Out-of-range cube output at node 2 of 8, channel 1' "$log"
+              # #3294. Header bytes f3 00 00 00 must be reported unsigned.
+              grep -Fq "Unknown Intent '4076863488': Unknown rendering intent!" "$log"
+              grep -Fxq 'Warning! - Vendor-specific profile flags (bits 16-31) are non-zero.' "$log"
               # A missing input also exits 1. Require the profile read failure.
               grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
                 echo "Missing named-color profile read diagnostic" >&2
@@ -226,6 +229,20 @@ jobs:
           cmp Format/generated-spectral-observers.icc Format/generated-observer.icc
           cmp Named/NamedColorV4.icc Format/generated-named.icc
           cmp Cube/generated-rgb-v5-link.icc Format/generated-link.icc
+          cmp Cube/generated-sRGB-v4-link.icc Format/generated-saturation-xml.icc
+          cmp Cube/generated-sRGB-v4-link.icc Format/generated-saturation-json.icc
+          cmp Format/generated-format-feature-xml.icc Format/generated-format-feature-json.icc
+          # ICC.1 Table 23 and ICC.2 Table 20. The profile ID excludes this word.
+          for pair in 0:Cube/generated-rgb-v{4,5}-link.icc \
+                      1:Format/generated-metadata-numeric-xml.icc \
+                      2:Cube/generated-sRGB-v{4,5}-link.icc \
+                      3:Format/generated-format-feature-xml.icc; do
+            intent=$(od -An -tx1 -j64 -N4 "${pair#*:}" | tr -d ' ')
+            [[ "$intent" == "0000000${pair%%:*}" ]] || {
+              printf 'Unexpected rendering intent %s in %s\n' "$intent" "${pair#*:}" >&2
+              exit 1
+            }
+          done
           cp Cube/generated-{rgb,wide,env-pcc}.cube Format/generated-{link,cube,wide}.xml "$log_dir/Cube/"
           python3 - <<'PY' | tee "$log_dir/Cube/precision.md"
           from decimal import Decimal
@@ -305,11 +322,21 @@ jobs:
           PY
           jq -e 'type == "object"' Format/generated-named.json > /dev/null
           grep -Fx 'Profile is valid for version 4.40' "$log_dir/formats.log"
+          grep -Fx 'Geometry Unknown' "$log_dir/formats.log"
+          grep -Fx 'Geometry 0-d or d-0' "$log_dir/formats.log"
+          [[ $(grep -Fxc 'Geometry 0-45 or 45-0' "$log_dir/RunTests.log") -ge 2 ]]
           grep -F 'Profile has warning(s) for version 5.00' "$log_dir/formats.log"
           grep -F 'Warning! - spectralViewingConditionsTag::>illuminantXYZ' "$log_dir/formats.log"
           grep -F 'Warning! - spectralViewingConditionsTag::>surroundXYZ' "$log_dir/formats.log"
           [[ $(grep -c '^Warning!' "$log_dir/formats.log") == 2 ]]
           grep -Fx '  pixels_per_apply=257' "$log_dir/apply.log"
+          # Match the explicit relative/relative transform for both CLI entry points.
+          cmp JsonCli/generated-auto-intent.tif JsonCli/generated-relative.tif
+          awk '
+            /^Requested intent: automatic$/ { automatic++ }
+            automatic == 2 && $1 == "Output" && $2 ~ /^[RGB]$/ { rgb = rgb $2 $3 }
+            END { exit !(automatic == 2 && rgb == "R32051G32054B32053") }
+          ' "$log_dir/apply.log"
           # Require a complete RGB row for the named encoding. The values are not a colour reference.
           grep -Fxq '; sRgbEncodingOverrides.icc' "$log_dir/apply.log"
           test "$(grep -Exc '([[:space:]]+-?[0-9]+[.][0-9]{4}){3}[[:space:]]+;( 32768[.]0000){3}' \
@@ -862,7 +889,7 @@ jobs:
               printf "%d benchmark thread sweeps passed with no skips. ", $1
             }' coverage-report/scripts/RunTests.log
             printf 'The 257-pixel checksums matched across one and two threads. '
-            printf 'Checked three byte-identical ICC round trips, JSON, PDF pages and embedded profiles. '
+            printf 'Checked five byte-identical ICC round trips, header intents 0–3, measurement geometries 0–2, JSON, PDF pages and embedded profiles. '
             printf 'All three GDB fault simulations returned the expected tool status 1. '
             printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
             printf '### Isolated SIMD checks (excluded from coverage totals)\n\n'
