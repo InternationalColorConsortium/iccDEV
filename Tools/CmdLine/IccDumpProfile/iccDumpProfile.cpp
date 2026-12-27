@@ -266,7 +266,7 @@ static int EmitQaEvidenceJson(const char *profilePath, CIccProfile *pIcc,
   }
 
   printf("}\n");
-  return pIcc ? 0 : 1;
+  return pIcc && (!bDumpValidation || nStatus < icValidateNonCompliant) ? 0 : 1;
 }
 #endif
 
@@ -380,6 +380,8 @@ void printUsage(void)
     printf("Usage: iccDumpProfile {-v} {int} {--diag} {--read} profile {tagId to dump/\"ALL\"}\n");
 #endif
     printf("\nThe -v option causes profile validation to be performed.\n"
+           "Validation exits 0 for valid profiles or warnings only, 1 for noncompliance.\n"
+           "Critical validation errors return -1 in text mode.\n"
            "The optional integer parameter specifies verboseness of output (1-100, default=100).\n"
            "  --diag   Enable diagnostic mode (size checks, load tracing to stderr)\n"
            "  --read   Use ReadIccProfile (eager load) instead of OpenIccProfile (lazy)\n");
@@ -623,6 +625,10 @@ int main(int argc, char* argv[])
     }
 
     pIcc = ValidateIccProfile(argv[nArg], sReport, nStatus);
+    // An open failure can leave nStatus unchanged. Both output modes
+    // must report a critical error when validation could not load a profile.
+    if (!pIcc)
+      nStatus = icValidateCriticalError;
     bDumpValidation = true;
   }
   else {
@@ -663,6 +669,88 @@ int main(int argc, char* argv[])
     pIcc = bUseRead ? ReadIccProfile(argv[nArg]) : OpenIccProfile(argv[nArg]);
   }
 
+  CIccInfo Fmt;
+  icHeader *pHdr = pIcc ? &pIcc->m_Header : nullptr;
+
+  // Text and QA JSON must agree on layout violations. Reuse these sorted
+  // offsets when printing the tag table, including tags that share data.
+  std::vector<icUInt32Number> sortedTagOffsets;
+  auto nextTagOffset = [&](icUInt32Number offset) {
+    auto next = std::upper_bound(sortedTagOffsets.cbegin(), sortedTagOffsets.cend(), offset);
+    return next == sortedTagOffsets.cend() ? pHdr->size : std::min(*next, pHdr->size);
+  };
+
+  if (pIcc) {
+    sortedTagOffsets.reserve(pIcc->m_Tags.size());
+    for (const auto &tag : pIcc->m_Tags)
+      sortedTagOffsets.push_back(tag.TagInfo.offset);
+    std::sort(sortedTagOffsets.begin(), sortedTagOffsets.end());
+
+    // ValidateIccProfile checks the padding bytes in the original input stream.
+    if (bDumpValidation) {
+      const size_t strSize = 256;
+      char str[strSize];
+      icUInt64Number smallest_offset = pHdr->size;
+
+      if (pHdr->version >= icVersionNumberV4 && pHdr->size % 4 != 0) {
+        sReport += icMsgValidateNonCompliant;
+        sReport += "File size is not a multiple of 4 bytes (last tag needs padding?).\n";
+        nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
+      }
+
+      for (auto i = pIcc->m_Tags.begin(); i != pIcc->m_Tags.end(); ++i) {
+        const icUInt64Number tagEnd = (icUInt64Number)i->TagInfo.offset + i->TagInfo.size;
+        const icUInt64Number alignedEnd = (tagEnd + 3) & ~icUInt64Number(3);
+
+        // Is the Tag offset + Tag Size beyond EOF?
+        if (tagEnd > pHdr->size) {
+          sReport += icMsgValidateNonCompliant;
+          snprintf(str, strSize, "Tag %s (offset %u, size %u) ends beyond EOF.\n",
+                  Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.offset, (unsigned int) i->TagInfo.size);
+          sReport += str;
+          nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
+        }
+
+        // Is it the first tag data in the file?
+        if ((icUInt64Number)i->TagInfo.offset < smallest_offset) {
+          smallest_offset = i->TagInfo.offset;
+        }
+
+        const icUInt32Number closest = nextTagOffset(i->TagInfo.offset);
+
+        // Check if closest tag after this tag is less than offset+size - in which case it overlaps!
+        if (tagEnd > closest && closest < pHdr->size) {
+          sReport += icMsgValidateWarning;
+          snprintf(str, strSize, "Tag %s (offset %u, size %u) overlaps with following tag data starting at offset %u.\n",
+              Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.offset, (unsigned int) i->TagInfo.size, closest);
+          sReport += str;
+          nStatus = icMaxStatus(nStatus, icValidateWarning);
+        }
+
+        // Check for gaps between tag data (accounting for 4-byte alignment)
+        if (closest > alignedEnd) {
+          const unsigned gapStart = (unsigned)alignedEnd;
+          sReport += icMsgValidateWarning;
+          snprintf(str, strSize, "Tag %s (size %u) is followed by %u unnecessary additional bytes (from offset %u).\n",
+              Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.size, closest - gapStart, gapStart);
+          sReport += str;
+          nStatus = icMaxStatus(nStatus, icValidateWarning);
+        }
+      }
+
+      // Clause 7.2.1, bullet (b): "the first set of tagged element data shall immediately follow the tag table"
+      // 1st tag offset should be = Header (128) + Tag Count (4) + Tag Table (n*12)
+      icUInt64Number expectedFirstOffset = 128 + 4 + (icUInt64Number)sortedTagOffsets.size() * 12;
+      if (!sortedTagOffsets.empty() && (smallest_offset > expectedFirstOffset)) {
+        sReport += icMsgValidateNonCompliant;
+        snprintf(str, strSize, "First tag data is at offset %llu rather than immediately after tag table (offset %llu).\n",
+            (unsigned long long)smallest_offset, (unsigned long long)expectedFirstOffset);
+        sReport += str;
+        nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
+      }
+    }
+  }
+
 #if defined(ICCDEV_ENABLE_QA_FLAGS)
   if (bEvidenceJson) {
     int rc = EmitQaEvidenceJson(argv[nArg], pIcc, nStatus, bDumpValidation, bUseRead, verbosity);
@@ -670,9 +758,6 @@ int main(int argc, char* argv[])
     return rc;
   }
 #endif
-
-  CIccInfo Fmt;
-  icHeader* pHdr = NULL;
 
   // Precondition: nArg is argument of ICC profile filename
   // #2414: the operand is echoed on both the failure and the success path, so a
@@ -684,10 +769,8 @@ int main(int argc, char* argv[])
   printf("Built with IccProfLib version " ICCPROFLIBVER "\n\n");
   if (!pIcc) {
     printf("Unable to parse '%s' as ICC profile!\n", srcName.c_str());
-    nStatus = icValidateCriticalError;
   }
   else {
-    pHdr = &pIcc->m_Header;
     const size_t bufSize = 64;
     char buf[bufSize];
 
@@ -783,21 +866,6 @@ int main(int argc, char* argv[])
     int n;
     TagEntryList::iterator i;
 
-    // Create a list of sorted offsets, to calculate padding for each tag in O(logN) time instead of O(N)
-    // We use this in two places below
-    typedef  std::vector<icUInt32Number> offsetVector;
-    offsetVector sortedTagOffsets;
-    sortedTagOffsets.resize( pIcc->m_Tags.size() );
-    for (n=0, i=pIcc->m_Tags.begin(); i!=pIcc->m_Tags.end(); ++i, n++) {
-        sortedTagOffsets[n] = i->TagInfo.offset;
-    }
-    std::sort( sortedTagOffsets.begin(), sortedTagOffsets.end() );
-    // Shared tags can start at the same offset. Stop at the next distinct offset or EOF.
-    auto nextTagOffset = [&](icUInt32Number offset) {
-      auto next = std::upper_bound(sortedTagOffsets.cbegin(), sortedTagOffsets.cend(), offset);
-      return next == sortedTagOffsets.cend() ? pHdr->size : std::min(*next, pHdr->size);
-    };
-
     // n is index of the iterated Tag in the Tag Table
     for (n=0, i=pIcc->m_Tags.begin(); i!=pIcc->m_Tags.end(); ++i, n++) {
         // Negative padding denotes an overlap.
@@ -826,80 +894,6 @@ int main(int argc, char* argv[])
         }
     }
     DumpV5Summary(pIcc);
-
-    // Check additional details if doing detailed validation:
-    // - First tag data offset is immediately after the Tag Table
-    // - Tag data offsets are all 4-byte aligned
-    // - Tag data should be tightly abutted with adjacent tags (or the end of the Tag Table)
-    //   (note that tag data can be reused by multiple tags and tags do NOT have to be in order)
-    // - From v4 onward, padding includes the last tag (ICC.1:2001-12, clause 6).
-    // - Tag offset + Tag Size should never go beyond EOF
-    // - Multiple tags can reuse data and this is NOT reported as it is perfectly valid and
-    //   occurs in real-world ICC profiles
-    // - Tags with overlapping tag data are considered highly suspect (but officially valid)
-    // ValidateIccProfile checks the padding bytes in the original input stream.
-    if (bDumpValidation) {
-      const size_t strSize = 256;
-      char str[strSize];
-      icUInt64Number smallest_offset = pHdr->size;
-
-      if (pHdr->version >= icVersionNumberV4 && pHdr->size % 4 != 0) {
-        sReport += icMsgValidateNonCompliant;
-        sReport += "File size is not a multiple of 4 bytes (last tag needs padding?).\n";
-        nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
-      }
-
-      for (i = pIcc->m_Tags.begin(); i != pIcc->m_Tags.end(); ++i) {
-        const icUInt64Number tagEnd = (icUInt64Number)i->TagInfo.offset + i->TagInfo.size;
-        const icUInt64Number alignedEnd = (tagEnd + 3) & ~icUInt64Number(3);
-
-        // Is the Tag offset + Tag Size beyond EOF?
-        if (tagEnd > pHdr->size) {
-          sReport += icMsgValidateNonCompliant;
-          snprintf(str, strSize, "Tag %s (offset %u, size %u) ends beyond EOF.\n",
-                  Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.offset, (unsigned int) i->TagInfo.size);
-          sReport += str;
-          nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
-        }
-
-        // Is it the first tag data in the file?
-        if ((icUInt64Number)i->TagInfo.offset < smallest_offset) {
-          smallest_offset = i->TagInfo.offset;
-        }
-
-        const icUInt32Number closest = nextTagOffset(i->TagInfo.offset);
-
-        // Check if closest tag after this tag is less than offset+size - in which case it overlaps!
-        if (tagEnd > closest && closest < pHdr->size) {
-          sReport += icMsgValidateWarning;
-          snprintf(str, strSize, "Tag %s (offset %u, size %u) overlaps with following tag data starting at offset %u.\n",
-              Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.offset, (unsigned int) i->TagInfo.size, closest);
-          sReport += str;
-          nStatus = icMaxStatus(nStatus, icValidateWarning);
-        }
-
-        // Check for gaps between tag data (accounting for 4-byte alignment)
-        if (closest > alignedEnd) {
-          const unsigned gapStart = (unsigned)alignedEnd;
-          sReport += icMsgValidateWarning;
-          snprintf(str, strSize, "Tag %s (size %u) is followed by %u unnecessary additional bytes (from offset %u).\n",
-              Fmt.GetTagSigName(i->TagInfo.sig), (unsigned int) i->TagInfo.size, closest - gapStart, gapStart);
-          sReport += str;
-          nStatus = icMaxStatus(nStatus, icValidateWarning);
-        }
-      }
-
-      // Clause 7.2.1, bullet (b): "the first set of tagged element data shall immediately follow the tag table"
-      // 1st tag offset should be = Header (128) + Tag Count (4) + Tag Table (n*12)
-      icUInt64Number expectedFirstOffset = 128 + 4 + (icUInt64Number)n * 12;
-      if ((n > 0) && (smallest_offset > expectedFirstOffset)) {
-        sReport += icMsgValidateNonCompliant;
-        snprintf(str, strSize, "First tag data is at offset %llu rather than immediately after tag table (offset %llu).\n",
-            (unsigned long long)smallest_offset, (unsigned long long)expectedFirstOffset);
-        sReport += str;
-        nStatus = icMaxStatus(nStatus, icValidateNonCompliant);
-      }
-    }
 
     if (argc > nArg + 1) {
       bool bOutputOk = true;
@@ -958,6 +952,7 @@ int main(int argc, char* argv[])
       printf("Profile violates ICC specification");
       if (pHdr)
         printf(" for version %s", Fmt.GetVersionName(pHdr->version));
+      nValid = 1;
       break;
     case icValidateCriticalError:
       printf("Profile has Critical Error(s) that violate ICC specification");
@@ -972,29 +967,8 @@ int main(int argc, char* argv[])
     }
   }
   else if (!pIcc) {
-    // #2453: the switch above is the ONLY place nValid is ever assigned, and it
-    // sits inside the bDumpValidation gate that only -v opens.  Without -v the
-    // tool therefore returned its initialiser for every outcome: a missing file,
-    // a directory and 200 random bytes all exited 0, indistinguishable from a
-    // successful dump, even though the "Unable to parse" branch above had already
-    // recorded icValidateCriticalError.  Report that failure.
-    //
-    // Return 1, not -1: shell status 255 obscures the parse failure and can
-    // be mistaken for a signal. Keep the command line failure explicit.
-    // The --evidence-json writer also returns 1 for !pIcc.
-    //
-    // Deliberately keyed off the parse failure rather than off nStatus, because
-    // nStatus is not left at icValidateOK on this path: the duplicate-tag-
-    // signature check at :863 runs without -v and can raise it to
-    // icValidateWarning.  (The six other icMaxStatus sites, :896 through :981,
-    // sit inside the bDumpValidation block opened at :883 and run only with -v.)
-    // The switch maps Warning and NonCompliant alike to 0, so keying off !pIcc
-    // changes exactly the invocations that printed "Unable to parse".
-    //
-    // What this deliberately does NOT do is make the plain path agree with -v: a
-    // profile that parses but is critically invalid still exits 0 here, because
-    // without -v no validation pass ever runs.  Validating unconditionally is the
-    // larger option in #2453 and needs a ruling.
+    // Without -v a plain dump reports a parse failure (#2453). Duplicate
+    // tag warnings can raise nStatus even when the dump succeeds.
     nValid = 1;
   }
   printf("\n\n");

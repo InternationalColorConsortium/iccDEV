@@ -1,7 +1,9 @@
 # Maintainer container
 
 The image build runs all registered CLI CTests with sanitizers and
-`ctest --no-tests=error -V`. A nonzero tool exit fails the build.
+`ctest --no-tests=error -V`. A failed CTest stops the build. Tests for
+expected violations can match the report with `PASS_REGULAR_EXPRESSION`,
+which ignores the tool's exit code.
 For #987, `iccDumpProfile --read --diag 1` omits `-v` so a parse failure
 exits 1. The test also rejects `Unable to parse` and `1936077618` in the
 output.
@@ -18,8 +20,8 @@ Run a built tool directly:
 docker run --rm iccdev:local /workspace/build/Tools/IccDumpProfile/iccDumpProfile -v 1 /workspace/iccDEV/Testing/sRGB_v4_ICC_preference.icc
 ```
 
-With `-v`, read the validation report even on exit 0: warnings and noncritical
-violations do not change the exit status. A critical error, including a parse
+With `-v`, valid profiles and warning-only results exit 0.
+Noncompliance exits 1. A critical error, including a parse
 failure, returns `-1` (reported as `255` in the Linux container and `-1` by
 PowerShell for a native Windows build).
 

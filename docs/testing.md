@@ -29,8 +29,9 @@ Build/Tools/IccToXml/iccToXml Testing/sRGB_v4_ICC_preference.icc /tmp/srgb.xml
 Build/Tools/IccFromXml/iccFromXml /tmp/srgb.xml /tmp/srgb-roundtrip.icc
 ```
 
-`iccDumpProfile -v` can report a profile violation and exit zero. Read the
-verdict and exit status together. When a conversion writes a file, inspect that
+`iccDumpProfile -v` exits 0 for a valid profile or warnings alone, 1 for
+noncompliance and `-1` for a critical validation error in text mode.
+Read the verdict and exit status together. When a conversion writes a file, inspect that
 file and record whether it was produced. A shell status of 255 can be a normal
 program return. Use the sanitizer and process report to identify a signal.
 For a forward-only LUT input profile, `iccRoundTrip` reports the missing

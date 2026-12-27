@@ -13,13 +13,17 @@ iccDumpProfile
 
 Validation messages start with `Warning!`, `Error!`, or `NonCompliant!`. The
 overall validation status appears near the `Validation Report` section.
+With `-v`, a valid profile or warnings alone return 0. A noncompliant
+profile returns 1. Critical errors, including a parse failure, return
+`-1` (shell status 255 on Linux). Without `-v`, a successful dump returns
+0 and a parse failure returns 1.
 
 From `Testing`, run `iccDumpProfile -v 1 Display/GrayGSDF.icc` after profile
 generation. This standalone DeviceLink uses D50 (0.9642, 1, 0.8249) and
 clears the embedded flag. ICC.2:2023 section 7.2.18 requires a non-D50
 illuminant to derive from the observer and illuminant in
 `spectralViewingConditionsTag` (`svcn`, section 9.2.111). A missing tag
-on a non-D50 v5 DeviceLink yields `NonCompliant!` even when the tool exits 0.
+on a non-D50 v5 DeviceLink yields `NonCompliant!` and exit 1.
 
 Bit 0 of the flags records embedding in a file (section 7.2.13, Table 18).
 A top-level DeviceLink with that bit set warrants checking the container.
@@ -62,7 +66,10 @@ encoding or rewrite the profile.
 Builds configured with `-DICCDEV_ENABLE_QA_FLAGS=ON` also accept
 `--qa-flags --evidence-json`. This mode is for maintainer QA and CI evidence,
 not normal user-facing dump output. It emits one JSON object using schema
-`iccdev-qa-evidence/v1`.
+`iccdev-qa-evidence/v1`. With `-v`, JSON mode returns 1 for both
+`non_compliant` and `critical_error`. Read `validationStatus` for the
+verdict and `loaded` for whether the profile could be read. A profile
+can load successfully and still have a critical validation error.
 
 ```sh
 iccDumpProfile --qa-flags --evidence-json --diag -v 100 profile.icc
