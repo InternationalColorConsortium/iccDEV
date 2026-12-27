@@ -675,6 +675,10 @@ typedef struct {
 class ICCPROFLIB_API CIccTagNamedColor2 : public CIccTag
 {
 public:
+  // Implementation limits shared by the binary reader and its diagnostics.
+  static constexpr icUInt32Number kMaxReadEntries = 65536;
+  static constexpr icUInt32Number kMaxReadDeviceCoords = 256;
+
   CIccTagNamedColor2(int nSize=1, int nDeviceCoords=0);
   CIccTagNamedColor2(const CIccTagNamedColor2 &ITNC);
   CIccTagNamedColor2 &operator=(const CIccTagNamedColor2 &NamedColor2Tag);

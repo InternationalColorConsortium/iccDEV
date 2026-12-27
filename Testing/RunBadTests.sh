@@ -210,6 +210,31 @@ status=$?
 printf 'iccToXml named-color count exit status: %s (expected 1)\n' "$status"
 if [ "$status" -ne 1 ]; then exit 1; fi
 
+# Check the rejection reason as well as the critical-error status (#3281).
+report=$(iccDumpProfile -v 1 BadTests/namedcolor2-count21.icc)
+status=$?
+printf '%s\n' "$report"
+printf 'iccDumpProfile named-color capacity exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+if [[ "$report" != *"ncl2 declares 21 colours and 4 device coordinates per colour."* ||
+      "$report" != *"The 1004-byte tag fits at most 20 entries of 46 bytes."* ]]; then
+  echo "Missing named-color capacity diagnostic" >&2
+  exit 1
+fi
+
+# The unrelated copyright tag must keep the generic structural error.
+report=$(iccDumpProfile -v 1 BadTests/oob-icFloatNumber-IccCmm_cpp-Line6917.icc)
+status=$?
+printf '%s\n' "$report"
+printf 'iccDumpProfile named-color coordinates exit status: %s (expected 255)\n' "$status"
+if [ "$status" -ne 255 ]; then exit 1; fi
+if [[ "$report" != *"copyrightTag - Tag has invalid structure!"$'\n'* ||
+      "$report" != *"ncl2 declares 0 colours and 65536 device coordinates per colour."* ||
+      "$report" != *"The reader supports at most 256 device coordinates per colour. The profile data colour space has 3 channels."* ]]; then
+  echo "Unexpected copyright or named-color coordinate diagnostic" >&2
+  exit 1
+fi
+
 # The profile ID is valid; PAWG C1 rejects its six-byte UTF-8 sequence.
 iccPawgReport BadTests/utf8-six-byte-invalid.icc
 status=$?

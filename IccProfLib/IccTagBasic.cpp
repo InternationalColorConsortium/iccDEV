@@ -3428,9 +3428,7 @@ bool CIccTagNamedColor2::Read(icUInt32Number size, CIccIO *pIO)
   // Describe()/Find()/Apply() loops against malformed tags
   // (CWE-400/CWE-834). Real profiles have a few thousand named
   // colors at most and well under 16 device channels.
-  const icUInt32Number kMaxNamedColorEntries = 65536;
-  const icUInt32Number kMaxNamedColorDeviceCoords = 256;
-  if (nNum > kMaxNamedColorEntries || nCoords > kMaxNamedColorDeviceCoords)
+  if (nNum > kMaxReadEntries || nCoords > kMaxReadDeviceCoords)
     return false;
 
   size -= nTagHdrSize;
