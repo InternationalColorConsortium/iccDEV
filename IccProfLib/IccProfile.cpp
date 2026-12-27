@@ -1131,8 +1131,10 @@ static std::string NamedColor2LayoutError(CIccIO *pIO, const icTag &tag,
 {
   const size_t headerBytes = 84;
   const size_t length = pIO->GetLength();
+  // The records may be truncated. Only the header must fit in the file to
+  // compare its count with the capacity declared in the tag table.
   if (tag.offset < sizeof(icHeader) || tag.size < headerBytes ||
-      tag.offset > length || tag.size > length - tag.offset)
+      tag.offset > length || headerBytes > length - tag.offset)
     return {};
 
   const int64_t pos = pIO->Tell();
