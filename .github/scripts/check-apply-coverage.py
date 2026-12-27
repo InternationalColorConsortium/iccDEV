@@ -7,6 +7,7 @@
 
 import json
 import re
+import struct
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -21,42 +22,44 @@ logs = Path(sys.argv[1])
 runs = {}
 for script in ("RunTests", "hybrid-BuildAndTest"):
     for block in (logs / f"{script}.log").read_text().split("\n+ ")[1:]:
-        cmd, _, output = block.partition("\n")
+        cmd, _, log_output = block.partition("\n")
         if cmd.startswith(("iccApplyNamedCmm ", "iccApplySearch ", "iccDumpProfile -v Cube/",
                            "iccDumpProfile -v 100 Cube/")):
             require(cmd not in runs, f"Duplicate command: {cmd}")
-            runs[cmd] = output + "\n"
+            runs[cmd] = log_output + "\n"
 
 
-def rows(cmd, channels, count, precision=10, inputs="RGB", text=None):
+def rows(command, channels, count, precision=10, inputs="RGB", text=None):
     """Check right alignment at the actual printed width, including the tab stop."""
     if text is None:
-        text = runs[cmd]
+        text = runs[command]
     fmt, encoding = text.expandtabs().splitlines()[:2]
-    require(fmt.index("; Data Format") == encoding.index("; Encoding"), f"Header alignment: {cmd}")
+    require(fmt.index("; Data Format") == encoding.index("; Encoding"), f"Header alignment: {command}")
     _, sep, body = text.rpartition("\n;")
-    heading, *lines = (sep.lstrip("\n") + body).expandtabs().splitlines()
+    header, *lines = (sep.lstrip("\n") + body).expandtabs().splitlines()
     labels = " ".join(f"Out {c}" for c in channels)
     sources = " ".join(f"In {c}" for c in inputs)
-    require(" ".join(heading.split()) == f"; {labels} ; {sources}", f"Bad heading: {cmd}")
-    ends = [m.end() for m in re.finditer(r"(?:Out|In) \w+", heading)]
-    require(len(lines) == count, f"Expected {count} samples: {cmd}")
+    require(" ".join(header.split()) == f"; {labels} ; {sources}", f"Bad heading: {command}")
+    ends = [m.end() for m in re.finditer(r"(?:Out|In) \w+", header)]
+    require(len(lines) == count, f"Expected {count} samples: {command}")
+    number = re.compile(rf"[+-]?\d+\.\d{{{precision}}}" if precision else r"[+-]?\d+")
     results = []
     for line in lines:
-        dst, src = line.split(";")
-        fields = re.finditer(rf"[+-]?\d+\.\d{{{precision}}}\b" if precision else r"[+-]?\d+\b", line)
-        require([m.end() for m in fields] == ends and len(dst.split()) == len(channels)
-                and len(src.split()) == len(inputs), f"Precision or alignment: {cmd}\n{line}")
-        results.append((src.split(), dst.split()))
+        out_fields, in_fields = line.split(";")
+        fields = list(re.finditer(r"[^;\s]+", line))
+        require(all(number.fullmatch(m[0]) for m in fields)
+                and [m.end() for m in fields] == ends and len(out_fields.split()) == len(channels)
+                and len(in_fields.split()) == len(inputs), f"Precision or alignment: {command}\n{line}")
+        results.append((in_fields.split(), out_fields.split()))
     return results
 
 
-def check_layout(output, src, dst, src_encoding="Float", dst_encoding="Float", digits=9):
-    width = max(len(src), len(dst))
-    expected = [f"Input   {src:<{width}}  icEncode{src_encoding}",
-                f"Output  {dst:<{width}}  icEncode{dst_encoding}"]
+def check_layout(output, src_space, dst_space, src_encoding="Float", dst_encoding="Float", digits=9):
+    width = max(len(src_space), len(dst_space))
+    header = [f"Input   {src_space:<{width}}  icEncode{src_encoding}",
+              f"Output  {dst_space:<{width}}  icEncode{dst_encoding}"]
     lines = output.splitlines()
-    require(lines[:2] == expected, f"Expected {expected}, got {lines[:2]}")
+    require(lines[:2] == header, f"Expected {header}, got {lines[:2]}")
     for line in lines[2:]:
         require(line == line.lstrip(), f"Indented report label: {line!r}")
         fields = line.split(maxsplit=2)
@@ -66,35 +69,35 @@ def check_layout(output, src, dst, src_encoding="Float", dst_encoding="Float", d
             require(line == f"Side    Channel  {'Value':>{digits}}", f"Displaced heading: {line!r}")
         elif fields[0] in ("Input", "Output") and "reflectance:" not in line:
             require(len(fields) == 3, f"Incomplete cell: {line!r}")
-            side, label, value = fields
-            cell = value if label == "name" else f"{value:>{digits}}"
+            side, label, raw_value = fields
+            cell = raw_value if label == "name" else f"{raw_value:>{digits}}"
             require(line == f"{side:<7} {label:<8} {cell}", f"Displaced cell: {line!r}")
 
 
-def check_table(cmd, results, channels, metadata, dst, *, inputs="RGB", src="'RGB '",
+def check_table(command, results, channels, metadata, dst_space, *, inputs="RGB", src_space="'RGB '",
                 src_encoding="Float", dst_encoding="Float", width=9):
     """Check layout before splitting rows to compare each channel with its reference."""
-    output = runs[cmd]
-    check_layout(output, src, dst, src_encoding, dst_encoding, width)
-    preamble, sep, samples = output.partition("Sample 1 of ")
+    output = runs[command]
+    check_layout(output, src_space, dst_space, src_encoding, dst_encoding, width)
+    preamble, sep, body = output.partition("Sample 1 of ")
     actual_metadata = [line for line in preamble.splitlines()[2:] if line]
-    require(actual_metadata == metadata, f"Wrong profile order, labels or requests: {cmd}\n{preamble}")
-    expected = []
+    require(actual_metadata == metadata, f"Wrong profile order, labels or requests: {command}\n{preamble}")
+    expected_rows = []
     for index, (before, after) in enumerate(results, 1):
-        expected.append(["Sample", str(index), "of", str(len(results))])
-        expected.append(["Side", "Channel", "Value"])
-        for side, labels, values in (("Input", inputs, before), ("Output", channels, after)):
-            require(len(labels) == len(values), f"Wrong {side} count: {cmd}")
-            expected.extend([side, str(c), v] for c, v in zip(labels, values))
-    actual = [line.split() for line in (sep + samples).splitlines() if line]
-    require(len(actual) == len(expected), f"Wrong table length: {cmd}")
-    for line, wanted in zip(actual, expected):
-        require(line == wanted, f"{cmd}: expected {wanted!r}, got {line!r}")
+        expected_rows.append(["Sample", str(index), "of", str(len(results))])
+        expected_rows.append(["Side", "Channel", "Value"])
+        for side, labels, entries in (("Input", inputs, before), ("Output", channels, after)):
+            require(len(labels) == len(entries), f"Wrong {side} count: {command}")
+            expected_rows.extend([side, str(c), v] for c, v in zip(labels, entries))
+    printed_rows = [line.split() for line in (sep + body).splitlines() if line]
+    require(len(printed_rows) == len(expected_rows), f"Wrong table length: {command}")
+    for line, wanted in zip(printed_rows, expected_rows):
+        require(line == wanted, f"{command}: expected {wanted!r}, got {line!r}")
 
 
-def read_rgb(name):
+def read_rgb(filename):
     return [tuple(map(float, line.split())) for line in
-            (logs / "CLUT" / name).read_text().splitlines()[2:] if line.strip()]
+            (logs / "CLUT" / filename).read_text().splitlines()[2:] if line.strip()]
 
 
 points = read_rgb("nonlinear15.txt")
@@ -106,7 +109,7 @@ edges = read_rgb("rgbFloat.txt")
 corners = {p for p in edges if len(p) == 3 and all(v in (0, 1) for v in p)}
 require(len(corners) == 8 and (0.5, 0.5, 0.5) in edges, "Missing corners or mid-gray tie")
 
-channels = range(1, 16)
+clut_channels = range(1, 16)
 with (logs / "nonlinear15.tsv").open("w") as report:
     print("profile\tmode\torder\tR\tG\tB\texpected\tactual", file=report)
     for mode, name in enumerate(("linear", "tetrahedral")):
@@ -116,8 +119,8 @@ with (logs / "nonlinear15.tsv").open("w") as report:
             cmd = f"iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 {mode} CLUT/{profile} 0"
             require(f"; CLUT/{profile}\n; Requested intent: perceptual\n; {request}\n" in runs[cmd],
                     f"Wrong profile, intent or interpolation: {cmd}")
-            results = rows(cmd, channels, len(points))
-            for rgb, order, (src, dst) in zip(points, orders, results):
+            clut_rows = rows(cmd, clut_channels, len(points))
+            for rgb, order, (src, dst) in zip(points, orders, clut_rows):
                 r, g, b = rgb
                 expected = min(rgb) if mode else r*g*b
                 require(tuple(map(float, src)) == rgb and float(dst[0]) == expected,
@@ -134,8 +137,9 @@ with (logs / "nonlinear15.tsv").open("w") as report:
                         f"XML and JSON differ in {name} mode")
             if profile == ("nonlinear15.icc" if mode else "nonlinear15-json.icc"):
                 check_table(f"iccApplyNamedCmm --table CLUT/nonlinear15.txt 3:10:14 {mode} CLUT/{profile} 0",
-                            results, channels, [f"Profile 1  CLUT/{profile}", "Requested intent: perceptual",
-                                                request], "'FCLR'", width=14)
+                            clut_rows, clut_channels,
+                            [f"Profile 1  CLUT/{profile}", "Requested intent: perceptual", request],
+                            "'FCLR'", width=14)
         (logs / f"CLUT/mode-{mode}.log").write_text(reference)
         print(f"- {name.capitalize()} maximum absolute error on channels 2–15 was {max_error:.3g}.")
 
@@ -152,14 +156,14 @@ with (logs / "nonlinear15.tsv").open("w") as report:
 print(f"- All {6*(len(points)+len(edges))} pairwise results matched exactly across both modes.")
 
 
-def cube_rows(name, size):
-    lines = (logs / "Cube" / f"generated-{name}.cube").read_text().splitlines()
+def cube_rows(stem, size):
+    lines = (logs / "Cube" / f"generated-{stem}.cube").read_text().splitlines()
     header = f"LUT_3D_SIZE {size}"
-    require(lines.count(header) == 1, f"{name}: expected {header}")
-    table = [line.split() for line in lines[lines.index(header)+1:] if line.strip()]
-    require(len(table) == size**3 and all(len(row) == 3 for row in table),
-            f"{name}: expected {size**3} RGB triplets")
-    return [tuple(map(float, row)) for row in table]
+    require(lines.count(header) == 1, f"{stem}: expected {header}")
+    grid = [line.split() for line in lines[lines.index(header)+1:] if line.strip()]
+    require(len(grid) == size**3 and all(len(row) == 3 for row in grid),
+            f"{stem}: expected {size**3} RGB triplets")
+    return [tuple(map(float, row)) for row in grid]
 
 
 for mode in ("linear", "tetra"):
@@ -176,14 +180,50 @@ require("DOMAIN_MIN 0.125 0.125 0.125" in domain and "DOMAIN_MAX 0.25 0.25 0.25"
 curves = runs["iccDumpProfile -v 100 Cube/generated-range.icc A2B0"]
 require(curves.count("Single Sampled Curve [0.12500000, 0.25000000]") == 3
         and "Profile is valid for version 5.00" in curves, "Incorrect imported range")
-for side, tag in (("in", "clrt"), ("out", "clot")):
-    dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{side}.icc"]
-    require("Profile is valid for version 4.30" in dump and f"'{tag}'" in dump and "'pseq'" in dump,
-            f"Invalid xCLR {side} DeviceLink or missing {tag}/pseq")
-    dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{side}-v5.icc"]
-    require("Profile is valid for version 5.00" in dump and f"'{tag}'" not in dump,
-            f"Expected a valid V5 xCLR {side} DeviceLink without a legacy {tag} table")
 
+
+def check_xclr(fixture, spaces, tables, *, v5=False):
+    """Check the generated DeviceLink bytes independently of the validation text."""
+    blob = (cube / f"generated-xclr-{fixture}.icc").read_bytes()
+    version = b"\x05\x00\x00\x00" if v5 else b"\x04\x30\x00\x00"
+    require(len(blob) >= 132 and int.from_bytes(blob[:4], "big") == len(blob)
+            and blob[8:24] == version + b"link" + spaces and blob[36:40] == b"acsp",
+            f"{fixture}: wrong DeviceLink size, version, class or colour spaces")
+    end = 132 + 12 * int.from_bytes(blob[128:132], "big")
+    require(end <= len(blob), f"{fixture}: truncated tag directory")
+    tags = {}
+    for sig, offset, size in struct.iter_unpack(">4sII", blob[132:end]):
+        require(sig not in tags and offset % 4 == 0 and offset >= end and size >= 8
+                and offset + size <= len(blob), f"{fixture}: invalid tag entry {sig!r}")
+        tags[sig] = blob[offset:offset + size]
+    # ICC.1 and ICC.2 section 8.6. These v5 exports use A2B0 and omit legacy tables.
+    require({b"desc", b"cprt", b"A2B0"} <= tags.keys() and (v5 or b"pseq" in tags),
+            f"{fixture}: missing DeviceLink tags")
+    require(tags.keys() & {b"clrt", b"clot"} == tables.keys(), f"{fixture}: wrong colorant tables")
+    # ICC.1:2022 Table 34. Each 38-byte record has a padded ASCII name and three PCS values.
+    for sig, count in tables.items():
+        payload = tags[sig]
+        require(payload[:12] == struct.pack(">4s4xI", b"clrt", count) and len(payload) == 12 + 38 * count,
+                f"{fixture}: wrong {sig!r} type, reserved bytes, count or size")
+        colorants = set()
+        for field, in struct.iter_unpack(">32s6x", payload[12:]):
+            label, terminator, padding = field.partition(b"\0")
+            require(label and label.isascii() and label not in colorants and terminator and not any(padding),
+                    f"{fixture}: invalid or duplicate colorant name in {sig!r}")
+            colorants.add(label)
+
+
+for endpoint, signatures, tag, channel_count in (("in", b"6CLRLab ", "clrt", 6), ("out", b"RGB FCLR", "clot", 15)):
+    check_xclr(endpoint, signatures, {tag.encode(): channel_count})
+    check_xclr(f"{endpoint}-v5", signatures, {}, v5=True)
+    dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{endpoint}.icc"]
+    require("Profile is valid for version 4.30" in dump and f"'{tag}'" in dump and "'pseq'" in dump,
+            f"Invalid xCLR {endpoint} DeviceLink or missing {tag}/pseq")
+    dump = runs[f"iccDumpProfile -v Cube/generated-xclr-{endpoint}-v5.icc"]
+    require("Profile is valid for version 5.00" in dump and f"'{tag}'" not in dump,
+            f"Expected a valid V5 xCLR {endpoint} DeviceLink without a legacy {tag} table")
+
+check_xclr("xyz", b"4CLR4CLR", {b"clrt": 4, b"clot": 4})
 dump = runs["iccDumpProfile -v Cube/generated-xclr-xyz.icc ALL"]
 require("Profile is valid for version 4.30" in dump, "Invalid XYZ-derived V4 DeviceLink")
 # D50 Lab after quantizing the fixture to u1.15 XYZ, then to 16-bit PCSLAB.
@@ -196,8 +236,8 @@ expected_lab = [
 for tag in ("colorantTableTag", "colorantTableOutTag"):
     block = dump.partition(f"Contents of {tag} tag ")[2].partition("\nContents of ")[0]
     values = block.partition("BEGIN_COLORANTS 4\n# NAME Lab_L Lab_a Lab_b\n")[2]
-    actual_lab = [(int(i), name, float(lum), float(a), float(b))
-                  for i, name, lum, a, b in (row.split() for row in values.strip().splitlines())]
+    actual_lab = [(int(position), label, float(lum), float(a), float(lab_b))
+                  for position, label, lum, a, lab_b in (row.split() for row in values.strip().splitlines())]
     require(actual_lab == expected_lab, f"Wrong XYZ to Lab conversion in {tag}: {actual_lab}")
 print("- Precision zero preserved [0.125, 0.25] on all three axes. V4 and V5 xCLR links validated.")
 
@@ -236,6 +276,10 @@ check_layout(debug, "'RGB '", '"nc0003"', "16Bit", digits=10)
 require("reflectance:" not in debug and "\nSample 1 of 1\n; Begin Calc Apply\n" in debug and
         "\n; End Calculator Apply\n" in debug and "\nSide    Channel       Value\n" in debug,
         "Incorrect calculator trace or wavelength label on non-spectral data")
+cells = [line.split() for line in debug.split("\nSide    Channel       Value\n", 1)[1].splitlines()]
+require(cells[:3] == [["Input", c, "32768.0000"] for c in "RGB"] and len(cells) == 6
+        and all(row[:2] == ["Output", str(channel)] and len(row) == 3 and re.fullmatch(r"-?\d+\.\d{4}", row[2])
+                for channel, row in enumerate(cells[3:], 1)), "Incomplete or invalid calculator sample")
 
 args = f"JsonCli/cli-16bit.txt 5:0:0 1 {display} 1 {display} 1"
 narrow = f"iccApplySearch {args} -INIT 1"
@@ -273,7 +317,7 @@ require(silver == runs["iccApplyNamedCmm --table --exportcfganddata JsonCli/gene
         "Over-black replay changed the table")
 check_layout(silver, "'nmcl'", '"rs0024"', "Value", "Value")
 spectrum = re.findall(r"^Output +(\d+) +(\d+\.\d{4})$", silver, re.M)
-require("\nRequested overprint: black\n" in silver and [int(i) for i, _ in spectrum] == list(range(1, 37))
+require("\nRequested overprint: black\n" in silver and [int(band) for band, _ in spectrum] == list(range(1, 37))
         and spectrum[0][1] == "0.3330", "Incorrect Silver header or spectrum")
 wide = runs["iccApplyNamedCmm Named/NamedColorSilverOnly.txt 3:4:1 1 Named/NamedColor.icc 1000003 "
             "PCC/Spec380_1_780-D50_2deg.icc 3"]
@@ -289,7 +333,7 @@ check_layout(reversed_bands, "'nmcl'", '"nc0003"', "Value")
 # The PCS is 400, 550, 700 nm. The matrix reverses the device channels.
 require("reflectance:" not in reversed_bands and
         re.findall(r"^Output +(\d+) +(\S+)$", reversed_bands, re.M) ==
-        [(str(i), spectrum[(nm - 380) // 10][1]) for i, nm in enumerate((700, 550, 400), 1)],
+        [(str(band), spectrum[(nm - 380) // 10][1]) for band, nm in enumerate((700, 550, 400), 1)],
         "Reordered spectral channels mislabeled or incorrect")
 
 args = f"JsonCli/cli-float.txt 3 0 {display} 1 {display} 1 -INIT 1"
@@ -299,13 +343,15 @@ check_table(f"iccApplySearch --table {args}", rows(f"iccApplySearch {args}", "RG
              "Requested interpolation: linear (0) for all profiles",
              "Initial search: relative, linear interpolation"], "'RGB '")
 mixed = "iccApplyNamedCmm -cfg JsonCli/case-055.json"
-metadata = []
-for index in (1, 2, 3):
-    metadata.extend([f"Profile {index}  {display}",
-                     "Requested intent: absolute" if index == 2 else "Requested intent: relative",
-                     "Requested interpolation: linear (0)" if index == 2 else "Requested interpolation: tetrahedral (1)"])
+mixed_metadata = []
+for chain_index in (1, 2, 3):
+    mixed_metadata.extend([
+        f"Profile {chain_index}  {display}",
+        "Requested intent: absolute" if chain_index == 2 else "Requested intent: relative",
+        "Requested interpolation: linear (0)" if chain_index == 2 else "Requested interpolation: tetrahedral (1)",
+    ])
 check_table("iccApplyNamedCmm --table -cfg JsonCli/case-055.json", rows(mixed, "XYZ", 1, 4),
-            "XYZ", metadata, "'XYZ '")
+            "XYZ", mixed_metadata, "'XYZ '")
 rows(f"iccApplyNamedCmm JsonCli/cli-16bit.txt 5 1 {display} 1", "XYZ", 1, 4)
 require("; Requested intent: perceptual + black point compensation\n" in
         runs[f"iccApplyNamedCmm JsonCli/cli-float.txt 3 1 {display} 40"], "Missing BPC request")
@@ -329,19 +375,19 @@ for case, expected in (("087", reference_rows[:2] + [green]), ("088", reference_
                 f"Incorrect external sample in {case}: {sample}")
 
 
-def hybrid_rows(name, inputs, channels):
+def hybrid_rows(stem, inputs, channels):
     """Compare the exported inputs with the original CLI rows at the printed precision."""
-    results = rows(name, channels, 2, 4, inputs, (logs / f"{name}.txt").read_text())
-    data = json.loads((logs / f"{name}.json").read_text())["colorData"]
-    require([[f"{v:.4f}" for v in sample["v"]] for sample in data["data"]] == [r[0] for r in results],
-            f"Exported {name} samples differ from text")
+    results = rows(stem, channels, 2, 4, inputs, (logs / f"{stem}.txt").read_text())
+    color_data = json.loads((logs / f"{stem}.json").read_text())["colorData"]
+    require([[f"{v:.4f}" for v in sample["v"]] for sample in color_data["data"]] == [r[0] for r in results],
+            f"Exported {stem} samples differ from text")
     return results
 
 
 def hybrid_metadata(side, profiles):
     metadata = [f"{side} reflectance: channels 1-36, 380-730 nm, 10 nm step"]
-    for i, profile in enumerate(profiles, 1):
-        metadata.extend([f"Profile {i}  ICC/{profile}.icc", "Requested intent: absolute"])
+    for step, stem in enumerate(profiles, 1):
+        metadata.extend([f"Profile {step}  ICC/{stem}.icc", "Requested intent: absolute"])
     metadata.append("Requested interpolation: tetrahedral (1) for all profiles")
     return metadata
 
@@ -352,15 +398,17 @@ forward = hybrid_rows("cmykGraysRef", "CMYK", bands)
 reverse = hybrid_rows("cmykGraysEst", bands, "CMYK")
 check_table("iccApplyNamedCmm --table --cfg config/cmykGraysRef.json", forward, bands,
             hybrid_metadata("Output", [cmyk, spec]), '"nc0024"',
-            inputs="CMYK", src="'CMYK'", src_encoding="Percent")
+            inputs="CMYK", src_space="'CMYK'", src_encoding="Percent")
 check_table("iccApplySearch --table --cfg config/cmykGraysEst.json", reverse, "CMYK",
             hybrid_metadata("Input", [spec, "Lab_float-D50_2deg", cmyk]) +
             ["Initial search: absolute, tetrahedral interpolation"], "'CMYK'",
-            inputs=bands, src='"nc0024"', dst_encoding="Value")
-require([dst for _, dst in forward] == [src for src, _ in reverse], "Hybrid reflectance samples changed")
+            inputs=bands, src_space='"nc0024"', dst_encoding="Value")
+require([reflected for _, reflected in forward] == [replayed for replayed, _ in reverse],
+        "Hybrid reflectance samples changed")
 # The forward input is percent. The reverse output is a fraction.
-delta = max(abs(Decimal(pct) - 100 * Decimal(value))
-            for (source, _), (_, result) in zip(forward, reverse) for pct, value in zip(source, result))
+delta = max(abs(Decimal(pct) - 100 * Decimal(fraction))
+            for (percentages, _), (_, fractions) in zip(forward, reverse)
+            for pct, fraction in zip(percentages, fractions))
 require(delta <= Decimal("0.01"), f"CMYK round-trip error of {delta} percentage points")
 
 print("\n#### Apply output (#3227)\n")

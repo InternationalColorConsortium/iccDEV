@@ -42,6 +42,9 @@ case ${1-} in
     iccBenchApply -pixels 257 -repeats 1 -threads 1,2 -metrics -perxform -leaf 1 sRGB_v4_ICC_preference.icc 1 V2/v2CmykLut16.icc 1
     # Exercise the near-linear destination black point fit (#3257).
     iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 41 V2/v2CmykLut16.icc 41
+    # Resolve the sRGB reference by rfnm and apply the local overrides (ICC.2 8.7, #1993).
+    cd Encoding
+    iccApplyNamedCmm ../JsonCli/cli-16bit.txt 3 1 sRgbEncodingOverrides.icc 1 ../sRGB_v4_ICC_preference.icc 1
     exit 0 ;;
   --coverage-plots)
     mkdir plots

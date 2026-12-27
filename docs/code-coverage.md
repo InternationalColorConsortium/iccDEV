@@ -4,7 +4,10 @@
 coverage instrumentation and runs CLI and native CTests with
 `ctest -V`. Each direct CLI test names the target binary and its literal arguments
 in `Build/Cmake/Testing/ToolCoverage.cmake` or an issue-specific CMake file.
-The verbose job log contains each tool's output and process status.
+The CTest count includes fixture setup and CMake assertions. See the verbose
+job log or `LastTest.log` for tool output. A CTest verdict depends on the
+test properties, including any required output pattern. Use the direct CLI
+to verify a process exit status.
 `ENABLE_TESTS=ON` includes the Testing definitions; `ICCDEV_ENABLE_CTEST=ON`
 registers these direct CLI invocations without adding an IDE subproject.
 
@@ -16,6 +19,9 @@ before merging, then reports each core library and built CLI executable from
 executable's source directory. Linked libraries and shared sources outside
 that directory are reported separately or excluded. The workflow fails if a
 built command line tool has no matched profile or is missing from the CLI table.
+Both CTest and combined totals require all four libraries. The #2385
+`iccApplyProfiles` invocation loads `IccConnect2`. Losing its profile would
+otherwise remove that library from the CTest denominator.
 The native D50 test emits separate profiles for `iccV5D50Test` and
 `IccProfLib2`. The workflow records the executable's ELF build ID and raw
 profile in `ctest/test-executables.tsv` and counts its library coverage in
@@ -35,7 +41,7 @@ one thread, so the applies in `hybrid/BuildAndTest.sh` dominate the job time
 for every build type.
 The CLI table gives covered and total lines so the denominator is explicit.
 The Actions summary and `report.md` show measured coverage, JUnit counts
-and script exit statuses. The evidence artifact also contains tool logs,
+and script or group statuses. The evidence artifact also contains tool logs,
 profile maps, detailed QA results and text reports. Download the separate
 `iccdev-code-coverage-html` artifact and open `index.html` to browse annotated
 source coverage. The evidence artifact omits the duplicate HTML tree. A script's
@@ -48,6 +54,9 @@ creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 The same table records elapsed milliseconds (10 ms resolution) and log bytes.
+Status 0 includes expected rejections. The hybrid script also writes profiles
+with known device space mismatches (#2781). The `faults` group succeeds when
+all three simulated failures return status 1 and meet the output checks.
 
 ## Interpolation and CLI output
 
@@ -68,6 +77,12 @@ profiles and JSON, and exported links. The replay checks both interpolation
 modes at all 125 pairwise grid points, the three imported precision-zero
 domain curves, V4 xCLR links with their required colorant tables, V5 links
 without legacy tables and all 4,913 aRGB triplets after a JSON round trip.
+The checker reads the five xCLR binaries independently of the dump text.
+It checks their headers, tag directories and required tags. For V4 it checks
+the input and output tables against the xCLR endpoints, including type,
+reserved bytes, count, record length and unique padded ASCII names
+(ICC.1:2022 section 8.6 and Table 34). The V5 fixtures use `A2B0` and omit
+the legacy tables. ICC.2:2023 section 8.6 also allows `D2B0`.
 Check the rejection diagnostics in `RunBadTests.log`.
 Under `combined/tools/`, the `-functions.txt` and `-branches.txt` files for
 `iccApplyToLink` and `iccFromCube` show which code ran. A zero count alone
@@ -82,7 +97,8 @@ error limit of 1e-7 for float rounding. The pairwise cube checks all three
 axis comparisons, including the two larger coordinates, plus corners and ties.
 
 For #3227, `scripts/apply-summary.md` reports column alignment, profile
-requests and sample comparisons. The evidence includes Search and Silver
+requests and sample comparisons. The calculator trace must include all three
+input and output values at four decimals. The evidence includes Search and Silver
 replay JSON, both hybrid JSON and text pairs, and `ReverseBands.icc`.
 The hybrid check compares 72 reflectances at four decimals and allows
 0.01 percentage point of CMYK round-trip error. Silver checks 36 shared
@@ -113,9 +129,14 @@ Each group has a two-minute limit.
 | Group | Checks |
 |---|---|
 | `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Expect two spectral luminance warnings and a valid format-feature dump. |
-| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. |
+| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. Apply the named sRGB encoding with local overrides. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
+
+For #1993, `iccApplyNamedCmm` runs in `Encoding/` so `rfnm` can resolve
+the sRGB base profile. The `cept` tag supplies two overrides (ICC.2:2023
+section 8.7). This exercises the conversion path. The resulting RGB values
+have no independent numerical check here.
 
 The two-profile perceptual chain generates RGB DeviceLinks and a 17³ Cube.
 The job matches every red-fastest Cube row to the blue-fastest ICC CLUT
@@ -127,9 +148,12 @@ of the ordinary grid, the reimported CLUT and its input curves.
 `scripts/Cube/` contains the Cube text, CLUT XML and maximum errors.
 
 `combined/line-gains.tsv` gives the line denominator, baseline covered lines
-and successive gains for each ELF object. The baseline includes direct tests
-and the standard scripts, including the HEIF inspection. Each new line counts
-once per object in the first group to reach it. The CLI sum can count shared
+and successive gains for each ELF object. The baseline includes CTests,
+the initial HEIF inspection and the nine standard scripts. Each new line counts
+once per object in the first group to reach it. Add library and CLI gains to
+their own previous totals. For example, `carriers` can reach new PNG, JPEG
+and HEIF tool lines even when the library total stays unchanged. Combined
+totals include all groups through `faults`. The CLI sum can count shared
 source in multiple executables. Compare covered and total counts on the
 same build and inputs. Rounded percentages can hide a one-branch change.
 
@@ -203,6 +227,8 @@ local to this checkout.
    lists and annotated HTML reports.
 3. **Measure isolated SIMD paths for MPE CLUT interpolation** builds only
    `iccApplyNamedCmm` and its dependencies for each variant.
+   Set `export SIMD_RESULT=success` after it succeeds, `failure` on failure
+   or `skipped` if omitted.
 4. **Publish measured coverage summary** reads the script statuses and
    writes `coverage-report/report.md`.
 
@@ -235,6 +261,8 @@ with the test that requires it. Merge each profile set by
 ELF build ID as above, and compare covered lines, regions, branches, and
 functions for the libraries and CLI executables. Use the result and the
 specific correctness requirement when deciding whether to retain the test.
+If a subset omits a library's only consumer, compare the individual objects
+and count zero hits for that library with its full denominator unchanged.
 Report a gain of zero when no additional lines, regions, branches or
 functions execute. Judge correctness from the tool output and the asserted
 result.

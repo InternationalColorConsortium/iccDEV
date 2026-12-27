@@ -308,6 +308,10 @@ jobs:
           grep -F 'Warning! - spectralViewingConditionsTag::>surroundXYZ' "$log_dir/formats.log"
           [[ $(grep -c '^Warning!' "$log_dir/formats.log") == 2 ]]
           grep -Fx '  pixels_per_apply=257' "$log_dir/apply.log"
+          # Require a complete RGB row for the named encoding. The values are not a colour reference.
+          grep -Fxq '; sRgbEncodingOverrides.icc' "$log_dir/apply.log"
+          test "$(grep -Exc '([[:space:]]+-?[0-9]+[.][0-9]{4}){3}[[:space:]]+;( 32768[.]0000){3}' \
+            "$log_dir/apply.log")" -eq 1
           # shellcheck disable=SC2016
           awk '$NF == "OK" && $(NF-1) ~ /^0x[0-9a-f]+$/ {
               thread = $(NF-4); count[thread]++; sum[thread] = $(NF-1)
@@ -525,6 +529,7 @@ jobs:
 
           for phase in ctest combined; do
             phase_dir="coverage-report/$phase"
+            summaries=()
             printf 'library\tprofiles\tregions\tfunctions\tlines\tbranches\tstatus\n' \
               > "$phase_dir/libraries.tsv"
             for spec in IccProfLib2:IccProfLib IccXML2:IccXML \
@@ -546,12 +551,7 @@ jobs:
                 '$1 == id {print $2}' "$phase_dir/profile-binary-ids.tsv" \
                 > "$inputs"
               if [[ ! -s "$inputs" ]]; then
-                if [[ "$phase" == ctest && "$name" == IccConnect2 ]]; then
-                  printf '%s\t0\t-\t-\t-\t-\tnot linked\n' "$name" \
-                    >> "$phase_dir/libraries.tsv"
-                  continue
-                fi
-                printf 'No matched profiles: %s\n' "$library" >&2
+                printf 'No matched profiles for %s: %s\n' "$phase" "$library" >&2
                 exit 1
               fi
               llvm-profdata-22 merge -sparse --input-files="$inputs" \
@@ -591,6 +591,7 @@ jobs:
                    .data[0].totals.branches.percent, "measured" ] | @tsv' \
                 "$phase_dir/$name-summary.json" \
                 >> "$phase_dir/libraries.tsv"
+              summaries+=("$phase_dir/$name-summary.json")
               cat "$phase_dir/$name.txt"
             done
             jq -rs '
@@ -598,7 +599,7 @@ jobs:
                 [(map(.data[0].totals[$key].covered) | add), (map(.data[0].totals[$key].count) | add)];
               [counts("regions"), counts("functions"), counts("lines"), counts("branches")] |
               (map(.[0] * 100 / .[1]) + map(join("/"))) | @tsv
-            ' "$phase_dir"/*-summary.json > "$phase_dir/aggregate.tsv"
+            ' "${summaries[@]}" > "$phase_dir/aggregate.tsv"
           done
 
           printf 'tool\tprofiles\tregions\tfunctions\tlines\tlines_covered\tlines_total\tbranches\n' \
@@ -723,6 +724,7 @@ jobs:
           } > coverage-report/html/index.html
 
       - name: Measure isolated SIMD paths for MPE CLUT interpolation
+        id: simd
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -803,6 +805,7 @@ jobs:
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         env:
           REGISTRY_RESULT: ${{ steps.registry.outcome }}
+          SIMD_RESULT: ${{ steps.simd.outcome }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -822,51 +825,69 @@ jobs:
             git rev-parse HEAD
             printf '\n'
             printf 'Download iccdev-code-coverage-html and open index.html for annotated source coverage.\n\n'
-            printf '### CLI and native CTests\n\n'
-            printf '%s tests; %s failures; %s skipped. Metrics use only CTest profiles.\n\n' \
+            printf '### CTest coverage\n\n'
+            printf '%s cases, %s failures, %s skipped. Counts include setup and assertion steps.\n\n' \
               "$tests" "$failures" "$skipped"
             printf 'Native tests contribute library coverage. Test executable code is excluded from product totals.\n\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
             printf '|---|---:|---:|---:|---:|---:|---|\n'
-            awk -F '\t' 'NR > 1 {if ($7 == "measured")
-              printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n", $1,$2,$3,$4,$5,$6,$7;
-              else printf "| %s | %s | - | - | - | - | %s |\n", $1,$2,$7}' \
+            awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n",
+              $1,$2,$3,$4,$5,$6,$7}' \
               coverage-report/ctest/libraries.tsv
-            awk -F '\t' '{f = "| **Linked core aggregate** | | %s **%.2f%%** | %s **%.2f%%** | "
+            awk -F '\t' '{f = "| **Four-library aggregate** | | %s **%.2f%%** | %s **%.2f%%** | "
               f = f "%s **%.2f%%** | %s **%.2f%%** | |\n\n"
               printf f, $5,$1,$6,$2,$7,$3,$8,$4}' \
               coverage-report/ctest/aggregate.tsv
-            printf '### CTests and Testing CLI scripts\n\n'
-            printf 'Script exit statuses and output are preserved in the artifact. '
-            printf 'Coverage measures execution. Separate checks verify selected outputs.\n\n'
             cat coverage-report/combined/line-gains.md
-            printf '| Testing script or group | Exit status | ms | Log bytes |\n'
+            printf '### Testing scripts and groups\n\n'
+            printf 'Status 0 includes expected tool failures. Elapsed times have 10 ms resolution. '
+            printf 'Coverage measures execution. Separate checks verify selected outputs.\n\n'
+            printf '| Testing script or group | Status | Elapsed (ms) | Log bytes |\n'
             printf '|---|---:|---:|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %d | %d | %d |\n", $1,$2,$3,$4}' \
               coverage-report/scripts/status.tsv
+            awk '/^WARN: .*embedded profile device space differs from the host .*; profile written$/ {n++}
+              END {printf "\nThe hybrid script wrote %d profiles with known device space mismatches (#2781).\n", n}
+            ' coverage-report/scripts/hybrid-BuildAndTest.log
             printf '\n### Cube precision\n\n'
             cat coverage-report/scripts/Cube/precision.md
             printf '\nDirect DeviceLink (link), reimported Cube (cube) and wide-domain reimport (wide). '
             printf 'Validated all wide-domain nodes against the eight clipped RGB corners.\n\n'
             printf 'Non-finite and out-of-range Cube exports stopped at node 2 and left no output file. '
-            printf 'All benchmark cases ran. The 257-pixel checksums matched across one and two threads. '
+            awk '/thread sweep\(s\) passed, 0 case\(s\) skipped[.]$/ {
+              printf "%d benchmark thread sweeps passed with no skips. ", $1
+            }' coverage-report/scripts/RunTests.log
+            printf 'The 257-pixel checksums matched across one and two threads. '
             printf 'Checked three byte-identical ICC round trips, JSON, PDF pages and embedded profiles. '
-            printf 'GDB simulated buffer initialization failure for Cube export and both benchmark settings. '
+            printf 'All three GDB fault simulations returned the expected tool status 1. '
             printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
+            printf '### Isolated SIMD checks (excluded from coverage totals)\n\n'
+            if [[ "$SIMD_RESULT" == success ]]; then
+              cat coverage-report/scripts/{avx2,avx512}/dispatch.txt
+              printf '\n'
+            elif [[ "$SIMD_RESULT" == failure ]]; then
+              printf 'SIMD checks failed. See the job log.\n\n'
+            else
+              printf 'SIMD checks skipped.\n\n'
+            fi
             if [[ "$REGISTRY_RESULT" == success ]]; then
               printf '### ICC Registry (separate)\n\n'
               printf 'Elapsed time including downloads was %d seconds. ' \
                 "$(cat coverage-report/registry/elapsed-seconds.txt)"
               awk -F '\t' 'NR > 1 {
-                violations += ($2 ~ /violates/); warnings += ($2 ~ /warning/); failures += ($3 == 1); rows += $6
+                valid += ($2 ~ /is valid/); violations += ($2 ~ /violates/); warnings += ($2 ~ /warning/)
+                failures += ($3 == 1); rows += $6
               } END {
                 printf "%d pinned profiles and %d output rows. ", NR-1,rows
-                printf "Dump verdicts include %d warnings-only and %d noncompliant profiles. ", warnings,violations
+                printf "Dump verdicts cover %d valid, %d warnings-only and %d noncompliant profiles. ",
+                  valid,warnings,violations
                 printf "%d profiles reported PAWG failures. See registry/results.tsv.\n\n", failures
               }' coverage-report/registry/results.tsv
-              printf 'Matched all 58 Lab triples at four decimals and both FOGRA39 means at two decimals.\n\n'
+              printf 'Matched all Lab triples at four decimals and both FOGRA39 means at two decimals.\n\n'
             elif [[ "$REGISTRY_RESULT" == failure ]]; then
               printf '### ICC Registry failed\n\nPartial registry data is excluded. All coverage below is offline.\n\n'
+            else
+              printf '### ICC Registry\n\nOptional sweep skipped.\n\n'
             fi
             printf '### Combined libraries\n\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
@@ -878,6 +899,7 @@ jobs:
               f = f "%s **%.2f%%** | %s **%.2f%%** | |\n\n"
               printf f, $5,$1,$6,$2,$7,$3,$8,$4}' \
               coverage-report/combined/aggregate.tsv
+            printf '### Combined CLI executables\n\n'
             printf 'CLI metrics cover each executable source directory. '
             printf 'Linked libraries and shared sources outside that directory '
             printf 'are reported separately or excluded.\n\n'
@@ -886,6 +908,9 @@ jobs:
             awk -F '\t' 'NR > 1 {
               printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %s/%s | %.2f%% |\n", \
                 $1,$2,$3,$4,$5,$6,$7,$8
+              covered += $6; total += $7
+            } END {
+              printf "| **CLI line total** | | | | **%.2f%%** | **%d/%d** | |\n", 100*covered/total,covered,total
             }' \
               coverage-report/combined/tools.tsv
           } > coverage-report/report.md

@@ -153,6 +153,7 @@ which is not always what the profile names suggest.
 | `lut-3d-tetra` | 3DLut → PCS → 3DLut | also carries the `Begin()` re-entry check |
 | `spectral-6ch` | Mpe → PCS → 3DLut | see misreading 3 above |
 | `monochrome` | Monochrome → MatrixTRC | no PCS step: XYZ PCS on both sides |
+| `mono-lab` | Monochrome → PCS → 3DLut | Lab PCS exercises `XyzToLab` |
 | `mpe-calc` | Mpe → PCS → Mpe | the Calculator element |
 | `mpe-tonemap` | Mpe → Mpe | no PCS step |
 | `pcs-rel` | 3DLut → PCS → Mpe | relative colorimetric |

@@ -2296,7 +2296,7 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
 
     if(m_Header.flags & 0xFFFF0000) {
         sReport += icMsgValidateWarning;
-        sReport += "Vendor-specific profile flags (bits 16-32) are non-zero.\n";
+        sReport += "Vendor-specific profile flags (bits 16-31) are non-zero.\n";
         rv = icMaxStatus(rv, icValidateWarning);
     }
 
@@ -2416,14 +2416,8 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
       rv = icMaxStatus(rv, icValidateWarning);
     }
 
-    switch(m_Header.renderingIntent) {
-    case icPerceptual:
-    case icRelativeColorimetric:
-    case icSaturation:
-    case icAbsoluteColorimetric:
-      break;
-
-    default:
+    // The unsigned header field accepts the four rendering intents 0 through 3.
+    if (m_Header.renderingIntent > icAbsoluteColorimetric) {
       sReport += icMsgValidateCriticalError;
       snprintf(buf, bufSize, "%s: Unknown rendering intent!\n", Info.GetRenderingIntentName((icRenderingIntent)m_Header.renderingIntent));
       sReport += buf;

@@ -346,26 +346,19 @@ void icColorValue(icChar *szValue, size_t nameSize, icFloatNumber nValue,
   }
 }
 
-static bool icIsS15Fixed16NumberNear(icS15Fixed16Number F, icFloatNumber D)
+static bool icMatchesD50Component(icS15Fixed16Number value, int tenThousandths)
 {
-  //icFloatNumber v=icFtoD(F);
-  
-  if (std::isnan(D) || std::isinf(D))
-    return false;
-
-  icFloatNumber ff = floorf(F*10000.0f/65536.0f + 0.5f);
-  icFloatNumber df = floorf(D*10000.0f + 0.5f);
-  return ff == df;
-
-  // original (wrong) code was
-  //return (icUInt32Number)(F*10000.0f + 0.5) == (icUInt32Number)(D*10000.0f + 0.5);
+  // Round value / 65536 to four decimals. Include the lower half-step only.
+  // Widen before multiplying so the full signed 15.16 range fits.
+  const long long delta = 10000LL * value - 65536LL * tenThousandths;
+  return delta >= -32768 && delta < 32768;
 }
 
 bool icIsIllumD50(icXYZNumber xyz)
 {
-  return icIsS15Fixed16NumberNear(xyz.X, 0.9642f) && 
-         icIsS15Fixed16NumberNear(xyz.Y, 1.0000f) && 
-         icIsS15Fixed16NumberNear(xyz.Z, 0.8249f);
+  return icMatchesD50Component(xyz.X, 9642) &&
+         icMatchesD50Component(xyz.Y, 10000) &&
+         icMatchesD50Component(xyz.Z, 8249);
 }
 
 bool icIsIllumD50Approx(icXYZNumber xyz)
@@ -2453,7 +2446,7 @@ const icChar *CIccInfo::GetRenderingIntentName(icRenderingIntent val, bool bIsV5
       return "Absolute Colorimetric";
 
   default:
-    snprintf(m_szStr, m_bufSize, "Unknown Intent '%d'", val);
+    snprintf(m_szStr, m_bufSize, "Unknown Intent '%u'", static_cast<unsigned int>(val));
     return m_szStr;
   }
 }
