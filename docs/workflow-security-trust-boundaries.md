@@ -49,6 +49,15 @@ and
   posted, so a fork PR cannot meet the `master` branch rules.
 - Manual `workflow_dispatch` paths that accept a PR number reject a fork head
   before any checkout.
+- Manual source refs and helper refs resolve through
+  `_resolve-ci-target.yml` before the risk and Windows jobs start. The resolver
+  reads PR metadata and fetches only the iccDEV branch/tag commit graph into a
+  fresh bare repository. It performs no source checkout. Pull-request refs,
+  revision expressions and commits unreachable from those branches/tags fail
+  closed. All consumers use the resolved SHA without a fallback ref.
+- Actor restrictions govern who can start a workflow; they do not prove that
+  a selected source ref belongs to iccDEV. A permitted actor cannot waive the
+  same-repository target checks.
 - Repository Actions settings keep fork PR approval at
   **all external contributors** as a second layer. Do not approve fork
   workflow runs.
@@ -58,6 +67,17 @@ and
 Treat instruction and skill content from fork PR heads as untrusted. Copilot
 code review reads head-branch guidance, so review agent-policy changes against
 the trusted base.
+
+Repository settings that require approval for external contributors are an
+additional control, not a GitHub-level prohibition on fork runs.
+`pull_request`, `pull_request_review` and `pull_request_review_comment`
+can use PR-controlled workflow definitions. Source guards describe the
+reviewed definitions; they do not make those definitions immutable. A
+server-enforced ban on these entry paths requires an event-policy and trusted
+dispatcher design, including any workflow paths excluded from that policy.
+See GitHub's
+[event trust guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
+and [Actions execution policies](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution).
 ## Clean Preflight Expectations
 
 Enumerate the current workflow surface instead of recording a branch-local

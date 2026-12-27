@@ -8,6 +8,7 @@
 #
 ###############################################################
 name: GCC 15.2 Release LTO
+cache-mode: none
 
 permissions:
   contents: read

@@ -1,0 +1,187 @@
+# Copyright (c) 2026 International Color Consortium.
+# SPDX-License-Identifier: BSD-3-Clause
+# See LICENSE.md for the complete license text.
+
+name: Resolve same-repository CI target
+cache-mode: none
+
+on:
+  workflow_call:
+    inputs:
+      target_ref:
+        description: Same-repository branch, tag, or exact reachable commit
+        type: string
+        default: ''
+      base_ref:
+        description: Trusted same-repository helper revision
+        type: string
+        default: ''
+      pr_number:
+        description: Optional PR whose repository and exact head must match
+        type: string
+        default: ''
+      require_pr:
+        description: Reject a missing PR number
+        type: boolean
+        default: false
+    outputs:
+      target_sha:
+        description: Validated exact source commit
+        value: ${{ jobs.resolve.outputs.target_sha }}
+      base_sha:
+        description: Validated exact helper commit
+        value: ${{ jobs.resolve.outputs.base_sha }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  resolve:
+    if: >-
+      (github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      target_sha: ${{ steps.target.outputs.target_sha }}
+      base_sha: ${{ steps.target.outputs.base_sha }}
+    steps:
+      # Fetch only branch/tag commit metadata. No checkout, file blobs or PR refs.
+      - name: Validate repository ownership and resolve immutable revisions
+        id: target
+        shell: bash --noprofile --norc {0}
+        env:
+          BASH_ENV: /dev/null
+          GIT_NO_LAZY_FETCH: '1'
+          GH_TOKEN: ${{ github.token }}
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_TARGET_REF: ${{ inputs.target_ref }}
+          CI_BASE_REF: ${{ inputs.base_ref }}
+          CI_PR_NUMBER: ${{ inputs.pr_number }}
+          CI_REQUIRE_PR: ${{ inputs.require_pr && 'true' || 'false' }}
+          CI_DEFAULT_SHA: ${{ github.sha }}
+          CI_DEFAULT_BASE: ${{ github.event.pull_request.base.sha || github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          python3 -I - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import tempfile
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          def fail(message):
+              raise SystemExit(message)
+
+          repository = os.environ["CI_REPOSITORY"]
+          if repository != "InternationalColorConsortium/iccDEV":
+              fail("CI source must belong to InternationalColorConsortium/iccDEV")
+          target = os.environ["CI_TARGET_REF"]
+          base = os.environ["CI_BASE_REF"] or os.environ["CI_DEFAULT_BASE"]
+          number = os.environ["CI_PR_NUMBER"]
+          pr_head = ""
+          if number or os.environ["CI_REQUIRE_PR"] == "true":
+              if not re.fullmatch(r"[1-9][0-9]*", number):
+                  fail("PR analysis requires a positive numeric pr_number")
+              request = urllib.request.Request(
+                  f"https://api.github.com/repos/{repository}/pulls/{number}",
+                  headers={
+                      "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      pr = json.load(response)
+              except (urllib.error.URLError, ValueError):
+                  fail("Unable to validate PR repository metadata")
+              if (pr.get("head", {}).get("repo") or {}).get("full_name") != repository:
+                  fail("Fork PRs cannot run in iccDEV CI")
+              if (pr.get("base", {}).get("repo") or {}).get("full_name") != repository:
+                  fail("PR base repository does not match iccDEV")
+              pr_head = pr.get("head", {}).get("sha", "")
+              if not re.fullmatch(r"[0-9a-fA-F]{40}", pr_head):
+                  fail("PR metadata did not return an exact head SHA")
+              target = target or pr_head
+          target = target or os.environ["CI_DEFAULT_SHA"]
+
+          # Reject pull refs and revision expressions before any network fetch.
+          for value in (target, base):
+              if not value or value.startswith("-") or (
+                  value.startswith("refs/") and
+                  not value.startswith(("refs/heads/", "refs/tags/"))
+              ):
+                  fail("CI accepts only same-repository branches, tags, or exact commits")
+              if not re.fullmatch(r"[0-9a-fA-F]{40}", value):
+                  ref = value if value.startswith("refs/") else "refs/heads/" + value
+                  if subprocess.run(
+                      ["git", "check-ref-format", ref],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                  ).returncode:
+                      fail("Invalid CI branch or tag name")
+
+          with tempfile.TemporaryDirectory(
+              prefix="iccdev-ci-refs-", dir=os.environ["RUNNER_TEMP"]
+          ) as directory:
+              git_dir = Path(directory) / "source.git"
+              subprocess.run(
+                  ["git", "init", "--bare", "--quiet", str(git_dir)], check=True
+              )
+
+              def git(*arguments):
+                  return subprocess.run(
+                      ["git", "-C", str(git_dir), *arguments], check=True,
+                      text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                  ).stdout.strip()
+
+              try:
+                  git(
+                      "-c", "credential.helper=", "fetch", "--quiet",
+                      "--filter=tree:0", "--no-tags",
+                      f"https://github.com/{repository}.git",
+                      "+refs/heads/*:refs/heads/*",
+                      "+refs/tags/*:refs/tags/*",
+                  )
+
+                  def resolve(value):
+                      if re.fullmatch(r"[0-9a-fA-F]{40}", value) or value.startswith("refs/"):
+                          candidates = [value]
+                      else:
+                          candidates = ["refs/heads/" + value, "refs/tags/" + value]
+                      commits = []
+                      for candidate in candidates:
+                          try:
+                              commits.append(git(
+                                  "rev-parse", "--verify", "--end-of-options",
+                                  candidate + "^{commit}",
+                              ))
+                          except subprocess.CalledProcessError:
+                              pass
+                      if len(commits) != 1:
+                          fail("CI revision is missing or ambiguous; use an explicit branch or tag")
+                      sha = commits[0]
+                      if not re.fullmatch(r"[0-9a-fA-F]{40}", sha) or not git(
+                          "for-each-ref", "--contains=" + sha, "--format=%(refname)",
+                          "refs/heads/", "refs/tags/",
+                      ):
+                          fail("CI commit is not reachable from an iccDEV branch or tag")
+                      return sha
+
+                  target_sha = resolve(target)
+                  base_sha = resolve(base)
+              except subprocess.CalledProcessError:
+                  fail("Unable to validate the iccDEV branch and tag commit graph")
+          if pr_head and target_sha.lower() != pr_head.lower():
+              fail("PR head changed or does not match the requested CI target")
+          # Only validated hexadecimal commit IDs enter the output file.
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"target_sha={target_sha}\nbase_sha={base_sha}\n")  # elements-sanitized
+          print("Validated same-repository CI source and helper commits")
+          PY

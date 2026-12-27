@@ -41,6 +41,28 @@ jobs:
       pull-requests: write  # Required to apply existing labels to PRs.
 
     steps:
+      - name: Reject fork PRs before checkout
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash --noprofile --norc {0}
+        env:
+          BASH_ENV: /dev/null
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "PR labeling requires a positive numeric pr_number" >&2
+            exit 1
+          fi
+          pr_json="$(gh api "repos/${GH_REPOSITORY}/pulls/${PR_NUMBER}")"
+          if [[ "$(jq -er '.head.repo.full_name' <<< "$pr_json")" != "$GH_REPOSITORY" ]]; then
+            echo "Fork PRs cannot run in iccDEV CI" >&2
+            exit 1
+          fi
+
       - name: Check out trusted label config
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

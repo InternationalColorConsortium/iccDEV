@@ -369,7 +369,7 @@ jobs:
 
           is_trusted_maintainer() {
             case "${1,,}" in
-              chriscosart|colourbill-ctrl|dwtza|maxderhak|xsscx)
+              chriscoxart|colourbill-ctrl|dwtza|maxderhak|xsscx)
                 return 0
                 ;;
               *)
@@ -1164,6 +1164,7 @@ jobs:
   #     pr_number: ${{ needs.detect-src.outputs.pr_number }}
 
   example-project:
+    cache-mode: none
     if: ${{ needs.detect-src.outputs.example_consumer_changed == 'true' }}
     name: Example Consumer Project
     needs: [detect-src]

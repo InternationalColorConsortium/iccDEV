@@ -36,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       target_sha:
-        description: "Git ref or exact commit SHA to check out (defaults to the selected ref)"
+        description: "Same-repository branch, tag, or exact reachable commit (defaults to the selected ref)"
         required: false
         default: ""
         type: string
@@ -60,7 +60,18 @@ env:
   PR: ${{ github.event.number }}
 
 jobs:
+  resolve-target:
+    if: >-
+      (github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/_resolve-ci-target.yml
+    with:
+      target_ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
+      base_ref: ${{ github.event.pull_request.base.sha || 'master' }}
+      pr_number: ${{ inputs.pr_number || github.event.pull_request.number || '' }}
+
   build:
+    needs: resolve-target
     name: Windows MSVC build and test
     runs-on: windows-latest
     timeout-minutes: 20
@@ -75,14 +86,14 @@ jobs:
         # preflight: allow-codeql-actions reason=readonly-build-target-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ needs.resolve-target.outputs.target_sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout trusted sanitizer helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ needs.resolve-target.outputs.base_sha }}
           path: .trusted-workflow
           sparse-checkout: .github/scripts
           fetch-depth: 1
@@ -213,7 +224,7 @@ jobs:
         env:
           POWERSHELL_TELEMETRY_OPTOUT: "1"
           POWERSHELL_UPDATECHECK: Off
-          PR_HEAD_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
+          PR_HEAD_SHA: ${{ needs.resolve-target.outputs.target_sha }}
         run: |
           Set-StrictMode -Version Latest
           $ErrorActionPreference = 'Stop'
@@ -412,7 +423,7 @@ jobs:
           GH_REPOSITORY: ${{ github.repository }}
           GH_RUN_URL: ${{ env.RUN_URL }}
           GH_EVENT_NAME: ${{ github.event_name }}
-          GH_COMMIT_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
+          GH_COMMIT_SHA: ${{ needs.resolve-target.outputs.target_sha }}
           GH_BUILD_TYPE: Debug
           GH_RUNNER_OS: ${{ runner.os }}
           GH_JOB_STATUS: ${{ job.status }}
@@ -436,6 +447,7 @@ jobs:
           "" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
   clangcl-build:
+    needs: resolve-target
     name: Windows ClangCL build and test
     runs-on: windows-latest
     timeout-minutes: 20
@@ -448,14 +460,14 @@ jobs:
         # preflight: allow-codeql-actions reason=readonly-build-target-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ needs.resolve-target.outputs.target_sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout trusted sanitizer helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ needs.resolve-target.outputs.base_sha }}
           path: .trusted-workflow
           sparse-checkout: .github/scripts
           fetch-depth: 1
@@ -691,6 +703,7 @@ jobs:
           } | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
   mingw-smoke:
+    needs: resolve-target
     name: MinGW UCRT64 smoke
     runs-on: windows-2022
     timeout-minutes: 20
@@ -703,14 +716,14 @@ jobs:
         # preflight: allow-codeql-actions reason=readonly-build-target-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ needs.resolve-target.outputs.target_sha }}
           fetch-depth: 1
           persist-credentials: false
 
       - name: Checkout trusted sanitizer helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ needs.resolve-target.outputs.base_sha }}
           path: .trusted-workflow
           sparse-checkout: .github/scripts
           fetch-depth: 1
