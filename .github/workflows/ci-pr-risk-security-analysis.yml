@@ -2935,11 +2935,10 @@ jobs:
               }
               if ($ln -match '^\s*#') { continue }
               if ($ln -notmatch '^\s*-?\s*uses:\s') { continue }
-              if ($ln -match 'docker://') { continue }
-              # Skip local reusable workflow refs (no SHA needed)
-              if ($ln -match '\./\.github/workflows/') { continue }
+              $actionRef = ($ln -replace '^\s*-?\s*uses:\s*', '').Trim().Trim('"').Trim("'")
+              # Local actions and reusable workflows share the checkout's revision.
+              if ($actionRef -match '^(docker://|\./)') { continue }
               $totalActions++
-              $actionRef = ($ln -replace '.*uses:\s*', '').Trim().Trim('"').Trim("'")
               if ($actionRef -match '@[0-9a-f]{40}') {
                 $pinnedActions++
               } elseif ($actionRef -match '@v\d') {
@@ -3652,7 +3651,7 @@ jobs:
               if ($job.Children['uses']) { $entries = ,$job }
               foreach ($entry in $entries) {
                 $uses = $entry.Children['uses'].Value
-                if (!$uses -or $uses -match '^(docker://|\./\.github/workflows/)') { continue }
+                if (!$uses -or $uses -match '^(docker://|\./)') { continue }
                 $totalUses++
                 if ($uses -match '@[0-9a-f]{40}$') { $pinnedUses++ }
 
