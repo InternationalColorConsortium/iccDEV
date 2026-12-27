@@ -4711,6 +4711,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
     return NULL;
   }
 
+  icUInt8Number gridPoints[16] = {};
   xmlNode *grid = icXmlFindNode(pNode->children, "GridPoints");
   if (grid) {
     CIccUInt8Array points;
@@ -4721,11 +4722,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
         delete pCLUT;
         return NULL;
       }
-      if (!pCLUT->Init(points.GetBuf())) {
-        parseStr += "Error in setting the size of GridPoints. Check values of GridPoints, InputChannel, or OutputChannels.\n";
-        delete pCLUT;
-        return NULL;
-      }
+      memcpy(gridPoints, points.GetBuf(), nInput);
     }
     else {
       parseStr += "Error parsing GridPoints.\n";
@@ -4755,11 +4752,19 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
       delete pCLUT;
       return NULL;
     }
-    if (!pCLUT->Init(nGridGranularity)) {
-      parseStr += "Error in setting the size of GridGranularity. Check values of GridGranularity, InputChannel, or OutputChannels.\n";
+    memset(gridPoints, nGridGranularity, nInput);
+  }
+
+  // Count samples without reserving the float table. The payload must prove
+  // this count before a malformed small document can request a large CLUT.
+  icUInt64Number nSamples = nOutput;
+  for (int i = 0; i < nInput; i++) {
+    if (!nSamples || gridPoints[i] < 2 || nSamples > 0xffffffffu / gridPoints[i]) {
+      parseStr += "Error in setting the size of GridPoints. Check values of GridPoints, InputChannel, or OutputChannels.\n";
       delete pCLUT;
       return NULL;
     }
+    nSamples *= gridPoints[i];
   }
 
   xmlNode *table = icXmlFindNode(pNode->children, "TableData");
@@ -4789,6 +4794,26 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
     if (!filename || !filename[0]) {
       filename = icXmlAttrValue(table, "File");
     }
+
+    auto initCLUT = [&](icUInt64Number nEntries) {
+      if (nEntries != nSamples) {
+        parseStr += "Error! - Number of entries";
+        if (filename && filename[0]) {
+          parseStr += " in file '";
+          parseStr += filename;
+          parseStr += "'";
+        }
+        parseStr += " is not equal to the size of the CLUT Table.\n";
+        return false;
+      }
+      // Bound Init in sample units; multiplying by sizeof(float) could exceed
+      // its 32-bit size argument even when the sample count is representable.
+      if (!pCLUT->Init(gridPoints, static_cast<icUInt32Number>(nSamples), 1)) {
+        parseStr += "Error allocating the CLUT Table.\n";
+        return false;
+      }
+      return true;
+    };
 
     if (filename && filename[0]) {
       CIccIO *file = IccXmlSafeOpenFileIO(filename, "rb");
@@ -4862,12 +4887,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
             return NULL;
           }
 
-          if (data.GetSize()!=(size_t)pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {     
-            parseStr += "Error! - Number of entries in file '";
-            parseStr += filename;
-            parseStr += "'is not equal to the size of the CLUT Table.\n";  
-            parseStr += "    a. Check values of GridGranularity/GridPoints, InputChannel, or OutputChannels.\n";
-            parseStr += "    b. File may not be a valid text file.\n";
+          if (!initCLUT(data.GetSize())) {
             free(buf);
             delete file;
             delete pCLUT;
@@ -4894,12 +4914,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
             return NULL;
           }
 
-          if (data.GetSize()!=pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-            parseStr += "Error! - Number of entries in file '";
-            parseStr += filename;
-            parseStr += "'is not equal to the size of the CLUT Table.\n";  
-            parseStr += "    a. Check values of GridGranularity/GridPoints, InputChannel, or OutputChannels.\n";
-            parseStr += "    b. File may not be a valid text file.\n";
+          if (!initCLUT(data.GetSize())) {
             free(buf);
             delete file;
             delete pCLUT;
@@ -4926,12 +4941,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
             return NULL;
           }
 
-          if (data.GetSize()!=pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-            parseStr += "Error! - Number of entries in file '";
-            parseStr += filename;
-            parseStr += "'is not equal to the size of the CLUT Table.\n";  
-            parseStr += "    a. Check values of GridGranularity/GridPoints, InputChannel, or OutputChannels.\n";
-            parseStr += "    b. File may not be a valid text file.\n";
+          if (!initCLUT(data.GetSize())) {
             free(buf);
             delete file;
             delete pCLUT;
@@ -4984,12 +4994,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           icUInt32Number count;
           icUInt8Number value;
           // if number of entries in file is not equal to size of CLUT table, flag as error
-          if (num!=(size_t)pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-            parseStr += "Error! - Number of entries in file '";
-            parseStr += filename;
-            parseStr += "'is not equal to the size of the CLUT Table.\n";  
-            parseStr += "    a. Check values of GridGranularity/GridPoints, InputChannel, or OutputChannels.\n";
-            parseStr += "    b. File may not be a valid binary file.\n";
+          if (!initCLUT(num)) {
             delete file;
             delete pCLUT;
             return NULL;
@@ -5022,12 +5027,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           icUInt16Number value;
           icUInt8Number *ptr = (icUInt8Number*)&value;
 
-          if (num!=(size_t)pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-            parseStr += "Error! - Number of entries in file '";
-            parseStr += filename;
-            parseStr += "'is not equal to the size of the CLUT Table.\n";
-            parseStr += "    a. Check values of GridGranularity/GridPoints, InputChannel, or OutputChannels.\n";
-            parseStr += "    b. File may not be a valid binary file.\n";
+          if (!initCLUT(num)) {
             delete file;
             delete pCLUT;
             return NULL;
@@ -5070,12 +5070,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           icFloat32Number value;
           icUInt8Number *ptr = (icUInt8Number*)&value;
 
-          if (num!=(size_t)pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-            parseStr += "Error! - Number of entries in file '";
-            parseStr += filename;
-            parseStr += "'is not equal to the size of the CLUT Table.\n";  
-            parseStr += "    a. Check values of GridGranularity/GridPoints, InputChannel, or OutputChannels.\n";
-            parseStr += "    b. File may not be a valid binary file.\n";
+          if (!initCLUT(num)) {
             delete file;
             delete pCLUT;
             return NULL;
@@ -5138,8 +5133,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           return NULL;
         }
 
-        if (data.GetSize()!=pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-          parseStr += "Error! - Number of entries is not equal to the size of the CLUT Table.\n";  
+        if (!initCLUT(data.GetSize())) {
           delete pCLUT;
           return NULL;
         }
@@ -5160,8 +5154,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           return NULL;
         }
 
-        if (data.GetSize()!=pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-          parseStr += "Error! - Number of entries is not equal to the size of the CLUT Table.\n";  
+        if (!initCLUT(data.GetSize())) {
           delete pCLUT;
           return NULL;
         }
@@ -5182,8 +5175,7 @@ CIccCLUT *icCLutFromXml(xmlNode *pNode, int nIn, int nOut, icConvertType nType, 
           return NULL;
         }
 
-        if (data.GetSize()!=pCLUT->NumPoints()*pCLUT->GetOutputChannels()) {
-          parseStr += "Error! - Number of entries is not equal to the size of the CLUT Table.\n";  
+        if (!initCLUT(data.GetSize())) {
           delete pCLUT;
           return NULL;
         }
