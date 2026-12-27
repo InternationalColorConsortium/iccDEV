@@ -24,11 +24,11 @@ rows, set `snapshot/FETCHED_ON` to the retrieval date and run
 three CSVs in `_raw/`. Keep the raw exports local. Review any rejected rows
 before replacing the snapshot.
 
-## Evidence
+## Historical evidence from the 2026-06-20 snapshot
 
-Found by validating a 95-profile local corpus (ICC-published + vendor profiles)
-with the #1459-fixed iccPawgReport. Distinct header signatures that are neither
-zero nor present in the Manufacturer Signatures registry snapshot (2026-06-20):
+The five signatures below were absent from the June manufacturer registry.
+The occurrence counts come from the #1459 run of `iccPawgReport` on 95 ICC
+and vendor profiles. The dispositions reflect the 2026-12-26 refresh.
 
 | Signature | Hex | Occurrences | Seen in (examples) | Disposition |
 |-----------|-----|-------------|--------------------|-------------|
@@ -36,7 +36,7 @@ zero nor present in the Manufacturer Signatures registry snapshot (2026-06-20):
 | `ICC ` | `0x49434320` | 23 | `sRGB_D65_colorimetric`, `sRGB_D65_MAT` (and iccDEV regression fixtures) | **Clarify/Register** — the ICC's own reference-profile signature. Registry lists `SICC` and `iccd` for the consortium but not `'ICC '`. Either register `'ICC '` or document the canonical consortium signature |
 | `none` | `0x6E6F6E65` | 25 | `AdobeRGB1998`, `ISO22028-2_ROMM-RGB`, `sRGB_v4_ICC_preference_displayclass` | **RULED 2026-07-24 (issue #1472) — not registrable.** The ICC ruled that the specification requires `00h` here, so `'none'` is a producer error rather than a placeholder awaiting registration. S3 still WARNs, and its detail must not describe `'none'` as "not yet" registered |
 | `LOGO` | `0x4C4F474F` | 2 | `MCPPiPF5000Glossy` | **Investigate/Submit** — likely Logo/GretagMacbeth-era tooling; confirm owner and submit |
-| `ccox` | `0x63636F78` | 1 | (corpus) | Registered to Chris Cox in the 2026-12-26 snapshot. CHROMiX uses `CMiX`. |
+| `ccox` | `0x63636F78` | 1 | (corpus) | **Resolved** in the 2026-12-26 snapshot. Registered to Chris Cox. CHROMiX uses `CMiX`. |
 
 Related CMM-field observations (separate from manufacturer/creator, noted for the
 maintainers; tracked in `PERMISSIVENESS_DELTAS.md` §B as an IccProfLib change):

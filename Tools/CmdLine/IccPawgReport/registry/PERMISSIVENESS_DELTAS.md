@@ -1,11 +1,9 @@
 # IccPawgReport signature-validator permissiveness deltas
 
-Snapshot of registry.color.org fetched **2026-06-20**. This report flags every
-place where the iccPawgReport signature validator and the underlying IccProfLib
-signature tables diverge from the public ICC registries. Per the issue #1459
-plan these are **flag-and-wait**: nothing here is tightened automatically. Items
-are grouped by whether they were resolved by the #1459 S3 fix or are deferred
-for a maintainer decision (and, for the CMM items, a separate IccProfLib PR).
+The current registry.color.org snapshot was fetched on **2026-12-26**.
+This report compares the `iccPawgReport` and IccProfLib signature checks
+with the ICC registries. The **2026-06-20** snapshot is the historical
+baseline for issue #1459.
 
 Generator/scope: see `generate_signature_registry.py`. Out of scope and not
 encoded: patent registry, CMYK characterization data, ICC profile registry, the
@@ -21,31 +19,27 @@ wrong registry. ICC.1:2022 sections 7.2.12 and 7.2.17 require a registered
 manufacturer signature and recommend a registered creator signature when used.
 Both fields must be zero when unused.
 
-**Magnitude:** of the **279** signatures in the Manufacturer Signatures registry,
-**271** fall in *no* private tag-signature range - i.e. the old code would have
-emitted a false "unregistered" S3 warning for 271 of 279 legitimately registered
-manufacturers. Worked example from the issue: `KODA` (Kodak, `0x4B4F4441`) is in
-the Manufacturer Signatures registry but in no private-tag range -> false warn
-before, OK after.
+In June, **271 of 279** registered manufacturer signatures fell outside
+all 174 private tag ranges. The old lookup would have incorrectly warned on
+each of them, including Kodak's `KODA` (`0x4B4F4441`).
 
-**Fix:** new exact-match `kIccManufacturerSignatures[]` table + a dedicated
-`IsRegisteredManufacturerOrZero()`; S3 now routes `manufacturer`/`creator`
-through it. The private-tag table is unchanged and still (correctly) attributes
-private tags found in a profile *body* (`AssessPrivateTags`, checks S11/C6).
+In December, **272 of 281** registered manufacturer signatures fall outside
+all 181 private tag ranges. Of the two new manufacturers, `ECO3` also has a
+registered private tag and `ccox` appears only in the manufacturer table.
 
-**Permissiveness direction:** the fix makes S3 *more correct*, not blanket more
-permissive - it accepts the 271 genuinely-registered manufacturers it used to
-reject, while still warning on signatures absent from the registry (see section D).
+S3 now checks both fields against `kIccManufacturerSignatures[]` through
+`IsRegisteredManufacturerOrZero()`. It accepts both new signatures and
+warns on unregistered values (section D). `AssessPrivateTags` uses the
+private tag ranges for tags in the profile body (section C).
 
 ---
 
 ## B. CMM signature field
 
 S3's CMM check uses `CIccInfo::GetCmmSigName()` (IccProfLib/IccUtil.cpp) and
-warns when it returns an "Unknown..." name. Two rounds of IccProfLib work bring
-the core CMM enum, name table, and profile-validation allow-list into agreement
-with the live CMM registry. No PawgReport-local CMM table was added; S3 continues
-to consume the core IccProfLib lookup.
+warns when it returns an "Unknown..." name. The changes below update the
+IccProfLib CMM enum, name table and profile-validation allow-list. S3 uses
+the same lookup.
 
 ### B1/B2/B3 - RESOLVED by PR #1473 (enum + name table)
 
@@ -74,11 +68,10 @@ these rows ships in the issue-1724 change** - they were verified present in
 is exactly this two-line catch-up: it adds `case icSigReprointelligence:` and
 `case icSigICC:` to that switch so `repr` and `iccd` validate cleanly, matching
 the names #1473 gave them. (`WCS `/`ONYX`/`RIMX`/`ICCD` were already allow-listed.)
-All four registry memberships were re-verified against
-registry.color.org/cmm-signatures on 2026-07-21: `repr`, `iccd`, `RIMX`, `WCS `
-and `ONYX` are registered; `MSFT` is **not** a registered CMM (it is a platform
-signature), so `icSigMicrosoftCMM` is deliberately left out of the allow-list and
-still warns.
+The 2026-07-21 check of registry.color.org/cmm-signatures confirmed
+`repr`, `iccd`, `RIMX`, `WCS ` and `ONYX`. `MSFT` is a platform signature
+with no CMM registration, so `icSigMicrosoftCMM` remains outside the
+allow-list and still warns.
 
 **Permissiveness direction:** this is a targeted correction for registered CMM
 signatures. Unknown or unregistered CMM signatures still warn.
@@ -144,14 +137,12 @@ independently.
 
 ---
 
-## D. Known still-warns (by design) - governance, not code
+## D. Remaining S3 warnings from the #1459 corpus
 
-Some signatures appear in ICC-*published* and widely-used profiles yet are absent
-from the online Manufacturer Signatures registry, so S3 correctly continues to
-warn until the ICC adds/clarifies them. These require registry submission or a
-policy decision (ICC governance), not a strictness change - tracked as **Segment A**
-of #1459 (see `GOVERNANCE_SUBMISSIONS.md`). Found by validating a 95-profile local
-corpus with the #1459-fixed tool:
+Of the [five signatures flagged against the June snapshot](GOVERNANCE_SUBMISSIONS.md),
+the December registry now lists `ccox` (`0x63636F78`) for Chris Cox. That
+resolves one occurrence in the 95-profile corpus. The other four signatures
+still trigger S3 warnings.
 
 | Signature | Value | Occurrences | Seen in | Status |
 |-----------|-------|-------------|---------|--------|
@@ -159,12 +150,10 @@ corpus with the #1459-fixed tool:
 | `ICC ` | `0x49434320` | 23 | ICC reference profiles (sRGB_D65_*), iccDEV fixtures | register/clarify consortium sig |
 | `none` | `0x6E6F6E65` | 25 | AdobeRGB1998, ROMM-RGB, sRGB displayclass | **ruled 2026-07-24 (#1472): spec says `00h`, not registrable** |
 | `LOGO` | `0x4C4F474F` | 2 | MCPPiPF5000Glossy | investigate/submit |
-| `ccox` | `0x63636F78` | 1 | corpus | Registered to Chris Cox in the 2026-12-26 snapshot. |
 
 (`XRIT` = X-Rite `0x58524954` *is* registered and validates OK; `XRCM` is the
 distinct unregistered one.)
 
-S3 now accepts `ccox` and warns on the remaining unregistered signatures.
 For the two pervasive conventions `'none'` and
 `'ICC '`, the WARN wording is *softened* (via `KnownUnregisteredConventionNote`)
 to identify them as known placeholders/consortium signatures rather than suspect
