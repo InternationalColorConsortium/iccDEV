@@ -53,6 +53,15 @@ CSV_URLS = {
     "tag": "https://registry.color.org/tag-signatures/tag-signatures.csv",
 }
 
+# Tag rows from https://www.color.org/privatetag-documentation/ for FETCHED_ON.
+# Exclude the 'spmd' type. Registration alone says nothing about documentation.
+DOCUMENTED_PRIVATE_TAGS = {
+    0x41325333,  # A2S3
+    0x44325333,  # D2S3
+    0x49434350,  # ICCP
+    0x73706D33,  # spm3
+}
+
 
 def fetch():
     import urllib.request
@@ -124,16 +133,20 @@ def parse_cmms():
 def parse_tag_ranges():
     """tag.csv: Vendor, Hex value, To hex, ASCII, To ASCII, Date, Tag/Type.
 
-    The private (non-ICC) rows define the registered private-tag signature
-    ranges. A blank 'To hex' means a single signature (first==last)."""
+    Include ICC-owned private tags alongside vendor ranges. A blank 'To hex'
+    means a single signature (first==last)."""
     rows = read_csv("tag")[1:]
     out = []
     skipped = []
     for r in rows:
         vendor = r[0].strip()
-        if vendor == "ICC":
-            continue  # spec-defined tags, validated separately via GetTagSigName
         first = hex8(r[1]) if len(r) > 1 else None
+        # The registry exports the Sun range's lower bound as a single zero.
+        if (vendor == "Sun Microsystems" and len(r) > 2 and
+                r[1].strip() == "0" and hex8(r[2]) == 0x5A):
+            first = 0
+        if vendor == "ICC" and first not in DOCUMENTED_PRIVATE_TAGS:
+            continue  # Keep ICC specification tags out of the private table.
         if first is None:
             skipped.append(r[1].strip() if len(r) > 1 else "?")
             continue
@@ -194,8 +207,9 @@ def emit(manuf, cmm, ranges, fetched_on, notes):
     w("")
     # Manufacturer signatures (exact match) -----------------------------------
     w("/* Manufacturer Signatures registry (registry.color.org/manufacturer-signatures).")
-    w("   Per ICC.1:2022-05 section 7.2.17 the profile header 'manufacturer' and")
-    w("   'creator' fields shall match a signature in this registry (or be zero). */")
+    w("   ICC.1:2022 sections 7.2.12 and 7.2.17 require a registered manufacturer")
+    w("   signature and recommend a registered creator signature when used.")
+    w("   Both fields must be zero when unused. */")
     w("struct IccManufacturerSig {")
     w("  uint32_t sig;")
     w("  const char *company;")
@@ -217,16 +231,19 @@ def emit(manuf, cmm, ranges, fetched_on, notes):
     w("")
     # Private tag-signature ranges -------------------------------------------
     w("/* Registered private tag-signature ranges (registry.color.org/tag-signatures,")
-    w("   non-ICC rows). Used to attribute private tags found in a profile body. */")
+    w("   including ICC-owned private tags). Documentation is listed separately")
+    w("   at https://www.color.org/privatetag-documentation/. */")
     w("struct IccTagSigRange {")
     w("  uint32_t first;")
     w("  uint32_t last;")
     w("  const char *owner;")
+    w("  bool documented = false;")
     w("};")
     w("")
     w("static const IccTagSigRange kIccPrivateTagSigRanges[] = {")
     for first, last, owner in ranges:
-        w('  {0x%08x, 0x%08x, "%s"},' % (first, last, c_escape(owner)))
+        documented = ", true" if first == last and first in DOCUMENTED_PRIVATE_TAGS else ""
+        w('  {0x%08x, 0x%08x, "%s"%s},' % (first, last, c_escape(owner), documented))
     w("};")
     w("")
     w("#endif  /* ICCPAWG_SIGNATURE_REGISTRY_H */")

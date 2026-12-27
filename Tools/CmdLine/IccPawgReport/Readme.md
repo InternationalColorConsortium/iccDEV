@@ -69,8 +69,10 @@ run `iccPawgReport` directly to inspect its structured JSON output.
 ## Apple display descriptions
 
 Apple's `dscm` (`altDescriptionMulti`) is a [registered private tag](https://registry.color.org/tag-signatures/).
-From `Testing`, run `iccPawgReport Issues/3219/dscm-input.icc`. S11 and
-C6–C8 count `dscm`, `vcgt` and `mmod` as three registered private tags.
+From `Testing`, run `iccPawgReport Issues/3219/dscm-input.icc`. S11 warns
+that `dscm`, `vcgt` and `mmod` are private. C6 accepts all three registrations.
+C7 and C8 warn because the [ICC public documentation index](https://www.color.org/privatetag-documentation/)
+has no entry for these tags in the 2026-12-26 snapshot.
 C5 accepts them. C1 still reports the four locale warnings with their
 one-based record numbers and the separate negative red Z value.
 
