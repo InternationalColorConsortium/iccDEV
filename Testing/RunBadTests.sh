@@ -230,7 +230,7 @@ printf 'iccDumpProfile named-color coordinates exit status: %s (expected 255)\n'
 if [ "$status" -ne 255 ]; then exit 1; fi
 if [[ "$report" != *"copyrightTag - Tag has invalid structure!"$'\n'* ||
       "$report" != *"ncl2 declares 0 colours and 65536 device coordinates per colour."* ||
-      "$report" != *"The profile data colour space has 3 channels."* ]]; then
+      "$report" != *"The reader supports at most 256 device coordinates per colour. The profile data colour space has 3 channels."* ]]; then
   echo "Unexpected copyright or named-color coordinate diagnostic" >&2
   exit 1
 fi

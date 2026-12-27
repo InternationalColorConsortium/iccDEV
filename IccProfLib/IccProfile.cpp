@@ -1150,16 +1150,25 @@ static std::string NamedColor2LayoutError(CIccIO *pIO, const icTag &tag,
   const icUInt32Number channels = icGetSpaceSamples(space);
   const icUInt64Number entryBytes = 38 + 2 * static_cast<icUInt64Number>(coords);
   const icUInt64Number capacity = (tag.size - headerBytes) / entryBytes;
-  if (count <= capacity && (!coords || !channels || coords == channels))
+  const bool tooManyEntries = count > CIccTagNamedColor2::kMaxReadEntries;
+  const bool tooManyCoords = coords > CIccTagNamedColor2::kMaxReadDeviceCoords;
+  const bool channelMismatch = coords && channels && coords != channels;
+  if (!tooManyEntries && !tooManyCoords && count <= capacity && !channelMismatch)
     return {};
 
   std::string detail = "ncl2 declares " + std::to_string(count) + " colours and " +
     std::to_string(coords) + " device coordinates per colour.";
-  if (coords && channels && coords != channels)
-    detail += " The profile data colour space has " + std::to_string(channels) + " channels.";
+  if (tooManyEntries)
+    detail += " The reader supports at most " + std::to_string(CIccTagNamedColor2::kMaxReadEntries) +
+      " colours.";
+  if (tooManyCoords)
+    detail += " The reader supports at most " + std::to_string(CIccTagNamedColor2::kMaxReadDeviceCoords) +
+      " device coordinates per colour.";
   if (count > capacity)
     detail += " The " + std::to_string(tag.size) + "-byte tag fits at most " +
       std::to_string(capacity) + " entries of " + std::to_string(entryBytes) + " bytes.";
+  if (channelMismatch)
+    detail += " The profile data colour space has " + std::to_string(channels) + " channels.";
   return detail;
 }
 

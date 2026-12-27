@@ -38,8 +38,14 @@ After the 84-byte header each entry needs 32 bytes for the name, six for
 PCS coordinates and two per device coordinate. Zero device coordinates
 are allowed.
 
+The IccProfLib reader accepts at most 65,536 colours and 256 device
+coordinates per colour. These implementation limits apply even when the
+declared tag has room for all entries. The diagnostic also reports the
+profile's channel count when it differs from a nonzero coordinate count.
+
 * The legacy SWOP sample declares four colours and 952 device coordinates
-  in a CMYK profile. Swapping those counts alone does not establish valid
+  in a CMYK profile, exceeding the reader's 256-coordinate limit.
+  Swapping those counts alone does not establish valid
   names or PCS values.
 * The three Hexachrome samples declare four device coordinates in a
   six-channel space. Their payloads average 44 bytes per declared colour.
