@@ -795,12 +795,12 @@ async def _json_body(request: Request) -> dict[str, Any] | JSONResponse:
     return parsed
 
 
-async def ui_index(request: Request) -> HTMLResponse:
+async def ui_index(_: Request) -> HTMLResponse:
     """GET / or /ui -- Interactive REST dashboard."""
     return HTMLResponse(_REST_UI_HTML, headers=_HTML_HEADERS)
 
 
-async def favicon(request: Request) -> Response:
+async def favicon(_: Request) -> Response:
     """Return an empty favicon response to avoid browser 404 noise."""
     return Response(status_code=204, headers=_JSON_HEADERS)
 
@@ -894,7 +894,7 @@ REST_UTILITY_ROUTES = [
 ]
 
 
-async def api_health(request: Request) -> JSONResponse:
+async def api_health(_: Request) -> JSONResponse:
     """GET /api/health -- Server status and tool availability."""
     tools_info = cli_tools.discover_tools()
 
@@ -928,7 +928,7 @@ async def api_health(request: Request) -> JSONResponse:
     })
 
 
-async def api_tools(request: Request) -> JSONResponse:
+async def api_tools(_: Request) -> JSONResponse:
     """GET /api/tools -- List all tools with descriptions."""
     return _json({
         "tools": API_TOOLS,
@@ -1093,7 +1093,7 @@ async def api_sig_to_str(request: Request) -> JSONResponse:
         return _error(str(e), 500)
 
 
-async def api_enum_spaces(request: Request) -> JSONResponse:
+async def api_enum_spaces(_: Request) -> JSONResponse:
     """GET /api/enum-spaces -- List all ColorSpace enum values."""
     try:
         from iccdev_mcp.server import enum_spaces
