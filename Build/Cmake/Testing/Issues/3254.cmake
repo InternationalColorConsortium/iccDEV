@@ -75,7 +75,7 @@ if(CMAKE_SCRIPT_MODE_FILE)
   return()
 endif()
 
-# Both Gray profiles have 6f 67 after kTRC at byte 194. iccDumpProfile exits 0 for both.
+# Both Gray profiles have 6f 67 after kTRC at byte 194. Validation exits 0 for v2 and 1 for v4.
 # ICC.1:2001-04 6.2.2-3 leaves v2 padding values undefined.
 iccdev_add_cli_test(iccdev.issue-3254-v2-padding iccDumpProfile -v Build/Cmake/Testing/Issues/3254/gray-v2-padding.icc)
 set_tests_properties(iccdev.issue-3254-v2-padding PROPERTIES

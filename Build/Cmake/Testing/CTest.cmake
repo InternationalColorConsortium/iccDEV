@@ -24,8 +24,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/Issues/987.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Issues/2385.cmake")
 # Authored v4.4 profile for #3217. The library supports UTF (2) and
 # compressed ASCII, binary and UTF (0x10000..0x10002) as extensions.
-# iccDumpProfile exits 0 even on a violation. Require all four labels
-# and a single noncompliance for the byte-swapped binary flag in aapy.
+# Require all four labels and a single noncompliance for the byte-swapped
+# binary flag in aapy. PASS_REGULAR_EXPRESSION allows the expected exit 1.
 iccdev_add_cli_test(iccdev.issue-3217-data-flags iccDumpProfile
   -v 1 Build/Cmake/Testing/Issues/3217/data-flags.icc ALL)
 string(CONCAT _issue_3217_dump

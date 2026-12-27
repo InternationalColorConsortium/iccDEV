@@ -44,7 +44,7 @@ export ICCDEV_TIFF_MAX_DECODE_MIB=256
 | **CLI Binary** | `iccDumpProfile` |
 | **Syntax** | `iccDumpProfile {-v} {verbosity} profile {tagId\|"ALL"}` |
 | **MCP Args** | `path` (required), `validate`, `verbosity`, `tag` |
-| **Exit Codes** | `0` success, `255` tool error |
+| **Exit Codes** | `0` success or warnings only, `1` noncompliance with `-v` or parse failure without it, `-1` (255 on Linux) critical validation error |
 
 Dumps profile header, tag table, and tag contents as text. Supports all
 profile classes (Display, Output, Input, NamedColor, ColorSpace, DeviceLink,
