@@ -221,7 +221,7 @@ measure before configuring CMake.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake gdb jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
+sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake gdb jq libxml2-utils ninja-build pkg-config libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
 checkout=$(mktemp -d "$HOME/iccdev-coverage.XXXXXXXX")
 git clone https://github.com/InternationalColorConsortium/iccDEV.git "$checkout"
 cd "$checkout"

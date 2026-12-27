@@ -58,17 +58,16 @@ iccDEV/
 
 ```bash
 # Install dependencies
-sudo apt install -y libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
+sudo apt install -y pkg-config libheif-dev libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
   nlohmann-json3-dev cmake clang build-essential       # Ubuntu
-# or: brew install libpng nlohmann-json libxml2 libtiff jpeg   # macOS
+# or: brew install cmake pkgconf libheif libpng nlohmann-json libxml2 libtiff jpeg-turbo   # macOS
 
 # Build
 cd Build && cmake Cmake -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
-make -j"$(nproc)"
+cmake --build . --parallel
 
 # Verify tools
-ls Tools/*/icc* | head -5
-echo "---"
+Tools/IccHeifDump/iccHeifDump ../.github/ci/test-data/heif/valid-prof.heic
 LD_LIBRARY_PATH=IccProfLib:IccXML \
   Tools/IccDumpProfile/iccDumpProfile ../Testing/Display/sRGB_D65_MAT.icc
 ```

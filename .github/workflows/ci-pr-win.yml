@@ -728,6 +728,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-libheif
             mingw-w64-ucrt-x86_64-libxml2
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libtiff
@@ -818,6 +819,8 @@ jobs:
             '--build', $buildDir,
             '--parallel'
           )
+          & "$buildDir\bin\iccHeifDump.exe" "$workspace\.github\ci\test-data\heif\valid-prof.heic"
+          if ($LASTEXITCODE -ne 0) { throw "iccHeifDump failed with exit code $LASTEXITCODE" }
           Invoke-Native $ctest @('--test-dir', $buildDir, '--no-tests=error', '-V')
 
       - name: Build and verify MinGW shared exports

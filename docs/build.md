@@ -540,7 +540,10 @@ Windows presets place iccDEV `.exe` and `.dll` runtime artifacts together under
 example `out\vs2022-x64\bin\Release\iccToXml.exe`; no manual PATH update is
 required for iccDEV project DLLs.
 
-IccConnect and JSON CLI tools:
+For MinGW image tools, install `mingw-w64-ucrt-x86_64-libheif` alongside
+the other UCRT64 image dependencies and use the `mingw-x64` preset.
+The following `mingw-core-x64` examples build IccConnect and JSON CLI
+tools with image tools disabled.
 
 `cmd.exe`:
 
@@ -1064,8 +1067,9 @@ steps, see [Python packaging PR, merge, and production release](python-packaging
 ## vcpkg Consumers
 
 The `ports/iccdev/` overlay port builds core static libraries and CLI tools.
+It disables image tools. Use the full source manifests for `iccHeifDump`.
 The pinned vcpkg registry baseline is
-`04a9d8e5212d01ee1dd9478eadd9caade4f8b0d4`. Keep the root and
+`d7d5eee2611cd25a114e65ac4d148738f206be81`. Keep the root and
 `Build/Cmake` manifests, the `hello-iccdev` registry configuration, and both
 vcpkg CI bootstrap paths synchronized when updating it. The overlay port
 manifest intentionally has no registry baseline.

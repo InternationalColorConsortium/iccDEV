@@ -35,7 +35,7 @@ jobs:
     env:
       POWERSHELL_TELEMETRY_OPTOUT: 1
       POWERSHELL_UPDATECHECK: Off
-      VCPKG_BASELINE: 04a9d8e5212d01ee1dd9478eadd9caade4f8b0d4
+      VCPKG_BASELINE: d7d5eee2611cd25a114e65ac4d148738f206be81
       VCPKG_TRIPLET: x64-windows
       PLATFORM_ID: windows-x64
 

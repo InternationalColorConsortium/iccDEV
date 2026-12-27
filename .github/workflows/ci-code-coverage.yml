@@ -36,7 +36,7 @@ jobs:
           bash .github/scripts/ci-safe-apt-update.sh
           bash .github/scripts/ci-ensure-llvm-22.sh clang-22 llvm-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
-            binutils cmake gdb jq libxml2-utils ninja-build libjpeg-dev libpng-dev \
+            binutils cmake gdb jq libxml2-utils ninja-build pkg-config libjpeg-dev libpng-dev \
             libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
 
       - name: Build instrumented CLI tools

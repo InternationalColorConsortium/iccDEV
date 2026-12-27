@@ -125,7 +125,7 @@ jobs:
           bash .github/scripts/ci-safe-apt-update.sh
           bash .github/scripts/ci-ensure-llvm-22.sh clang-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
-            cmake clang-22 libclang-rt-22-dev \
+            cmake clang-22 libclang-rt-22-dev pkg-config libheif-dev \
             libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
           read -r -a cmake_options <<< "$MATRIX_OPTIONS"
           cmake -S Build/Cmake -B "out/${MATRIX_NAME}" \
@@ -186,7 +186,8 @@ jobs:
             llvm_packages+=(libclang-rt-22-dev)
           fi
           bash .github/scripts/ci-ensure-llvm-22.sh "${llvm_packages[@]}"
-          packages=(binutils cmake clang-22 libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev)
+          packages=(binutils cmake clang-22 pkg-config libheif-dev libjpeg-dev libpng-dev
+                    libtiff-dev libxml2-dev nlohmann-json3-dev)
           if [ "$MATRIX_NAME" = coverage ]; then
             packages+=(libclang-rt-22-dev)
           fi
@@ -242,7 +243,8 @@ jobs:
           source .trusted-workflow/.github/scripts/sanitize-sed.sh
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            cmake clang libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
+            cmake clang pkg-config libheif-dev libjpeg-dev libpng-dev \
+            libtiff-dev libxml2-dev nlohmann-json3-dev
           cmake -S Build/Cmake -B out/version-headers -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON
           cmake --build out/version-headers --parallel "$(nproc)"
           test -f out/version-headers/IccProfLib/IccProfLibVer.h
@@ -277,7 +279,8 @@ jobs:
           source .trusted-workflow/.github/scripts/sanitize-sed.sh
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            cmake clang libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
+            cmake clang pkg-config libheif-dev libjpeg-dev libpng-dev \
+            libtiff-dev libxml2-dev nlohmann-json3-dev
           cmake -S Build/Cmake -B out/clean-rebuild -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON
           cmake --build out/clean-rebuild --parallel "$(nproc)"
           cmake --build out/clean-rebuild --target clean

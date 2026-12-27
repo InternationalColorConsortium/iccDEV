@@ -13,9 +13,9 @@ WebAssembly, and MCP interfaces, see [Using iccDEV](using-iccdev.md).
 ## Docker Quick Verification
 
 ```bash
-# Validate the tools are present
+# Expect one 540-byte ICC profile and proflib_parse=ok
 docker run --rm ghcr.io/internationalcolorconsortium/iccdev:latest \
-  sh -c "ls /workspace/iccDEV/Build/Tools/*/icc*"
+  iccHeifDump .github/ci/test-data/heif/valid-prof.heic
 
 # Round-trip a profile
 docker run --rm ghcr.io/internationalcolorconsortium/iccdev:latest \
@@ -32,6 +32,11 @@ Maintainers using the sanitizer and QA image should follow
 [Maintainer regression container](regression-container.md).
 
 ## Build Instructions
+
+For native HEIF inspection, install `pkg-config libheif-dev` on Ubuntu,
+`pkgconf libheif` with Homebrew, or `mingw-w64-ucrt-x86_64-libheif` in
+MSYS2 UCRT64 before configuring CMake. The full Windows vcpkg manifests
+include `libheif`. The core-only vcpkg overlay excludes image tools.
 
 Build instructions are available in [Build](build.md). The WebAssembly/NPM
 package is documented in

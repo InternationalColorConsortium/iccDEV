@@ -127,7 +127,7 @@ Compare Release/LTO with Debug and inspect RTTI ownership with `nm -m`.
 
 ### Ubuntu (local Clang build)
 ```bash
-sudo apt install -y libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
+sudo apt install -y pkg-config libheif-dev libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
   nlohmann-json3-dev cmake clang clang-tools build-essential
 cd Build && cmake Cmake -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
 make -j"$(nproc)"
