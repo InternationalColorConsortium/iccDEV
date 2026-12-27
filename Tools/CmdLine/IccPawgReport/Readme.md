@@ -166,6 +166,13 @@ For example, `Testing/Spectral/bispectral/gray-bs0004.icc` is an Input
 profile with `D2B3`. S5 and C10 recognize its zero colorimetric PCS and
 `bs0004` spectral PCS. Section 8.2 requires `swpt` and permits omitting `wtpt`.
 
+For v5 Display and ColorSpace profiles, C4 checks `wtpt` for a colorimetric
+PCS and `swpt` for a spectral PCS. C5 accepts the profile connection condition
+tags in the Lab D50 examples under `Testing/PCC`. C1 and C3 independently
+report malformed or incorrectly typed transforms.
+The v4 `A2B0` and `B2A0` requirements still apply to the HDR ColorSpace
+profiles in [ICC.1 §8.7.1.2](https://media.color.org/ICC.1_amendment_HDR_Profiles.pdf#page=7).
+
 ## Assessing DeviceLinks
 
 Section 8.2 of [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf#page=39)
