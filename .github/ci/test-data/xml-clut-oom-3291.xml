@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IccProfile>
+  <Header>
+    
+    <PCSIlluminant>
+      <XZNumber X="0.964202881" Y="1" Z="0.824905396"/>
+    </PCSIlluminant>
+    <ProfileCreator></ProfileCreator>
+  </Header>
+  <Tags>
+    <profileDescriptionTag> <multiLocalizedUnicodeType>
+      <LocalizedText LanguageCountry="enUS"><![CDATA[Seven-input EmissionCLutE2870 regression fixture]]></LocalizedText>
+    </multiLocalizedUnicodeType> </profileDescriptionTag>
+
+    <AToB0Tag> <multiProcessElementType>
+      <MultiProcessElements InputChannels="8" OutputChannels="3">
+        <EmissionCLutElement InputChannels="6" OutputChannels="3" Flags="0" StorageType="0">
+          <Wavelengths start="400.00000000" end="700.00000000" steps="3"/>
+          <WhiteData>
+            1 1 1
+          </WhiteData>
+          <GridPoints>322 2  02 4444444@444444w2 2</GridPoints>
+          <TableData>
+               0.00000000    0
+          </TableData>
+        </EmissionCLutElement>
+      </MultiProcessElements>
+    </multiProcessElementType> </AToB0Tag>
+
+    <mediaWhitePointTag> <XYZArrayType>
+      <XYZNumber X="0.964202881" Y="1" Z="0.824905396"/>
+    </XYZArrayType> </mediaWhitePointTag>
+
+    <copyrightTag> <multiLocalizedUnicodeType>
+      <LocalizedText LanguageCountry="enUS"><![CDATA[Security research fixture]]></LocalizedText>
+    </multiLocalizedUnicodeType> </copyrightTag>
+
+  </Tags>
+</IccProfile>
