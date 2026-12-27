@@ -889,7 +889,8 @@ jobs:
               printf "%d benchmark thread sweeps passed with no skips. ", $1
             }' coverage-report/scripts/RunTests.log
             printf 'The 257-pixel checksums matched across one and two threads. '
-            printf 'Checked five byte-identical ICC round trips, header intents 0–3, measurement geometries 0–2, JSON, PDF pages and embedded profiles. '
+            printf 'Checked five byte-identical ICC round trips, header intents 0–3, '
+            printf 'measurement geometries 0–2, JSON, PDF pages and embedded profiles. '
             printf 'All three GDB fault simulations returned the expected tool status 1. '
             printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
             printf '### Isolated SIMD checks (excluded from coverage totals)\n\n'
