@@ -21,7 +21,7 @@ function test_profile_fields(build_dir)
   assert(isequal(nominal, [63190 65536 54061]));
   for intent = 0:3
     text = strrep(source, names{4}, names{intent + 1});
-    writelines(string(text), xml, 'Encoding', 'UTF-8');
+    write_utf8(xml, text);
     invoke(build_dir, 'iccFromXml', {xml, icc}, 0);
     [words, white] = read_display(icc);
     assert(isequal(words, [intent nominal]), 'Incorrect intent or PCS illuminant.');
@@ -73,6 +73,16 @@ function test_profile_fields(build_dir)
     assert(contains(report, diagnostic), '%s', report);
   end
   fprintf('ICC header, rendering intents and display white point checks passed.\n');
+end
+
+function write_utf8(path, text)
+  bytes = unicode2native(text, 'UTF-8');
+  f = fopen(path, 'wb');
+  assert(f >= 0, 'Unable to create XML fixture: %s', path);
+  cleanup = onCleanup(@() fclose(f));
+  assert(fwrite(f, bytes, 'uint8') == numel(bytes), ...
+    'Unable to write complete XML fixture: %s', path);
+  clear cleanup;
 end
 
 function [words, white] = read_display(path)
