@@ -50,22 +50,26 @@ jobs:
       run-full-tests: ${{ matrix.os == 'ubuntu-latest' }}
       timeout-minutes: ${{ matrix.os == 'macos-latest' && 60 || 45 }}
 
-  unix-direct-ctest:
+  # Report each OS independently when a hosted runner cannot be acquired.
+  ubuntu-direct-ctest:
+    uses: ./.github/workflows/ci-pr-unix.yml
+    with:
+      os-list: '["ubuntu-latest"]'
+      build-types: '["Release", "Debug"]'
+      target-sha: ${{ github.sha }}
+
+  macos-direct-ctest:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        build_type:
           # Pause macOS Debug until hosted runner capacity recovers (#3293).
-          # - os: macos-latest
-          #   build_types: '["Debug"]'
-          - os: ubuntu-latest
-            build_types: '["Release", "Debug"]'
-          - os: macos-latest
-            build_types: '["Release"]'
+          # - Debug
+          - Release
     uses: ./.github/workflows/ci-pr-unix.yml
     with:
-      os-list: '["${{ matrix.os }}"]'
-      build-types: ${{ matrix.build_types }}
+      os-list: '["macos-latest"]'
+      build-types: '["${{ matrix.build_type }}"]'
       target-sha: ${{ github.sha }}
 
   container-direct-ctest:
@@ -283,7 +287,8 @@ jobs:
     if: always()
     needs:
       - standard-builds
-      - unix-direct-ctest
+      - ubuntu-direct-ctest
+      - macos-direct-ctest
       - container-direct-ctest
       - sanitizer-builds
       - option-matrix
@@ -314,7 +319,8 @@ jobs:
           REPORT_TITLE: ${{ inputs['report-title'] }}
           INCLUDE_WINDOWS: ${{ inputs['include-windows'] && 'true' || 'false' }}
           STANDARD_RESULT: ${{ needs.standard-builds.result }}
-          UNIX_CTEST_RESULT: ${{ needs.unix-direct-ctest.result }}
+          UBUNTU_CTEST_RESULT: ${{ needs.ubuntu-direct-ctest.result }}
+          MACOS_CTEST_RESULT: ${{ needs.macos-direct-ctest.result }}
           CONTAINER_CTEST_RESULT: ${{ needs.container-direct-ctest.result }}
           SANITIZER_RESULT: ${{ needs.sanitizer-builds.result }}
           OPTION_RESULT: ${{ needs.option-matrix.result }}
@@ -340,7 +346,8 @@ jobs:
           summary_failed=false
           for result in \
             "Standard Ubuntu build:${STANDARD_RESULT}" \
-            "Ubuntu Release and Debug, macOS Release direct CLI CTests:${UNIX_CTEST_RESULT}" \
+            "Ubuntu Release and Debug direct CLI CTests:${UBUNTU_CTEST_RESULT}" \
+            "macOS Release direct CLI CTests:${MACOS_CTEST_RESULT}" \
             "Container direct CLI CTests:${CONTAINER_CTEST_RESULT}" \
             "Sanitizer builds:${SANITIZER_RESULT}" \
             "Option matrix:${OPTION_RESULT}" \
