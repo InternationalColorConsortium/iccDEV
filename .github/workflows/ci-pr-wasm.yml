@@ -218,6 +218,9 @@ jobs:
           emcmake cmake .. \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$THIRD_PARTY/libtiff/out" \
+            -DBUILD_SHARED_LIBS=OFF \
+            -Dtiff-static=ON \
+            -Dtiff-docs=OFF \
             -DZLIB_INCLUDE_DIR="$THIRD_PARTY/zlib" \
             -DZLIB_LIBRARY="$THIRD_PARTY/zlib/out/lib/libz.a" \
             -DJPEG_INCLUDE_DIR="$THIRD_PARTY/libjpeg/out/include" \
@@ -247,7 +250,6 @@ jobs:
             -DLIBXML2_WITH_PYTHON=OFF \
             -DLIBXML2_WITH_TESTS=OFF \
             -DLIBXML2_WITH_PROGRAMS=OFF \
-            -DLIBXML2_WITH_LZMA=OFF \
             -DLIBXML2_WITH_ZLIB=OFF \
             -DLIBXML2_WITH_ICONV=OFF
           emmake make -j"$(nproc)"
@@ -291,8 +293,6 @@ jobs:
             -DLIBXML2_LIBRARY="$THIRD_PARTY/libxml2/out/lib/libxml2.a" \
             -DTIFF_INCLUDE_DIR="$THIRD_PARTY/libtiff/out/include" \
             -DTIFF_LIBRARY="$THIRD_PARTY/libtiff/out/lib/libtiff.a" \
-            -DJPEG_INCLUDE_DIR="$THIRD_PARTY/libjpeg/out/include" \
-            -DJPEG_LIBRARY="$THIRD_PARTY/libjpeg/out/lib/libjpeg.a" \
             -DPNG_PNG_INCLUDE_DIR="$THIRD_PARTY/libpng/out/include" \
             -DPNG_LIBRARY="$THIRD_PARTY/libpng/out/lib/libpng16.a" \
             -DZLIB_INCLUDE_DIR="$THIRD_PARTY/zlib" \
