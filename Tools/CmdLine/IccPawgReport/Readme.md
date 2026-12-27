@@ -140,9 +140,9 @@ S4 and C10 assess the header separately.
 * [ICC.2:2023 §8.2](https://archive.color.org/specification/ICC.2-2023.pdf#page=49)
   does not list `chad` as a common requirement.
 
-For ICC.2 Input, Display, Output and ColorSpace profiles, C4 accepts any
-forward intent in `A2B0`–`A2B3` or `D2B0`–`D2B3`. Display, Output and
-ColorSpace also require a reverse transform in `B2A0`–`B2A3` or
+For ICC.2 Input, Display, Output and ColorSpace profiles with a colorimetric
+PCS, C4 accepts any forward intent in `A2B0`–`A2B3` or `D2B0`–`D2B3`.
+Display, Output and ColorSpace also require a reverse transform in `B2A0`–`B2A3` or
 `B2D0`–`B2D3` ([§§8.3–8.5 and 8.8](https://archive.color.org/specification/ICC.2-2023.pdf#page=49)).
 For example, `Testing/ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc`
 uses `A2B1` and `B2A1`. C5 accepts the profile connection condition tags
@@ -154,10 +154,15 @@ profile with XYZ PCS and all six matrix/TRC tags (`rXYZ`, `gXYZ`, `bXYZ`,
 `kTRC` with XYZ or Lab PCS. These alternatives can supply both directions.
 They do not replace the transform tags in ColorSpace profiles.
 
-In `Testing/Spectral/bispectral/gray-bs0004.icc`, the colorimetric PCS
-is zero and the spectral PCS is `bs0004`. S5 and C10 recognize this
-combination under [ICC.2:2023 §7.2.9, Table 16](https://archive.color.org/specification/ICC.2-2023.pdf#page=41).
-For this Input profile §8.2 requires `swpt` and permits omitting `wtpt`.
+When only the spectral PCS is present, `A2B` and `B2A` cannot supply a
+transform because they use the colorimetric PCS field
+([ICC.2:2023 §7.2.9, Table 16](https://archive.color.org/specification/ICC.2-2023.pdf#page=41)).
+C4 then requires at least one of `D2B0`–`D2B3` for the forward direction.
+Display, Output and ColorSpace profiles also need at least one of
+`B2D0`–`B2D3` for the reverse direction.
+For example, `Testing/Spectral/bispectral/gray-bs0004.icc` is an Input
+profile with `D2B3`. S5 and C10 recognize its zero colorimetric PCS and
+`bs0004` spectral PCS. Section 8.2 requires `swpt` and permits omitting `wtpt`.
 
 ## Assessing DeviceLinks
 

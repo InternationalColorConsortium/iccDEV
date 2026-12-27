@@ -1582,11 +1582,20 @@ bool HasRequiredTags(CIccProfile *pIcc, std::string &detail)
 
     // Sections 8.3-8.5 and 8.8 require a direction, not a particular intent.
     if (UsesV5IntentTransforms(header)) {
-      const bool hasCurveModel = HasMatrixOrGrayTransform(pIcc);
-      if (!hasCurveModel && !pIcc->HasDeviceToPcsTransform())
-        missing.push_back("forward transform (A2B0-3 or D2B0-3)");
-      if (!hasCurveModel && header.deviceClass != icSigInputClass && !pIcc->HasPcsToDeviceTransform())
-        missing.push_back("reverse transform (B2A0-3 or B2D0-3)");
+      const bool needsReverse = header.deviceClass != icSigInputClass;
+      // ICC.2:2023 7.2.9 ties A2B/B2A to the colorimetric PCS field.
+      if (!header.pcs && header.spectralPCS) {
+        if (!HasAnyTag(pIcc, {icSigDToB0Tag, icSigDToB1Tag, icSigDToB2Tag, icSigDToB3Tag}))
+          missing.push_back("forward transform (D2B0-3)");
+        if (needsReverse && !HasAnyTag(pIcc, {icSigBToD0Tag, icSigBToD1Tag, icSigBToD2Tag, icSigBToD3Tag}))
+          missing.push_back("reverse transform (B2D0-3)");
+      }
+      else if (!HasMatrixOrGrayTransform(pIcc)) {
+        if (!pIcc->HasDeviceToPcsTransform())
+          missing.push_back("forward transform (A2B0-3 or D2B0-3)");
+        if (needsReverse && !pIcc->HasPcsToDeviceTransform())
+          missing.push_back("reverse transform (B2A0-3 or B2D0-3)");
+      }
       if (header.deviceClass == icSigInputClass && header.mcs) {
         requireTag(icSigAToM0Tag);
         requireTag(icSigMultiplexTypeArrayTag);
