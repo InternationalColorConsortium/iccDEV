@@ -521,8 +521,12 @@ jobs:
           jpeg_turbo_prefix="$(brew --prefix jpeg-turbo)"
           export CFLAGS="-I${libpng_prefix}/include -I${jpeg_turbo_prefix}/include"
           export LDFLAGS="-L${libpng_prefix}/lib -L${jpeg_turbo_prefix}/lib"
+          # The release stages tools and dylibs side by side. Link for that layout
+          # here so the signed binaries need no post-build load command edits.
           cmake -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
                 -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+                -DCMAKE_INSTALL_RPATH=@loader_path \
                 -Wno-dev Cmake/
           echo "[OK] CMake configuration complete."
 
@@ -575,22 +579,8 @@ jobs:
           # 2. Copy tool binaries and libraries from build
           find Build/Tools -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.a' \) \
             -exec cp -a {} "$stage/" \;
-          find Build/IccProfLib -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccProfLib -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccXML -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccXML -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccJSON -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccJSON -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccConnect -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccConnect -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
+          cp -a Build/IccProfLib/*.dylib Build/IccXML/*.dylib \
+            Build/IccJSON/*.dylib Build/IccConnect/*.dylib "$stage/"
           # 3. Copy project and dependency licensing, README.md, and docs/
           cp Testing/README.md  "$stage/"
           cp LICENSE.md "$stage/"
@@ -673,42 +663,18 @@ jobs:
             "echo \"Tools directory: \$SCRIPT_DIR\"" \
             > "$stage/path.sh"
           chmod +x "$stage/path.sh"
-          # Normalize Mach-O library references for the portable release bundle.
-          find "$stage" -maxdepth 1 -type f \( -perm -111 -o -name '*.dylib' \) -print | sort |
-          while IFS= read -r target; do
-            target_base="$(basename "$target")"
-            case "$target_base" in
-              *.dylib)
-                install_name_tool -id "@loader_path/$target_base" "$target" || true
-                ;;
-            esac
-            otool -L "$target" | awk 'NR > 1 {print $1}' |
-            while IFS= read -r dep; do
-              case "$dep" in
-                "$PWD"/Build/*|"$GITHUB_WORKSPACE"/Build/*|/Users/runner/work/iccDEV/iccDEV/Build/*)
-                  install_name_tool -change "$dep" "@loader_path/$(basename "$dep")" "$target" || true
-                  ;;
-              esac
-            done
-            otool -l "$target" |
-              awk '
-                $1 == "cmd" && $2 == "LC_RPATH" { in_rpath = 1; next }
-                in_rpath && $1 == "path" { print $2; in_rpath = 0 }
-              ' |
-            while IFS= read -r rpath; do
-              case "$rpath" in
-                "$PWD"/Build/*|"$GITHUB_WORKSPACE"/Build/*|/Users/runner/work/iccDEV/iccDEV/Build/*)
-                  install_name_tool -delete_rpath "$rpath" "$target" || true
-                  ;;
-              esac
-            done
-            install_name_tool -add_rpath "@loader_path" "$target" || true
-          done
-          # -h for the same reason as the Linux staging step above (#2405).
-          for tool in iccApplyProfiles iccApplyNamedCmm iccApplySearch; do
-            DYLD_LIBRARY_PATH="$stage${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-              "$stage/$tool" -h 2>&1 | grep -q "IccLibConnect Version"
-          done
+          # Exercise the staged libraries without path.sh or loader overrides.
+          (
+            cd staging/iccDEV-Testing
+            unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+            ./iccApplyProfiles --version
+            ./iccApplyNamedCmm JsonCli/cli-16bit.txt 5:0:0 1 \
+              ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc 1 sRGB_v4_ICC_preference.icc 1
+            ./iccApplySearch JsonCli/cli-16bit.txt 5:0:0 1 \
+              ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc 1 sRGB_v4_ICC_preference.icc 1 --INIT 1
+            ./iccFromXml Format/format-feature-coverage.xml ../../Build/format-feature-coverage.icc
+            ./iccDumpProfile -v ../../Build/format-feature-coverage.icc
+          )
           # Summary of staged bundle contents
           total=$(find "$stage" -type f | wc -l)
           echo ""
