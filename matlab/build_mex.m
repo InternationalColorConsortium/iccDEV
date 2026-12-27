@@ -122,6 +122,23 @@ function build_mex(varargin)
       '/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR']};
   elseif ismac()
     cxxFlags = {'CXXFLAGS=$CXXFLAGS -std=c++17'};
+    cachePath = fullfile(buildDir, 'CMakeCache.txt');
+    if exist(cachePath, 'file')
+      target = regexp(fileread(cachePath), ...
+        '(?m)^CMAKE_OSX_DEPLOYMENT_TARGET:[^=\r\n]*=([^\r\n]*)', ...
+        'tokens', 'once');
+      if ~isempty(target) && ~isempty(strtrim(target{1}))
+        deploymentTarget = strtrim(target{1});
+        if isempty(regexp(deploymentTarget, '^\d+(\.\d+){0,2}$', 'once'))
+          error('iccdev:invalidDeploymentTarget', ...
+            'Invalid CMAKE_OSX_DEPLOYMENT_TARGET in %s.', cachePath);
+        end
+        fprintf('  macOS deployment target: %s\n', deploymentTarget);
+        targetFlag = [' -mmacosx-version-min=' deploymentTarget];
+        cxxFlags{1} = [cxxFlags{1} targetFlag];
+        cxxFlags{end+1} = ['LDFLAGS=$LDFLAGS' targetFlag];
+      end
+    end
   else
     cxxFlags = {'CXXFLAGS=$CXXFLAGS -std=c++17', ...
       'LDFLAGS=$LDFLAGS -static-libstdc++'};

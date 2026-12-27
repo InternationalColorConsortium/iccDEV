@@ -748,6 +748,18 @@ Interpret the layers separately:
 - Run the native command line tool on the same profile when comparing its
   validation status and diagnostic wording.
 
+## macOS deployment target
+
+`build_mex` reads a nonempty `CMAKE_OSX_DEPLOYMENT_TARGET` from the selected
+build's `CMakeCache.txt` and passes it to both the MEX compiler and linker.
+The macOS MATLAB CI and rolling-release builds explicitly target macOS 15.0,
+matching the existing native library minimum on their macOS 15 runners.
+MATLAB R2023b remains the prebuilt MATLAB compatibility floor.
+
+For a different macOS minimum, configure `CMAKE_OSX_DEPLOYMENT_TARGET`
+before building the ICC library and use dependencies compatible with that
+minimum. An absent or empty cache value leaves MATLAB's defaults in effect.
+
 ## Profile fields and display white point
 
 `test_profile_fields(getenv('ICCDEV_BUILD_DIR'))` uses the current build's

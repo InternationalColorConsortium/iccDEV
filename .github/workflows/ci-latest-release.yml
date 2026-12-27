@@ -525,6 +525,7 @@ jobs:
           # here so the signed binaries need no post-build load command edits.
           cmake -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
                 -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
                 -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
                 -DCMAKE_INSTALL_RPATH=@loader_path \
                 -Wno-dev Cmake/
