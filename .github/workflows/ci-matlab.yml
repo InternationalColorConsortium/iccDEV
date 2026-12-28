@@ -51,7 +51,7 @@ jobs:
 
       - name: Set up MATLAB
         # matlab-actions/setup-matlab v3
-        uses: matlab-actions/setup-matlab@561cd5a9cb2e0fad85552fa38f63101ac36c8e17
+        uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c
         with:
           release: R2026a
 
@@ -333,7 +333,7 @@ jobs:
             .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
 
       - name: Set up MATLAB compatibility floor
-        uses: matlab-actions/setup-matlab@561cd5a9cb2e0fad85552fa38f63101ac36c8e17
+        uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c
         with:
           release: R2023b
 
@@ -381,7 +381,7 @@ jobs:
 
       - name: Set up MATLAB
         # matlab-actions/setup-matlab v3
-        uses: matlab-actions/setup-matlab@561cd5a9cb2e0fad85552fa38f63101ac36c8e17
+        uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c
         with:
           release: R2026a
 
