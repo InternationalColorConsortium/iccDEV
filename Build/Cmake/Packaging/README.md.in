@@ -16,6 +16,11 @@ libraries into the tools, but system libraries such as libtiff and zlib are
 still required. Build native `.deb` and `.rpm` packages from a dynamic
 configuration.
 
+When JSON support is enabled, runtime packages retain the selected nlohmann-json
+license or package copyright file and its attributed runtime headers under
+`@CMAKE_INSTALL_DOCDIR@/third-party-licenses/nlohmann-json/`. These header copies
+preserve upstream notices; they are documentation rather than development files.
+
 MinGW archives require the matching MSYS2 UCRT64 runtime DLLs on `PATH`.
 
 When the Windows IIS sample installs the vcpkg runtime DLLs, the package

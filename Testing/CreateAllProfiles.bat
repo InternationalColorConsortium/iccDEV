@@ -17,19 +17,28 @@ echo Usage: CreateAllProfiles.bat [clean] 1>&2
 exit /b 1
 
 :profiles
+REM Delete only declared generated filenames, and only for explicit clean.
 if "%~1"=="clean" goto do_begin
 where iccFromXml || exit /b 1
 :do_begin
 
 cd Calc || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_Calc
-if exist generated-argbCalc.json (
-  del /F/Q generated-argbCalc.json
-  if exist generated-argbCalc.json exit /b 1
+for %%F in (
+  "CameraModel.icc"
+  "ElevenChanKubelkaMunk.icc"
+  "RGBWProjector.icc"
+  "argbCalc.icc"
+  "srgbCalcTest.icc"
+  "srgbCalc++Test.icc"
+  "argbCalc-json.icc"
+  "generated-argbCalc.json"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
 )
 goto end_Calc
 :do_Calc
@@ -55,6 +64,7 @@ cd ..\CalcTest || exit /b 1
 if not "%~1"=="clean" goto do_CalcTest
 REM Keep the committed non-XML fixtures and remove only generated outputs.
 for %%F in (calcCheckInit.icc calcExercizeOps.icc) do (
+  if exist "%%~F\" exit /b 1
   if exist "%%F" (
     del /F/Q "%%F"
     if exist "%%F" exit /b 1
@@ -73,6 +83,7 @@ iccFromXml calcExercizeOps.xml calcExercizeOps.icc
 cd ..\CLUT || exit /b 1
 if not "%~1"=="clean" goto do_CLUT
 for %%F in (nonlinear15.icc nonlinear15-json.icc generated-pairwise.icc xclr-input.icc xclr-xyz.icc) do (
+  if exist "%%~F\" exit /b 1
   if exist "%%F" (
     del /F/Q "%%F"
     if exist "%%F" exit /b 1
@@ -89,11 +100,17 @@ iccFromXml xclr-input.xml xclr-input.icc
 :end_CLUT
 
 cd ..\CMYK-3DLUTs || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_CMYK-3DLUTs
+for %%F in (
+  "CMYK-3DLUTs.icc"
+  "CMYK-3DLUTs2.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_CMYK-3DLUTs
 :do_CMYK-3DLUTs
 @echo on
@@ -126,6 +143,7 @@ for %%F in (
   ..\Cube\generated-argbCalc-json.cube
   ..\Cube\generated-argbCalc.icc
 ) do (
+  if exist "%%~F\" exit /b 1
   if exist "%%F" (
     del /F/Q "%%F"
     if exist "%%F" exit /b 1
@@ -134,11 +152,31 @@ for %%F in (
 :end_CubeClean
 
 cd ..\Display || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_Display
+for %%F in (
+  "GrayGSDF.icc"
+  "LCDDisplay.icc"
+  "LaserProjector.icc"
+  "Rec2020rgbColorimetric.icc"
+  "Rec2020rgbSpectral.icc"
+  "Rec2100HlgFull.icc"
+  "Rec2100HlgNarrow.icc"
+  "RgbGSDF.icc"
+  "SpectralObserverElements.icc"
+  "SpectralRangeTags.icc"
+  "sRGB_D65_MAT-300cdm2.icc"
+  "sRGB_D65_MAT-500cdm2.icc"
+  "sRGB_D65_MAT.icc"
+  "sRGB_D65_colorimetric.icc"
+  "Rec2100HlgFullCC.icc"
+  "Rec2100HlgFullNC.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Display
 :do_Display
 @echo on
@@ -174,11 +212,19 @@ iccFromXml sRGB_D65_colorimetric.xml sRGB_D65_colorimetric.icc
 :end_Display
 
 cd ..\Encoding || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_Encoding
+for %%F in (
+  "ISO22028-Encoded-sRGB.icc"
+  "ISO22028-Encoded-bg-sRGB.icc"
+  "sRgbEncoding.icc"
+  "sRgbEncodingOverrides.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Encoding
 :do_Encoding
 @echo on
@@ -194,11 +240,28 @@ iccFromXml sRgbEncodingOverrides.xml sRgbEncodingOverrides.icc
 :end_Encoding
 
 cd ..\ICS || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_ICS
+for %%F in (
+  "Lab_float-D65_2deg-Part1.icc"
+  "Lab_float-IllumA_2deg-Part2.icc"
+  "Lab_int-D65_2deg-Part1.icc"
+  "Lab_int-IllumA_2deg-Part2.icc"
+  "Rec2100HlgFull-Part1.icc"
+  "Rec2100HlgFull-Part2.icc"
+  "Rec2100HlgFull-Part3.icc"
+  "Spec400_10_700-D50_2deg-Part1.icc"
+  "Spec400_10_700-D93_2deg-Part2.icc"
+  "XYZ_float-D65_2deg-Part1.icc"
+  "XYZ_float-IllumA_2deg-Part2.icc"
+  "XYZ_int-D65_2deg-Part1.icc"
+  "XYZ_int-IllumA_2deg-Part2.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_ICS
 :do_ICS
 @echo on
@@ -232,11 +295,22 @@ iccFromXml XYZ_int-IllumA_2deg-Part2.xml   XYZ_int-IllumA_2deg-Part2.icc
 :end_ICS
 
 cd ..\Named || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_Named
+for %%F in (
+  "FluorescentNamedColor.icc"
+  "NamedColor.icc"
+  "NamedColorSilverOverGray.icc"
+  "SparseMatrixNamedColor.icc"
+  "SparseMatrixNamedColorTint.icc"
+  "NamedColorV4.icc"
+  "NamedColorSilverOverGray-json.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Named
 :do_Named
 @echo on
@@ -256,11 +330,16 @@ iccFromXml NamedColorV4.xml NamedColorV4.icc
 :end_Named
 
 cd ..\Overprint || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_Overprint
+for %%F in (
+  "17ChanPart1.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Overprint
 :do_Overprint
 @echo on
@@ -270,11 +349,18 @@ iccFromXml 17ChanPart1.xml 17ChanPart1.icc
 :end_Overprint
 
 cd ..\mcs || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_mcs
+for %%F in (
+  "17ChanWithSpots-MVIS.icc"
+  "18ChanWithSpots-MVIS.icc"
+  "6ChanSelect-MID.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_mcs
 :do_mcs
 @echo on
@@ -288,11 +374,23 @@ iccFromXml 6ChanSelect-MID.xml 6ChanSelect-MID.icc
 :end_mcs
 
 cd Flexo-CMYKOGP || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_Flexo-CMYKOGP
+for %%F in (
+  "4ChanSelect-MID.icc"
+  "4ChanLink-MLNK.icc"
+  "7ChanSelect-MID.icc"
+  "CGYK-SelectMID.icc"
+  "CMPK-SelectMID.icc"
+  "CMYK-SelectMID.icc"
+  "CMYKOGP-MVIS-Smooth.icc"
+  "OMYK-SelectMID.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Flexo-CMYKOGP
 :do_Flexo-CMYKOGP
 @echo on
@@ -316,11 +414,109 @@ iccFromXml OMYK-SelectMID.xml  OMYK-SelectMID.icc
 :end_Flexo-CMYKOGP
 
 cd ..\..\PCC || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_PCC
+for %%F in (
+  "Lab_float-D50_2deg.icc"
+  "Lab_float-D93_2deg-MAT.icc"
+  "Lab_int-D50_2deg.icc"
+  "Lab_int-D65_2deg-MAT.icc"
+  "Lab_int-IllumA_2deg-MAT.icc"
+  "ReverseBands.icc"
+  "Spec380_10_730-D50_2deg.icc"
+  "Spec380_10_730-D65_2deg-MAT.icc"
+  "Spec380_1_780-D50_2deg.icc"
+  "Spec380_5_780-D50_2deg.icc"
+  "Spec400_10_700-B_2deg-Abs.icc"
+  "Spec400_10_700-B_2deg-CAM.icc"
+  "Spec400_10_700-B_2deg-CAT02.icc"
+  "Spec400_10_700-B_2deg-MAT.icc"
+  "Spec400_10_700-D50_10deg-Abs.icc"
+  "Spec400_10_700-D50_10deg-MAT.icc"
+  "Spec400_10_700-D50_20yo2deg-MAT.icc"
+  "Spec400_10_700-D50_2deg-Abs.icc"
+  "Spec400_10_700-D50_2deg.icc"
+  "Spec400_10_700-D50_40yo2deg-MAT.icc"
+  "Spec400_10_700-D50_60yo2deg-MAT.icc"
+  "Spec400_10_700-D50_80yo2deg-MAT.icc"
+  "Spec400_10_700-D65_10deg-Abs.icc"
+  "Spec400_10_700-D65_10deg-MAT.icc"
+  "Spec400_10_700-D65_20yo2deg-MAT.icc"
+  "Spec400_10_700-D65_2deg-Abs.icc"
+  "Spec400_10_700-D65_2deg-MAT.icc"
+  "Spec400_10_700-D65_40yo2deg-MAT.icc"
+  "Spec400_10_700-D65_60yo2deg-MAT.icc"
+  "Spec400_10_700-D65_80yo2deg-MAT.icc"
+  "Spec400_10_700-D93_10deg-Abs.icc"
+  "Spec400_10_700-D93_10deg-MAT.icc"
+  "Spec400_10_700-D93_2deg-Abs.icc"
+  "Spec400_10_700-D93_2deg-MAT.icc"
+  "Spec400_10_700-DB_2deg-Abs.icc"
+  "Spec400_10_700-DB_2deg-CAT02.icc"
+  "Spec400_10_700-DB_2deg-MAT.icc"
+  "Spec400_10_700-DG_2deg-Abs.icc"
+  "Spec400_10_700-DG_2deg-CAT02.icc"
+  "Spec400_10_700-DG_2deg-MAT.icc"
+  "Spec400_10_700-DR_2deg-Abs.icc"
+  "Spec400_10_700-DR_2deg-CAT02.icc"
+  "Spec400_10_700-DR_2deg-MAT.icc"
+  "Spec400_10_700-F11_2deg-CAT.icc"
+  "Spec400_10_700-F11_2deg-MAT.icc"
+  "Spec400_10_700-G_2deg-Abs.icc"
+  "Spec400_10_700-G_2deg-CAT02.icc"
+  "Spec400_10_700-G_2deg-MAT.icc"
+  "Spec400_10_700-IllumA_10deg-Abs.icc"
+  "Spec400_10_700-IllumA_10deg-MAT.icc"
+  "Spec400_10_700-IllumA_2deg-Abs.icc"
+  "Spec400_10_700-IllumA_2deg-CAT.icc"
+  "Spec400_10_700-IllumA_2deg-MAT.icc"
+  "Spec400_10_700-N_2deg-Abs.icc"
+  "Spec400_10_700-N_2deg-CAT02.icc"
+  "Spec400_10_700-N_2deg-MAT.icc"
+  "Spec400_10_700-R1_2deg-Abs.icc"
+  "Spec400_10_700-R1_2deg-CAT02.icc"
+  "Spec400_10_700-R1_2deg-MAT.icc"
+  "Spec400_10_700-R2_2deg-Abs.icc"
+  "Spec400_10_700-R2_2deg-CAT02.icc"
+  "Spec400_10_700-R2_2deg-MAT.icc"
+  "Spec400_10_700-Y_2deg-Abs.icc"
+  "Spec400_10_700-Y_2deg-CAT02.icc"
+  "Spec400_10_700-Y_2deg-MAT.icc"
+  "XYZ_float-D50_2deg.icc"
+  "XYZ_float-D65_2deg-MAT.icc"
+  "XYZ_int-D50_2deg.icc"
+  "XYZ_int-D65_2deg-MAT-Lvl2.icc"
+  "XYZ_int-D65_2deg-MAT.icc"
+  "CustomLab_int-D65_2deg.icc"
+  "CustomObserverLab_int-D65_2deg.icc"
+  "CustomObservers\Cat1Lab-D50_2deg.icc"
+  "CustomObservers\Cat1Lab-D65_2deg.icc"
+  "CustomObservers\Cat2Lab-D50_2deg.icc"
+  "CustomObservers\Cat2Lab-D65_2deg.icc"
+  "CustomObservers\Cat3Lab-D50_2deg.icc"
+  "CustomObservers\Cat3Lab-D65_2deg.icc"
+  "CustomObservers\Cat4Lab-D50_2deg.icc"
+  "CustomObservers\Cat4Lab-D65_2deg.icc"
+  "CustomObservers\Cat5Lab-D50_2deg.icc"
+  "CustomObservers\Cat5Lab-D65_2deg.icc"
+  "CustomObservers\Cat6Lab-D50_2deg.icc"
+  "CustomObservers\Cat6Lab-D65_2deg.icc"
+  "CustomObservers\Cat7Lab-D50_2deg.icc"
+  "CustomObservers\Cat7Lab-D65_2deg.icc"
+  "CustomObservers\Cat8Lab-D50_2deg.icc"
+  "CustomObservers\Cat8Lab-D65_2deg.icc"
+  "CustomObservers\Cat9Lab-D50_2deg.icc"
+  "CustomObservers\Cat9Lab-D65_2deg.icc"
+  "CustomObservers\Cat10Lab-D50_2deg.icc"
+  "CustomObservers\Cat10Lab-D65_2deg.icc"
+  "CustomObservers\Lab2015-D50_2deg.icc"
+  "CustomObservers\Lab2015-D65_2deg.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_PCC
 :do_PCC
 @echo on
@@ -468,11 +664,22 @@ iccFromXml XYZ_int-D65_2deg-MAT.xml XYZ_int-D65_2deg-MAT.icc
 :end_PCC
 
 cd ..\SpecRef || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_SpecRef
+for %%F in (
+  "argbRef.icc"
+  "SixChanCameraRef.icc"
+  "SixChanInputRef.icc"
+  "srgbRef.icc"
+  "RefDecC.icc"
+  "RefDecH.icc"
+  "RefIncW.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_SpecRef
 :do_SpecRef
 @echo on
@@ -497,11 +704,25 @@ REM RefEstimationImport.xml is not a standalone XML file
 cd .. || exit /b 1
 
 cd HDR || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_HDR
+for %%F in (
+  "BT2100HlgFullScene.icc"
+  "BT2100HlgNarrowScene.icc"
+  "BT2100HlgFullDisplay.icc"
+  "BT2100HlgNarrowDisplay.icc"
+  "BT2100PQFullScene.icc"
+  "BT2100PQNarrowScene.icc"
+  "BT2100PQFullDisplay.icc"
+  "BT2100PQNarrowDisplay.icc"
+  "BT2100HlgSceneToDisplayLink.icc"
+  "BT2100PQSceneToDisplayLink.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_HDR
 :do_HDR
 REM #2328: HDR\mkprofiles.bat already builds exactly these ten profiles, so call it
@@ -519,11 +740,20 @@ cd .. || exit /b 1
 
 REM ICC v2 LUT, matrix/TRC and gray TRC profiles.
 cd V2 || exit /b 1
-for /r %%F in (*.icc) do (
-  del /F/Q "%%F"
-  if exist "%%F" exit /b 1
-)
 if not "%~1"=="clean" goto do_V2
+for %%F in (
+  "v2CmykLut16.icc"
+  "v2RgbLut8.icc"
+  "v2RgbMatrixTRC.icc"
+  "v2GrayTRC.icc"
+  "v2GrayTRCLab.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_V2
 :do_V2
 @echo on

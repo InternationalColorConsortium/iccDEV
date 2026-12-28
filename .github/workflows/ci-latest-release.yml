@@ -1767,16 +1767,6 @@ jobs:
             exit 1
           fi
 
-          # Run a quick smoke test with node if iccDumpProfile exists
-          DUMP_JS=$(find . -name "iccDumpProfile.js" -not -path '*/CMakeFiles/*' | head -1)
-          if [ -n "$DUMP_JS" ] && [ -f "$DUMP_JS" ]; then
-            echo "Smoke test: iccDumpProfile --help"
-            set +e
-            node "$DUMP_JS" 2>&1 | sed -n '1,5p'
-            echo "iccDumpProfile WASM smoke test complete"
-            set -e
-          fi
-
       - name: "Stage npm-shaped WASM bundle (issue #830)"
         env:
           BASH_ENV: /dev/null
@@ -3179,6 +3169,7 @@ jobs:
           fi
 
           cd artifacts/iccdev-wasm-release
+          bash "$GITHUB_WORKSPACE/Build/Cmake/wasm-package/stage.sh" --validate "$PWD"
           if [[ "$(npm pkg get name)" != '"iccdev"' ]]; then
             echo "::error::Unexpected npm package name"
             exit 1
@@ -3245,6 +3236,14 @@ jobs:
               exit 1
             fi
           done
+
+          # Validate the actual npm payload as well as the full staged ZIP tree.
+          packed_stage="$(mktemp -d)"
+          trap 'rm -rf -- "$packed_stage"' EXIT
+          tar -xzf "$tarball" -C "$packed_stage"
+          bash "$GITHUB_WORKSPACE/Build/Cmake/wasm-package/stage.sh" --validate "$packed_stage/package"
+          rm -rf -- "$packed_stage"
+          trap - EXIT
 
       - name: Recheck iccdev npm target availability
         id: target_npm_iccdev
@@ -3431,6 +3430,7 @@ jobs:
           done
           mkdir "$npm_environment/package"
           tar -xzf "$tarball" --strip-components=1 -C "$npm_environment/package"
+          bash "$GITHUB_WORKSPACE/Build/Cmake/wasm-package/stage.sh" --validate "$npm_environment/package"
           PACKAGE_VERSION="$NPM_VERSION" node -e \
             'const pkg = require(process.argv[1] + "/package.json"); if (pkg.version !== process.env.PACKAGE_VERSION) process.exit(1);' \
             "$npm_environment/package"

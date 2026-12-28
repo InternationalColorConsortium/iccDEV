@@ -46,12 +46,22 @@ then
 	exit 1
 fi
 
+# Explicit clean lists preserve unrelated ICCs, including nested profiles.
 echo "====================== Calc =========================="
 
 cd Calc
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		CameraModel.icc \
+		ElevenChanKubelkaMunk.icc \
+		RGBWProjector.icc \
+		argbCalc.icc \
+		srgbCalcTest.icc \
+		srgbCalc++Test.icc \
+		argbCalc-json.icc \
+		generated-argbCalc.json
+else
 	set -x
 	iccFromXml CameraModel.xml CameraModel.icc
 	iccFromXml ElevenChanKubelkaMunk.xml ElevenChanKubelkaMunk.icc
@@ -62,8 +72,6 @@ then
 	# calcImport.xml is not a standalone XML file
 	# calcVars.xml is not a standalone XML file
 	set +x
-else
-	rm -f generated-argbCalc.json
 fi
 
 echo "====================== CalcTest =========================="
@@ -98,9 +106,12 @@ fi
 echo "====================== CMYK-3DLUTs =========================="
 
 cd ../CMYK-3DLUTs
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		CMYK-3DLUTs.icc \
+		CMYK-3DLUTs2.icc
+else
 	set -x
 	iccFromXml CMYK-3DLUTs.xml  CMYK-3DLUTs.icc
 	iccFromXml CMYK-3DLUTs2.xml CMYK-3DLUTs2.icc
@@ -124,9 +135,26 @@ fi
 echo "====================== Display =========================="
 
 cd ../Display
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		GrayGSDF.icc \
+		LCDDisplay.icc \
+		LaserProjector.icc \
+		Rec2020rgbColorimetric.icc \
+		Rec2020rgbSpectral.icc \
+		Rec2100HlgFull.icc \
+		Rec2100HlgNarrow.icc \
+		RgbGSDF.icc \
+		SpectralObserverElements.icc \
+		SpectralRangeTags.icc \
+		sRGB_D65_MAT-300cdm2.icc \
+		sRGB_D65_MAT-500cdm2.icc \
+		sRGB_D65_MAT.icc \
+		sRGB_D65_colorimetric.icc \
+		Rec2100HlgFullCC.icc \
+		Rec2100HlgFullNC.icc
+else
 	set -x
 	iccFromXml GrayGSDF.xml GrayGSDF.icc
 	iccFromXml LCDDisplay.xml LCDDisplay.icc
@@ -148,9 +176,14 @@ fi
 echo "====================== Encoding =========================="
 
 cd ../Encoding
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		ISO22028-Encoded-sRGB.icc \
+		ISO22028-Encoded-bg-sRGB.icc \
+		sRgbEncoding.icc \
+		sRgbEncodingOverrides.icc
+else
 	set -x
 	iccFromXml ISO22028-Encoded-sRGB.xml ISO22028-Encoded-sRGB.icc
 	iccFromXml ISO22028-Encoded-bg-sRGB.xml ISO22028-Encoded-bg-sRGB.icc
@@ -162,9 +195,23 @@ fi
 echo "====================== ICS =========================="
 
 cd ../ICS
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		Lab_float-D65_2deg-Part1.icc \
+		Lab_float-IllumA_2deg-Part2.icc \
+		Lab_int-D65_2deg-Part1.icc \
+		Lab_int-IllumA_2deg-Part2.icc \
+		Rec2100HlgFull-Part1.icc \
+		Rec2100HlgFull-Part2.icc \
+		Rec2100HlgFull-Part3.icc \
+		Spec400_10_700-D50_2deg-Part1.icc \
+		Spec400_10_700-D93_2deg-Part2.icc \
+		XYZ_float-D65_2deg-Part1.icc \
+		XYZ_float-IllumA_2deg-Part2.icc \
+		XYZ_int-D65_2deg-Part1.icc \
+		XYZ_int-IllumA_2deg-Part2.icc
+else
 	set -x
 	iccFromXml Lab_float-D65_2deg-Part1.xml    Lab_float-D65_2deg-Part1.icc
 	iccFromXml Lab_float-IllumA_2deg-Part2.xml Lab_float-IllumA_2deg-Part2.icc
@@ -185,9 +232,17 @@ fi
 echo "====================== Named =========================="
 
 cd ../Named
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		FluorescentNamedColor.icc \
+		NamedColor.icc \
+		NamedColorSilverOverGray.icc \
+		SparseMatrixNamedColor.icc \
+		SparseMatrixNamedColorTint.icc \
+		NamedColorV4.icc \
+		NamedColorSilverOverGray-json.icc
+else
 	set -x
 	iccFromXml FluorescentNamedColor.xml FluorescentNamedColor.icc
 	iccFromXml NamedColor.xml NamedColor.icc
@@ -201,9 +256,11 @@ fi
 echo "====================== Overprint =========================="
 
 cd ../Overprint
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		17ChanPart1.icc
+else
 	set -x
 	iccFromXml 17ChanPart1.xml 17ChanPart1.icc
 	set +x
@@ -212,9 +269,13 @@ fi
 echo "====================== mcs =========================="
 
 cd ../mcs
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		17ChanWithSpots-MVIS.icc \
+		18ChanWithSpots-MVIS.icc \
+		6ChanSelect-MID.icc
+else
 	set -x
 	iccFromXml 17ChanWithSpots-MVIS.xml 17ChanWithSpots-MVIS.icc
 	iccFromXml 18ChanWithSpots-MVIS.xml 18ChanWithSpots-MVIS.icc
@@ -225,9 +286,18 @@ fi
 echo "====================== Flexo-CMYKOGP =========================="
 
 cd Flexo-CMYKOGP
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		4ChanSelect-MID.icc \
+		4ChanLink-MLNK.icc \
+		7ChanSelect-MID.icc \
+		CGYK-SelectMID.icc \
+		CMPK-SelectMID.icc \
+		CMYK-SelectMID.icc \
+		CMYKOGP-MVIS-Smooth.icc \
+		OMYK-SelectMID.icc
+else
 	set -x
 	iccFromXml 4ChanSelect-MID.xml 4ChanSelect-MID.icc
 	iccFromXml 4ChanLink-MLNK.xml 4ChanLink-MLNK.icc
@@ -244,9 +314,104 @@ cd ..
 echo "====================== PCC =========================="
 
 cd ../PCC
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		Lab_float-D50_2deg.icc \
+		Lab_float-D93_2deg-MAT.icc \
+		Lab_int-D50_2deg.icc \
+		Lab_int-D65_2deg-MAT.icc \
+		Lab_int-IllumA_2deg-MAT.icc \
+		ReverseBands.icc \
+		Spec380_10_730-D50_2deg.icc \
+		Spec380_10_730-D65_2deg-MAT.icc \
+		Spec380_1_780-D50_2deg.icc \
+		Spec380_5_780-D50_2deg.icc \
+		Spec400_10_700-B_2deg-Abs.icc \
+		Spec400_10_700-B_2deg-CAM.icc \
+		Spec400_10_700-B_2deg-CAT02.icc \
+		Spec400_10_700-B_2deg-MAT.icc \
+		Spec400_10_700-D50_10deg-Abs.icc \
+		Spec400_10_700-D50_10deg-MAT.icc \
+		Spec400_10_700-D50_20yo2deg-MAT.icc \
+		Spec400_10_700-D50_2deg-Abs.icc \
+		Spec400_10_700-D50_2deg.icc \
+		Spec400_10_700-D50_40yo2deg-MAT.icc \
+		Spec400_10_700-D50_60yo2deg-MAT.icc \
+		Spec400_10_700-D50_80yo2deg-MAT.icc \
+		Spec400_10_700-D65_10deg-Abs.icc \
+		Spec400_10_700-D65_10deg-MAT.icc \
+		Spec400_10_700-D65_20yo2deg-MAT.icc \
+		Spec400_10_700-D65_2deg-Abs.icc \
+		Spec400_10_700-D65_2deg-MAT.icc \
+		Spec400_10_700-D65_40yo2deg-MAT.icc \
+		Spec400_10_700-D65_60yo2deg-MAT.icc \
+		Spec400_10_700-D65_80yo2deg-MAT.icc \
+		Spec400_10_700-D93_10deg-Abs.icc \
+		Spec400_10_700-D93_10deg-MAT.icc \
+		Spec400_10_700-D93_2deg-Abs.icc \
+		Spec400_10_700-D93_2deg-MAT.icc \
+		Spec400_10_700-DB_2deg-Abs.icc \
+		Spec400_10_700-DB_2deg-CAT02.icc \
+		Spec400_10_700-DB_2deg-MAT.icc \
+		Spec400_10_700-DG_2deg-Abs.icc \
+		Spec400_10_700-DG_2deg-CAT02.icc \
+		Spec400_10_700-DG_2deg-MAT.icc \
+		Spec400_10_700-DR_2deg-Abs.icc \
+		Spec400_10_700-DR_2deg-CAT02.icc \
+		Spec400_10_700-DR_2deg-MAT.icc \
+		Spec400_10_700-F11_2deg-CAT.icc \
+		Spec400_10_700-F11_2deg-MAT.icc \
+		Spec400_10_700-G_2deg-Abs.icc \
+		Spec400_10_700-G_2deg-CAT02.icc \
+		Spec400_10_700-G_2deg-MAT.icc \
+		Spec400_10_700-IllumA_10deg-Abs.icc \
+		Spec400_10_700-IllumA_10deg-MAT.icc \
+		Spec400_10_700-IllumA_2deg-Abs.icc \
+		Spec400_10_700-IllumA_2deg-CAT.icc \
+		Spec400_10_700-IllumA_2deg-MAT.icc \
+		Spec400_10_700-N_2deg-Abs.icc \
+		Spec400_10_700-N_2deg-CAT02.icc \
+		Spec400_10_700-N_2deg-MAT.icc \
+		Spec400_10_700-R1_2deg-Abs.icc \
+		Spec400_10_700-R1_2deg-CAT02.icc \
+		Spec400_10_700-R1_2deg-MAT.icc \
+		Spec400_10_700-R2_2deg-Abs.icc \
+		Spec400_10_700-R2_2deg-CAT02.icc \
+		Spec400_10_700-R2_2deg-MAT.icc \
+		Spec400_10_700-Y_2deg-Abs.icc \
+		Spec400_10_700-Y_2deg-CAT02.icc \
+		Spec400_10_700-Y_2deg-MAT.icc \
+		XYZ_float-D50_2deg.icc \
+		XYZ_float-D65_2deg-MAT.icc \
+		XYZ_int-D50_2deg.icc \
+		XYZ_int-D65_2deg-MAT-Lvl2.icc \
+		XYZ_int-D65_2deg-MAT.icc \
+		CustomLab_int-D65_2deg.icc \
+		CustomObserverLab_int-D65_2deg.icc \
+		CustomObservers/Cat1Lab-D50_2deg.icc \
+		CustomObservers/Cat1Lab-D65_2deg.icc \
+		CustomObservers/Cat2Lab-D50_2deg.icc \
+		CustomObservers/Cat2Lab-D65_2deg.icc \
+		CustomObservers/Cat3Lab-D50_2deg.icc \
+		CustomObservers/Cat3Lab-D65_2deg.icc \
+		CustomObservers/Cat4Lab-D50_2deg.icc \
+		CustomObservers/Cat4Lab-D65_2deg.icc \
+		CustomObservers/Cat5Lab-D50_2deg.icc \
+		CustomObservers/Cat5Lab-D65_2deg.icc \
+		CustomObservers/Cat6Lab-D50_2deg.icc \
+		CustomObservers/Cat6Lab-D65_2deg.icc \
+		CustomObservers/Cat7Lab-D50_2deg.icc \
+		CustomObservers/Cat7Lab-D65_2deg.icc \
+		CustomObservers/Cat8Lab-D50_2deg.icc \
+		CustomObservers/Cat8Lab-D65_2deg.icc \
+		CustomObservers/Cat9Lab-D50_2deg.icc \
+		CustomObservers/Cat9Lab-D65_2deg.icc \
+		CustomObservers/Cat10Lab-D50_2deg.icc \
+		CustomObservers/Cat10Lab-D65_2deg.icc \
+		CustomObservers/Lab2015-D50_2deg.icc \
+		CustomObservers/Lab2015-D65_2deg.icc
+else
 	set -x
 	iccFromXml Lab_float-D50_2deg.xml Lab_float-D50_2deg.icc
 	iccFromXml Lab_float-D93_2deg-MAT.xml Lab_float-D93_2deg-MAT.icc
@@ -324,9 +489,17 @@ fi
 echo "====================== SpecRef =========================="
 
 cd ../SpecRef
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		argbRef.icc \
+		SixChanCameraRef.icc \
+		SixChanInputRef.icc \
+		srgbRef.icc \
+		RefDecC.icc \
+		RefDecH.icc \
+		RefIncW.icc
+else
 	set -x
 	iccFromXml argbRef.xml argbRef.icc
 	iccFromXml SixChanCameraRef.xml SixChanCameraRef.icc
@@ -343,9 +516,20 @@ cd ..
 echo "====================== HDR =========================="
 
 cd HDR
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		BT2100HlgFullScene.icc \
+		BT2100HlgNarrowScene.icc \
+		BT2100HlgFullDisplay.icc \
+		BT2100HlgNarrowDisplay.icc \
+		BT2100PQFullScene.icc \
+		BT2100PQNarrowScene.icc \
+		BT2100PQFullDisplay.icc \
+		BT2100PQNarrowDisplay.icc \
+		BT2100HlgSceneToDisplayLink.icc \
+		BT2100PQSceneToDisplayLink.icc
+else
 	# #2328: HDR/mkprofiles.sh already builds exactly these ten profiles and is what
 	# the CI workflows invoke directly, so call it rather than keeping a second copy
 	# of the same command list here. A duplicate list drifts silently: an eleventh
@@ -377,9 +561,15 @@ echo "====================== V2 =========================="
 # three cube roots. With the XYZ fixture alone, changes to that branch are
 # invisible to both the test suite and the throughput harness.
 cd V2
-find . -iname "*\.icc" -delete
-if [ "$1" != "clean" ]
+if [ "$1" = "clean" ]
 then
+	rm -f \
+		v2CmykLut16.icc \
+		v2RgbLut8.icc \
+		v2RgbMatrixTRC.icc \
+		v2GrayTRC.icc \
+		v2GrayTRCLab.icc
+else
 	set -x
 	iccFromXml v2CmykLut16.xml   v2CmykLut16.icc
 	iccFromXml v2RgbLut8.xml     v2RgbLut8.icc

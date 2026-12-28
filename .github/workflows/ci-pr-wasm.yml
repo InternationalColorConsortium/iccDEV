@@ -406,7 +406,19 @@ jobs:
 
           cd wasm-stage
           OUT=$(mktemp)
-          if node regression.js 2>&1 | tee "$OUT"; then
+          set +e
+          node regression.js 2>&1 | tee "$OUT"
+          REPORT_STATUS=("${PIPESTATUS[@]}")
+          set -e
+          if [[ "${REPORT_STATUS[1]}" -ne 0 ]]; then
+            echo "::error::Unable to capture the WASM profile report (tee exit ${REPORT_STATUS[1]})"
+            exit "${REPORT_STATUS[1]}"
+          fi
+          if [[ "${REPORT_STATUS[0]}" -ne 0 && "${REPORT_STATUS[0]}" -ne 3 ]]; then
+            echo "::error::WASM profile report infrastructure failed (exit ${REPORT_STATUS[0]})"
+            exit "${REPORT_STATUS[0]}"
+          fi
+          if [[ "${REPORT_STATUS[0]}" -eq 0 ]]; then
             {
               echo "### WASM Profile Report (Testing/CreateAllProfiles.sh)"
               echo '```'

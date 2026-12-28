@@ -832,7 +832,14 @@ jobs:
             '--build', $buildDir,
             '--parallel'
           )
-          & "$buildDir\bin\iccHeifDump.exe" "$workspace\.github\ci\test-data\heif\valid-prof.heic"
+          $heifFixture = Join-Path $workspace '.github\ci\test-data\heif\valid-prof.heic'
+          if (-not (Test-Path -LiteralPath $heifFixture -PathType Leaf)) {
+            $heifFixture = Join-Path $workspace '.github\ci\tooling\heif\img\valid-prof.heic'
+          }
+          if (-not (Test-Path -LiteralPath $heifFixture -PathType Leaf)) {
+            throw 'HEIF smoke fixture is missing from both supported locations'
+          }
+          & "$buildDir\bin\iccHeifDump.exe" $heifFixture
           if ($LASTEXITCODE -ne 0) { throw "iccHeifDump failed with exit code $LASTEXITCODE" }
           Invoke-Native $ctest @('--test-dir', $buildDir, '--no-tests=error', '-V')
 

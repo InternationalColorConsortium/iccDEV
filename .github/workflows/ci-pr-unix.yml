@@ -363,7 +363,15 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          ./Build/Tools/IccHeifDump/iccHeifDump .github/ci/test-data/heif/valid-prof.heic
+          heif_fixture=.github/ci/test-data/heif/valid-prof.heic
+          if [[ ! -f "$heif_fixture" ]]; then
+            heif_fixture=.github/ci/tooling/heif/img/valid-prof.heic
+          fi
+          if [[ ! -f "$heif_fixture" ]]; then
+            echo "::error::HEIF smoke fixture is missing from both supported locations"
+            exit 1
+          fi
+          ./Build/Tools/IccHeifDump/iccHeifDump "$heif_fixture"
           ctest --test-dir Build --no-tests=error -V
 
       - name: Verify Static Libraries Contain Native Objects
