@@ -205,7 +205,7 @@ jobs:
           release: R2023b
       - name: Build MATLAB MEX gateway
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
         with:
           command: >-
             addpath('matlab');
@@ -375,7 +375,7 @@ jobs:
           echo ""
       - name: Run staged MATLAB release QA
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
         with:
           command: >-
             stage = fullfile(pwd, 'staging', 'iccDEV-Testing');
@@ -550,7 +550,7 @@ jobs:
           release: R2023b
       - name: Build MATLAB MEX gateway
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
         with:
           command: >-
             addpath('matlab');
@@ -743,7 +743,7 @@ jobs:
           echo ""
       - name: Run staged MATLAB release QA
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
         with:
           command: >-
             stage = fullfile(pwd, 'staging', 'iccDEV-Testing');
@@ -1033,7 +1033,7 @@ jobs:
 
       - name: Build MATLAB MEX gateway
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
         with:
           command: >-
             addpath('matlab');
@@ -1359,7 +1359,7 @@ jobs:
 
       - name: Run staged MATLAB release QA
         # matlab-actions/run-command v3
-        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
         with:
           command: >-
             stage = fullfile(pwd, 'staging', 'iccDEV-Testing');
