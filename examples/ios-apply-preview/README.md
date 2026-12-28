@@ -13,13 +13,27 @@ Builds a fixed two-link chain:
 sRGB_v4_ICC_preference.icc -> sRGB_D65_MAT.icc
 ```
 
-The app renders a generated RGB ramp and swatch grid, applies the profile
-chain with relative colorimetric intent, and reports mean channel delta, max
-channel delta, and an FNV-1a checksum of the applied preview bytes. The delta
-panel is expected to be colorful because it shows per-channel differences
-amplified 12x between two bundled RGB profiles. A native `Share Report` button
-sends the text report to Messages, Mail, AirDrop, or an installed share
-extension.
+The preview starts at 256 pixels with linear interpolation and relative
+colorimetric intent. Changing a selector refreshes all three sRGB panels.
+After the two-link chain the app converts the matrix profile values to
+Apple sRGB with fixed relative intent, keeping the intermediate RGB in
+floating point. The delta panel amplifies absolute RGB8 differences 12x.
+
+Both profiles receive the same intent. With this pair, perceptual and
+saturation use `A2B0 -> B2A1` because the source lacks a saturation table and
+the destination offers only a colorimetric table. Relative and absolute use
+`A2B1 -> B2A1`. Absolute also accounts for media white points.
+
+The report and `Documents/apply-preview-report.json` include the requested
+intent, loaded tables and FNV-1a checksum of the applied RGB bytes. Mean and
+maximum channel differences are given in RGB8 steps. The JSON also includes
+the same differences normalized to the range 0 to 1.
+
+For manual inspection, use `--export-preview --intent relative` as launch
+arguments in Xcode. The app decodes the PNG and checks every pixel before
+writing `Documents/apply-preview.png`. The intent choices are `perceptual`,
+`relative`, `saturation` and `absolute`. Each new run replaces the previous
+report and removes any previous preview export.
 
 The iPhone visual shell mirrors the current ICC website export: ICC logo
 header, the "Making color seamless between devices and documents" tagline,
@@ -28,10 +42,8 @@ icon compiled through the Xcode asset catalog. The iPad layout uses a compact
 full-screen dashboard with the ICC and repository links preserved so the
 preview images and report use the available viewport.
 
-This is intentionally not a full mobile port of the desktop
-`iccApplyProfiles` CLI. It does not parse TIFF files, write TIFF output, embed
-profiles, or consume JSON configuration. It is a visual CMM apply preview that
-keeps the first mobile example limited to IccProfLib and UIKit.
+This example uses IccProfLib and UIKit. The desktop `iccApplyProfiles`
+tool handles TIFF input and output and JSON configuration.
 
 ## Quick start from a fresh clone
 
@@ -104,8 +116,8 @@ xcrun devicectl device process launch --device "$DEVICE_ID" \
 ```
 
 Launch without `--exit-after-tests` for hands-on visual review on iPhone or
-iPad. The UI includes size and interpolation selectors, source/applied/color
-delta image panels, ICC and repository links, and a native share sheet.
+iPad. Select size, interpolation and rendering intent, then use `Share Report`
+to share the current result.
 
 The same sequence is wrapped by:
 

@@ -29,6 +29,7 @@
  */
 #import "ApplyPreviewHost.h"
 #include "IccCmm.h"
+#include "IccProfile.h"
 #include "IccProfLibVer.h"
 
 #include <algorithm>
@@ -39,6 +40,37 @@
 
 @implementation IccApplyPreviewResult
 @end
+
+static NSString *IccDevIntentName(icRenderingIntent intent)
+{
+  switch (intent) {
+  case icPerceptual: return @"perceptual";
+  case icRelativeColorimetric: return @"relative colorimetric";
+  case icSaturation: return @"saturation";
+  case icAbsoluteColorimetric: return @"absolute colorimetric";
+  default: return nil;
+  }
+}
+
+// The bundled pair uses one lazily loaded A2B and one B2A table. A requested
+// intent is not necessarily the index of the table that the CMM selected.
+static NSString *IccDevPreviewTable(const CIccXform *xform)
+{
+  if (!xform || !xform->GetProfile())
+    return @"unknown";
+  const icSignature first = xform->IsInput() ? icSigAToB0Tag : icSigBToA0Tag;
+  NSString *name = nil;
+  for (const auto &entry : xform->GetProfile()->m_Tags) {
+    const icSignature sig = entry.TagInfo.sig;
+    if (!entry.pTag || sig < first || sig > first + 3)
+      continue;
+    if (name)
+      return @"multiple tables";
+    name = [NSString stringWithFormat:@"%@%u", xform->IsInput() ? @"A2B" : @"B2A",
+            static_cast<unsigned>(sig - first)];
+  }
+  return name ?: @"unknown";
+}
 
 static icUInt8Number IccDevUnitToByte(icFloatNumber value)
 {
@@ -66,7 +98,7 @@ static UIImage *IccDevMakeImage(const std::vector<icUInt8Number>& rgba,
   NSData *data = [NSData dataWithBytes:rgba.data() length:rgba.size()];
   CGDataProviderRef provider =
     CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
-  CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+  CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   if (!provider || !colorSpace) {
     if (colorSpace)
       CGColorSpaceRelease(colorSpace);
@@ -109,6 +141,27 @@ static void IccDevFillPreviewSource(std::vector<icFloatNumber>& src,
   }
 }
 
+static bool IccDevVerifyPreviewPNG(NSData *png, NSUInteger edge,
+                                   const std::vector<icUInt8Number>& applied)
+{
+  UIImage *decoded = png ? [UIImage imageWithData:png] : nil;
+  CGImageRef image = decoded.CGImage;
+  if (!image || CGImageGetWidth(image) != edge || CGImageGetHeight(image) != edge)
+    return false;
+  std::vector<icUInt8Number> bytes(applied.size());
+  CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  if (!space)
+    return false;
+  CGContextRef context = CGBitmapContextCreate(bytes.data(), edge, edge, 8, edge * 4, space,
+    kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(space);
+  if (!context)
+    return false;
+  CGContextDrawImage(context, CGRectMake(0, 0, edge, edge), decoded.CGImage);
+  CGContextRelease(context);
+  return bytes == applied;
+}
+
 static void IccDevEncodeImages(const std::vector<icFloatNumber>& src,
                                const std::vector<icFloatNumber>& dst,
                                std::vector<icUInt8Number>& srcRgba,
@@ -126,25 +179,20 @@ static void IccDevEncodeImages(const std::vector<icFloatNumber>& src,
   for (size_t i = 0; i < nPixels; ++i) {
     const size_t f = i * 3u;
     const size_t p = i * 4u;
-    double pixelDelta = 0.0;
     for (size_t c = 0; c < 3u; ++c) {
       const icUInt8Number srcByte = IccDevUnitToByte(src[f + c]);
       const icUInt8Number dstByte = IccDevUnitToByte(dst[f + c]);
       srcRgba[p + c] = srcByte;
       dstRgba[p + c] = dstByte;
-      deltaRgba[p + c] =
-        IccDevUnitToByte(static_cast<icFloatNumber>(
-          std::fabs(static_cast<double>(dst[f + c] - src[f + c])) * 12.0));
+      const int channelDelta = std::abs(int(dstByte) - int(srcByte));
+      deltaRgba[p + c] = static_cast<icUInt8Number>(std::min(255, channelDelta * 12));
       checksum = IccDevFnv1aByte(checksum, dstByte);
-      const double channelDelta =
-        std::fabs(static_cast<double>(dst[f + c] - src[f + c]));
       sumChannelDelta += channelDelta;
-      pixelDelta = std::max(pixelDelta, channelDelta);
+      maxDelta = std::max(maxDelta, static_cast<double>(channelDelta));
     }
     srcRgba[p + 3u] = 255;
     dstRgba[p + 3u] = 255;
     deltaRgba[p + 3u] = 255;
-    maxDelta = std::max(maxDelta, pixelDelta);
   }
 
   meanDelta = nPixels ?
@@ -161,7 +209,8 @@ static void IccDevFinishApplyPreview(IccApplyPreviewResult *result)
 }
 
 IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
-                                             BOOL useTetrahedral)
+                                             BOOL useTetrahedral,
+                                             icRenderingIntent intent)
 {
   @autoreleasepool {
     IccApplyPreviewResult *result = [[IccApplyPreviewResult alloc] init];
@@ -195,6 +244,31 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
       static_cast<long>(os.majorVersion), static_cast<long>(os.minorVersion),
       static_cast<long>(os.patchVersion)];
 
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    NSURL *documents = [[fileManager
+      URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+    NSURL *reportURL = [documents URLByAppendingPathComponent:@"apply-preview-report.json"];
+    const BOOL exportPreview = [[NSProcessInfo processInfo].arguments containsObject:@"--export-preview"];
+    NSURL *pngURL = [documents URLByAppendingPathComponent:@"apply-preview.png"];
+    NSError *error = nil;
+    if (!reportURL || ([fileManager fileExistsAtPath:reportURL.path] &&
+                       ![fileManager removeItemAtURL:reportURL error:&error]) ||
+        ([fileManager fileExistsAtPath:pngURL.path] &&
+         ![fileManager removeItemAtURL:pngURL error:&error])) {
+      [report appendFormat:@"FAIL Prepare report: %@\n",
+        error.localizedDescription ?: @"Could not resolve Documents directory."];
+      result.report = report;
+      IccDevFinishApplyPreview(result);
+      return result;
+    }
+    NSString *intentName = IccDevIntentName(intent);
+    if (!intentName) {
+      [report appendString:@"FAIL Unknown rendering intent.\n"];
+      result.report = report;
+      IccDevFinishApplyPreview(result);
+      return result;
+    }
+
     NSString *srcPath =
       [[NSBundle mainBundle] pathForResource:@"sRGB_v4_ICC_preference"
                                       ofType:@"icc"];
@@ -211,12 +285,9 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
       useTetrahedral ? icInterpTetrahedral : icInterpLinear;
     CIccCmm cmm(icSigRgbData, icSigRgbData, true);
     icStatusCMM status =
-      cmm.AddXform(srcPath.fileSystemRepresentation, icRelativeColorimetric,
-                   interpolation);
+      cmm.AddXform(srcPath.fileSystemRepresentation, intent, interpolation);
     if (status == icCmmStatOk) {
-      status =
-        cmm.AddXform(dstPath.fileSystemRepresentation, icRelativeColorimetric,
-                     interpolation);
+      status = cmm.AddXform(dstPath.fileSystemRepresentation, intent, interpolation);
     }
     if (status == icCmmStatOk)
       status = cmm.Begin();
@@ -228,17 +299,71 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
       return result;
     }
 
+    // The proof device's RGB values are not Apple sRGB. Convert them back
+    // before displaying or measuring, without clipping intermediate values.
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    NSData *profile = space ? CFBridgingRelease(CGColorSpaceCopyICCData(space)) : nil;
+    if (space)
+      CGColorSpaceRelease(space);
+    if (!profile.length || profile.length > UINT32_MAX) {
+      [report appendString:@"FAIL Could not load the sRGB display profile.\n"];
+      result.report = report;
+      IccDevFinishApplyPreview(result);
+      return result;
+    }
+    __attribute__((objc_precise_lifetime)) NSMutableData *displayICC = [profile mutableCopy];
+    CIccCmm display(icSigRgbData, icSigRgbData, true);
+    status = display.AddXform(dstPath.fileSystemRepresentation, icRelativeColorimetric, interpolation);
+    if (status == icCmmStatOk)
+      status = display.AddXform(static_cast<icUInt8Number *>(displayICC.mutableBytes),
+                                static_cast<icUInt32Number>(displayICC.length),
+                                icRelativeColorimetric, interpolation);
+    if (status == icCmmStatOk)
+      status = display.Begin();
+    if (status != icCmmStatOk) {
+      [report appendFormat:@"FAIL Build display CMM: %s\n", CIccCmm::GetStatusText(status)];
+      result.report = report;
+      IccDevFinishApplyPreview(result);
+      return result;
+    }
+    if (cmm.GetSourceSamples() != 3 || cmm.GetDestSamples() != 3 ||
+        display.GetSourceSamples() != 3 || display.GetDestSamples() != 3) {
+      [report appendString:@"FAIL Expected three-channel RGB transforms.\n"];
+      result.report = report;
+      IccDevFinishApplyPreview(result);
+      return result;
+    }
+    NSString *tables = [NSString stringWithFormat:@"%@ -> %@",
+      IccDevPreviewTable(cmm.GetFirstXform()), IccDevPreviewTable(cmm.GetLastXform())];
+    NSString *note = @"Both profiles use colorimetric tables.";
+    if (intent == icSaturation)
+      note = @"No saturation tables. The source uses perceptual and the destination uses colorimetric.";
+    else if (intent == icPerceptual)
+      note = @"The destination falls back to its colorimetric table.";
+    else if (intent == icAbsoluteColorimetric)
+      note = @"Colorimetric tables with media white point adjustment.";
+    result.intentSummary = [NSString stringWithFormat:@"%@. %@", tables, note];
+
     const NSUInteger width = edgePixels;
     const NSUInteger height = edgePixels;
     const size_t nPixels = static_cast<size_t>(width) * height;
     std::vector<icFloatNumber> src(nPixels * 3u);
+    std::vector<icFloatNumber> matrix(nPixels * 3u);
     std::vector<icFloatNumber> dst(nPixels * 3u);
     std::vector<icUInt8Number> srcRgba(nPixels * 4u);
     std::vector<icUInt8Number> dstRgba(nPixels * 4u);
     std::vector<icUInt8Number> deltaRgba(nPixels * 4u);
     IccDevFillPreviewSource(src, width, height);
-    status = cmm.Apply(dst.data(), src.data(),
-                       static_cast<icUInt32Number>(nPixels));
+    status = cmm.Apply(matrix.data(), src.data(), static_cast<icUInt32Number>(nPixels));
+    if (status == icCmmStatOk && !std::all_of(matrix.begin(), matrix.end(),
+                                              [](icFloatNumber v) { return std::isfinite(v); })) {
+      [report appendString:@"FAIL Non-finite proof RGB output.\n"];
+      result.report = report;
+      IccDevFinishApplyPreview(result);
+      return result;
+    }
+    if (status == icCmmStatOk)
+      status = display.Apply(dst.data(), matrix.data(), static_cast<icUInt32Number>(nPixels));
     if (status != icCmmStatOk) {
       [report appendFormat:@"FAIL\n\nApply RGB preview CMM: %s\n",
         CIccCmm::GetStatusText(status)];
@@ -247,6 +372,13 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
       return result;
     }
 
+    if (!std::all_of(dst.begin(), dst.end(),
+                     [](icFloatNumber v) { return std::isfinite(v); })) {
+      [report appendString:@"FAIL Non-finite RGB output.\n"];
+      result.report = report;
+      IccDevFinishApplyPreview(result);
+      return result;
+    }
     double meanDelta = 0.0;
     double maxDelta = 0.0;
     icUInt32Number checksum = 0;
@@ -259,58 +391,65 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
       result.sourceImage != nil && result.appliedImage != nil &&
       result.deltaImage != nil;
 
-    NSFileManager *fileManager = [NSFileManager defaultManager];
-    NSURL *documents = [[fileManager
-      URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
-    NSURL *reportURL = documents
-      ? [documents URLByAppendingPathComponent:@"apply-preview-report.json"] : nil;
+    if (exportPreview && result.passed) {
+      NSData *png = UIImagePNGRepresentation(result.appliedImage);
+      if (!IccDevVerifyPreviewPNG(png, width, dstRgba) ||
+          ![png writeToURL:pngURL options:NSDataWritingAtomic error:&error]) {
+        result.passed = NO;
+        [report appendFormat:@"FAIL Export PNG: %@\n",
+          error.localizedDescription ?: @"Could not reproduce applied pixels."];
+      }
+    }
+
     NSDictionary *jsonReport = @{
       @"passed": @(result.passed),
       @"edgePixels": @(edgePixels),
       @"profileChain": @"sRGB_v4_ICC_preference.icc -> sRGB_D65_MAT.icc",
-      @"renderingIntent": @"relative colorimetric",
+      @"renderingIntent": intentName,
+      @"renderingIntentCode": @(intent),
+      @"profileTables": tables,
+      @"intentSummary": result.intentSummary,
+      @"displayConversion": @"sRGB_D65_MAT.icc -> Apple sRGB (relative)",
+      @"exportedPreview": @(exportPreview && result.passed),
+      @"panelColorSpace": @"sRGB",
       @"interpolation": interpName,
-      @"meanChannelDelta": @(meanDelta),
-      @"maxChannelDelta": @(maxDelta),
+      @"meanChannelDelta": @(meanDelta / 255.0),
+      @"maxChannelDelta": @(maxDelta / 255.0),
+      @"meanChannelDeltaRGB8": @(meanDelta),
+      @"maxChannelDeltaRGB8": @(maxDelta),
       @"checksum": [NSString stringWithFormat:@"0x%08x", checksum],
       @"libraryVersion": @ICCPROFLIBVER
     };
-    NSError *error = nil;
     NSString *persistFailure = nil;
-    if (!reportURL) {
-      persistFailure = @"resolve Documents/apply-preview-report.json";
-    } else if ([fileManager fileExistsAtPath:reportURL.path] &&
-               ![fileManager removeItemAtURL:reportURL error:&error]) {
-      persistFailure = [NSString stringWithFormat:@"remove stale device results: %@",
-        error ? error.localizedDescription : @"remove failed"];
-    } else {
-      NSData *json = [NSJSONSerialization dataWithJSONObject:jsonReport
-                                                     options:NSJSONWritingPrettyPrinted
-                                                       error:&error];
-      if (!json) {
-        persistFailure = [NSString stringWithFormat:@"serialize device results: %@",
-          error ? error.localizedDescription : @"serialize failed"];
-      } else if (![json writeToURL:reportURL
-                           options:NSDataWritingAtomic error:&error]) {
-        persistFailure = [NSString stringWithFormat:@"write device results: %@",
-          error ? error.localizedDescription : @"write failed"];
-      }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:jsonReport
+                                                   options:NSJSONWritingPrettyPrinted
+                                                     error:&error];
+    if (!json) {
+      persistFailure = [NSString stringWithFormat:@"serialize device results: %@",
+        error ? error.localizedDescription : @"serialize failed"];
+    } else if (![json writeToURL:reportURL options:NSDataWritingAtomic error:&error]) {
+      persistFailure = [NSString stringWithFormat:@"write device results: %@",
+        error ? error.localizedDescription : @"write failed"];
     }
     if (persistFailure) {
+      if (exportPreview && result.passed)
+        [fileManager removeItemAtURL:pngURL error:NULL];
       result.passed = NO;
     }
     [report appendFormat:
       @"%@\n\n"
        "Chain: sRGB_v4_ICC_preference.icc -> sRGB_D65_MAT.icc\n"
-       "Intent: relative colorimetric\n"
+       "Intent: %@\n"
+       "Tables: %@\n"
+       "Display: sRGB_D65_MAT.icc -> Apple sRGB (relative)\n"
        "Interpolation: %@\n"
        "Generated image: %lux%lu RGB ramp and swatch grid\n"
-       "Preview panels: source, applied, per-channel delta amplified 12x\n\n"
-       "Mean channel delta: %.9f\n"
-       "Max channel delta:  %.9f\n"
-       "Applied checksum:   0x%08x\n\n"
+       "sRGB panels: source, applied, per-channel delta amplified 12x\n\n"
+       "Mean RGB8 channel delta: %.6f\n"
+       "Max RGB8 channel delta:  %.0f\n"
+       "Applied RGB8 checksum:   0x%08x\n\n"
        "Report: Documents/apply-preview-report.json\n",
-      result.passed ? @"PASS" : @"FAIL", interpName,
+      result.passed ? @"PASS" : @"FAIL", intentName, result.intentSummary, interpName,
       static_cast<unsigned long>(width), static_cast<unsigned long>(height),
       meanDelta, maxDelta, checksum];
     if (persistFailure)

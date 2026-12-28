@@ -67,10 +67,7 @@ static icUInt32Number IccDevFnv1aByte(icUInt32Number checksum,
 
 static CGColorSpaceRef IccDevCreateSrgbColorSpace()
 {
-  CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  if (!colorSpace)
-    colorSpace = CGColorSpaceCreateDeviceRGB();
-  return colorSpace;
+  return CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 }
 
 static size_t IccDevClutIndex(NSUInteger grid,
@@ -105,12 +102,22 @@ static void IccDevFillDefaultSource(std::vector<icFloatNumber>& src,
 }
 
 static BOOL IccDevDecodeImage(UIImage *image,
-                              NSUInteger width,
-                              NSUInteger height,
+                              NSUInteger& width,
+                              NSUInteger& height,
                               std::vector<icFloatNumber>& src)
 {
   if (!image || !image.CGImage)
     return NO;
+
+  // UIImage draws in its oriented coordinate system, including mirrored photos.
+  const CGSize size = image.size;
+  if (!(size.width > 0 && size.height > 0) ||
+      !std::isfinite(size.width) || !std::isfinite(size.height))
+    return NO;
+  if (size.width > size.height)
+    height = std::max(1L, std::lround(width * (size.height / size.width)));
+  else
+    width = std::max(1L, std::lround(height * (size.width / size.height)));
 
   std::vector<icUInt8Number> rgba(static_cast<size_t>(width) * height * 4u);
   CGColorSpaceRef colorSpace = IccDevCreateSrgbColorSpace();
@@ -125,14 +132,22 @@ static BOOL IccDevDecodeImage(UIImage *image,
     return NO;
   }
 
-  CGContextSetBlendMode(context, kCGBlendModeCopy);
+  const CGRect bounds = CGRectMake(0.0, 0.0, width, height);
+  // Give UIKit a top-left origin and composite onto opaque white before
+  // dropping alpha. Premultiplied RGB alone would darken transparent edges.
+  CGContextTranslateCTM(context, 0, height);
+  CGContextScaleCTM(context, 1, -1);
+  CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+  CGContextFillRect(context, bounds);
+  CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
   UIGraphicsPushContext(context);
-  [image drawInRect:CGRectMake(0.0, 0.0, width, height)];
+  [image drawInRect:bounds];
   UIGraphicsPopContext();
   CGContextRelease(context);
   CGColorSpaceRelease(colorSpace);
 
   const size_t nPixels = static_cast<size_t>(width) * height;
+  src.resize(nPixels * 3u);
   for (size_t i = 0; i < nPixels; ++i) {
     const size_t p = i * 4u;
     const size_t f = i * 3u;
@@ -149,9 +164,18 @@ static void IccDevEditRgb(double rgb[3],
                           double saturation,
                           double warmBias)
 {
-  const double exposure = std::pow(2.0, exposureStops);
-  for (size_t c = 0; c < 3u; ++c)
-    rgb[c] = (rgb[c] * exposure - 0.5) * contrast + 0.5;
+  // A stop doubles linear light, not the encoded sRGB channel value.
+  const double gain = std::exp2(exposureStops);
+  for (size_t c = 0; c < 3u; ++c) {
+    double v = rgb[c];
+    if (exposureStops != 0.0) {
+      const double linear = gain * (v <= 0.04045 ? v / 12.92 :
+        std::pow((v + 0.055) / 1.055, 2.4));
+      v = linear <= 0.0031308 ? 12.92 * linear :
+        1.055 * std::pow(linear, 1.0 / 2.4) - 0.055;
+    }
+    rgb[c] = (v - 0.5) * contrast + 0.5;
+  }
 
   const double luma =
     rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
@@ -420,19 +444,21 @@ BOOL IccDevPersistClutEditorReport(IccClutEditorResult *result,
     URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
   NSURL *reportURL = documents
     ? [documents URLByAppendingPathComponent:@"clut-editor-report.json"] : nil;
+  NSURL *previewURL = [documents URLByAppendingPathComponent:@"clut-editor-edited.png"];
   NSError *error = nil;
-  if (!reportURL) {
+  if (!reportURL || !previewURL) {
     if (failure)
       *failure = @"resolve Documents/clut-editor-report.json";
     return NO;
   }
-  if ([fileManager fileExistsAtPath:reportURL.path] &&
-      ![fileManager removeItemAtURL:reportURL error:&error]) {
-    if (failure) {
-      *failure = [NSString stringWithFormat:@"remove stale device results: %@",
-        error ? error.localizedDescription : @"remove failed"];
+  for (NSURL *url in @[reportURL, previewURL]) {
+    if ([fileManager fileExistsAtPath:url.path] &&
+        ![fileManager removeItemAtURL:url error:&error]) {
+      if (failure)
+        *failure = [NSString stringWithFormat:@"remove stale device results: %@",
+          error.localizedDescription ?: @"remove failed"];
+      return NO;
     }
-    return NO;
   }
   if (!result.jsonReport)
     return YES;
@@ -447,7 +473,36 @@ BOOL IccDevPersistClutEditorReport(IccClutEditorResult *result,
     }
     return NO;
   }
+  // This diagnostic export must never copy a photo into Documents.
+  const BOOL exportPreview = result.passed && [result.jsonReport[@"selectedImage"] isEqual:@NO] &&
+    [[NSProcessInfo processInfo].arguments containsObject:@"--export-preview"];
+  if (exportPreview) {
+    NSData *png = UIImagePNGRepresentation(result.editedImage);
+    UIImage *decoded = png ? [UIImage imageWithData:png] : nil;
+    NSUInteger width = [result.jsonReport[@"width"] unsignedIntegerValue];
+    NSUInteger height = [result.jsonReport[@"height"] unsignedIntegerValue];
+    std::vector<icFloatNumber> pixels;
+    if (!decoded.CGImage || CGImageGetWidth(decoded.CGImage) != width ||
+        CGImageGetHeight(decoded.CGImage) != height ||
+        !IccDevDecodeImage(decoded, width, height, pixels)) {
+      if (failure)
+        *failure = @"could not decode the edited PNG";
+      return NO;
+    }
+    icUInt32Number checksum = 2166136261u;
+    for (auto sample : pixels)
+      checksum = IccDevFnv1aByte(checksum, IccDevUnitToByte(sample));
+    NSString *hash = [NSString stringWithFormat:@"0x%08x", checksum];
+    if (![hash isEqual:result.jsonReport[@"checksum"]] ||
+        ![png writeToURL:previewURL options:NSDataWritingAtomic error:&error]) {
+      if (failure)
+        *failure = error.localizedDescription ?: @"edited PNG checksum mismatch";
+      return NO;
+    }
+  }
   if (![json writeToURL:reportURL options:NSDataWritingAtomic error:&error]) {
+    if (exportPreview)
+      [fileManager removeItemAtURL:previewURL error:NULL];
     if (failure) {
       *failure = [NSString stringWithFormat:@"write device results: %@",
         error ? error.localizedDescription : @"write failed"];
@@ -508,13 +563,20 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
       static_cast<long>(os.majorVersion), static_cast<long>(os.minorVersion),
       static_cast<long>(os.patchVersion)];
 
-    const NSUInteger width = edgePixels;
-    const NSUInteger height = edgePixels;
-    const size_t nPixels = static_cast<size_t>(width) * height;
-    std::vector<icFloatNumber> src(nPixels * 3u);
-    BOOL usedPickedImage = IccDevDecodeImage(selectedImage, width, height, src);
-    if (!usedPickedImage)
+    NSUInteger width = edgePixels, height = edgePixels;
+    std::vector<icFloatNumber> src;
+    if (selectedImage) {
+      if (!IccDevDecodeImage(selectedImage, width, height, src)) {
+        [report appendString:@"FAIL Unable to decode the selected image. Choose a different photo.\n"];
+        result.report = report;
+        return result;
+      }
+    }
+    else {
+      src.resize(static_cast<size_t>(width) * height * 3u);
       IccDevFillDefaultSource(src, width, height);
+    }
+    const size_t nPixels = static_cast<size_t>(width) * height;
 
     NSString *srcPath =
       [[NSBundle mainBundle] pathForResource:@"sRGB_v4_ICC_preference"
@@ -546,9 +608,42 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
       return result;
     }
 
-    std::vector<icFloatNumber> managed(nPixels * 3u);
-    status = cmm.Apply(managed.data(), src.data(),
-                       static_cast<icUInt32Number>(nPixels));
+    // The matrix profile is not the Apple sRGB profile used by the images.
+    // Return to that exact profile before evaluating the editable sRGB LUT.
+    CGColorSpaceRef space = IccDevCreateSrgbColorSpace();
+    NSData *profile = space ? CFBridgingRelease(CGColorSpaceCopyICCData(space)) : nil;
+    if (space)
+      CGColorSpaceRelease(space);
+    if (!profile.length || profile.length > UINT32_MAX) {
+      [report appendString:@"FAIL Could not load the sRGB display profile.\n"];
+      result.report = report;
+      return result;
+    }
+    __attribute__((objc_precise_lifetime)) NSMutableData *displayICC = [profile mutableCopy];
+    CIccCmm display(icSigRgbData, icSigRgbData, true);
+    status = display.AddXform(dstPath.fileSystemRepresentation, icRelativeColorimetric,
+                              cmmInterpolation);
+    if (status == icCmmStatOk)
+      status = display.AddXform(static_cast<icUInt8Number *>(displayICC.mutableBytes),
+                                static_cast<icUInt32Number>(displayICC.length),
+                                icRelativeColorimetric, cmmInterpolation);
+    if (status == icCmmStatOk)
+      status = display.Begin();
+    if (status != icCmmStatOk) {
+      [report appendFormat:@"FAIL Build display CMM: %s\n", CIccCmm::GetStatusText(status)];
+      result.report = report;
+      return result;
+    }
+    if (cmm.GetSourceSamples() != 3 || cmm.GetDestSamples() != 3 ||
+        display.GetSourceSamples() != 3 || display.GetDestSamples() != 3) {
+      [report appendString:@"FAIL Expected three-channel RGB transforms.\n"];
+      result.report = report;
+      return result;
+    }
+    std::vector<icFloatNumber> matrix(nPixels * 3u), managed(nPixels * 3u);
+    status = cmm.Apply(matrix.data(), src.data(), static_cast<icUInt32Number>(nPixels));
+    if (status == icCmmStatOk)
+      status = display.Apply(managed.data(), matrix.data(), static_cast<icUInt32Number>(nPixels));
     if (status != icCmmStatOk) {
       [report appendFormat:@"FAIL\n\nApply RGB editor CMM: %s\n",
         CIccCmm::GetStatusText(status)];
@@ -556,13 +651,27 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
       return result;
     }
 
-    std::vector<icFloatNumber> clut(
-      static_cast<size_t>(gridPoints) * gridPoints * gridPoints * 3u);
-    std::vector<icFloatNumber> edited(nPixels * 3u);
+    // Compare edits with the same displayable range the LUT receives.
+    for (auto& sample : managed) {
+      if (!std::isfinite(sample)) {
+        [report appendString:@"FAIL Non-finite display RGB sample.\n"];
+        result.report = report;
+        return result;
+      }
+      sample = static_cast<icFloatNumber>(IccDevClampUnit(sample));
+    }
+
+    std::vector<icFloatNumber> edited = managed;
     std::vector<icFloatNumber> delta(nPixels * 3u);
-    IccDevBuildClut(clut, gridPoints, exposureStops, contrast, saturation,
-                    warmBias);
-    IccDevApplyClut(clut, gridPoints, useTetrahedral, managed, edited);
+    const bool neutral = exposureStops == 0.0 && contrast == 1.0 &&
+                         saturation == 1.0 && warmBias == 0.0;
+    if (!neutral) {
+      std::vector<icFloatNumber> clut(
+        static_cast<size_t>(gridPoints) * gridPoints * gridPoints * 3u);
+      IccDevBuildClut(clut, gridPoints, exposureStops, contrast, saturation,
+                      warmBias);
+      IccDevApplyClut(clut, gridPoints, useTetrahedral, managed, edited);
+    }
 
     double meanDelta = 0.0;
     double maxDelta = 0.0;
@@ -579,13 +688,17 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
     NSDictionary *jsonReport = @{
       @"passed": @(result.passed),
       @"edgePixels": @(edgePixels),
-      @"selectedImage": @(usedPickedImage),
+      @"width": @(width),
+      @"height": @(height),
+      @"selectedImage": @(selectedImage != nil),
       @"platform": platformName,
       @"profileChain": @"sRGB_v4_ICC_preference.icc -> sRGB_D65_MAT.icc",
+      @"displayConversion": @"sRGB_D65_MAT.icc -> Apple sRGB (relative)",
       @"renderingIntent": @"relative colorimetric",
       @"cmmInterpolation": @"linear",
       @"clutGridPoints": @(gridPoints),
       @"clutInterpolation": interpName,
+      @"clutBypassed": @(neutral),
       @"exposureStops": @(exposureStops),
       @"contrast": @(contrast),
       @"saturation": @(saturation),
@@ -601,22 +714,23 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
       @"%@\n\n"
        "Input image: %@\n"
        "Profile chain: sRGB_v4_ICC_preference.icc -> sRGB_D65_MAT.icc\n"
+       "Display before edit: sRGB_D65_MAT.icc -> Apple sRGB\n"
        "Intent: relative colorimetric\n"
        "CMM interpolation: linear (fixed)\n"
        "CLUT grid: %lu points per axis\n"
-       "CLUT interpolation: %@\n"
-       "Exposure: %.3f stops\n"
+       "CLUT interpolation: %@%@\n"
+       "Exposure: %.3f stops (linear light)\n"
        "Contrast: %.3f\n"
        "Saturation: %.3f\n"
        "Warm bias: %.3f\n"
        "Preview image: %lux%lu RGB\n\n"
        "Mean channel delta: %.9f\n"
        "Max channel delta:  %.9f\n"
-       "Edited checksum:    0x%08x\n\n"
-       "Report: Documents/clut-editor-report.json\n",
+       "Edited checksum:    0x%08x\n",
       result.passed ? @"PASS" : @"FAIL",
-      usedPickedImage ? @"photo library selection" : @"bundled generated default",
-      static_cast<unsigned long>(gridPoints), interpName, exposureStops,
+      selectedImage ? @"photo library selection (on white)" : @"bundled generated default",
+      static_cast<unsigned long>(gridPoints), interpName,
+      neutral ? @" (neutral edit bypassed)" : @"", exposureStops,
       contrast, saturation, warmBias, static_cast<unsigned long>(width),
       static_cast<unsigned long>(height), meanDelta, maxDelta, checksum];
     result.report = report;

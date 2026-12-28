@@ -85,7 +85,9 @@ willConnectToSession:(UISceneSession *)session
   text.text = @"iccBenchApply mobile POC running...";
   UISegmentedControl *workload =
     [[UISegmentedControl alloc] initWithItems:@[@"Quick", @"Standard", @"Large"]];
-  workload.selectedSegmentIndex = 1;
+  NSString *requested = [[NSUserDefaults standardUserDefaults] stringForKey:@"workload"];
+  workload.selectedSegmentIndex = [requested isEqualToString:@"quick"] ? 0 :
+                                  [requested isEqualToString:@"large"] ? 2 : 1;
   workload.translatesAutoresizingMaskIntoConstraints = NO;
   UIButton *run = [UIButton buttonWithType:UIButtonTypeSystem];
   [run setTitle:@"Run Benchmark" forState:UIControlStateNormal];
@@ -95,6 +97,7 @@ willConnectToSession:(UISceneSession *)session
   [share setTitle:@"Share Results" forState:UIControlStateNormal];
   share.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
   share.translatesAutoresizingMaskIntoConstraints = NO;
+  share.enabled = NO;
   __weak UISegmentedControl *weakWorkload = workload;
   __weak UITextView *weakText = text;
   __weak UIButton *weakRun = run;
@@ -104,7 +107,7 @@ willConnectToSession:(UISceneSession *)session
     UISegmentedControl *strongWorkload = weakWorkload;
     UITextView *strongText = weakText;
     UIButton *strongRun = weakRun;
-    if (!strongWorkload || !strongText || !strongRun)
+    if (!strongWorkload || !strongText || !strongRun.enabled)
       return;
     NSInteger index = strongWorkload.selectedSegmentIndex;
     if (index < 0 || index > 2)
@@ -120,6 +123,8 @@ willConnectToSession:(UISceneSession *)session
       nRepeats = 5;
     }
     strongText.text = @"iccBenchApply mobile POC running...";
+    strongWorkload.enabled = NO;
+    weakShare.enabled = NO;
     strongRun.enabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       NSString *result = IccDevRunBenchApply(nPixels, nRepeats);
@@ -129,10 +134,18 @@ willConnectToSession:(UISceneSession *)session
         if (!nestedText || !nestedRun)
           return;
         nestedText.text = result;
+        [nestedText setContentOffset:CGPointMake(0, 0) animated:NO];
+        weakWorkload.enabled = YES;
+        weakShare.enabled = result.length > 0;
         nestedRun.enabled = YES;
       });
     });
   };
+  [workload addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+    (void)action;
+    weakShare.enabled = NO;
+    weakText.text = @"Tap Run Benchmark to measure this workload.";
+  }] forControlEvents:UIControlEventValueChanged];
   [run addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
     (void)action;
     runBenchmark();
@@ -142,7 +155,7 @@ willConnectToSession:(UISceneSession *)session
     UITextView *strongText = weakText;
     UIButton *strongShare = weakShare;
     UIViewController *strongController = weakController;
-    if (!strongText || !strongShare || !strongController)
+    if (!strongText || !strongShare.enabled || !strongController)
       return;
     NSString *body = strongText.text ?: @"";
     UIActivityViewController *activity =

@@ -131,6 +131,28 @@ willConnectToSession:(UISceneSession *)session
   interpolation.selectedSegmentIndex = 0;
   interpolation.translatesAutoresizingMaskIntoConstraints = NO;
 
+  UISegmentedControl *intent = [[UISegmentedControl alloc]
+    initWithItems:@[@"Perceptual", @"Relative", @"Saturation", @"Absolute"]];
+  intent.selectedSegmentIndex = icRelativeColorimetric;
+  NSArray<NSString *> *args = [NSProcessInfo processInfo].arguments;
+  NSUInteger option = [args indexOfObject:@"--intent"];
+  if (option != NSNotFound) {
+    NSArray *names = @[@"perceptual", @"relative", @"saturation", @"absolute"];
+    NSUInteger index = option + 1 < args.count ? [names indexOfObject:args[option + 1]] : NSNotFound;
+    intent.selectedSegmentIndex = index == NSNotFound ? UISegmentedControlNoSegment
+                                                     : static_cast<NSInteger>(index);
+  }
+  intent.apportionsSegmentWidthsByContent = YES;
+  intent.accessibilityLabel = @"Rendering intent";
+  intent.translatesAutoresizingMaskIntoConstraints = NO;
+
+  UILabel *intentNote = [[UILabel alloc] init];
+  intentNote.numberOfLines = 0;
+  intentNote.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  intentNote.textColor = [UIColor secondaryLabelColor];
+  intentNote.adjustsFontForContentSizeCategory = YES;
+  intentNote.translatesAutoresizingMaskIntoConstraints = NO;
+
   UIButton *run = [UIButton buttonWithType:UIButtonTypeSystem];
   UIButtonConfiguration *runConfig = [UIButtonConfiguration filledButtonConfiguration];
   runConfig.title = @"Run Apply Preview";
@@ -177,9 +199,8 @@ willConnectToSession:(UISceneSession *)session
 
   UILabel *deltaNote = [[UILabel alloc] init];
   deltaNote.text =
-    @"Expected: the delta image is now colorful. It shows per-channel "
-     "differences amplified 12x from sRGB_v4_ICC_preference.icc into "
-     "sRGB_D65_MAT.icc.";
+    @"The panels show RGB values in sRGB. The delta shows absolute channel "
+     "differences amplified 12x.";
   deltaNote.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
   deltaNote.textColor = [UIColor secondaryLabelColor];
   deltaNote.numberOfLines = 0;
@@ -270,6 +291,8 @@ willConnectToSession:(UISceneSession *)session
     title,
     links,
     controls,
+    controlPanel(@"Rendering intent", intent),
+    intentNote,
     actions,
     previewPanels,
     report
@@ -283,6 +306,9 @@ willConnectToSession:(UISceneSession *)session
     size,
     label(@"Interpolation"),
     interpolation,
+    label(@"Rendering intent"),
+    intent,
+    intentNote,
     run,
     share,
     label(@"Source image"),
@@ -298,22 +324,18 @@ willConnectToSession:(UISceneSession *)session
   stack.axis = UILayoutConstraintAxisVertical;
   stack.alignment = UIStackViewAlignmentFill;
   stack.distribution = UIStackViewDistributionFill;
-  stack.spacing = isPad ? 12 : 12;
+  stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
 
-  UIScrollView *scroll = nil;
-  if (isPad) {
-    [controller.view addSubview:stack];
-  }
-  else {
-    scroll = [[UIScrollView alloc] init];
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    [scroll addSubview:stack];
-    [controller.view addSubview:scroll];
-  }
+  UIScrollView *scroll = [[UIScrollView alloc] init];
+  scroll.translatesAutoresizingMaskIntoConstraints = NO;
+  [scroll addSubview:stack];
+  [controller.view addSubview:scroll];
 
   __weak UISegmentedControl *weakSize = size;
   __weak UISegmentedControl *weakInterpolation = interpolation;
+  __weak UISegmentedControl *weakIntent = intent;
+  __weak UILabel *weakIntentNote = intentNote;
   __weak UIImageView *weakSource = source;
   __weak UIImageView *weakApplied = applied;
   __weak UIImageView *weakDelta = delta;
@@ -325,9 +347,11 @@ willConnectToSession:(UISceneSession *)session
   void (^runPreview)(void) = ^{
     UISegmentedControl *strongSize = weakSize;
     UISegmentedControl *strongInterpolation = weakInterpolation;
+    UISegmentedControl *strongIntent = weakIntent;
     UITextView *strongReport = weakReport;
     UIButton *strongRun = weakRun;
-    if (!strongSize || !strongInterpolation || !strongReport || !strongRun)
+    if (!strongSize || !strongInterpolation || !strongIntent || !strongReport ||
+        !strongRun || !strongRun.enabled)
       return;
     NSUInteger edge = 256u;
     if (strongSize.selectedSegmentIndex == 0)
@@ -335,11 +359,21 @@ willConnectToSession:(UISceneSession *)session
     else if (strongSize.selectedSegmentIndex == 2)
       edge = 384u;
     const BOOL useTetrahedral = strongInterpolation.selectedSegmentIndex == 1;
+    const auto selectedIntent = strongIntent.selectedSegmentIndex == UISegmentedControlNoSegment
+      ? icUnknownIntent : static_cast<icRenderingIntent>(strongIntent.selectedSegmentIndex);
+    weakSource.image = nil;
+    weakApplied.image = nil;
+    weakDelta.image = nil;
+    weakIntentNote.text = @"Loading profile tables...";
     strongReport.text = @"Apply preview running...";
     strongRun.enabled = NO;
+    strongSize.enabled = NO;
+    strongInterpolation.enabled = NO;
+    strongIntent.enabled = NO;
+    weakShare.enabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       IccApplyPreviewResult *result =
-        IccDevRunApplyPreview(edge, useTetrahedral);
+        IccDevRunApplyPreview(edge, useTetrahedral, selectedIntent);
       dispatch_async(dispatch_get_main_queue(), ^{
         UIImageView *nestedSource = weakSource;
         UIImageView *nestedApplied = weakApplied;
@@ -352,7 +386,13 @@ willConnectToSession:(UISceneSession *)session
         nestedSource.image = result.sourceImage;
         nestedApplied.image = result.appliedImage;
         nestedDelta.image = result.deltaImage;
+        weakIntentNote.text = result.intentSummary ?: @"See report for details.";
         nestedReport.text = result.report;
+        nestedReport.contentOffset = CGPointZero;
+        weakSize.enabled = YES;
+        weakInterpolation.enabled = YES;
+        weakIntent.enabled = YES;
+        weakShare.enabled = YES;
         nestedRun.enabled = YES;
       });
     });
@@ -362,6 +402,13 @@ willConnectToSession:(UISceneSession *)session
     (void)action;
     runPreview();
   }] forControlEvents:UIControlEventTouchUpInside];
+
+  for (UISegmentedControl *control in @[size, interpolation, intent]) {
+    [control addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+      (void)action;
+      runPreview();
+    }] forControlEvents:UIControlEventValueChanged];
+  }
 
   [share addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
     (void)action;
@@ -381,16 +428,27 @@ willConnectToSession:(UISceneSession *)session
   }] forControlEvents:UIControlEventTouchUpInside];
 
   UILayoutGuide *safeArea = controller.view.safeAreaLayoutGuide;
+  [NSLayoutConstraint activateConstraints:@[
+    [scroll.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
+    [scroll.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
+    [scroll.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+    [scroll.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor],
+    [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor
+                                        constant:16],
+    [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor
+                                         constant:-16],
+    [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor
+                                    constant:16],
+    [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor
+                                       constant:-16],
+    [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor
+                                      constant:-32],
+    [intent.heightAnchor constraintGreaterThanOrEqualToConstant:36]
+  ]];
   if (isPad) {
     [NSLayoutConstraint activateConstraints:@[
-      [stack.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor
-                                          constant:18],
-      [stack.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor
-                                           constant:-18],
-      [stack.topAnchor constraintEqualToAnchor:safeArea.topAnchor
-                                      constant:12],
-      [stack.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor
-                                         constant:-12],
+      [stack.heightAnchor constraintGreaterThanOrEqualToAnchor:scroll.frameLayoutGuide.heightAnchor
+                                                       constant:-32],
       [links.heightAnchor constraintGreaterThanOrEqualToConstant:32],
       [controls.heightAnchor constraintGreaterThanOrEqualToConstant:58],
       [actions.heightAnchor constraintEqualToConstant:52],
@@ -398,28 +456,13 @@ willConnectToSession:(UISceneSession *)session
                                         multiplier:0.25],
       [applied.heightAnchor constraintEqualToAnchor:source.heightAnchor],
       [delta.heightAnchor constraintEqualToAnchor:source.heightAnchor],
-      [report.heightAnchor constraintGreaterThanOrEqualToAnchor:safeArea.heightAnchor
-                                                     multiplier:0.32]
+      [report.heightAnchor constraintGreaterThanOrEqualToConstant:180]
     ]];
   }
   else {
     [NSLayoutConstraint activateConstraints:@[
-      [scroll.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
-      [scroll.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
-      [scroll.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
-      [scroll.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor],
       [logo.heightAnchor constraintLessThanOrEqualToConstant:120],
       [logo.heightAnchor constraintGreaterThanOrEqualToConstant:72],
-      [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor
-                                          constant:16],
-      [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor
-                                           constant:-16],
-      [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor
-                                      constant:16],
-      [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor
-                                         constant:-16],
-      [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor
-                                        constant:-32],
       [iccLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
       [repoLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
       [size.heightAnchor constraintGreaterThanOrEqualToConstant:36],

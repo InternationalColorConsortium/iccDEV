@@ -15,6 +15,11 @@ The app builds this fixed profile chain before applying the editable CLUT:
 sRGB_v4_ICC_preference.icc -> sRGB_D65_MAT.icc
 ```
 
+The editor converts the matrix output to Apple sRGB before the editable LUT.
+Picked photos retain their orientation and aspect ratio, with transparency
+composited onto white. Exposure operates in linear light. Neutral edits bypass
+the LUT so the edited image exactly matches the managed preview.
+
 The live edit controls build an in-memory RGB 3D LUT with adjustable grid size,
 CLUT interpolation mode, exposure, contrast, saturation, and warm/cool bias. The
 bundled ICC profile chain uses fixed linear interpolation so the managed
@@ -53,6 +58,16 @@ Use a booted simulator for a terminal smoke run:
 ```bash
 examples/ios-clut-editor/build-ios.sh simulator --run-tests
 ```
+
+For an independent pixel check, add `--export-preview` to the app launch:
+
+```bash
+xcrun simctl launch --console-pty --terminate-running-process booted \
+  org.color.iccdev.ClutEditorPOC --export-preview --exit-after-tests
+```
+
+This saves `Documents/clut-editor-edited.png` for the generated input only.
+The report checksum covers the decoded RGB8 bytes in row order, without alpha.
 
 Run the same UIKit app as a Mac Catalyst app on an Apple Silicon Mac:
 
