@@ -1,11 +1,12 @@
 body {
   margin: 0;
   padding: 0;
-  background: #949ca3;
-  color: #000;
+  background: #fff;
+  color: #1a1a1a;
   font-family: Verdana, Arial, Helvetica, sans-serif;
-  font-size: 76%;
-  text-align: center;
+  font-size: 17px;
+  line-height: 1.6;
+  text-align: left;
 }
 
 html,
@@ -15,9 +16,9 @@ body {
 }
 
 a {
-  color: #bf003f;
-  font-weight: bold;
-  text-decoration: none;
+  color: #0645ad;
+  font-weight: normal;
+  text-decoration: underline;
 }
 
 a:hover,
@@ -208,7 +209,7 @@ pre {
 
 #MainContent {
   padding: 28px 25px 50px;
-  font-size: 0.82em;
+  font-size: 1em;
   line-height: 1.6;
 }
 
@@ -275,6 +276,7 @@ pre {
   color: #fff;
   font-size: 0.95em;
   font-weight: bold;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -548,6 +550,81 @@ pre {
   color: #fff;
 }
 
+body.sample-catalog {
+  box-sizing: border-box;
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 40px 24px 56px;
+  background: #fff;
+  color: #1a1a1a;
+  font-size: 18px;
+  line-height: 1.6;
+  text-align: left;
+}
+
+.sample-catalog h1 {
+  margin: 0 0 16px;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+.sample-catalog p {
+  max-width: 75ch;
+  margin: 0 0 20px;
+}
+
+.sample-catalog nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 24px 0;
+}
+
+.sample-catalog nav a {
+  padding: 4px 0;
+}
+
+.sample-catalog a:focus-visible {
+  outline: 3px solid #005fcc;
+  outline-offset: 3px;
+}
+
+.sample-catalog table {
+  width: 100%;
+  margin: 24px 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font: inherit;
+}
+
+.sample-catalog th,
+.sample-catalog td {
+  padding: 14px 16px;
+  border: 1px solid #b8c2cc;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.sample-catalog th {
+  background: #eaf1f8;
+  color: #172b42;
+  font-weight: bold;
+}
+
+.sample-catalog th:first-child {
+  width: 42%;
+}
+
+.sample-catalog tbody tr:nth-child(even) {
+  background: #f5f8fb;
+}
+
+.sample-catalog tbody tr:hover,
+.sample-catalog tbody tr:focus-within {
+  background: #eaf3ff;
+}
+
 @media (max-width: 900px) {
   #PageBodyContainer {
     width: auto;
@@ -607,6 +684,26 @@ pre {
 }
 
 @media (max-width: 520px) {
+  body.sample-catalog {
+    padding: 24px 12px 36px;
+    font-size: 16px;
+  }
+
+  .sample-catalog h1 {
+    font-size: 1.6rem;
+  }
+
+  .sample-catalog nav {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .sample-catalog th,
+  .sample-catalog td {
+    padding: 10px 8px;
+  }
+
   #MainContent {
     padding: 20px 16px 30px;
   }

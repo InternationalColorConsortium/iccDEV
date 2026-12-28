@@ -886,7 +886,7 @@ endif()
 
 # --- nlohmann_json ---
 set(_iccdev_json_build_dir "")
-if(ENABLE_ICCJSON)
+if(ENABLE_ICCJSON OR (WIN32 AND ENABLE_TOOLS AND ENABLE_IIS_TOOLS))
   if(ICCDEV_NLOHMANN_JSON_SHA)
     string(LENGTH "${ICCDEV_NLOHMANN_JSON_SHA}" _iccdev_json_sha_length)
     if(NOT _iccdev_json_sha_length EQUAL 40 OR
@@ -1004,7 +1004,7 @@ endif()
 message(STATUS "")
 message(STATUS "Initializing Install Paths with GNUInstallDirs...")
 include(GNUInstallDirs)
-if(ENABLE_INSTALL_RIM AND ENABLE_ICCJSON AND ICCDEV_NLOHMANN_JSON_SHA)
+if(ENABLE_INSTALL_RIM AND ICCDEV_NLOHMANN_JSON_SHA AND TARGET nlohmann_json::nlohmann_json)
   install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/nlohmann_json")
 endif()

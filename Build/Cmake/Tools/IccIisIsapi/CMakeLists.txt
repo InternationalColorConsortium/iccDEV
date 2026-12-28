@@ -36,7 +36,8 @@ add_library(iccIisIsapi SHARED
 )
 target_compile_features(iccIisIsapi PRIVATE cxx_std_17)
 target_include_directories(iccIisIsapi PRIVATE "${WINNT_ROOT}")
-target_link_libraries(iccIisIsapi PRIVATE IccProfLib2 IccXML2 Bcrypt)
+target_link_libraries(iccIisIsapi PRIVATE IccProfLib2 IccXML2 Bcrypt
+  nlohmann_json::nlohmann_json)
 if(ENABLE_ICCJSON)
   if(NOT TARGET IccJSON2)
     message(FATAL_ERROR

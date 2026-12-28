@@ -11,21 +11,35 @@ servers:
 paths:
   /iccIisIsapi.dll:
     get:
-      summary: Query the health, summary, XML, or JSON response
+      summary: Query the service or open the PAWG upload form
       description: |
         Without query parameters this returns the plain-text summary response.
         With mode=health it returns plain-text `ok`.
         With format=xml it returns a minimal ICC XML document.
         With format=json it returns structured endpoint metadata.
         With format=fromjson it exercises the optional JSON round trip.
+        With mode=pawg it returns a 303 redirect to the existing endpoint
+        console, preset to the PAWG-only upload form. Input defaults to icc;
+        input=xml presets the XML form, and any other input value returns 400.
+        The browser must choose a local file and submit the form to send the
+        raw POST upload. GET does not execute an assessment; mode=tools still
+        requires POST and returns 405 when requested with GET.
       parameters:
         - in: query
           name: mode
           required: false
           schema:
             type: string
-            enum: [health]
-          description: Use `health` for the liveness response.
+            enum: [health, pawg]
+          description: Use health for liveness or pawg for the browser upload form.
+        - in: query
+          name: input
+          required: false
+          schema:
+            type: string
+            enum: [icc, xml]
+            default: icc
+          description: With mode=pawg, preset the upload form input kind.
         - in: query
           name: format
           required: false
@@ -60,8 +74,30 @@ paths:
                   value: |
                     <?xml version="1.0" encoding="UTF-8"?>
                     <IccProfile />
+        '303':
+          description: Open the console in PAWG-only upload mode without executing an assessment.
+          headers:
+            Location:
+              description: Same-origin console URL with the selected input kind.
+              schema:
+                type: string
+                enum:
+                  - './endpoints.html?mode=pawg&input=icc'
+                  - './endpoints.html?mode=pawg&input=xml'
+        '400':
+          description: Invalid query or unsupported PAWG upload-form input kind.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Tools mode requires POST.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
-      summary: Upload ICC or XML input and run the IIS tool pipeline
+      summary: Upload ICC or XML input for the tool suite or a PAWG assessment
       description: |
         Runs iccToXml, iccFromXml, iccDumpProfile, iccPawgReport, and
         iccRoundTrip. The request also runs iccToJson and iccFromJson when
@@ -69,6 +105,44 @@ paths:
         a downloadable text report. The request succeeds at the HTTP level when
         the upload is accepted and processed, even if one or more wrapped tools
         report findings or fail.
+
+        With mode=pawg, ICC input runs only iccPawgReport --json. XML input
+        first runs iccFromXml, then iccPawgReport --json. A PAWG success requires
+        native exit 0 or 1 and a valid complete JSON assessment containing all
+        32 checklist items. FAIL findings remain a completed HTTP 200 result;
+        exit 1 without a valid full report is an execution failure. The full
+        native report is returned and persisted as icc-pawg-report.json.
+        PAWG stdout accepted for the JSON response is limited to 4 MiB; larger
+        output is an execution failure with the raw stdout log retained.
+
+        Native XML File, Filename, and Import references remain enabled,
+        including calculator imports and ApplyDataFiles. The operator stages
+        referenced files on the server with the relative and nested names
+        expected by the input and imports, following the AFL staged working-
+        directory model. The HTTP body remains one ICC or XML file, with no
+        sidecar or bundle upload format.
+
+        For XML conversion with staged dependencies in both tools and pawg
+        modes, the optional pool
+        environment variable ICCDEV_IIS_INCLUDE_ROOT names an absolute,
+        existing directory on the same volume as request workspaces. XML
+        conversion runs in that directory with private workspace input/output
+        arguments relative to it. Other child commands keep the workspace
+        current working directory. Without this setting, XML conversion keeps
+        the legacy workspace working directory for self-contained XML input.
+
+        Calculator coverage consists of native C1 validation/findings and S10
+        resource-cost assessment. It does not promise execution of every
+        calculator or a separate stream of every raw validation message.
+        The native report profile field is the workspace-relative ./filename
+        passed to PAWG, including the prefix needed for leading-hyphen names.
+
+        Both modes require the request marker and matching ICC/XML media type,
+        reject cross-site requests and XML DOCTYPE declarations, limit uploads
+        to 16 MiB (16777216 bytes), and share a four-active-job limit. Each child
+        command has a 30-second timeout; XML PAWG input requires two commands.
+        PAWG children have separate stdout and stderr log URLs. Existing tools
+        mode retains its combined stdout/stderr log and per-tool semantics.
       parameters:
         - in: header
           name: X-ICCDEV-Request
@@ -82,7 +156,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [tools]
+            enum: [tools, pawg]
         - in: query
           name: input
           required: true
@@ -110,11 +184,15 @@ paths:
               type: string
       responses:
         '200':
-          description: Tool suite completed and returned per-tool results.
+          description: |
+            Tools mode accepted and processed the upload. PAWG mode completed
+            a full valid assessment, including assessments with FAIL findings.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ToolSuiteResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/ToolSuiteResponse'
+                  - $ref: '#/components/schemas/PawgResponse'
         '400':
           description: Request rejected before tool execution completed.
           content:
@@ -127,12 +205,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: HTTP method is not supported for the selected mode.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '415':
           description: Request media type does not match the selected input kind.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: PAWG XML input conversion failed; status is conversion_failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PawgResponse'
         '429':
           description: Four analysis requests are already active.
           content:
@@ -140,11 +230,32 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
-          description: Unhandled extension failure.
+          description: |
+            Extension failure, or PAWG execution failure, crash, invalid or
+            incomplete report, or stdout exceeding the 4 MiB JSON limit.
           content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/PawgResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
             text/plain:
               schema:
                 type: string
+        '503':
+          description: Required PAWG assessment or XML conversion executable is unavailable.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/PawgResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: PAWG assessment or XML conversion command timed out; status is timeout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PawgResponse'
   /_tool-work/:
     get:
       summary: Denied tool workspace root
@@ -198,6 +309,10 @@ paths:
             text/xml:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
 components:
   schemas:
     ToolSuiteResponse:
@@ -237,6 +352,135 @@ components:
           minimum: 0
         url:
           type: string
+    PawgResponse:
+      type: object
+      description: |
+        Dedicated PAWG response after workspace creation. Early rejections can
+        use ErrorResponse. A completed response contains the full native
+        report; all failure statuses have report null. Logs and tool exit
+        codes remain available through the existing tools array.
+      required:
+        - mode
+        - input
+        - workspace_url
+        - tools
+        - status
+        - elapsed_ms
+        - report
+      properties:
+        mode:
+          type: string
+          const: pawg
+        input:
+          $ref: '#/components/schemas/ToolInput'
+        workspace_url:
+          type: string
+        tools:
+          type: array
+          description: PAWG result, preceded by XML conversion when input is xml.
+          items:
+            $ref: '#/components/schemas/ToolResult'
+        status:
+          type: string
+          enum: [completed, conversion_failed, execution_failed, timeout]
+        elapsed_ms:
+          type: integer
+          minimum: 0
+          description: Elapsed wall-clock milliseconds for the PAWG request.
+        report:
+          oneOf:
+            - $ref: '#/components/schemas/NativePawgReport'
+            - type: 'null'
+    NativePawgReport:
+      type: object
+      description: |
+        Complete native iccPawgReport --json object, preserving all metadata,
+        references, summary counts, and all 32 assessment items. The response
+        is validated from full stdout, not a truncated console preview.
+      required:
+        - tool
+        - iccpProfileLibVersion
+        - profile
+        - sizeBytes
+        - load
+        - references
+        - summary
+        - items
+      additionalProperties: true
+      properties:
+        tool:
+          type: string
+          const: iccPawgReport
+        iccpProfileLibVersion:
+          type: string
+        profile:
+          type: string
+          description: Workspace-relative ./filename passed to the PAWG tool.
+        sizeBytes:
+          type: integer
+          minimum: 0
+        load:
+          type: string
+        references:
+          type: array
+          items:
+            type: string
+        summary:
+          type: object
+          required: [total, pass, warn, fail, notApplicable, gap, notRun]
+          properties:
+            total:
+              type: integer
+              const: 32
+            pass:
+              type: integer
+              minimum: 0
+            warn:
+              type: integer
+              minimum: 0
+            fail:
+              type: integer
+              minimum: 0
+            notApplicable:
+              type: integer
+              minimum: 0
+            gap:
+              type: integer
+              minimum: 0
+            notRun:
+              type: integer
+              minimum: 0
+        items:
+          type: array
+          minItems: 32
+          maxItems: 32
+          description: One item each for S1-S14, C1-C14, and Q1-Q4.
+          items:
+            $ref: '#/components/schemas/PawgItem'
+    PawgItem:
+      type: object
+      required: [id, section, verdict, title, detail, metrics]
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+          pattern: '^(S([1-9]|1[0-4])|C([1-9]|1[0-4])|Q[1-4])$'
+        section:
+          type: string
+          enum: [security, conformance, quality]
+        verdict:
+          type: string
+          enum: [OK, WARN, FAIL, N/A, GAP, '--']
+        title:
+          type: string
+        detail:
+          type: string
+        metrics:
+          description: Native per-item metrics, or null when no metrics apply.
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
     ToolResult:
       type: object
       required:
@@ -273,6 +517,19 @@ components:
           minimum: 0
         log_url:
           type: string
+          description: |
+            Combined stdout/stderr in tools mode. Separately captured stdout
+            for PAWG mode and its optional XML conversion command.
+        stderr_log_name:
+          type: string
+          description: Present only when stderr was captured separately.
+        stderr_log_bytes:
+          type: integer
+          minimum: 0
+          description: Present only when stderr was captured separately.
+        stderr_log_url:
+          type: string
+          description: Present only when stderr was captured separately.
         artifact_name:
           type: string
         artifact_bytes:

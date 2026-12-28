@@ -59,7 +59,8 @@ namespace iccIsapi {
 bool SendResponse(LPEXTENSION_CONTROL_BLOCK ecb,
                   LPCSTR status,
                   LPCSTR contentType,
-                  const std::string& body)
+                  const std::string& body,
+                  LPCSTR extraHeaders)
 {
   if (!ecb || !ecb->ServerSupportFunction || !ecb->WriteClient) {
     return false;
@@ -69,7 +70,11 @@ bool SendResponse(LPEXTENSION_CONTROL_BLOCK ecb,
   headers += contentType;
   headers += "\r\nContent-Length: ";
   headers += std::to_string(body.size());
-  headers += "\r\n\r\n";
+  headers += "\r\n";
+  if (extraHeaders) {
+    headers += extraHeaders;
+  }
+  headers += "\r\n";
 
   HSE_SEND_HEADER_EX_INFO headerInfo{};
   headerInfo.pszStatus = const_cast<LPSTR>(status);

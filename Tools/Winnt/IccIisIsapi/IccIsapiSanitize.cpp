@@ -258,7 +258,8 @@ std::string SanitizeFilename(const std::string& filename, const char* fallback)
   // Mirrors sanitize_filename() in sanitize-sed.sh.
   std::replace_if(safe.begin(),
                   safe.end(),
-                  [](unsigned char ch) {
+                  [](char value) {
+                    const unsigned char ch = static_cast<unsigned char>(value);
                     return !(std::isalnum(ch) || ch == '.' || ch == '-' || ch == '_');
                   },
                   '_');
