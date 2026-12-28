@@ -17,9 +17,11 @@
   <key>CFBundleShortVersionString</key>
   <string>1.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>2</string>
   <key>LSRequiresIPhoneOS</key>
   <true/>
+  <key>NSPhotoLibraryAddUsageDescription</key>
+  <string>Save the applied preview image to the photo library.</string>
   <key>UIApplicationSceneManifest</key>
   <dict>
     <key>UIApplicationSupportsMultipleScenes</key>

@@ -85,7 +85,10 @@ willConnectToSession:(UISceneSession *)session
   text.text = @"iccBenchApply mobile POC running...";
   UISegmentedControl *workload =
     [[UISegmentedControl alloc] initWithItems:@[@"Quick", @"Standard", @"Large"]];
-  NSString *requested = [[NSUserDefaults standardUserDefaults] stringForKey:@"workload"];
+  NSArray<NSString *> *args = [NSProcessInfo processInfo].arguments;
+  NSUInteger option = [args indexOfObject:@"-workload"];
+  NSString *requested = (option != NSNotFound && option + 1 < args.count)
+    ? args[option + 1] : nil;
   workload.selectedSegmentIndex = [requested isEqualToString:@"quick"] ? 0 :
                                   [requested isEqualToString:@"large"] ? 2 : 1;
   workload.translatesAutoresizingMaskIntoConstraints = NO;

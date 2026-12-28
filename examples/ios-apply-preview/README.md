@@ -116,8 +116,9 @@ xcrun devicectl device process launch --device "$DEVICE_ID" \
 ```
 
 Launch without `--exit-after-tests` for hands-on visual review on iPhone or
-iPad. Select size, interpolation and rendering intent, then use `Share Report`
-to share the current result.
+iPad. Select size, interpolation and rendering intent. Tap `Save to Photos`
+below the preview to add the applied panel as an sRGB PNG at the selected
+size. This requests add-only access on demand. `Share Report` shares the text.
 
 The same sequence is wrapped by:
 

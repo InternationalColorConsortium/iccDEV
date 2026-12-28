@@ -30,6 +30,7 @@
 #import <UIKit/UIKit.h>
 #import <TargetConditionals.h>
 #import "ClutEditorHost.h"
+#import "../ios-common/PhotoSaveView.h"
 
 @interface IccClutEditorViewController :
   UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
@@ -42,6 +43,7 @@
 @property(nonatomic, strong) UIButton *runButton;
 @property(nonatomic, strong) UIButton *shareButton;
 @property(nonatomic, strong) UIButton *saveImageButton;
+@property(nonatomic, strong) IccPhotoSaveView *photoSave;
 @property(nonatomic, strong) UILabel *sliderSummary;
 @property(nonatomic, strong) UISegmentedControl *sizeControl;
 @property(nonatomic, strong) UISegmentedControl *gridControl;
@@ -360,6 +362,9 @@ static void IccDevConfigureImageView(UIImageView *image)
     [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
   self.saveImageButton.translatesAutoresizingMaskIntoConstraints = NO;
 
+  if (!self.photoSave)
+    self.photoSave = [[IccPhotoSaveView alloc] initWithPanelName:@"edited"];
+
   self.sourceView = [[UIImageView alloc] init];
   self.managedView = [[UIImageView alloc] init];
   self.editedView = [[UIImageView alloc] init];
@@ -510,10 +515,10 @@ static void IccDevConfigureImageView(UIImageView *image)
 
   NSArray<UIView *> *arranged = isPad ? @[
     title, subtitle, links, topControls, sliders, imageButtons, actions,
-    previews, self.reportView
+    previews, self.photoSave, self.reportView
   ] : @[
     logo, title, subtitle, links, topControls, sliders, imageButtons, actions,
-    previews, self.reportView
+    previews, self.photoSave, self.reportView
   ];
   UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:arranged];
   stack.axis = UILayoutConstraintAxisVertical;
@@ -665,6 +670,7 @@ static void IccDevConfigureImageView(UIImageView *image)
   self.reportView.text = @"Applying ICC profile chain and live CLUT edit...";
   self.shareButton.enabled = NO;
   self.saveImageButton.enabled = NO;
+  self.photoSave.image = nil;
   [NSObject cancelPreviousPerformRequestsWithTarget:self
                                            selector:@selector(runEditor)
                                              object:nil];
@@ -691,6 +697,7 @@ static void IccDevConfigureImageView(UIImageView *image)
   self.runButton.enabled = NO;
   self.shareButton.enabled = NO;
   self.saveImageButton.enabled = NO;
+  self.photoSave.image = nil;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     IccClutEditorResult *result =
       IccDevRunClutEditor(input, edge, grid, exposure, contrast, saturation,
@@ -718,6 +725,7 @@ static void IccDevConfigureImageView(UIImageView *image)
       self.lastManagedImage = result.managedImage;
       self.lastReport = result.report;
       self.lastEditedImage = self.editedView.image;
+      self.photoSave.image = self.lastEditedImage;
       self.lastDeltaImage = result.deltaImage;
       self.renderInFlight = NO;
       self.runButton.enabled = YES;

@@ -29,6 +29,7 @@
  */
 #import <UIKit/UIKit.h>
 #import "ApplyPreviewHost.h"
+#import "../ios-common/PhotoSaveView.h"
 
 @interface IccApplyPreviewAppDelegate : UIResponder <UIApplicationDelegate>
 @end
@@ -175,6 +176,8 @@ willConnectToSession:(UISceneSession *)session
     [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
   share.translatesAutoresizingMaskIntoConstraints = NO;
 
+  IccPhotoSaveView *save = [[IccPhotoSaveView alloc] initWithPanelName:@"applied"];
+
   UIImageView *source = [[UIImageView alloc] init];
   UIImageView *applied = [[UIImageView alloc] init];
   UIImageView *delta = [[UIImageView alloc] init];
@@ -295,6 +298,7 @@ willConnectToSession:(UISceneSession *)session
     intentNote,
     actions,
     previewPanels,
+    save,
     report
   ] : @[
     logo,
@@ -315,6 +319,7 @@ willConnectToSession:(UISceneSession *)session
     source,
     label(@"Applied image"),
     applied,
+    save,
     label(@"Color delta, amplified 12x"),
     delta,
     deltaNote,
@@ -342,6 +347,7 @@ willConnectToSession:(UISceneSession *)session
   __weak UITextView *weakReport = report;
   __weak UIButton *weakRun = run;
   __weak UIButton *weakShare = share;
+  __weak IccPhotoSaveView *weakSave = save;
   __weak UIViewController *weakController = controller;
 
   void (^runPreview)(void) = ^{
@@ -363,6 +369,7 @@ willConnectToSession:(UISceneSession *)session
       ? icUnknownIntent : static_cast<icRenderingIntent>(strongIntent.selectedSegmentIndex);
     weakSource.image = nil;
     weakApplied.image = nil;
+    weakSave.image = nil;
     weakDelta.image = nil;
     weakIntentNote.text = @"Loading profile tables...";
     strongReport.text = @"Apply preview running...";
@@ -385,6 +392,7 @@ willConnectToSession:(UISceneSession *)session
           return;
         nestedSource.image = result.sourceImage;
         nestedApplied.image = result.appliedImage;
+        weakSave.image = result.passed ? result.appliedImage : nil;
         nestedDelta.image = result.deltaImage;
         weakIntentNote.text = result.intentSummary ?: @"See report for details.";
         nestedReport.text = result.report;
