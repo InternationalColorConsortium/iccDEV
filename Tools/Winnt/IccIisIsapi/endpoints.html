@@ -413,6 +413,7 @@
         <button class="tool-button" type="button" data-endpoint-url="./iccIisIsapi.dll">Load Summary</button>
         <button class="tool-button secondary" type="button" data-endpoint-url="./iccIisIsapi.dll?mode=health">Check Health</button>
         <button class="tool-button secondary" type="button" data-endpoint-url="./iccIisIsapi.dll?format=xml">Fetch XML</button>
+        <a class="link-button secondary" href="./endpoints.html?mode=pawg&amp;input=icc#profile-analysis">PAWG-only Assessment</a>
         <a class="link-button secondary" href="./index.html">Back to Landing</a>
       </div>
       <div id="live-status" class="status-chip">Waiting for the first request</div>
@@ -463,9 +464,9 @@
       </section>
     </div>
 
-    <section class="panel tool-suite-box">
-      <h2>Analyze An ICC Profile</h2>
-      <p>
+    <section id="profile-analysis" class="panel tool-suite-box">
+      <h2 id="tool-upload-heading">Analyze An ICC Profile</h2>
+      <p id="tool-upload-description">
         Choose an ICC profile or ICC XML file. The server will convert and validate it, run the
         <strong>ICC Profile Assessment Working Group report</strong>, and provide readable results plus downloadable files.
       </p>
@@ -483,7 +484,7 @@
             </select>
           </div>
           <div>
-            <button class="tool-button" type="submit">Analyze Profile</button>
+            <button id="tool-upload-submit" class="tool-button" type="submit">Analyze Profile</button>
           </div>
         </div>
       </form>

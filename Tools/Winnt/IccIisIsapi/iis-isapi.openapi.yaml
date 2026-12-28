@@ -11,21 +11,35 @@ servers:
 paths:
   /iccIisIsapi.dll:
     get:
-      summary: Query the health, summary, XML, or JSON response
+      summary: Query the service or open the PAWG upload form
       description: |
         Without query parameters this returns the plain-text summary response.
         With mode=health it returns plain-text `ok`.
         With format=xml it returns a minimal ICC XML document.
         With format=json it returns structured endpoint metadata.
         With format=fromjson it exercises the optional JSON round trip.
+        With mode=pawg it returns a 303 redirect to the existing endpoint
+        console, preset to the PAWG-only upload form. Input defaults to icc;
+        input=xml presets the XML form, and any other input value returns 400.
+        The browser must choose a local file and submit the form to send the
+        raw POST upload. GET does not execute an assessment; mode=tools still
+        requires POST and returns 405 when requested with GET.
       parameters:
         - in: query
           name: mode
           required: false
           schema:
             type: string
-            enum: [health]
-          description: Use `health` for the liveness response.
+            enum: [health, pawg]
+          description: Use health for liveness or pawg for the browser upload form.
+        - in: query
+          name: input
+          required: false
+          schema:
+            type: string
+            enum: [icc, xml]
+            default: icc
+          description: With mode=pawg, preset the upload form input kind.
         - in: query
           name: format
           required: false
@@ -60,6 +74,28 @@ paths:
                   value: |
                     <?xml version="1.0" encoding="UTF-8"?>
                     <IccProfile />
+        '303':
+          description: Open the console in PAWG-only upload mode without executing an assessment.
+          headers:
+            Location:
+              description: Same-origin console URL with the selected input kind.
+              schema:
+                type: string
+                enum:
+                  - './endpoints.html?mode=pawg&input=icc'
+                  - './endpoints.html?mode=pawg&input=xml'
+        '400':
+          description: Invalid query or unsupported PAWG upload-form input kind.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Tools mode requires POST.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Upload ICC or XML input for the tool suite or a PAWG assessment
       description: |

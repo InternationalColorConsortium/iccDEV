@@ -66,7 +66,8 @@ namespace iccIsapi {
 bool SendResponse(LPEXTENSION_CONTROL_BLOCK ecb,
                   LPCSTR status,
                   LPCSTR contentType,
-                  const std::string& body);
+                  const std::string& body,
+                  LPCSTR extraHeaders = nullptr);
 
 /// Send a 405 Method Not Allowed with JSON error body.
 /// Includes Allow header indicating the permitted method.

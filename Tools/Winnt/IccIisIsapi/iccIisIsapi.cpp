@@ -1569,6 +1569,22 @@ DWORD WINAPI HttpExtensionProc(LPEXTENSION_CONTROL_BLOCK ecb)
         : HSE_STATUS_ERROR;
     }
 
+    if (mode == "pawg" && isGet) {
+      const std::string inputKind = GetQueryValue(ecb->lpszQueryString, "input");
+      if (!inputKind.empty() && inputKind != "icc" && inputKind != "xml") {
+        return Send400(ecb, "Invalid request.")
+          ? HSE_STATUS_SUCCESS
+          : HSE_STATUS_ERROR;
+      }
+      const char* location = inputKind == "xml"
+          ? "Location: ./endpoints.html?mode=pawg&input=xml\r\n"
+          : "Location: ./endpoints.html?mode=pawg&input=icc\r\n";
+      return SendResponse(ecb, "303 See Other", "text/plain; charset=utf-8",
+                          "Choose a profile in the PAWG upload form.\r\n", location)
+        ? HSE_STATUS_SUCCESS
+        : HSE_STATUS_ERROR;
+    }
+
     if (mode == "tools" || mode == "pawg") {
       if (!isPost) {
         return Send405(ecb, "POST", "Method not allowed.")

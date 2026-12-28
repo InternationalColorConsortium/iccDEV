@@ -61,6 +61,18 @@ Returns a minimal ICC XML payload generated in-process.
 Returns documented structured endpoint or optional JSON round-trip metadata.
 Library versions and commit hashes are not included.
 
+### `GET /iccIisIsapi.dll?mode=pawg[&input=icc|xml]`
+
+Opens the PAWG upload form in a browser. The response is `303 See Other` with
+`Location: ./endpoints.html?mode=pawg&input=icc` or the corresponding
+`input=xml` URL. Omitting `input` selects `icc`; an unsupported input kind
+returns HTTP `400`.
+
+Open [the PAWG upload form](http://localhost:18081/iccIisIsapi.dll?mode=pawg),
+choose a local file, and submit the form to send the raw POST upload described
+below. This navigation presets the PAWG-only form and input kind; GET does
+not execute an assessment. `GET ?mode=tools` continues to return HTTP `405`.
+
 ### `POST /iccIisIsapi.dll?mode=tools&input=icc|xml[&filename=...]`
 
 Runs the browser tool suite against uploaded ICC or XML data.

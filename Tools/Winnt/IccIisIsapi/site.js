@@ -8,6 +8,38 @@ document.addEventListener("DOMContentLoaded", () => {
   const toolForm = document.getElementById("tool-upload-form");
   const toolResults = document.getElementById("tool-results");
   const toolStatus = document.getElementById("tool-run-status");
+  const inputKind = document.getElementById("tool-upload-kind");
+  const pageParams = new URLSearchParams(window.location.search);
+  const pawgOnly = pageParams.get("mode") === "pawg";
+  const toolMode = pawgOnly ? "pawg" : "tools";
+  const presetInput = pageParams.get("input");
+
+  if (inputKind && (presetInput === "icc" || presetInput === "xml")) {
+    inputKind.value = presetInput;
+  }
+
+  if (pawgOnly && toolForm) {
+    const heading = document.getElementById("tool-upload-heading");
+    const description = document.getElementById("tool-upload-description");
+    const submit = document.getElementById("tool-upload-submit");
+    const empty = toolResults?.querySelector(".tool-empty");
+    if (heading) {
+      heading.textContent = "PAWG-only Profile Assessment";
+    }
+    if (description) {
+      description.textContent =
+        "Choose an ICC profile or ICC XML file for a PAWG-only assessment of security, conformance, and quality, including calculator validation and cost findings. XML input is converted to ICC before assessment.";
+    }
+    if (submit) {
+      submit.textContent = "Run PAWG Assessment";
+    }
+    if (toolStatus) {
+      toolStatus.textContent = "Waiting for a PAWG assessment upload";
+    }
+    if (empty) {
+      empty.textContent = "Upload a file to run only the PAWG assessment.";
+    }
+  }
 
   if (footerYear) {
     footerYear.textContent = String(new Date().getFullYear());
@@ -130,7 +162,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const errorBlock = document.createElement("div");
       errorBlock.className = "tool-result fail";
       const heading = document.createElement("h3");
-      heading.textContent = "Tool suite error";
+      heading.textContent = pawgOnly ? "PAWG assessment error" : "Tool suite error";
       const body = document.createElement("pre");
       body.className = "code-block";
       body.textContent = payload.error;
@@ -195,6 +227,10 @@ document.addEventListener("DOMContentLoaded", () => {
         createToolMetaItem(meta, "Log", tool.log_name);
         createToolMetaItem(meta, "Log bytes", String(tool.log_bytes ?? 0));
       }
+      if (tool.stderr_log_name) {
+        createToolMetaItem(meta, "Stderr log", tool.stderr_log_name);
+        createToolMetaItem(meta, "Stderr log bytes", String(tool.stderr_log_bytes ?? 0));
+      }
       block.appendChild(meta);
 
       const links = document.createElement("div");
@@ -207,6 +243,9 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (tool.log_url) {
         links.appendChild(createToolLink(tool.log_url, "Open log"));
+      }
+      if (tool.stderr_log_url) {
+        links.appendChild(createToolLink(tool.stderr_log_url, "Open stderr log"));
       }
       if (links.childElementCount) {
         block.appendChild(links);
@@ -237,7 +276,6 @@ document.addEventListener("DOMContentLoaded", () => {
       event.preventDefault();
 
       const fileInput = document.getElementById("tool-upload-file");
-      const inputKind = document.getElementById("tool-upload-kind");
       const file = fileInput?.files?.[0];
 
       if (!file) {
@@ -249,11 +287,11 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       const kind = inputKind?.value === "xml" ? "xml" : "icc";
-      const targetUrl = `./iccIisIsapi.dll?mode=tools&input=${encodeURIComponent(kind)}&filename=${encodeURIComponent(file.name)}`;
+      const targetUrl = `./iccIisIsapi.dll?mode=${toolMode}&input=${encodeURIComponent(kind)}&filename=${encodeURIComponent(file.name)}`;
 
       if (toolStatus) {
         toolStatus.className = "status-chip";
-        toolStatus.textContent = "Analyzing profile";
+        toolStatus.textContent = pawgOnly ? "Running PAWG assessment" : "Analyzing profile";
       }
       if (toolResults) {
         toolResults.textContent = "";
@@ -283,8 +321,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (toolStatus) {
           toolStatus.className = response.ok && !payload.error ? "status-chip ok" : "status-chip fail";
           toolStatus.textContent = response.ok && !payload.error
-            ? "Tool suite completed"
-            : "Tool suite returned an error";
+            ? (pawgOnly ? "PAWG assessment completed" : "Tool suite completed")
+            : (pawgOnly ? "PAWG assessment returned an error" : "Tool suite returned an error");
         }
       } catch (error) {
         renderToolResults({ error: String(error) });
