@@ -91,6 +91,7 @@ willConnectToSession:(UISceneSession *)session
     ? args[option + 1] : nil;
   workload.selectedSegmentIndex = [requested isEqualToString:@"quick"] ? 0 :
                                   [requested isEqualToString:@"large"] ? 2 : 1;
+  workload.accessibilityLabel = @"Benchmark workload";
   workload.translatesAutoresizingMaskIntoConstraints = NO;
   UIButton *run = [UIButton buttonWithType:UIButtonTypeSystem];
   [run setTitle:@"Run Benchmark" forState:UIControlStateNormal];
@@ -160,9 +161,9 @@ willConnectToSession:(UISceneSession *)session
     UIViewController *strongController = weakController;
     if (!strongText || !strongShare.enabled || !strongController)
       return;
-    NSString *body = strongText.text ?: @"";
+    NSString *body = strongText.text;
     UIActivityViewController *activity =
-      [[UIActivityViewController alloc] initWithActivityItems:@[body]
+      [[UIActivityViewController alloc] initWithActivityItems:@[body ? body : @""]
                                         applicationActivities:nil];
     activity.popoverPresentationController.sourceView = strongShare;
     activity.popoverPresentationController.sourceRect = strongShare.bounds;
@@ -176,16 +177,26 @@ willConnectToSession:(UISceneSession *)session
   stack.distribution = UIStackViewDistributionFill;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
-  [controller.view addSubview:stack];
+  UIScrollView *scroll = [[UIScrollView alloc] init];
+  scroll.translatesAutoresizingMaskIntoConstraints = NO;
+  [scroll addSubview:stack];
+  [controller.view addSubview:scroll];
   UILayoutGuide *safeArea = controller.view.safeAreaLayoutGuide;
   NSLayoutConstraint *logoHeight =
     [logo.heightAnchor constraintEqualToAnchor:controller.view.heightAnchor multiplier:0.126];
   logoHeight.priority = UILayoutPriorityDefaultHigh;
   [NSLayoutConstraint activateConstraints:@[
-    [stack.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor constant:16],
-    [stack.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor constant:-16],
-    [stack.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:16],
-    [stack.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-16],
+    [scroll.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
+    [scroll.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
+    [scroll.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+    [scroll.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor],
+    [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16],
+    [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
+    [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16],
+    [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],
+    [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32],
+    [stack.heightAnchor constraintGreaterThanOrEqualToAnchor:scroll.frameLayoutGuide.heightAnchor constant:-32],
+    [text.heightAnchor constraintGreaterThanOrEqualToConstant:180],
     [iccLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
     [repoLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
     [workload.heightAnchor constraintGreaterThanOrEqualToConstant:36],

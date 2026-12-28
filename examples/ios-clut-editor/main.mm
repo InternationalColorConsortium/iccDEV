@@ -130,6 +130,7 @@ static UIButton *IccDevLinkButton(NSString *title, NSString *urlText)
 
 static UIStackView *IccDevControlPanel(NSString *text, UIControl *control)
 {
+  control.accessibilityLabel = text;
   UIStackView *panel = [[UIStackView alloc]
     initWithArrangedSubviews:@[IccDevLabel(text, UIFontTextStyleHeadline),
                                control]];
@@ -307,7 +308,7 @@ static void IccDevConfigureImageView(UIImageView *image)
   UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
   UIButtonConfiguration *resetConfig =
     [UIButtonConfiguration borderedButtonConfiguration];
-  resetConfig.title = @"Use Default";
+  resetConfig.title = @"Use Sample";
   resetConfig.baseForegroundColor = IccDevBrandBlue();
   resetConfig.contentInsets = NSDirectionalEdgeInsetsMake(compactPhone ? 8 : 10,
                                                          16,
@@ -389,11 +390,16 @@ static void IccDevConfigureImageView(UIImageView *image)
                                                         isPad ? 10 : 12,
                                                         isPad ? 8 : 12,
                                                         isPad ? 10 : 12);
-  self.reportView.font =
-    [UIFont monospacedSystemFontOfSize:isPad ? 13 : 14
-                                weight:UIFontWeightRegular];
+#if TARGET_OS_MACCATALYST
+  // The Mac font panel needs a selectable family for the report.
+  self.reportView.font = [UIFont fontWithName:@"Menlo" size:13];
+#else
+  self.reportView.font = [UIFont monospacedSystemFontOfSize:isPad ? 13 : 14
+                                                    weight:UIFontWeightRegular];
+#endif
+  NSString *lastReport = self.lastReport;
   self.reportView.text = self.renderInFlight ?
-    @"Applying ICC profile chain and live CLUT edit..." : (self.lastReport ?: @"CLUT editor ready.");
+    @"Applying ICC profile chain and live CLUT edit..." : (lastReport ? lastReport : @"CLUT editor ready.");
   self.reportView.translatesAutoresizingMaskIntoConstraints = NO;
 
   UIStackView *links =
@@ -581,46 +587,35 @@ static void IccDevConfigureImageView(UIImageView *image)
   }
   [NSLayoutConstraint activateConstraints:constraints];
 
-  [pick addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-    (void)action;
-    [self pickImage];
-  }] forControlEvents:UIControlEventTouchUpInside];
-  [reset addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-    (void)action;
-    self.selectedImage = nil;
-    [self runEditor];
-  }] forControlEvents:UIControlEventTouchUpInside];
-  [self.runButton addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-    (void)action;
-    [self runEditor];
-  }] forControlEvents:UIControlEventTouchUpInside];
-  [self.shareButton addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-    (void)action;
-    [self shareReport];
-  }] forControlEvents:UIControlEventTouchUpInside];
-  [self.saveImageButton addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-    (void)action;
-    [self shareEditedImage];
-  }] forControlEvents:UIControlEventTouchUpInside];
-  [self.appearanceControl addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-    (void)action;
-    [self applyAppearanceStyle];
-  }] forControlEvents:UIControlEventValueChanged];
+  [pick addTarget:self action:@selector(pickImage) forControlEvents:UIControlEventTouchUpInside];
+  [reset addTarget:self action:@selector(useSample) forControlEvents:UIControlEventTouchUpInside];
+  [self.runButton addTarget:self action:@selector(runEditor)
+           forControlEvents:UIControlEventTouchUpInside];
+  [self.shareButton addTarget:self action:@selector(shareReport)
+             forControlEvents:UIControlEventTouchUpInside];
+  [self.saveImageButton addTarget:self action:@selector(shareEditedImage)
+                 forControlEvents:UIControlEventTouchUpInside];
+  [self.appearanceControl addTarget:self action:@selector(applyAppearanceStyle)
+                   forControlEvents:UIControlEventValueChanged];
 
   for (UIControl *control in @[self.sizeControl, self.gridControl,
                                self.interpolationControl,
                                self.exposureSlider, self.contrastSlider,
                                self.saturationSlider, self.warmSlider]) {
-    [control addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-      (void)action;
-      [self scheduleEditorRun];
-    }] forControlEvents:UIControlEventValueChanged];
+    [control addTarget:self action:@selector(scheduleEditorRun)
+      forControlEvents:UIControlEventValueChanged];
   }
 
   [self updateSliderSummary];
   [self applyAppearanceStyle];
   if (!hadInterface)
     [self runEditor];
+}
+
+- (void)useSample
+{
+  self.selectedImage = nil;
+  [self runEditor];
 }
 
 - (void)applyAppearanceStyle
@@ -656,6 +651,14 @@ static void IccDevConfigureImageView(UIImageView *image)
 
 - (void)updateSliderSummary
 {
+  self.exposureSlider.accessibilityValue =
+    [NSString stringWithFormat:@"%.2f stops", self.exposureSlider.value];
+  self.contrastSlider.accessibilityValue =
+    [NSString stringWithFormat:@"%.2f", self.contrastSlider.value];
+  self.saturationSlider.accessibilityValue =
+    [NSString stringWithFormat:@"%.2f", self.saturationSlider.value];
+  self.warmSlider.accessibilityValue =
+    [NSString stringWithFormat:@"%.2f", self.warmSlider.value];
   self.sliderSummary.text = [NSString stringWithFormat:
     @"Exposure %.2f stops, contrast %.2f, saturation %.2f, warm bias %.2f",
     self.exposureSlider.value, self.contrastSlider.value,
@@ -710,7 +713,7 @@ static void IccDevConfigureImageView(UIImageView *image)
         result.passed = NO;
         result.report = [NSString stringWithFormat:@"%@\nCould not save report: %@\n",
           [result.report stringByReplacingOccurrencesOfString:@"PASS\n\n" withString:@"FAIL\n\n"],
-          persistFailure ?: @"write failed"];
+          persistFailure ? persistFailure : @"write failed"];
       }
       else if (result.passed) {
         result.report = [result.report stringByAppendingString:
@@ -755,9 +758,11 @@ static void IccDevConfigureImageView(UIImageView *image)
   picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
   picker.delegate = self;
   picker.modalPresentationStyle = UIModalPresentationPopover;
-  picker.popoverPresentationController.sourceView = self.pickButton ?: self.view;
-  picker.popoverPresentationController.sourceRect =
-    self.pickButton ? self.pickButton.bounds : self.view.bounds;
+  UIView *anchor = self.pickButton;
+  if (!anchor)
+    anchor = self.view;
+  picker.popoverPresentationController.sourceView = anchor;
+  picker.popoverPresentationController.sourceRect = anchor.bounds;
   [self presentViewController:picker animated:YES completion:nil];
 }
 
@@ -787,7 +792,8 @@ static void IccDevConfigureImageView(UIImageView *image)
     [NSTemporaryDirectory() stringByAppendingPathComponent:name]];
   NSError *error = nil;
   if (![png writeToURL:url options:NSDataWritingAtomic error:&error]) {
-    [self showImageError:error.localizedDescription ?: @"Could not save the edited PNG."];
+    NSString *detail = error.localizedDescription;
+    [self showImageError:detail ? detail : @"Could not save the edited PNG."];
     return;
   }
   UIActivityViewController *activity =

@@ -64,7 +64,7 @@ ICCPROFLIB_API void* icRealloc(void *ptr, size_t size);
 #define icNotANumber (std::numeric_limits<icFloatNumber>::quiet_NaN())
 #define icNotZero(v) ((v)>1.0e-8 || (v)<-1.0e-8)
 
-ICCPROFLIB_API bool icIsNear(icFloatNumber v1, icFloatNumber v2, icFloatNumber nearRange = 1.0e-8);
+ICCPROFLIB_API bool icIsNear(icFloatNumber v1, icFloatNumber v2, icFloatNumber nearRange = 1.0e-8f);
 
 ICCPROFLIB_API double icRoundOffset(double v);
 

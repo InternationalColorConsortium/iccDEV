@@ -38,6 +38,38 @@
 @property(nonatomic, strong) UIWindow *window;
 @end
 
+@interface IccApplyPreviewController : UIViewController
+@property(nonatomic, copy) NSArray<UIStackView *> *rows;
+@property(nonatomic, copy) NSArray<UIView *> *compactDetails;
+@property(nonatomic, copy) NSArray<NSLayoutConstraint *> *compactConstraints;
+@property(nonatomic, copy) NSArray<NSLayoutConstraint *> *wideConstraints;
+@property(nonatomic, weak) UITextView *report;
+@end
+
+@implementation IccApplyPreviewController
+- (void)viewWillLayoutSubviews
+{
+  [super viewWillLayoutSubviews];
+  // Keep the live controls and their current selections when a window resizes.
+  const CGFloat width = CGRectGetWidth(self.view.safeAreaLayoutGuide.layoutFrame);
+  const BOOL wide = width >= 660 && !UIContentSizeCategoryIsAccessibilityCategory(
+    self.traitCollection.preferredContentSizeCategory);
+  NSArray<NSLayoutConstraint *> *constraints =
+    wide ? self.wideConstraints : self.compactConstraints;
+  if (!constraints.count || constraints.firstObject.active)
+    return;
+  [NSLayoutConstraint deactivateConstraints:wide ? self.compactConstraints : self.wideConstraints];
+  for (UIStackView *row in self.rows) {
+    row.axis = wide ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+    row.distribution = wide ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
+  }
+  for (UIView *detail in self.compactDetails)
+    detail.hidden = wide;
+  self.report.scrollEnabled = wide;
+  [NSLayoutConstraint activateConstraints:constraints];
+}
+@end
+
 static UIColor *IccDevBrandBlue(void)
 {
   if (@available(iOS 13.0, *)) {
@@ -71,10 +103,8 @@ willConnectToSession:(UISceneSession *)session
     return;
   UIWindowScene *windowScene = (UIWindowScene *)scene;
   self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
-  UIViewController *controller = [[UIViewController alloc] init];
+  IccApplyPreviewController *controller = [[IccApplyPreviewController alloc] init];
   controller.view.backgroundColor = [UIColor systemBackgroundColor];
-  const BOOL isPad =
-    [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
 
   UIImageView *logo = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"ICCLogo"]];
   logo.contentMode = UIViewContentModeScaleAspectFit;
@@ -84,6 +114,7 @@ willConnectToSession:(UISceneSession *)session
   title.text = @"International Color Consortium";
   title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle1];
   title.textAlignment = NSTextAlignmentCenter;
+  title.numberOfLines = 0;
   title.adjustsFontForContentSizeCategory = YES;
   title.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -213,16 +244,10 @@ willConnectToSession:(UISceneSession *)session
   UITextView *report = [[UITextView alloc] initWithFrame:CGRectZero];
   report.editable = NO;
   report.selectable = YES;
-  report.scrollEnabled = isPad ? YES : NO;
-  report.showsVerticalScrollIndicator = isPad ? YES : NO;
   report.backgroundColor = [UIColor secondarySystemBackgroundColor];
   report.textColor = [UIColor labelColor];
-  report.textContainerInset = UIEdgeInsetsMake(isPad ? 8 : 12,
-                                               isPad ? 10 : 12,
-                                               isPad ? 8 : 12,
-                                               isPad ? 10 : 12);
-  report.font = [UIFont monospacedSystemFontOfSize:isPad ? 13 : 14
-                                            weight:UIFontWeightRegular];
+  report.textContainerInset = UIEdgeInsetsMake(8, 10, 8, 10);
+  report.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
   report.text = @"Apply preview ready.";
   report.translatesAutoresizingMaskIntoConstraints = NO;
   [report setContentHuggingPriority:UILayoutPriorityDefaultLow
@@ -244,28 +269,8 @@ willConnectToSession:(UISceneSession *)session
     controlPanel(@"Image size", size),
     controlPanel(@"Interpolation", interpolation)
   ]];
-  controls.axis = UILayoutConstraintAxisHorizontal;
-  controls.alignment = UIStackViewAlignmentFill;
-  controls.distribution = UIStackViewDistributionFillEqually;
-  controls.spacing = 12;
-  controls.translatesAutoresizingMaskIntoConstraints = NO;
-
   UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[run, share]];
-  actions.axis = UILayoutConstraintAxisHorizontal;
-  actions.alignment = UIStackViewAlignmentFill;
-  actions.distribution = UIStackViewDistributionFillEqually;
-  actions.spacing = 12;
-  actions.translatesAutoresizingMaskIntoConstraints = NO;
-
-  UIStackView *links = nil;
-  if (isPad) {
-    links = [[UIStackView alloc] initWithArrangedSubviews:@[iccLink, repoLink]];
-    links.axis = UILayoutConstraintAxisHorizontal;
-    links.alignment = UIStackViewAlignmentFill;
-    links.distribution = UIStackViewDistributionFillEqually;
-    links.spacing = 12;
-    links.translatesAutoresizingMaskIntoConstraints = NO;
-  }
+  UIStackView *links = [[UIStackView alloc] initWithArrangedSubviews:@[iccLink, repoLink]];
 
   UIStackView *(^imagePanel)(NSString *, UIImageView *) =
     ^UIStackView *(NSString *text, UIImageView *image) {
@@ -284,46 +289,17 @@ willConnectToSession:(UISceneSession *)session
     imagePanel(@"Applied image", applied),
     imagePanel(@"Color delta, amplified 12x", delta)
   ]];
-  previewPanels.axis = UILayoutConstraintAxisHorizontal;
-  previewPanels.alignment = UIStackViewAlignmentFill;
-  previewPanels.distribution = UIStackViewDistributionFillEqually;
-  previewPanels.spacing = 12;
-  previewPanels.translatesAutoresizingMaskIntoConstraints = NO;
-
-  NSArray<UIView *> *arranged = isPad ? @[
-    title,
-    links,
-    controls,
-    controlPanel(@"Rendering intent", intent),
-    intentNote,
-    actions,
-    previewPanels,
-    save,
-    report
-  ] : @[
-    logo,
-    title,
-    subtitle,
-    iccLink,
-    repoLink,
-    label(@"Image size, edge pixels"),
-    size,
-    label(@"Interpolation"),
-    interpolation,
-    label(@"Rendering intent"),
-    intent,
-    intentNote,
-    run,
-    share,
-    label(@"Source image"),
-    source,
-    label(@"Applied image"),
-    applied,
-    save,
-    label(@"Color delta, amplified 12x"),
-    delta,
-    deltaNote,
-    report
+  controller.rows = @[links, controls, actions, previewPanels];
+  controller.compactDetails = @[logo, subtitle, deltaNote];
+  controller.report = report;
+  for (UIStackView *row in controller.rows) {
+    row.axis = UILayoutConstraintAxisVertical;
+    row.spacing = 12;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+  }
+  NSArray<UIView *> *arranged = @[
+    logo, title, subtitle, links, controls, controlPanel(@"Rendering intent", intent),
+    intentNote, actions, previewPanels, save, deltaNote, report
   ];
   UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:arranged];
   stack.axis = UILayoutConstraintAxisVertical;
@@ -394,7 +370,8 @@ willConnectToSession:(UISceneSession *)session
         nestedApplied.image = result.appliedImage;
         weakSave.image = result.passed ? result.appliedImage : nil;
         nestedDelta.image = result.deltaImage;
-        weakIntentNote.text = result.intentSummary ?: @"See report for details.";
+        NSString *summary = result.intentSummary;
+        weakIntentNote.text = summary ? summary : @"See report for details.";
         nestedReport.text = result.report;
         nestedReport.contentOffset = CGPointZero;
         weakSize.enabled = YES;
@@ -425,9 +402,10 @@ willConnectToSession:(UISceneSession *)session
     UIViewController *strongController = weakController;
     if (!strongReport || !strongShare || !strongController)
       return;
+    NSString *body = strongReport.text;
     UIActivityViewController *activity =
       [[UIActivityViewController alloc]
-        initWithActivityItems:@[strongReport.text ?: @""]
+        initWithActivityItems:@[body ? body : @""]
         applicationActivities:nil];
     activity.popoverPresentationController.sourceView = strongShare;
     activity.popoverPresentationController.sourceRect = strongShare.bounds;
@@ -451,37 +429,28 @@ willConnectToSession:(UISceneSession *)session
                                        constant:-16],
     [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor
                                       constant:-32],
-    [intent.heightAnchor constraintGreaterThanOrEqualToConstant:36]
+    [intent.heightAnchor constraintGreaterThanOrEqualToConstant:36],
+    [iccLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
+    [repoLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
+    [size.heightAnchor constraintGreaterThanOrEqualToConstant:36],
+    [interpolation.heightAnchor constraintGreaterThanOrEqualToConstant:36],
+    [run.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+    [share.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+    [applied.heightAnchor constraintEqualToAnchor:source.heightAnchor],
+    [delta.heightAnchor constraintEqualToAnchor:source.heightAnchor]
   ]];
-  if (isPad) {
-    [NSLayoutConstraint activateConstraints:@[
-      [stack.heightAnchor constraintGreaterThanOrEqualToAnchor:scroll.frameLayoutGuide.heightAnchor
-                                                       constant:-32],
-      [links.heightAnchor constraintGreaterThanOrEqualToConstant:32],
-      [controls.heightAnchor constraintGreaterThanOrEqualToConstant:58],
-      [actions.heightAnchor constraintEqualToConstant:52],
-      [source.heightAnchor constraintEqualToAnchor:safeArea.heightAnchor
-                                        multiplier:0.25],
-      [applied.heightAnchor constraintEqualToAnchor:source.heightAnchor],
-      [delta.heightAnchor constraintEqualToAnchor:source.heightAnchor],
-      [report.heightAnchor constraintGreaterThanOrEqualToConstant:180]
-    ]];
-  }
-  else {
-    [NSLayoutConstraint activateConstraints:@[
-      [logo.heightAnchor constraintLessThanOrEqualToConstant:120],
-      [logo.heightAnchor constraintGreaterThanOrEqualToConstant:72],
-      [iccLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
-      [repoLink.heightAnchor constraintGreaterThanOrEqualToConstant:32],
-      [size.heightAnchor constraintGreaterThanOrEqualToConstant:36],
-      [interpolation.heightAnchor constraintGreaterThanOrEqualToConstant:36],
-      [run.heightAnchor constraintGreaterThanOrEqualToConstant:44],
-      [share.heightAnchor constraintGreaterThanOrEqualToConstant:44],
-      [source.heightAnchor constraintEqualToAnchor:source.widthAnchor],
-      [applied.heightAnchor constraintEqualToAnchor:applied.widthAnchor],
-      [delta.heightAnchor constraintEqualToAnchor:delta.widthAnchor]
-    ]];
-  }
+  controller.wideConstraints = @[
+    [stack.heightAnchor constraintGreaterThanOrEqualToAnchor:scroll.frameLayoutGuide.heightAnchor
+                                                     constant:-32],
+    [actions.heightAnchor constraintGreaterThanOrEqualToConstant:52],
+    [source.heightAnchor constraintEqualToAnchor:safeArea.heightAnchor multiplier:0.25],
+    [report.heightAnchor constraintGreaterThanOrEqualToConstant:180]
+  ];
+  controller.compactConstraints = @[
+    [logo.heightAnchor constraintLessThanOrEqualToConstant:120],
+    [logo.heightAnchor constraintGreaterThanOrEqualToConstant:72],
+    [source.heightAnchor constraintEqualToAnchor:source.widthAnchor]
+  ];
 
   self.window.rootViewController = controller;
   [self.window makeKeyAndVisible];

@@ -191,8 +191,8 @@ NSString *IccDevRunBenchApply(icUInt32Number nPixels, int nRepeats)
     formatter.timeStyle = NSDateFormatterMediumStyle;
     NSString *runDate = [formatter stringFromDate:[NSDate date]];
     NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
-    NSString *shortVersion = info[@"CFBundleShortVersionString"] ?: @"unknown";
-    NSString *buildVersion = info[@"CFBundleVersion"] ?: @"unknown";
+    NSString *shortVersion = info[@"CFBundleShortVersionString"];
+    NSString *buildVersion = info[@"CFBundleVersion"];
     NSMutableString *summary = [NSMutableString stringWithFormat:
       @"ICCDEV BENCHMARK\n"
        "iccBenchApply Mobile POC\n"
@@ -204,7 +204,8 @@ NSString *IccDevRunBenchApply(icUInt32Number nPixels, int nRepeats)
        "Library: IccProfLib %s\n"
        "Platform: iOS %ld.%ld.%ld\n"
        "Apple NEON: %s\n\n",
-      runDate, shortVersion, buildVersion, ICCPROFLIBVER,
+      runDate, shortVersion ? shortVersion : @"unknown",
+      buildVersion ? buildVersion : @"unknown", ICCPROFLIBVER,
       static_cast<long>(os.majorVersion), static_cast<long>(os.minorVersion),
       static_cast<long>(os.patchVersion), ICCDEV_BENCHAPPLY_NEON];
 

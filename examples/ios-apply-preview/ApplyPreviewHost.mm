@@ -69,7 +69,7 @@ static NSString *IccDevPreviewTable(const CIccXform *xform)
     name = [NSString stringWithFormat:@"%@%u", xform->IsInput() ? @"A2B" : @"B2A",
             static_cast<unsigned>(sig - first)];
   }
-  return name ?: @"unknown";
+  return name ? name : @"unknown";
 }
 
 static icUInt8Number IccDevUnitToByte(icFloatNumber value)
@@ -157,7 +157,8 @@ static bool IccDevVerifyPreviewPNG(NSData *png, NSUInteger edge,
   CGColorSpaceRelease(space);
   if (!context)
     return false;
-  CGContextDrawImage(context, CGRectMake(0, 0, edge, edge), decoded.CGImage);
+  const CGFloat side = static_cast<CGFloat>(edge);
+  CGContextDrawImage(context, CGRectMake(0, 0, side, side), decoded.CGImage);
   CGContextRelease(context);
   return bytes == applied;
 }
@@ -227,8 +228,8 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
     formatter.timeStyle = NSDateFormatterMediumStyle;
     NSString *runDate = [formatter stringFromDate:[NSDate date]];
     NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
-    NSString *shortVersion = info[@"CFBundleShortVersionString"] ?: @"unknown";
-    NSString *buildVersion = info[@"CFBundleVersion"] ?: @"unknown";
+    NSString *shortVersion = info[@"CFBundleShortVersionString"];
+    NSString *buildVersion = info[@"CFBundleVersion"];
     NSString *interpName = useTetrahedral ? @"tetrahedral" : @"linear";
     NSMutableString *report = [NSMutableString stringWithFormat:
       @"ICCDEV APPLY PREVIEW\n"
@@ -240,7 +241,8 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
        "Repo: https://github.com/InternationalColorConsortium/iccDEV\n"
        "Library: IccProfLib %s\n"
        "Platform: iOS %ld.%ld.%ld\n\n",
-      runDate, shortVersion, buildVersion, ICCPROFLIBVER,
+      runDate, shortVersion ? shortVersion : @"unknown",
+      buildVersion ? buildVersion : @"unknown", ICCPROFLIBVER,
       static_cast<long>(os.majorVersion), static_cast<long>(os.minorVersion),
       static_cast<long>(os.patchVersion)];
 
@@ -255,8 +257,9 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
                        ![fileManager removeItemAtURL:reportURL error:&error]) ||
         ([fileManager fileExistsAtPath:pngURL.path] &&
          ![fileManager removeItemAtURL:pngURL error:&error])) {
+      NSString *detail = error.localizedDescription;
       [report appendFormat:@"FAIL Prepare report: %@\n",
-        error.localizedDescription ?: @"Could not resolve Documents directory."];
+        detail ? detail : @"Could not resolve Documents directory."];
       result.report = report;
       IccDevFinishApplyPreview(result);
       return result;
@@ -396,8 +399,9 @@ IccApplyPreviewResult *IccDevRunApplyPreview(NSUInteger edgePixels,
       if (!IccDevVerifyPreviewPNG(png, width, dstRgba) ||
           ![png writeToURL:pngURL options:NSDataWritingAtomic error:&error]) {
         result.passed = NO;
+        NSString *detail = error.localizedDescription;
         [report appendFormat:@"FAIL Export PNG: %@\n",
-          error.localizedDescription ?: @"Could not reproduce applied pixels."];
+          detail ? detail : @"Could not reproduce applied pixels."];
       }
     }
 

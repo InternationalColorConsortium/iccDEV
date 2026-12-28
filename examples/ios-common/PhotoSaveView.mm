@@ -50,9 +50,11 @@
   _button = [UIButton buttonWithType:UIButtonTypeSystem];
   UIButtonConfiguration *config = [UIButtonConfiguration tintedButtonConfiguration];
   config.title = @"Save to Photos";
+  config.subtitle = [NSString stringWithFormat:@"%@ preview (sRGB PNG)", name.capitalizedString];
   config.image = [UIImage systemImageNamed:@"square.and.arrow.down"];
   config.imagePadding = 8;
   _button.configuration = config;
+  _button.accessibilityLabel = config.title;
   _button.accessibilityHint = [NSString stringWithFormat:
     @"Saves the %@ preview as an sRGB PNG.", name];
   _button.enabled = NO;
@@ -93,7 +95,7 @@
     dispatch_async(dispatch_get_main_queue(), ^{
       self->_saving = NO;
       self->_button.enabled = self.image != nil;
-      self->_status.text = failure ?: [NSString stringWithFormat:
+      self->_status.text = failure ? failure : [NSString stringWithFormat:
         @"Saved the %@%@ preview to Photos as an sRGB PNG.",
         self.image == snapshot ? @"" : @"previous ", self->_panelName];
       UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
@@ -101,12 +103,7 @@
     });
   };
 
-  // Freeze the rendered pixels before authorization. Edits may continue meanwhile.
-  NSData *png = UIImagePNGRepresentation(snapshot);
-  if (!png.length) {
-    finish(@"Could not encode the preview as PNG.");
-    return;
-  }
+  // Keep the selected preview even if another edit completes during authorization.
   NSString *filename = [NSString stringWithFormat:@"icc-%@.png", _panelName];
   [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly
     handler:^(PHAuthorizationStatus status) {
@@ -118,16 +115,26 @@
         finish(@"Photo not saved. Allow this app to add photos in Settings and try again.");
         return;
       }
-      [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
-        PHAssetResourceCreationOptions *options = [[PHAssetResourceCreationOptions alloc] init];
-        options.originalFilename = filename;
-        options.uniformTypeIdentifier = @"public.png";
-        [[PHAssetCreationRequest creationRequestForAsset]
-          addResourceWithType:PHAssetResourceTypePhoto data:png options:options];
-      } completionHandler:^(BOOL success, NSError *error) {
-        finish(success ? nil : [NSString stringWithFormat:@"Photo not saved. %@",
-          error.localizedDescription ?: @"Photos could not add the PNG."]);
-      }];
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+          NSData *png = UIImagePNGRepresentation(snapshot);
+          if (!png.length) {
+            finish(@"Could not encode the preview as PNG.");
+            return;
+          }
+          [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+            PHAssetResourceCreationOptions *options = [[PHAssetResourceCreationOptions alloc] init];
+            options.originalFilename = filename;
+            options.uniformTypeIdentifier = @"public.png";
+            [[PHAssetCreationRequest creationRequestForAsset]
+              addResourceWithType:PHAssetResourceTypePhoto data:png options:options];
+          } completionHandler:^(BOOL success, NSError *error) {
+            NSString *detail = error.localizedDescription;
+            finish(success ? nil : [NSString stringWithFormat:@"Photo not saved. %@",
+              detail ? detail : @"Photos could not add the PNG."]);
+          }];
+        }
+      });
     }];
 }
 @end

@@ -114,10 +114,14 @@ static BOOL IccDevDecodeImage(UIImage *image,
   if (!(size.width > 0 && size.height > 0) ||
       !std::isfinite(size.width) || !std::isfinite(size.height))
     return NO;
+  const auto shortEdge = [](NSUInteger edge, CGFloat ratio) {
+    const long pixels = std::lround(static_cast<CGFloat>(edge) * ratio);
+    return static_cast<NSUInteger>(std::max(1L, pixels));
+  };
   if (size.width > size.height)
-    height = std::max(1L, std::lround(width * (size.height / size.width)));
+    height = shortEdge(width, size.height / size.width);
   else
-    width = std::max(1L, std::lround(height * (size.width / size.height)));
+    width = shortEdge(height, size.width / size.height);
 
   std::vector<icUInt8Number> rgba(static_cast<size_t>(width) * height * 4u);
   CGColorSpaceRef colorSpace = IccDevCreateSrgbColorSpace();
@@ -132,10 +136,11 @@ static BOOL IccDevDecodeImage(UIImage *image,
     return NO;
   }
 
-  const CGRect bounds = CGRectMake(0.0, 0.0, width, height);
+  const CGRect bounds = CGRectMake(0.0, 0.0, static_cast<CGFloat>(width),
+                                   static_cast<CGFloat>(height));
   // Give UIKit a top-left origin and composite onto opaque white before
   // dropping alpha. Premultiplied RGB alone would darken transparent edges.
-  CGContextTranslateCTM(context, 0, height);
+  CGContextTranslateCTM(context, 0, bounds.size.height);
   CGContextScaleCTM(context, 1, -1);
   CGContextSetRGBFillColor(context, 1, 1, 1, 1);
   CGContextFillRect(context, bounds);
@@ -398,33 +403,40 @@ static void IccDevApplyClut(const std::vector<icFloatNumber>& clut,
   }
 }
 
-static void IccDevMeasureEdit(const std::vector<icFloatNumber>& managed,
-                              const std::vector<icFloatNumber>& edited,
-                              std::vector<icFloatNumber>& delta,
-                              double& meanDelta,
-                              double& maxDelta,
-                              icUInt32Number& checksum)
+struct IccDevEditMetrics {
+  double mean = 0.0;
+  double peak = 0.0;
+  double meanRGB8 = 0.0;
+  int peakRGB8 = 0;
+  icUInt32Number checksum = 2166136261u;
+};
+
+static IccDevEditMetrics IccDevMeasureEdit(const std::vector<icFloatNumber>& managed,
+                                           const std::vector<icFloatNumber>& edited,
+                                           std::vector<icFloatNumber>& delta)
 {
-  checksum = 2166136261u;
-  double sumChannelDelta = 0.0;
-  maxDelta = 0.0;
-  const size_t nPixels = managed.size() / 3u;
-  for (size_t i = 0; i < nPixels; ++i) {
-    const size_t f = i * 3u;
-    double pixelDelta = 0.0;
-    for (size_t c = 0; c < 3u; ++c) {
-      const double channelDelta =
-        std::fabs(static_cast<double>(edited[f + c] - managed[f + c]));
-      sumChannelDelta += channelDelta;
-      pixelDelta = std::max(pixelDelta, channelDelta);
-      delta[f + c] = static_cast<icFloatNumber>(
-        IccDevClampUnit(channelDelta * 8.0));
-      checksum = IccDevFnv1aByte(checksum, IccDevUnitToByte(edited[f + c]));
-    }
-    maxDelta = std::max(maxDelta, pixelDelta);
+  IccDevEditMetrics metrics;
+  double sum = 0.0;
+  double sumRGB8 = 0.0;
+  for (size_t i = 0; i < managed.size(); ++i) {
+    const double difference = std::fabs(static_cast<double>(edited[i] - managed[i]));
+    sum += difference;
+    metrics.peak = std::max(metrics.peak, difference);
+    delta[i] = static_cast<icFloatNumber>(IccDevClampUnit(difference * 8.0));
+
+    // Match the exported PNGs by quantizing each endpoint before subtraction.
+    const auto value = IccDevUnitToByte(edited[i]);
+    const int differenceRGB8 = std::abs(value - IccDevUnitToByte(managed[i]));
+    sumRGB8 += differenceRGB8;
+    metrics.peakRGB8 = std::max(metrics.peakRGB8, differenceRGB8);
+    metrics.checksum = IccDevFnv1aByte(metrics.checksum, value);
   }
-  meanDelta = nPixels ?
-    sumChannelDelta / (static_cast<double>(nPixels) * 3.0) : 0.0;
+  if (!managed.empty()) {
+    const double samples = static_cast<double>(managed.size());
+    metrics.mean = sum / samples;
+    metrics.meanRGB8 = sumRGB8 / samples;
+  }
+  return metrics;
 }
 
 void IccDevFinishClutEditor(IccClutEditorResult *result)
@@ -454,9 +466,11 @@ BOOL IccDevPersistClutEditorReport(IccClutEditorResult *result,
   for (NSURL *url in @[reportURL, previewURL]) {
     if ([fileManager fileExistsAtPath:url.path] &&
         ![fileManager removeItemAtURL:url error:&error]) {
-      if (failure)
+      if (failure) {
+        NSString *detail = error.localizedDescription;
         *failure = [NSString stringWithFormat:@"remove stale device results: %@",
-          error.localizedDescription ?: @"remove failed"];
+          detail ? detail : @"remove failed"];
+      }
       return NO;
     }
   }
@@ -495,8 +509,10 @@ BOOL IccDevPersistClutEditorReport(IccClutEditorResult *result,
     NSString *hash = [NSString stringWithFormat:@"0x%08x", checksum];
     if (![hash isEqual:result.jsonReport[@"checksum"]] ||
         ![png writeToURL:previewURL options:NSDataWritingAtomic error:&error]) {
-      if (failure)
-        *failure = error.localizedDescription ?: @"edited PNG checksum mismatch";
+      if (failure) {
+        NSString *detail = error.localizedDescription;
+        *failure = detail ? detail : @"edited PNG checksum mismatch";
+      }
       return NO;
     }
   }
@@ -540,8 +556,8 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
     formatter.timeStyle = NSDateFormatterMediumStyle;
     NSString *runDate = [formatter stringFromDate:[NSDate date]];
     NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
-    NSString *shortVersion = info[@"CFBundleShortVersionString"] ?: @"unknown";
-    NSString *buildVersion = info[@"CFBundleVersion"] ?: @"unknown";
+    NSString *shortVersion = info[@"CFBundleShortVersionString"];
+    NSString *buildVersion = info[@"CFBundleVersion"];
     NSString *interpName = useTetrahedral ? @"tetrahedral" : @"linear";
 #if TARGET_OS_MACCATALYST
     NSString *platformName = @"Mac Catalyst";
@@ -558,7 +574,8 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
        "Repo: https://github.com/InternationalColorConsortium/iccDEV\n"
        "Library: IccProfLib %s\n"
        "Platform: %@ %ld.%ld.%ld\n\n",
-      platformName, runDate, shortVersion, buildVersion, ICCPROFLIBVER,
+      platformName, runDate, shortVersion ? shortVersion : @"unknown",
+      buildVersion ? buildVersion : @"unknown", ICCPROFLIBVER,
       platformName,
       static_cast<long>(os.majorVersion), static_cast<long>(os.minorVersion),
       static_cast<long>(os.patchVersion)];
@@ -642,6 +659,12 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
     }
     std::vector<icFloatNumber> matrix(nPixels * 3u), managed(nPixels * 3u);
     status = cmm.Apply(matrix.data(), src.data(), static_cast<icUInt32Number>(nPixels));
+    if (status == icCmmStatOk &&
+        !std::all_of(matrix.begin(), matrix.end(), [](icFloatNumber v) { return std::isfinite(v); })) {
+      [report appendString:@"FAIL Non-finite RGB sample before display conversion.\n"];
+      result.report = report;
+      return result;
+    }
     if (status == icCmmStatOk)
       status = display.Apply(managed.data(), matrix.data(), static_cast<icUInt32Number>(nPixels));
     if (status != icCmmStatOk) {
@@ -661,7 +684,7 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
       sample = static_cast<icFloatNumber>(IccDevClampUnit(sample));
     }
 
-    std::vector<icFloatNumber> edited = managed;
+    std::vector<icFloatNumber> adjusted;
     std::vector<icFloatNumber> delta(nPixels * 3u);
     const bool neutral = exposureStops == 0.0 && contrast == 1.0 &&
                          saturation == 1.0 && warmBias == 0.0;
@@ -670,16 +693,15 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
         static_cast<size_t>(gridPoints) * gridPoints * gridPoints * 3u);
       IccDevBuildClut(clut, gridPoints, exposureStops, contrast, saturation,
                       warmBias);
-      IccDevApplyClut(clut, gridPoints, useTetrahedral, managed, edited);
+      adjusted.resize(managed.size());
+      IccDevApplyClut(clut, gridPoints, useTetrahedral, managed, adjusted);
     }
 
-    double meanDelta = 0.0;
-    double maxDelta = 0.0;
-    icUInt32Number checksum = 0;
-    IccDevMeasureEdit(managed, edited, delta, meanDelta, maxDelta, checksum);
+    const auto& edited = neutral ? managed : adjusted;
+    const auto metrics = IccDevMeasureEdit(managed, edited, delta);
     result.sourceImage = IccDevMakeImage(src, width, height);
     result.managedImage = IccDevMakeImage(managed, width, height);
-    result.editedImage = IccDevMakeImage(edited, width, height);
+    result.editedImage = neutral ? result.managedImage : IccDevMakeImage(edited, width, height);
     result.deltaImage = IccDevMakeImage(delta, width, height);
     result.passed =
       result.sourceImage != nil && result.managedImage != nil &&
@@ -703,9 +725,11 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
       @"contrast": @(contrast),
       @"saturation": @(saturation),
       @"warmBias": @(warmBias),
-      @"meanChannelDelta": @(meanDelta),
-      @"maxChannelDelta": @(maxDelta),
-      @"checksum": [NSString stringWithFormat:@"0x%08x", checksum],
+      @"meanChannelDelta": @(metrics.mean),
+      @"maxChannelDelta": @(metrics.peak),
+      @"meanChannelDeltaRGB8": @(metrics.meanRGB8),
+      @"maxChannelDeltaRGB8": @(metrics.peakRGB8),
+      @"checksum": [NSString stringWithFormat:@"0x%08x", metrics.checksum],
       @"libraryVersion": @ICCPROFLIBVER
     };
     result.jsonReport = jsonReport;
@@ -724,15 +748,17 @@ IccClutEditorResult *IccDevRunClutEditor(UIImage *selectedImage,
        "Saturation: %.3f\n"
        "Warm bias: %.3f\n"
        "Preview image: %lux%lu RGB\n\n"
-       "Mean channel delta: %.9f\n"
-       "Max channel delta:  %.9f\n"
+       "Managed vs edited (before 8x amplification)\n"
+       "Channel delta (0-1): mean %.9f, max %.9f\n"
+       "RGB8 delta (0-255): mean %.6f, max %d\n"
        "Edited checksum:    0x%08x\n",
       result.passed ? @"PASS" : @"FAIL",
       selectedImage ? @"photo library selection (on white)" : @"bundled generated default",
       static_cast<unsigned long>(gridPoints), interpName,
       neutral ? @" (neutral edit bypassed)" : @"", exposureStops,
       contrast, saturation, warmBias, static_cast<unsigned long>(width),
-      static_cast<unsigned long>(height), meanDelta, maxDelta, checksum];
+      static_cast<unsigned long>(height), metrics.mean, metrics.peak,
+      metrics.meanRGB8, metrics.peakRGB8, metrics.checksum];
     result.report = report;
     return result;
   }

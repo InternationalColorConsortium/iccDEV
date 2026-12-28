@@ -60,8 +60,9 @@ target_link_libraries(IccApplyPreviewPOC PRIVATE
   "-framework Photos"
   "-framework UIKit")
 target_compile_features(IccApplyPreviewPOC PRIVATE cxx_std_17)
-target_compile_options(IccApplyPreviewPOC PRIVATE -Wall -Wextra -Werror)
-target_link_options(IccApplyPreviewPOC PRIVATE LINKER:-no_warn_duplicate_libraries)
+target_compile_options(IccApplyPreviewPOC PRIVATE
+  -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wimplicit-fallthrough -Werror)
+target_link_options(IccApplyPreviewPOC PRIVATE LINKER:-fatal_warnings)
 if(ICCDEV_APPLYPREVIEW_ENABLE_SANITIZERS)
   include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/IccDevAppleSanitizers.cmake")
   iccdev_enable_apple_app_sanitizers(IccApplyPreviewPOC)
