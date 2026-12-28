@@ -20,6 +20,12 @@ fun:*MD5Transform*
 fun:*_Is_drive_prefix*
 fun:*_Fnv1a_append_bytes*
 
+# MSVC vector<bool> iterators use unsigned wrap for negative offsets.
+fun:*_Vb_const_iterator@*std@@*
+
+# MSVC atomic::fetch_sub forms its operand with intentional unsigned negation.
+fun:*_Negate@?$_Atomic_integral_facade@*std@@*
+
 # libstdc++ 15 container internals use unsigned decrement / subtract idioms at
 # loop and capacity boundaries. IntegerSanitizer reports these implementation
 # details before iccDEV code has an actionable frame. Keep this scoped to
@@ -39,6 +45,9 @@ src:*/include/c++/*/bits/new_allocator.h
 
 [unsigned-shift-base]
 fun:*MD5Transform*
+
+# MSVC STL constructs a vector<bool> mask by shifting an unsigned all-ones word.
+fun:*_Fill_vbool@*std@@*
 
 # Apple libc++ hashes through intentional unsigned left-shift wrapping.
 src:*/include/c++/v1/__functional/hash.h

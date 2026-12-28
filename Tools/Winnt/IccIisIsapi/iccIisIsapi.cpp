@@ -50,7 +50,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
+#include <nlohmann/json.hpp>
 
 #include "IccIsapiHttp.h"
 #include "IccIsapiSanitize.h"
@@ -92,6 +94,7 @@ constexpr char kExtensionDescription[] = "iccDEV IIS ISAPI shared-library sample
 constexpr DWORD kToolTimeoutMs = 30000;
 constexpr size_t kMaxUploadBytes = 16 * 1024 * 1024;
 constexpr size_t kMaxConcurrentToolRequests = 4;
+constexpr size_t kMaxPawgReportBytes = 4 * 1024 * 1024;
 constexpr size_t kMaxPersistedWorkspaces = 100;
 constexpr auto kWorkspaceRetention = std::chrono::hours(24);
 
@@ -108,6 +111,9 @@ struct ToolResult {
   std::string logName;
   uintmax_t logBytes = 0;
   std::string logUrl;
+  std::string stderrLogName;
+  uintmax_t stderrLogBytes = 0;
+  std::string stderrLogUrl;
   std::string artifactName;
   uintmax_t artifactBytes = 0;
   std::string artifactUrl;
@@ -117,9 +123,13 @@ struct ToolResult {
 struct ProcessResult {
   bool launched = false;
   bool timedOut = false;
+  bool completed = false;
+  bool outputTooLarge = false;
   DWORD exitCode = static_cast<DWORD>(-1);
   std::string output;
   std::filesystem::path logPath;
+  std::string stderrOutput;
+  std::filesystem::path stderrPath;
 };
 
 std::filesystem::path GetModuleDirectory()
@@ -384,7 +394,10 @@ private:
 
 ProcessResult RunProcess(const std::filesystem::path& exePath,
                          const std::vector<std::string>& args,
-                         const std::filesystem::path& workDir)
+                         const std::filesystem::path& workDir,
+                         bool separateStderr = false,
+                         size_t outputLimit = 0,
+                         const std::filesystem::path& childDirectory = std::filesystem::path())
 {
   ProcessResult result;
 
@@ -403,6 +416,23 @@ ProcessResult RunProcess(const std::filesystem::path& exePath,
   if (output == INVALID_HANDLE_VALUE) {
     result.output = "Unable to create process log file: " + GetLastErrorString(GetLastError());
     return result;
+  }
+
+  HANDLE errors = output;
+  if (separateStderr) {
+    result.stderrPath = workDir / (exePath.stem().string() + ".stderr.txt");
+    errors = CreateFileA(result.stderrPath.string().c_str(),
+                         GENERIC_WRITE | GENERIC_READ,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         &sa,
+                         CREATE_ALWAYS,
+                         FILE_ATTRIBUTE_TEMPORARY,
+                         nullptr);
+    if (errors == INVALID_HANDLE_VALUE) {
+      CloseHandle(output);
+      result.output = "Unable to create the process diagnostic log.";
+      return result;
+    }
   }
 
   std::string command = "\"" + exePath.string() + "\"";
@@ -428,9 +458,10 @@ ProcessResult RunProcess(const std::filesystem::path& exePath,
   startup.dwFlags = STARTF_USESTDHANDLES;
   startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
   startup.hStdOutput = output;
-  startup.hStdError = output;
+  startup.hStdError = errors;
 
   PROCESS_INFORMATION processInfo{};
+  const std::string cwd = (childDirectory.empty() ? workDir : childDirectory).string();
   result.launched = CreateProcessA(exePath.string().c_str(),
                                    commandLine.data(),
                                    nullptr,
@@ -438,11 +469,14 @@ ProcessResult RunProcess(const std::filesystem::path& exePath,
                                    TRUE,
                                    CREATE_NO_WINDOW,
                                    nullptr,
-                                   workDir.string().c_str(),
+                                   cwd.c_str(),
                                    &startup,
                                    &processInfo) != FALSE;
 
   CloseHandle(output);
+  if (separateStderr) {
+    CloseHandle(errors);
+  }
 
   if (!result.launched) {
     result.output = "Unable to launch " + exePath.filename().string() + ": " + GetLastErrorString(GetLastError());
@@ -450,18 +484,79 @@ ProcessResult RunProcess(const std::filesystem::path& exePath,
   }
 
   const DWORD waitResult = WaitForSingleObject(processInfo.hProcess, kToolTimeoutMs);
-  if (waitResult == WAIT_TIMEOUT) {
-    result.timedOut = true;
+  if (waitResult != WAIT_OBJECT_0) {
+    result.timedOut = waitResult == WAIT_TIMEOUT;
     TerminateProcess(processInfo.hProcess, 124);
+    WaitForSingleObject(processInfo.hProcess, 5000);
   }
 
-  GetExitCodeProcess(processInfo.hProcess, &result.exitCode);
+  result.completed = waitResult == WAIT_OBJECT_0 &&
+                     GetExitCodeProcess(processInfo.hProcess, &result.exitCode);
+  if (!result.completed) {
+    GetExitCodeProcess(processInfo.hProcess, &result.exitCode);
+  }
   CloseHandle(processInfo.hThread);
   CloseHandle(processInfo.hProcess);
 
   result.logPath = logPath;
-  result.output = ReadTextFile(logPath);
+  std::error_code ec;
+  result.outputTooLarge = outputLimit &&
+                         std::filesystem::file_size(logPath, ec) > outputLimit;
+  if (!result.outputTooLarge && !ec) {
+    result.output = ReadTextFile(logPath);
+  }
+  if (separateStderr) {
+    const uintmax_t errorBytes = std::filesystem::file_size(result.stderrPath, ec);
+    result.stderrOutput = !ec && errorBytes <= 65536
+        ? ReadTextFile(result.stderrPath)
+        : "Process diagnostics exceed the response limit or are unavailable.";
+  }
   return result;
+}
+
+ProcessResult RunXmlConversion(const std::filesystem::path& exe,
+                               const std::filesystem::path& input,
+                               const std::filesystem::path& output,
+                               const std::filesystem::path& workspace,
+                               bool separateStderr = false,
+                               size_t outputLimit = 0)
+{
+  std::filesystem::path includeRoot = workspace;
+  const DWORD required = GetEnvironmentVariableW(L"ICCDEV_IIS_INCLUDE_ROOT", nullptr, 0);
+  if (required) {
+    ProcessResult error;
+    error.output = "The configured XML include directory is unavailable.";
+    if (required > 32768) {
+      return error;
+    }
+    std::wstring value(required, L'\0');
+    const DWORD length = GetEnvironmentVariableW(L"ICCDEV_IIS_INCLUDE_ROOT", value.data(), required);
+    if (!length || length >= required) {
+      return error;
+    }
+    value.resize(length);
+    includeRoot = std::filesystem::path(value);
+    std::error_code ec;
+    if (!includeRoot.is_absolute() || !std::filesystem::is_directory(includeRoot, ec)) {
+      return error;
+    }
+  }
+
+  std::error_code ec;
+  const std::filesystem::path source = std::filesystem::relative(input, includeRoot, ec);
+  if (ec || source.empty() || source.is_absolute()) {
+    ProcessResult error;
+    error.output = "The XML include directory must share the workspace volume.";
+    return error;
+  }
+  const std::filesystem::path destination = std::filesystem::relative(output, includeRoot, ec);
+  if (ec || destination.empty() || destination.is_absolute()) {
+    ProcessResult error;
+    error.output = "The XML include directory must share the workspace volume.";
+    return error;
+  }
+  return RunProcess(exe, { source.generic_string(), destination.generic_string() },
+                    workspace, separateStderr, outputLimit, includeRoot);
 }
 
 void AttachProcessLog(ToolResult& tool, const ProcessResult& process)
@@ -470,6 +565,11 @@ void AttachProcessLog(ToolResult& tool, const ProcessResult& process)
     tool.logName = process.logPath.filename().string();
     tool.logBytes = std::filesystem::file_size(process.logPath);
     tool.logUrl = BuildPublicUrl(process.logPath);
+  }
+  if (!process.stderrPath.empty() && std::filesystem::exists(process.stderrPath)) {
+    tool.stderrLogName = process.stderrPath.filename().string();
+    tool.stderrLogBytes = std::filesystem::file_size(process.stderrPath);
+    tool.stderrLogUrl = BuildPublicUrl(process.stderrPath);
   }
 }
 
@@ -494,9 +594,10 @@ ToolResult RunPawgReport(const std::filesystem::path& pawgExe,
 
   ToolResult report;
   report.name = "iccPawgReport";
-  report.command = "iccPawgReport \"" + profilePath.filename().string() + "\"";
+  const std::string operand = "./" + profilePath.filename().string();
+  report.command = "iccPawgReport \"" + operand + "\"";
   const ProcessResult process =
-      RunProcess(pawgExe, { profilePath.filename().string() }, workspace);
+      RunProcess(pawgExe, { operand }, workspace);
   report.exitCode = static_cast<int>(process.exitCode);
   report.ok = process.launched && !process.timedOut &&
               (report.exitCode == 0 || report.exitCode == 1);
@@ -523,16 +624,153 @@ ToolResult RunPawgReport(const std::filesystem::path& pawgExe,
   return report;
 }
 
+bool ValidatePawgJson(const std::string& output,
+                      const std::string& filename,
+                      uintmax_t bytes,
+                      DWORD exitCode,
+                      std::string& reportJson)
+{
+  const nlohmann::json report = nlohmann::json::parse(output, nullptr, false);
+  if (!report.is_object() || report.value("tool", nlohmann::json()) != "iccPawgReport" ||
+      report.value("profile", nlohmann::json()) != filename ||
+      !report.contains("sizeBytes") || !report["sizeBytes"].is_number_unsigned() ||
+      report["sizeBytes"].get<uintmax_t>() != bytes ||
+      !report.contains("iccpProfileLibVersion") || !report["iccpProfileLibVersion"].is_string() ||
+      !report.contains("load") || !report["load"].is_string() ||
+      !report.contains("references") || !report["references"].is_array() ||
+      !report.contains("summary") || !report["summary"].is_object() ||
+      !report.contains("items") || !report["items"].is_array() ||
+      report["items"].size() != 32) {
+    return false;
+  }
+
+  constexpr std::array<const char*, 32> ids = {
+    "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14",
+    "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14",
+    "Q1", "Q2", "Q3", "Q4"
+  };
+  constexpr std::array<const char*, 6> verdicts = {"OK", "WARN", "FAIL", "N/A", "GAP", "--"};
+  constexpr std::array<const char*, 6> counts = {"pass", "warn", "fail", "notApplicable", "gap", "notRun"};
+  std::array<bool, 32> seen{};
+  std::array<size_t, 6> histogram{};
+  for (const auto& item : report["items"]) {
+    if (!item.is_object() || !item.contains("id") || !item["id"].is_string() ||
+        !item.contains("verdict") || !item["verdict"].is_string() ||
+        !item.contains("title") || !item["title"].is_string() ||
+        !item.contains("detail") || !item["detail"].is_string()) {
+      return false;
+    }
+    const std::string id = item["id"].get<std::string>();
+    const auto idIt = std::find_if(ids.begin(), ids.end(),
+                                  [&](const char* expected) { return id == expected; });
+    const std::string verdict = item["verdict"].get<std::string>();
+    const auto verdictIt = std::find_if(verdicts.begin(), verdicts.end(),
+                                       [&](const char* expected) { return verdict == expected; });
+    if (idIt == ids.end() || verdictIt == verdicts.end()) {
+      return false;
+    }
+    const size_t index = static_cast<size_t>(idIt - ids.begin());
+    const char* section = index < 14 ? "security" : index < 28 ? "conformance" : "quality";
+    if (seen[index] || item.value("section", nlohmann::json()) != section) {
+      return false;
+    }
+    seen[index] = true;
+    ++histogram[static_cast<size_t>(verdictIt - verdicts.begin())];
+  }
+  const auto& summary = report["summary"];
+  if (summary.value("total", nlohmann::json()) != ids.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < counts.size(); ++i) {
+    if (!summary.contains(counts[i]) || !summary[counts[i]].is_number_unsigned() ||
+        summary[counts[i]].get<uintmax_t>() != histogram[i]) {
+      return false;
+    }
+  }
+  if (exitCode != (histogram[2] ? 1U : 0U)) {
+    return false;
+  }
+  reportJson = report.dump();
+  return true;
+}
+
+struct PawgResult {
+  ToolResult tool;
+  const char* httpStatus = "500 Internal Server Error";
+  std::string reportJson;
+};
+
+PawgResult RunPawgJsonReport(const std::filesystem::path& profile,
+                             const std::filesystem::path& workspace)
+{
+  PawgResult result;
+  ToolResult& tool = result.tool;
+  tool.name = "iccPawgReport";
+  const std::filesystem::path exe = GetModuleDirectory() / "iccPawgReport.exe";
+  if (!std::filesystem::exists(exe)) {
+    result.httpStatus = "503 Service Unavailable";
+    tool.note = "The required PAWG executable is unavailable.";
+    return result;
+  }
+
+  const std::string operand = "./" + profile.filename().string();
+  const ProcessResult process = RunProcess(exe,
+                                           { "--json", operand },
+                                           workspace, true, kMaxPawgReportBytes);
+  tool.exitCode = static_cast<int>(process.exitCode);
+  AttachProcessLog(tool, process);
+  if (process.timedOut) {
+    result.httpStatus = "504 Gateway Timeout";
+    tool.note = "Timed out while assessing the profile.";
+  }
+  else if (!process.launched || !process.completed) {
+    tool.note = "The PAWG process did not complete.";
+  }
+  else if (process.outputTooLarge) {
+    tool.note = "The PAWG report exceeds the 4 MiB response limit.";
+  }
+  else if (!process.stderrOutput.empty() ||
+           !ValidatePawgJson(process.output, operand,
+                             std::filesystem::file_size(profile), process.exitCode,
+                             result.reportJson)) {
+    tool.note = "The PAWG process did not return a complete assessment.";
+  }
+  else {
+    tool.ok = true;
+    result.httpStatus = "200 OK";
+    if (tool.exitCode == 1) {
+      tool.note = "Assessment completed with one or more PAWG FAIL findings.";
+    }
+    const std::filesystem::path reportPath = workspace / "icc-pawg-report.json";
+    WriteTextFile(reportPath, process.output);
+    tool.artifactName = reportPath.filename().string();
+    tool.artifactBytes = std::filesystem::file_size(reportPath);
+    tool.artifactUrl = BuildPublicUrl(reportPath);
+    tool.artifactPreview = TruncateForBrowser(process.output);
+  }
+  tool.output = TruncateForBrowser(process.output.empty() ? tool.note : process.output);
+  return result;
+}
+
 std::string BuildToolJson(const std::string& inputKind,
                           const std::string& filename,
                           size_t bytes,
                           const std::string& inputUrl,
                           const std::string& workspaceUrl,
-                          const std::vector<ToolResult>& tools)
+                          const std::vector<ToolResult>& tools,
+                          const std::string& mode = "tools",
+                          const std::string& status = std::string(),
+                          long long elapsedMs = 0,
+                          const std::string& reportJson = std::string())
 {
   std::ostringstream json;
   json << "{";
-  json << "\"mode\":\"tools\",";
+  json << "\"mode\":\"" << JsonEscape(mode) << "\",";
+  if (mode == "pawg") {
+    json << "\"status\":\"" << JsonEscape(status) << "\",";
+    json << "\"elapsed_ms\":" << elapsedMs << ",";
+    json << "\"report\":" << (reportJson.empty() ? "null" : reportJson) << ",";
+  }
   json << "\"input\":{";
   json << "\"kind\":\"" << JsonEscape(inputKind) << "\",";
   json << "\"filename\":\"" << JsonEscape(filename) << "\",";
@@ -557,6 +795,11 @@ std::string BuildToolJson(const std::string& inputKind,
     json << "\"log_name\":\"" << JsonEscape(tool.logName) << "\",";
     json << "\"log_bytes\":" << tool.logBytes << ",";
     json << "\"log_url\":\"" << JsonEscape(tool.logUrl) << "\",";
+    if (!tool.stderrLogUrl.empty()) {
+      json << "\"stderr_log_name\":\"" << JsonEscape(tool.stderrLogName) << "\",";
+      json << "\"stderr_log_bytes\":" << tool.stderrLogBytes << ",";
+      json << "\"stderr_log_url\":\"" << JsonEscape(tool.stderrLogUrl) << "\",";
+    }
     json << "\"artifact_name\":\"" << JsonEscape(tool.artifactName) << "\",";
     json << "\"artifact_bytes\":" << tool.artifactBytes << ",";
     json << "\"artifact_url\":\"" << JsonEscape(tool.artifactUrl) << "\",";
@@ -620,10 +863,8 @@ std::vector<ToolResult> RunTopTools(const std::filesystem::path& workspace,
       ToolResult fromXml;
       fromXml.name = "iccFromXml";
       fromXml.command = "iccFromXml \"" + generatedXml.filename().string() + "\" \"" + generatedIcc.filename().string() + "\"";
-      const ProcessResult fromXmlProcess = RunProcess(fromXmlExe,
-                                                      { generatedXml.filename().string(),
-                                                        generatedIcc.filename().string() },
-                                                      workspace);
+      const ProcessResult fromXmlProcess = RunXmlConversion(fromXmlExe, generatedXml,
+                                                            generatedIcc, workspace);
       fromXml.exitCode = static_cast<int>(fromXmlProcess.exitCode);
       fromXml.ok = fromXmlProcess.launched && !fromXmlProcess.timedOut && fromXml.exitCode == 0;
       fromXml.note = fromXmlProcess.timedOut ? "Timed out while regenerating ICC from XML." : std::string();
@@ -725,10 +966,8 @@ std::vector<ToolResult> RunTopTools(const std::filesystem::path& workspace,
     ToolResult fromXml;
     fromXml.name = "iccFromXml";
     fromXml.command = "iccFromXml \"" + uploadedPath.filename().string() + "\" \"" + generatedIcc.filename().string() + "\"";
-    const ProcessResult fromXmlProcess = RunProcess(fromXmlExe,
-                                                    { uploadedPath.filename().string(),
-                                                      generatedIcc.filename().string() },
-                                                    workspace);
+    const ProcessResult fromXmlProcess = RunXmlConversion(fromXmlExe, uploadedPath,
+                                                          generatedIcc, workspace);
     fromXml.exitCode = static_cast<int>(fromXmlProcess.exitCode);
     fromXml.ok = fromXmlProcess.launched && !fromXmlProcess.timedOut && fromXml.exitCode == 0;
     fromXml.note = fromXmlProcess.timedOut ? "Timed out while converting XML to ICC." : std::string();
@@ -1050,6 +1289,107 @@ std::string BuildToolSuiteResponse(LPEXTENSION_CONTROL_BLOCK ecb)
   }
 }
 
+struct UploadResponse {
+  const char* status;
+  std::string body;
+};
+
+UploadResponse BuildPawgResponse(LPEXTENSION_CONTROL_BLOCK ecb)
+{
+  const auto started = std::chrono::steady_clock::now();
+  std::filesystem::path workspace;
+  try {
+    const std::string inputKind = GetQueryValue(ecb->lpszQueryString, "input");
+    const std::string filename = BuildUploadFilename(
+        GetQueryValue(ecb->lpszQueryString, "filename"), inputKind);
+    const std::vector<unsigned char> body = ReadRequestBody(ecb, kMaxUploadBytes);
+    if (body.empty()) {
+      return { "400 Bad Request", "{\"error\":\"Upload body is empty or exceeds the 16 MiB limit.\"}" };
+    }
+    if (inputKind == "xml" && ContainsDoctype(body)) {
+      return { "400 Bad Request", "{\"error\":\"DOCTYPE declarations are not accepted.\"}" };
+    }
+
+    workspace = CreateTempDirectory();
+    const std::filesystem::path uploaded = workspace / filename;
+    WriteBinaryFile(uploaded, body);
+    std::filesystem::path profile = uploaded;
+    std::vector<ToolResult> tools;
+    const char* httpStatus = "200 OK";
+    std::string status = "completed";
+    std::string reportJson;
+    bool assess = true;
+
+    if (inputKind == "xml") {
+      ToolResult conversion;
+      conversion.name = "iccFromXml";
+      const std::filesystem::path exe = GetModuleDirectory() / "iccFromXml.exe";
+      profile = workspace / "generated-from-xml.icc";
+      if (!std::filesystem::exists(exe)) {
+        httpStatus = "503 Service Unavailable";
+        status = "execution_failed";
+        conversion.note = "The required XML conversion executable is unavailable.";
+        assess = false;
+      }
+      else {
+        const ProcessResult process = RunXmlConversion(exe, uploaded, profile,
+                                                       workspace, true, kMaxPawgReportBytes);
+        conversion.exitCode = static_cast<int>(process.exitCode);
+        conversion.ok = process.completed && process.exitCode == 0 &&
+                        std::filesystem::is_regular_file(profile);
+        AttachProcessLog(conversion, process);
+        conversion.output = TruncateForBrowser(process.output);
+        if (process.timedOut) {
+          httpStatus = "504 Gateway Timeout";
+          status = "timeout";
+          conversion.note = "Timed out while converting XML to ICC.";
+        }
+        else if (!process.launched || !process.completed ||
+                 (process.exitCode != 0 && process.exitCode != 1) ||
+                 (process.exitCode == 0 && !conversion.ok)) {
+          httpStatus = "500 Internal Server Error";
+          status = "execution_failed";
+          conversion.note = "The XML conversion process did not complete successfully.";
+        }
+        else if (!conversion.ok) {
+          httpStatus = "422 Unprocessable Content";
+          status = "conversion_failed";
+          conversion.note = "The XML input could not be converted to an ICC profile.";
+        }
+        if (conversion.ok) {
+          conversion.artifactName = profile.filename().string();
+          conversion.artifactBytes = std::filesystem::file_size(profile);
+          conversion.artifactUrl = BuildPublicUrl(profile);
+        }
+        assess = conversion.ok;
+      }
+      tools.push_back(conversion);
+    }
+
+    if (assess) {
+      PawgResult assessment = RunPawgJsonReport(profile, workspace);
+      httpStatus = assessment.httpStatus;
+      status = assessment.tool.ok ? "completed" :
+               std::strcmp(httpStatus, "504 Gateway Timeout") == 0 ? "timeout" : "execution_failed";
+      reportJson = std::move(assessment.reportJson);
+      tools.push_back(std::move(assessment.tool));
+    }
+    WriteWorkspaceIndex(workspace, inputKind, filename, body.size(), tools);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started).count();
+    return { httpStatus, BuildToolJson(inputKind, filename, body.size(),
+                                      BuildPublicUrl(uploaded), BuildPublicUrl(workspace, true),
+                                      tools, "pawg", status, elapsed, reportJson) };
+  }
+  catch (...) {
+    if (!workspace.empty()) {
+      std::error_code ec;
+      std::filesystem::remove_all(workspace, ec);
+    }
+    return { "500 Internal Server Error", "{\"error\":\"PAWG request processing failed.\"}" };
+  }
+}
+
 std::string BuildPlainTextBody()
 {
   CIccProfile profile;
@@ -1229,7 +1569,7 @@ DWORD WINAPI HttpExtensionProc(LPEXTENSION_CONTROL_BLOCK ecb)
         : HSE_STATUS_ERROR;
     }
 
-    if (mode == "tools") {
+    if (mode == "tools" || mode == "pawg") {
       if (!isPost) {
         return Send405(ecb, "POST", "Method not allowed.")
           ? HSE_STATUS_SUCCESS
@@ -1274,6 +1614,14 @@ DWORD WINAPI HttpExtensionProc(LPEXTENSION_CONTROL_BLOCK ecb)
       ToolRequestGuard requestGuard;
       if (!requestGuard.Acquired()) {
         return Send429(ecb, "Service busy.")
+          ? HSE_STATUS_SUCCESS
+          : HSE_STATUS_ERROR;
+      }
+
+      if (mode == "pawg") {
+        const UploadResponse response = BuildPawgResponse(ecb);
+        return SendResponse(ecb, response.status,
+                            "application/json; charset=utf-8", response.body)
           ? HSE_STATUS_SUCCESS
           : HSE_STATUS_ERROR;
       }
