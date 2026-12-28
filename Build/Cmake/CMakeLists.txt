@@ -1018,37 +1018,46 @@ if(ENABLE_INSTALL_RIM AND TARGET nlohmann_json::nlohmann_json)
   # and embedded third-party notices for every dependency provider.
   get_target_property(_iccdev_json_include_dirs nlohmann_json::nlohmann_json
     INTERFACE_INCLUDE_DIRECTORIES)
-  set(_iccdev_json_include "")
+  set(_iccdev_json_headers "")
   foreach(_iccdev_json_include_dir IN LISTS _iccdev_json_include_dirs)
     if(_iccdev_json_include_dir MATCHES "^\\$<BUILD_INTERFACE:(.*)>$")
       set(_iccdev_json_include_dir "${CMAKE_MATCH_1}")
     endif()
     if(EXISTS "${_iccdev_json_include_dir}/nlohmann/json.hpp")
-      set(_iccdev_json_include "${_iccdev_json_include_dir}")
+      # Homebrew links include/nlohmann into a shared prefix; the license stays in the keg.
+      get_filename_component(_iccdev_json_headers "${_iccdev_json_include_dir}/nlohmann" REALPATH)
       break()
     endif()
   endforeach()
-  get_filename_component(_iccdev_json_prefix "${_iccdev_json_include}" DIRECTORY)
+  if(NOT _iccdev_json_headers)
+    message(FATAL_ERROR "Cannot locate nlohmann-json runtime headers")
+  endif()
+  get_filename_component(_iccdev_json_prefix "${_iccdev_json_headers}/../.." ABSOLUTE)
   set(_iccdev_json_license "")
   foreach(_iccdev_json_candidate IN ITEMS
       "${_iccdev_json_prefix}/LICENSE.MIT"
       "${_iccdev_json_prefix}/share/licenses/nlohmann_json/LICENSE.MIT"
+      "${_iccdev_json_prefix}/share/licenses/json/LICENSE.MIT"
       "${_iccdev_json_prefix}/share/doc/nlohmann_json/LICENSE.MIT"
       "${_iccdev_json_prefix}/share/nlohmann-json/copyright"
       "${_iccdev_json_prefix}/share/doc/nlohmann-json3-dev/copyright")
-    if(EXISTS "${_iccdev_json_candidate}")
+    if(NOT EXISTS "${_iccdev_json_candidate}" OR IS_DIRECTORY "${_iccdev_json_candidate}")
+      continue()
+    endif()
+    file(SIZE "${_iccdev_json_candidate}" _iccdev_json_license_size)
+    if(_iccdev_json_license_size GREATER 0)
       set(_iccdev_json_license "${_iccdev_json_candidate}")
       break()
     endif()
   endforeach()
-  if(NOT _iccdev_json_include OR NOT _iccdev_json_license)
-    message(FATAL_ERROR "Cannot locate nlohmann-json runtime headers and license/copyright")
+  if(NOT _iccdev_json_license)
+    message(FATAL_ERROR "Cannot locate nonempty nlohmann-json license/copyright under ${_iccdev_json_prefix}")
   endif()
   set(_iccdev_json_notice_dest "${CMAKE_INSTALL_DOCDIR}/third-party-licenses/nlohmann-json")
   install(FILES "${_iccdev_json_license}"
     DESTINATION "${_iccdev_json_notice_dest}"
     COMPONENT "${ICCDEV_RUNTIME_COMPONENT}")
-  install(DIRECTORY "${_iccdev_json_include}/nlohmann"
+  install(DIRECTORY "${_iccdev_json_headers}"
     DESTINATION "${_iccdev_json_notice_dest}/runtime-attributions"
     COMPONENT "${ICCDEV_RUNTIME_COMPONENT}"
     FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")

@@ -111,8 +111,8 @@ async function main(){
   try {
     process.exitCode = m.callMain(argv.slice(1));
   } catch (e) {
-    if (e.name === 'ExitStatus') process.exitCode = e.status;
-    else { console.error(e); process.exitCode = 1; }
+    if (e?.name !== 'ExitStatus' || !Number.isInteger(e.status)) throw e;
+    process.exitCode = e.status;
   }
   const after={};snap('/',after);
   for(const p of Object.keys(after)){

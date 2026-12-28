@@ -9,11 +9,11 @@ on:
   workflow_call:
     inputs:
       target_ref:
-        description: Same-repository branch, tag, or exact reachable commit
+        description: Same-repository branch, tag, or exact reachable commit; empty only for a PR lookup
+        required: true
         type: string
-        default: ''
       base_ref:
-        description: Trusted same-repository helper revision
+        description: Trusted helper revision; omit to use the PR base for manual PR validation
         type: string
         default: ''
       pr_number:
@@ -24,6 +24,10 @@ on:
         description: Reject a missing PR number
         type: boolean
         default: false
+      validate_pr:
+        description: Require the expected head of an open PR targeting master for ci-pr-action
+        type: boolean
+        default: false
     outputs:
       target_sha:
         description: Validated exact source commit
@@ -31,6 +35,12 @@ on:
       base_sha:
         description: Validated exact helper commit
         value: ${{ jobs.resolve.outputs.base_sha }}
+      head_ref_b64:
+        description: Original PR head ref for Unicode checks
+        value: ${{ jobs.resolve.outputs.head_ref_b64 }}
+      base_ref_b64:
+        description: Original PR base ref for Unicode checks
+        value: ${{ jobs.resolve.outputs.base_ref_b64 }}
 
 permissions:
   contents: read
@@ -46,6 +56,8 @@ jobs:
     outputs:
       target_sha: ${{ steps.target.outputs.target_sha }}
       base_sha: ${{ steps.target.outputs.base_sha }}
+      head_ref_b64: ${{ steps.target.outputs.head_ref_b64 }}
+      base_ref_b64: ${{ steps.target.outputs.base_ref_b64 }}
     steps:
       # Fetch only branch/tag commit metadata. No checkout, file blobs or PR refs.
       - name: Validate repository ownership and resolve immutable revisions
@@ -60,20 +72,18 @@ jobs:
           CI_BASE_REF: ${{ inputs.base_ref }}
           CI_PR_NUMBER: ${{ inputs.pr_number }}
           CI_REQUIRE_PR: ${{ inputs.require_pr && 'true' || 'false' }}
-          CI_DEFAULT_SHA: ${{ github.sha }}
-          CI_DEFAULT_BASE: ${{ github.event.pull_request.base.sha || github.workflow_sha }}
+          CI_VALIDATE_PR: ${{ inputs.validate_pr && 'true' || 'false' }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           python3 -I - <<'PY'
+          import base64
           import json
           import os
           import re
           import subprocess
           import tempfile
-          import urllib.error
-          import urllib.request
           from pathlib import Path
 
           def fail(message):
@@ -82,35 +92,45 @@ jobs:
           repository = os.environ["CI_REPOSITORY"]
           if repository != "InternationalColorConsortium/iccDEV":
               fail("CI source must belong to InternationalColorConsortium/iccDEV")
+          commit = re.compile(r"[0-9a-fA-F]{40}")
           target = os.environ["CI_TARGET_REF"]
-          base = os.environ["CI_BASE_REF"] or os.environ["CI_DEFAULT_BASE"]
+          base = os.environ["CI_BASE_REF"]
           number = os.environ["CI_PR_NUMBER"]
+          validate_pr = os.environ["CI_VALIDATE_PR"] == "true"
           pr_head = ""
-          if number or os.environ["CI_REQUIRE_PR"] == "true":
+          if number or validate_pr or os.environ["CI_REQUIRE_PR"] == "true":
               if not re.fullmatch(r"[1-9][0-9]*", number):
-                  fail("PR analysis requires a positive numeric pr_number")
-              request = urllib.request.Request(
-                  f"https://api.github.com/repos/{repository}/pulls/{number}",
-                  headers={
-                      "Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                      "Accept": "application/vnd.github+json",
-                      "X-GitHub-Api-Version": "2022-11-28",
-                  },
-              )
+                  fail("PR selection requires a positive numeric pr_number")
+              if validate_pr and not commit.fullmatch(target):
+                  fail("PR validation requires an exact expected head SHA")
               try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      pr = json.load(response)
-              except (urllib.error.URLError, ValueError):
+                  pr = json.loads(subprocess.check_output(
+                      ["gh", "api", f"repos/{repository}/pulls/{number}"], timeout=30
+                  ))
+              except (subprocess.SubprocessError, ValueError):
                   fail("Unable to validate PR repository metadata")
               if (pr.get("head", {}).get("repo") or {}).get("full_name") != repository:
                   fail("Fork PRs cannot run in iccDEV CI")
               if (pr.get("base", {}).get("repo") or {}).get("full_name") != repository:
                   fail("PR base repository does not match iccDEV")
-              pr_head = pr.get("head", {}).get("sha", "")
-              if not re.fullmatch(r"[0-9a-fA-F]{40}", pr_head):
+              pr_head = pr["head"].get("sha", "")
+              if not isinstance(pr_head, str) or not commit.fullmatch(pr_head):
                   fail("PR metadata did not return an exact head SHA")
+              head_ref = pr["head"].get("ref")
+              base_ref = pr["base"].get("ref")
+              if not all(isinstance(ref, str) and ref for ref in (head_ref, base_ref)):
+                  fail("PR metadata did not return both ref names")
+              if validate_pr:
+                  if pr.get("state") != "open" or base_ref != "master":
+                      fail("PR validation requires an open PR targeting master")
+                  if target != pr_head:
+                      fail("PR head changed after dispatch request")
+                  # Keep an event's pinned base. A manual PR dispatch has no event base.
+                  base = base or pr["base"].get("sha", "")
+                  if not isinstance(base, str) or not commit.fullmatch(base):
+                      fail("PR validation requires an exact base SHA")
               target = target or pr_head
-          target = target or os.environ["CI_DEFAULT_SHA"]
+          os.environ.pop("GH_TOKEN", None)
 
           # Reject pull refs and revision expressions before any network fetch.
           for value in (target, base):
@@ -119,7 +139,7 @@ jobs:
                   not value.startswith(("refs/heads/", "refs/tags/"))
               ):
                   fail("CI accepts only same-repository branches, tags, or exact commits")
-              if not re.fullmatch(r"[0-9a-fA-F]{40}", value):
+              if not commit.fullmatch(value):
                   ref = value if value.startswith("refs/") else "refs/heads/" + value
                   if subprocess.run(
                       ["git", "check-ref-format", ref],
@@ -151,7 +171,7 @@ jobs:
                   )
 
                   def resolve(value):
-                      if re.fullmatch(r"[0-9a-fA-F]{40}", value) or value.startswith("refs/"):
+                      if commit.fullmatch(value) or value.startswith("refs/"):
                           candidates = [value]
                       else:
                           candidates = ["refs/heads/" + value, "refs/tags/" + value]
@@ -167,7 +187,9 @@ jobs:
                       if len(commits) != 1:
                           fail("CI revision is missing or ambiguous; use an explicit branch or tag")
                       sha = commits[0]
-                      if not re.fullmatch(r"[0-9a-fA-F]{40}", sha) or not git(
+                      if commit.fullmatch(value) and sha != value.lower():
+                          fail("An exact CI commit must name the commit itself")
+                      if not commit.fullmatch(sha) or not git(
                           "for-each-ref", "--contains=" + sha, "--format=%(refname)",
                           "refs/heads/", "refs/tags/",
                       ):
@@ -180,8 +202,12 @@ jobs:
                   fail("Unable to validate the iccDEV branch and tag commit graph")
           if pr_head and target_sha.lower() != pr_head.lower():
               fail("PR head changed or does not match the requested CI target")
-          # Only validated hexadecimal commit IDs enter the output file.
+          # Keep raw PR refs out of checkout inputs and preserve their bytes for Unicode checks.
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"target_sha={target_sha}\nbase_sha={base_sha}\n")  # elements-sanitized
+              if number:
+                  for key, ref in (("head_ref_b64", head_ref), ("base_ref_b64", base_ref)):
+                      encoded = base64.b64encode(ref.encode("utf-8")).decode("ascii")
+                      output.write(f"{key}={encoded}\n")  # elements-sanitized
           print("Validated same-repository CI source and helper commits")
           PY

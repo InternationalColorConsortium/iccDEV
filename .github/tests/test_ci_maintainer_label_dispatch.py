@@ -7,9 +7,9 @@
 # Intent: Verify maintainer-label PR validation dispatch boundaries.
 ###############################################################
 
+import base64
 import json
 import os
-import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -236,33 +236,179 @@ def test_codeql_runs_only_on_manual_dispatch():
 
 def test_dispatch_pr_number_resolves_the_exact_head_for_every_scope():
     workflow = load_workflow("ci-pr-action.yml")
-    detect = workflow["jobs"]["detect-src"]
-    steps = detect["steps"]
-    resolve = next(
-        step for step in steps if step.get("name") == "Resolve workflow-dispatch PR"
-    )
-    assert resolve["if"] == (
-        "github.event_name == 'workflow_dispatch' && inputs.pr_number != ''"
-    )
+    jobs = workflow["jobs"]
+    resolve = jobs["resolve-target"]
+    assert resolve["uses"] == "./.github/workflows/_resolve-ci-target.yml"
+    assert "inputs.expected_head_sha" in resolve["with"]["target_ref"]
+    assert "inputs.pr_number != ''" in resolve["with"]["validate_pr"]
     triggers = workflow.get("on", workflow.get(True))
-    assert (
-        triggers["workflow_dispatch"]["inputs"]["expected_head_sha"]["type"]
-        == "string"
-    )
-    assert resolve["env"]["EXPECTED_HEAD_SHA"] == "${{ inputs.expected_head_sha }}"
+    assert triggers["workflow_dispatch"]["inputs"]["expected_head_sha"]["type"] == "string"
     assert 'PR #{0} @ {1}' in workflow["run-name"]
-    assert 'if [[ ! "$EXPECTED_HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]' in resolve["run"]
-    assert 'PR head changed after dispatch request' in resolve["run"]
-    diffcheck = next(step for step in steps if step.get("id") == "diffcheck")
-    assert re.search(
-        r'if \[ -n "\$DISPATCH_PR_NUMBER" \]; then\s+'
-        r'resolve_dispatch_pr "\$DISPATCH_PR_NUMBER"',
-        diffcheck["run"],
-    )
 
-    for job in workflow["jobs"].values():
+    detect = jobs["detect-src"]
+    assert detect["needs"] == "resolve-target"
+    assert detect["outputs"]["target_sha"] == "${{ needs.resolve-target.outputs.target_sha }}"
+    assert detect["outputs"]["base_sha"] == "${{ needs.resolve-target.outputs.base_sha }}"
+    for gate in ("preflight", "risk-analysis"):
+        assert jobs[gate]["needs"] == ["detect-src"]
+        assert "if" not in jobs[gate]
+        assert gate in jobs["finalize"]["needs"]
+    for name, job in jobs.items():
+        if name != "resolve-target" and "uses" in job:
+            args = {k.replace("-", "_"): v for k, v in job["with"].items()}
+            assert args["target_sha"] == "${{ needs.detect-src.outputs.target_sha }}"
+            if name in {"preflight", "risk-analysis", "gcc15-lto-ci", "macos-release-lto", "win-ci"}:
+                assert args["base_sha"] == "${{ needs.detect-src.outputs.base_sha }}"
         for step in job.get("steps", []):
-            if step.get("name", "").startswith("Checkout resolved workflow-dispatch base"):
-                assert step["if"] == (
-                    "github.event_name == 'workflow_dispatch' && inputs.pr_number != ''"
-                )
+            if step.get("uses", "").startswith("actions/checkout@"):
+                assert job["cache-mode"] == "none"
+                assert step["with"]["persist-credentials"] is False
+                source = "resolve-target" if name in {"detect-src", "finalize"} else "detect-src"
+                key = "base_sha" if step["with"].get("path") else "target_sha"
+                if name in {"setup", "finalize"}:
+                    assert key == "base_sha"
+                assert step["with"]["ref"] == "${{ needs." + source + ".outputs." + key + " }}"
+    final = jobs["finalize"]["steps"]
+    assert "needs.resolve-target.result != 'success'" in final[0]["if"]
+    assert final[-1]["env"]["TARGET_SHA"] == "${{ needs.resolve-target.outputs.target_sha }}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="PR Summary runs on Ubuntu")
+def test_pr_summary_cannot_pass_without_the_trusted_sanitizer(tmp_path):
+    steps = load_workflow("ci-pr-action.yml")["jobs"]["finalize"]["steps"]
+    details = next(step for step in steps if step["name"] == "PR Details")
+    env = dict(
+        PATH=os.environ["PATH"], BASH_ENV=os.devnull, GIT_CONFIG_GLOBAL=str(tmp_path / "gitconfig"),
+        GITHUB_WORKSPACE=str(tmp_path), GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
+        GITHUB_HEAD_REF="topic\u200b", RESOLVE_RESULT="success", DETECT_RESULT="success",
+        SETUP_RESULT="success", PREFLIGHT_RESULT="success", RISK_RESULT="success",
+    )
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", details["run"]], cwd=tmp_path,
+        env=env, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "sanitize-sed.sh" in result.stderr
+
+
+@pytest.fixture
+def ci_target(tmp_path):
+    if os.name == "nt":
+        pytest.skip("The resolver runs on an Ubuntu runner")
+    repository = "InternationalColorConsortium/iccDEV"
+    step, = load_workflow("_resolve-ci-target.yml")["jobs"]["resolve"]["steps"]
+    remote = tmp_path / "origin.git"
+    remote.mkdir()
+    output = tmp_path / "output"
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "BASH_ENV": os.devnull,
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(output),
+        "CI_REPOSITORY": repository,
+        "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "file",
+    }
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=remote, env=env, input="", text=True,
+            check=True, capture_output=True,
+        ).stdout.strip()
+
+    git("init", "--bare", "--quiet", "--initial-branch=master")
+    git("config", "--global", f"url.{remote.as_uri()}.insteadOf", f"https://github.com/{repository}.git")
+    git("config", "uploadpack.allowFilter", "true")
+    git("config", "user.name", "CI")
+    git("config", "user.email", "ci@example.test")
+    tree = git("mktree")
+    base = git("commit-tree", tree, "-m", "base")
+    head = git("commit-tree", tree, "-p", base, "-m", "head")
+    pull_only = git("commit-tree", tree, "-p", base, "-m", "pull only")
+    git("update-ref", "refs/heads/master", base)
+    git("update-ref", "refs/heads/topic", head)
+    git("update-ref", "refs/tags/topic", base)
+    git("tag", "-a", "release", "-m", "release", head)
+    git("update-ref", "refs/pull/42/head", pull_only)
+    gh = tmp_path / "gh"
+    gh.write_text(
+        f'#!/bin/sh\n[ "$*" = "api repos/{repository}/pulls/42" ] || exit 1\n'
+        'printf "%s\\n" "$PR_JSON"\n', encoding="ascii",
+    )
+    gh.chmod(0o700)
+    pr = {
+        "state": "open",
+        "head": {"repo": {"full_name": repository}, "sha": head, "ref": "topic\u200b"},
+        "base": {"repo": {"full_name": repository}, "sha": base, "ref": "master"},
+    }
+
+    def resolve(target, helper="master", *, number="", validate=False, require=False):
+        output.unlink(missing_ok=True)
+        result = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c", step["run"]], cwd=tmp_path,
+            env=dict(env, CI_TARGET_REF=target, CI_BASE_REF=helper, CI_PR_NUMBER=number,
+                     CI_REQUIRE_PR=str(require).lower(), CI_VALIDATE_PR=str(validate).lower(),
+                     PR_JSON=json.dumps(pr)), text=True, capture_output=True,
+        )
+        if result.returncode:
+            assert not output.exists(), "Failed resolution must not publish checkout revisions"
+            return result, {}
+        return result, dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    return resolve, pr, pull_only
+
+
+def test_ci_target_resolves_only_unambiguous_owned_commits(ci_target):
+    resolve, pr, pull_only = ci_target
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    for ref in ("refs/heads/topic", "release", head):
+        result, values = resolve(ref, "refs/tags/topic")
+        assert result.returncode == 0, result.stderr
+        assert values == {"target_sha": head, "base_sha": base}
+    for ref in ("", "topic", "missing", "refs/pull/42/head", "master~1", pull_only):
+        assert resolve(ref)[0].returncode != 0, ref
+    assert resolve(head, pull_only)[0].returncode != 0
+    assert resolve("", require=True)[0].returncode != 0
+
+
+def test_manual_risk_uses_the_selected_pr_ref_names(ci_target):
+    resolve, pr, _ = ci_target
+    result, values = resolve("", number="42", require=True)
+    assert result.returncode == 0, result.stderr
+    assert values["target_sha"] == pr["head"]["sha"]
+    jobs = load_workflow("ci-pr-risk-security-analysis.yml")["jobs"]
+    for side in ("head", "base"):
+        key = f"{side}_ref_b64"
+        assert base64.b64decode(values[key]).decode() == pr[side]["ref"]
+        for job in ("workflow-security-audit", "windows-security-audit"):
+            var = f"PR_{key.upper()}"
+            step = next(s for s in jobs[job]["steps"] if var in s.get("env", {}))
+            assert f"needs.resolve-target.outputs.{key}" in step["env"][var]
+
+
+def test_ci_dispatch_pins_pr_metadata_and_preserves_ref_bytes(ci_target):
+    resolve, pr, _ = ci_target
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    result, values = resolve(head, "", number="42", validate=True)
+    assert result.returncode == 0, result.stderr
+    assert values["target_sha"] == head and values["base_sha"] == base
+    for side in ("head", "base"):
+        assert base64.b64decode(values[f"{side}_ref_b64"]).decode() == pr[side]["ref"]
+    # An event keeps its own base even if master advances before the API read.
+    pr["base"]["sha"] = head
+    assert resolve(head, base, number="42", validate=True)[1]["base_sha"] == base
+    pr["base"]["sha"] = base
+    for target in ("", "refs/heads/topic", base):
+        assert resolve(target, "", number="42", validate=True)[0].returncode != 0
+    for parent, key, invalid in (
+        (pr, "state", "closed"), (pr["base"], "ref", "other"),
+        (pr["base"], "sha", "master"), (pr["head"], "ref", ""),
+        (pr["head"], "repo", None), (pr["base"]["repo"], "full_name", "other/repo"),
+        (pr["head"]["repo"], "full_name", "other/repo"),
+    ):
+        original = parent[key]
+        parent[key] = invalid
+        assert resolve(head, "", number="42", validate=True)[0].returncode != 0, key
+        parent[key] = original

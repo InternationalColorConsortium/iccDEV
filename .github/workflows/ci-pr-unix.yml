@@ -62,6 +62,11 @@ on:
         required: false
         default: ""
         type: string
+      base-sha:
+        description: "Exact trusted helper SHA selected by the calling PR workflow"
+        required: false
+        default: ""
+        type: string
       pr_number:
         description: "Resolved PR number for isolated concurrency"
         required: false
@@ -113,7 +118,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # preflight: allow-codeql-actions reason=readonly-build-target-checkout
-          ref: ${{ inputs.target-sha || github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ inputs.target-sha || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -121,7 +126,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # preflight: allow-codeql-actions reason=trusted-base-sanitizer-checkout
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ github.event.pull_request.base.sha || inputs.base-sha || 'refs/heads/master' }}
           path: .trusted-workflow
           sparse-checkout: .github/scripts
           fetch-depth: 1

@@ -91,13 +91,23 @@ env:
   REGRESSION_IMAGE_TAG: latest
 
 jobs:
-  detect-src:
+  resolve-target:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/_resolve-ci-target.yml
+    with:
+      target_ref: ${{ github.event.pull_request.head.sha || inputs.pr_number == '' && github.sha || inputs.expected_head_sha }}
+      base_ref: ${{ github.event.pull_request.base.sha || inputs.pr_number == '' && 'refs/heads/master' || '' }}
+      pr_number: ${{ format('{0}', github.event.pull_request.number || inputs.pr_number || '') }}
+      validate_pr: ${{ github.event_name == 'pull_request' || inputs.pr_number != '' }}
+
+  detect-src:
+    needs: resolve-target
+    if: needs.resolve-target.outputs.target_sha != '' && needs.resolve-target.outputs.base_sha != ''
     name: Welcome to iccDEV
     runs-on: ubuntu-latest
+    cache-mode: none
     permissions:
       contents: read
-      pull-requests: read  # Required to inspect changed files and PR metadata.
 
     outputs:
       run_native_matrix: ${{ steps.diffcheck.outputs.run_native_matrix }}
@@ -117,138 +127,32 @@ jobs:
       fast_lane: ${{ steps.diffcheck.outputs.fast_lane }}
       include_windows: ${{ steps.diffcheck.outputs.include_windows }}
       warning_policy: ${{ steps.diffcheck.outputs.warning_policy }}
-      target_sha: ${{ steps.diffcheck.outputs.target_sha }}
-      base_sha: ${{ steps.diffcheck.outputs.base_sha }}
-      head_ref_b64: ${{ steps.dispatch-pr.outputs.head_ref_b64 }}
-      base_ref_b64: ${{ steps.dispatch-pr.outputs.base_ref_b64 }}
+      regression_image_tag: ${{ steps.diffcheck.outputs.regression_image_tag }}
+      target_sha: ${{ needs.resolve-target.outputs.target_sha }}
+      base_sha: ${{ needs.resolve-target.outputs.base_sha }}
       target_repository: ${{ steps.diffcheck.outputs.target_repository }}
       pr_number: ${{ steps.diffcheck.outputs.pr_number }}
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Checkout resolved CI source
+        # preflight: allow-codeql-actions reason=readonly-resolved-source-for-path-classification
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ needs.resolve-target.outputs.target_sha }}
           fetch-depth: 50  # Increased from 2 to allow merge-base detection
-          # Disable unsafe fetch options
           persist-credentials: false
-
-      - name: Resolve workflow-dispatch PR
-        id: dispatch-pr
-        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          DISPATCH_PR_NUMBER: ${{ inputs.pr_number }}
-          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
-          GH_REPOSITORY: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          escape_html() {
-            local value="$1"
-            value="${value//&/&amp;}"
-            value="${value//</&lt;}"
-            value="${value//>/&gt;}"
-            value="${value//\"/&quot;}"
-            value="${value//\'/&#39;}"
-            printf '%s' "$value"
-          }
-          sanitize_line() { escape_html "$1"; }
-
-          if [[ ! "$DISPATCH_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
-            echo "workflow_dispatch requires numeric pr_number" >&2
-            exit 1
-          fi
-          if [[ ! "$EXPECTED_HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
-            echo "workflow_dispatch expected_head_sha must be an exact commit SHA" >&2
-            exit 1
-          fi
-
-          pr_json="$(gh api "repos/${GH_REPOSITORY}/pulls/${DISPATCH_PR_NUMBER}")"
-          if [ "$(jq -r '.state' <<< "$pr_json")" != "open" ]; then
-            echo "workflow_dispatch target PR is not open: $DISPATCH_PR_NUMBER" >&2
-            exit 1
-          fi
-
-          base_ref="$(jq -r '.base.ref' <<< "$pr_json")"
-          case "$base_ref" in
-            master)
-              ;;
-            *)
-              echo "workflow_dispatch target PR uses an unsupported base: $DISPATCH_PR_NUMBER" >&2
-              exit 1
-              ;;
-          esac
-
-          base_sha="$(jq -r '.base.sha' <<< "$pr_json")"
-          head_sha="$(jq -r '.head.sha' <<< "$pr_json")"
-          # Preserve ref bytes until validation; summary sanitizers strip hidden Unicode.
-          head_ref_b64="$(jq -er '.head.ref | select(type == "string" and length > 0) | @base64' <<< "$pr_json")"
-          base_ref_b64="$(jq -er '.base.ref | @base64' <<< "$pr_json")"
-          target_repository="$(jq -r '.head.repo.full_name' <<< "$pr_json")"
-          if [ "$target_repository" != "$GH_REPOSITORY" ]; then
-            echo "workflow_dispatch requires a same-repository PR" >&2
-            exit 1
-          fi
-          for sha in "$base_sha" "$head_sha"; do
-            if [[ ! "$sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
-              echo "workflow_dispatch target PR returned an invalid commit SHA" >&2
-              exit 1
-            fi
-          done
-          if [[ "$head_sha" != "$EXPECTED_HEAD_SHA" ]]; then
-            echo "PR head changed after dispatch request" >&2
-            exit 1
-          fi
-
-          {
-            printf 'base_ref=%s\n' "$(sanitize_line "$base_ref")"
-            printf 'base_sha=%s\n' "$(sanitize_line "$base_sha")"
-            printf 'head_sha=%s\n' "$(sanitize_line "$head_sha")"
-            printf 'head_ref_b64=%s\n' "$(sanitize_line "$head_ref_b64")"
-            printf 'base_ref_b64=%s\n' "$(sanitize_line "$base_ref_b64")"
-            printf 'target_repository=%s\n' "$(sanitize_line "$target_repository")"
-          } >> "$GITHUB_OUTPUT"  # elements-sanitized
-
-      - name: Checkout workflow-dispatch PR head
-        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          DISPATCH_HEAD_SHA: ${{ steps.dispatch-pr.outputs.head_sha }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          git -c protocol.version=2 fetch --no-tags origin "$DISPATCH_HEAD_SHA" --depth=50
-          git checkout --detach "$DISPATCH_HEAD_SHA"
 
       # Checkout the trusted base commit into a separate path so we do not
       # source code from the PR workspace (untrusted).
       - name: Checkout base commit (trusted sanitizers)
+        # preflight: allow-codeql-actions reason=validated-same-repository-helper-sha
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # Use the base commit SHA to ensure we fetch the exact trusted version.
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ needs.resolve-target.outputs.base_sha }}
           path: base
           sparse-checkout: .github/scripts
           fetch-depth: 1
           persist-credentials: false
-
-      - name: Checkout resolved workflow-dispatch base
-        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          DISPATCH_BASE_SHA: ${{ steps.dispatch-pr.outputs.base_sha }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          git -C base -c protocol.version=2 fetch --no-tags origin "$DISPATCH_BASE_SHA" --depth=1
-          git -C base checkout --detach "$DISPATCH_BASE_SHA"
 
       - name: Configure Git Environment
         shell: bash --noprofile --norc {0}
@@ -260,7 +164,7 @@ jobs:
           unset GITHUB_TOKEN || true
           git config --add safe.directory "$PWD"
 
-      # preflight: allow-pr-script-execution reason=same-repository-classifier-bootstrap
+      # preflight: allow-codeql-actions reason=cache-disabled-readonly-classification
       - name: Check for source changes
         id: diffcheck
         shell: bash --noprofile --norc {0}
@@ -269,36 +173,30 @@ jobs:
           CI_SCOPE: ${{ inputs.ci_scope || 'auto' }}
           INCLUDE_WINDOWS_INPUT: ${{ inputs.include_windows && 'true' || 'false' }}
           WARNING_POLICY_INPUT: ${{ inputs.warning_policy || 'fail' }}
-          DISPATCH_PR_NUMBER: ${{ inputs.pr_number || '' }}
           EXPECTED_HEAD_SHA_INPUT: ${{ inputs.expected_head_sha || '' }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_HEAD_SHA: ${{ needs.resolve-target.outputs.target_sha }}
+          PR_BASE_SHA: ${{ needs.resolve-target.outputs.base_sha }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
-          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
           PR_BASE_REF: ${{ github.base_ref || 'master' }}
-          DISPATCH_BASE_REF: ${{ steps.dispatch-pr.outputs.base_ref || '' }}
-          DISPATCH_BASE_SHA: ${{ steps.dispatch-pr.outputs.base_sha || '' }}
-          DISPATCH_HEAD_SHA: ${{ steps.dispatch-pr.outputs.head_sha || '' }}
-          DISPATCH_TARGET_REPOSITORY: ${{ steps.dispatch-pr.outputs.target_repository || '' }}
           GH_EVENT_NAME: ${{ github.event_name }}
           PR_ACTION: ${{ github.event.action || '' }}
           GH_ACTOR: ${{ github.actor }}
           GH_REF_NAME: ${{ github.ref_name }}
           GH_REPOSITORY: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ inputs.ci_scope == 'fast-lane' && github.token || '' }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           git config --add safe.directory "$PWD"
+          test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
+          test "$(git -C base rev-parse HEAD)" = "$PR_BASE_SHA"
           source "$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
 
           ci_scope="${CI_SCOPE:-auto}"
-          head_sha="${PR_HEAD_SHA}"
-          base_sha="$(git -C "$GITHUB_WORKSPACE/base" rev-parse HEAD)"
           target_repository="${PR_HEAD_REPO}"
-          # shellcheck disable=SC2153
-          pr_number="${PR_NUMBER}"
           fast_lane=false
           run_debug_sanitizers=false
           if [[ "$GH_EVENT_NAME" == "pull_request" ]]; then
@@ -361,10 +259,9 @@ jobs:
             write_github_output fast_lane "$fast_lane"
             write_github_output include_windows "$include_windows"
             write_github_output warning_policy "$warning_policy"
-            write_github_output target_sha "$head_sha"
-            write_github_output base_sha "$base_sha"
+            write_github_output regression_image_tag "$REGRESSION_IMAGE_TAG"
             write_github_output target_repository "$target_repository"
-            write_github_output pr_number "$pr_number"
+            write_github_output pr_number "$PR_NUMBER"
           }
 
           is_trusted_maintainer() {
@@ -433,28 +330,6 @@ jobs:
             warning_policy=fail
           }
 
-          resolve_dispatch_pr() {
-            local number="$1"
-            if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
-              echo "workflow_dispatch fast lane requires numeric pr_number" >&2
-              return 1
-            fi
-            if [[ -z "$DISPATCH_BASE_REF" || -z "$DISPATCH_BASE_SHA" ||
-                  -z "$DISPATCH_HEAD_SHA" || -z "$DISPATCH_TARGET_REPOSITORY" ]]; then
-              echo "workflow_dispatch PR metadata was not resolved" >&2
-              return 1
-            fi
-            head_sha="$DISPATCH_HEAD_SHA"
-            base_sha="$DISPATCH_BASE_SHA"
-            dispatch_base_ref="$DISPATCH_BASE_REF"
-            target_repository="$DISPATCH_TARGET_REPOSITORY"
-            pr_number="$number"
-          }
-
-          if [ -n "$DISPATCH_PR_NUMBER" ]; then
-            resolve_dispatch_pr "$DISPATCH_PR_NUMBER"
-          fi
-
           case "$ci_scope" in
             full|source)
               include_windows=true
@@ -469,9 +344,9 @@ jobs:
               # direct manual fast-lane dispatches keep the maintainer check.
               if [[ "$GH_EVENT_NAME" == "workflow_dispatch" &&
                     "$GH_ACTOR" == "github-actions[bot]" ]]; then
-                if [[ "$GH_REF_NAME" != "master" || -z "$DISPATCH_PR_NUMBER" ||
+                if [[ "$GH_REF_NAME" != "master" || -z "$PR_NUMBER" ||
                       ! "$EXPECTED_HEAD_SHA_INPUT" =~ ^[0-9a-fA-F]{40}$ ||
-                      "$EXPECTED_HEAD_SHA_INPUT" != "$DISPATCH_HEAD_SHA" ]]; then
+                      "$EXPECTED_HEAD_SHA_INPUT" != "$PR_HEAD_SHA" ]]; then
                   echo "Bot fast-lane dispatch requires master and an exact PR head" >&2
                   exit 1
                 fi
@@ -496,52 +371,17 @@ jobs:
             apply_fast_lane_defaults
           fi
 
-          # Validate that both SHAs look like exact Git commit OIDs (40 hex chars).
-          validate_sha() {
-            local sha="$1"
-            if [[ -z "$sha" ]]; then
-              return 1
-            fi
-            # require exactly 40 hexadecimal characters
-            if [[ ! "$sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
-              return 1
-            fi
-            return 0
-          }
-
-          if ! validate_sha "$head_sha" || ! validate_sha "$base_sha"; then
-            echo "Warning: invalid or missing PR commit SHA; assuming source changed for safety" >&2
-            image_definition_changed=true
-            mcp_changed=true
-            container_toolchain_required=true
-            write_scope_outputs true true true true false true false true true true
-            exit 0
+          if [ "$PR_BASE_REF" != "master" ]; then
+            echo "Ref blocked or unsupported: $PR_BASE_REF" >&2
+            exit 1
           fi
+          trusted_base_image_available=true
 
-          base_ref="${dispatch_base_ref:-$PR_BASE_REF}"
-          if [ "$base_ref" = "master" ]; then
-            trusted_base_image_available=true
-          fi
-
-          # Avoid fetching refs from user-controllable inputs like ($base_ref)
-          case "$base_ref" in
-            master)
-              ;;
-            *)
-              echo "Ref blocked or unsupported: $base_ref" >&2
-              write_scope_outputs false false false false false false false false false false
-              exit 0
-              ;;
-          esac
-
-          # Fetch with increased depth to find merge base
-          # Use fully-qualified refspec (defense-in-depth: prevents ambiguous ref resolution)
-          git -c protocol.version=2 fetch --no-tags origin \
-            "refs/heads/${base_ref}:refs/remotes/origin/${base_ref}" \
-            --depth=50
+          # Classify the same pair consumed by the gates, even if master advances.
+          git -c protocol.version=2 fetch --no-tags origin "$PR_BASE_SHA" --depth=50
 
           # Check if merge base exists before running diff
-          if ! git merge-base "origin/${base_ref}" HEAD >/dev/null 2>&1; then
+          if ! git merge-base "$PR_BASE_SHA" HEAD >/dev/null 2>&1; then
             echo "Warning: no merge base found; assuming source changed for safety" >&2
             image_definition_changed=true
             mcp_changed=true
@@ -553,7 +393,7 @@ jobs:
           # Disable rename detection so both the removed and added paths are
           # classified. A move out of an owned tree must still select the
           # validation required by the source path.
-          changed_files="$(git diff --no-renames --name-only "origin/${base_ref}"...HEAD)"
+          changed_files="$(git diff --no-renames --name-only "$PR_BASE_SHA"...HEAD)"
 
           has_changed_file() {
             local pattern="$1"
@@ -570,31 +410,6 @@ jobs:
           example_consumer_changed=false
 
           classifier="$GITHUB_WORKSPACE/base/.github/scripts/classify-pr-paths.sh"
-          classifier_bootstrap_actor=""
-          if [ "$GH_EVENT_NAME" = "workflow_dispatch" ]; then
-            classifier_bootstrap_actor="$GH_ACTOR"
-          elif [ "$GH_EVENT_NAME" = "pull_request" ] &&
-               [ "$PR_HEAD_REPO" = "$GH_REPOSITORY" ]; then
-            classifier_bootstrap_actor="$GH_ACTOR"
-          fi
-          if [ ! -x "$classifier" ] && [ -n "$classifier_bootstrap_actor" ]; then
-            classifier_permission_status=0
-            if ! is_trusted_maintainer "$classifier_bootstrap_actor"; then
-              classifier_permission_status=1
-            else
-              actor_has_write_permission "$classifier_bootstrap_actor" ||
-                classifier_permission_status=$?
-            fi
-            if [ "$classifier_permission_status" -eq 0 ]; then
-              # Bootstrap the first classifier change from a same-repository
-              # maintainer branch. Once merged, pull requests use the trusted
-              # base copy above. Fork pull requests never execute this job.
-              classifier="$GITHUB_WORKSPACE/.github/scripts/classify-pr-paths.sh"
-            elif [ "$classifier_permission_status" -eq 2 ]; then
-              echo "Unable to verify classifier bootstrap actor permission" >&2
-              exit 1
-            fi
-          fi
           if [ ! -x "$classifier" ]; then
             echo "Trusted PR path classifier is missing or not executable" >&2
             exit 1
@@ -713,6 +528,7 @@ jobs:
 
           write_scope_outputs "$run_full" "$source_changed" "$build_config_changed" "$testing_changed" "$ci_changed" "$container_changed" "$docs_only" "$example_consumer_changed"
 
+      # preflight: allow-codeql-actions reason=cache-disabled-trusted-base-summary
       - name: Generate Summary
         shell: bash --noprofile --norc {0}
         env:
@@ -720,7 +536,7 @@ jobs:
           GH_EVENT_NAME: ${{ github.event_name }}
           GH_REPOSITORY: ${{ github.repository }}
           GH_REF_NAME: ${{ github.ref_name }}
-          GH_SHA: ${{ github.sha }}
+          GH_SHA: ${{ needs.resolve-target.outputs.target_sha }}
           GH_ACTOR: ${{ github.actor }}
           GH_RUN_ID: ${{ github.run_id }}
           RUN_NATIVE_MATRIX: ${{ steps.diffcheck.outputs.run_native_matrix }}
@@ -738,27 +554,7 @@ jobs:
           unset GITHUB_TOKEN || true
           git config --add safe.directory "$PWD"
 
-          # --- load trusted canonical sanitizers from the checked-out base ---
-          TRUSTED_SANITIZER="$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
-          if [[ -f "$TRUSTED_SANITIZER" ]]; then
-            # source the trusted sanitizer (from the base commit)
-            # shellcheck disable=SC1090
-            source "$TRUSTED_SANITIZER"
-          else
-            # Fallback: provide a minimal, safe sanitizer to ensure step summaries
-            # are escaped. This is intentionally conservative.
-            escape_html() {
-              local s="$1"
-              s="${s//&/&amp;}"
-              s="${s//</&lt;}"
-              s="${s//>/&gt;}"
-              s="${s//\"/&quot;}"
-              s="${s//\'/&#39;}"
-              printf '%s' "$s"
-            }
-            sanitize_print() { escape_html "$1"; }
-            sanitize_line() { escape_html "$1"; }
-          fi
+          source "$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
 
           {
             echo "<div align=\"center\">"
@@ -819,46 +615,30 @@ jobs:
     with:
       target_sha: ${{ needs.detect-src.outputs.target_sha }}
       base_sha: ${{ needs.detect-src.outputs.base_sha }}
+      analysis_target: ${{ needs.detect-src.outputs.pr_number != '' && 'Specific PR number' || 'Current branch workflows' }}
+      pr_number: ${{ needs.detect-src.outputs.pr_number }}
       fail_on_findings: true
       run_windows_audit: false
-      head_ref_b64: ${{ needs.detect-src.outputs.head_ref_b64 }}
-      base_ref_b64: ${{ needs.detect-src.outputs.base_ref_b64 }}
 
   setup:
     name: Thank You for the PR
     runs-on: ubuntu-latest
+    cache-mode: none
     needs: [detect-src]
     permissions:
       contents: read
-      pull-requests: read  # Required to render trusted PR summary details.
     steps:
-      - name: Checkout repository (for shared sanitize helpers)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
       - name: Checkout base commit (trusted sanitizers)
+        # preflight: allow-codeql-actions reason=validated-same-repository-helper-sha
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ needs.detect-src.outputs.base_sha }}
           path: base
+          sparse-checkout: .github/scripts
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Checkout resolved workflow-dispatch base
-        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          BASE_SHA: ${{ needs.detect-src.outputs.base_sha }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          git -C base -c protocol.version=2 fetch --no-tags origin "$BASE_SHA" --depth=1
-          git -C base checkout --detach "$BASE_SHA"
-
+      # preflight: allow-codeql-actions reason=cache-disabled-trusted-base-summary
       - name: Print PR Details
         shell: bash --noprofile --norc {0}
         env:
@@ -866,7 +646,7 @@ jobs:
           GH_EVENT_NAME: ${{ github.event_name }}
           GH_REPOSITORY: ${{ github.repository }}
           GH_REF_NAME: ${{ github.ref_name }}
-          GH_SHA: ${{ github.sha }}
+          GH_SHA: ${{ needs.detect-src.outputs.target_sha }}
           GH_ACTOR: ${{ github.actor }}
           GH_RUN_ID: ${{ github.run_id }}
           RUN_NATIVE_MATRIX: ${{ needs.detect-src.outputs.run_native_matrix }}
@@ -881,25 +661,7 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          git config --add safe.directory "$PWD"
-          # Load canonical sanitizers from trusted checkout
-          TRUSTED_SANITIZER="$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
-          if [[ -f "$TRUSTED_SANITIZER" ]]; then
-            # shellcheck disable=SC1090
-            source "$TRUSTED_SANITIZER"
-          else
-            escape_html() {
-              local s="$1"
-              s="${s//&/&amp;}"
-              s="${s//</&lt;}"
-              s="${s//>/&gt;}"
-              s="${s//\"/&quot;}"
-              s="${s//\'/&#39;}"
-              printf '%s' "$s"
-            }
-            sanitize_print() { escape_html "$1"; }
-            sanitize_line() { escape_html "$1"; }
-          fi
+          source "$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
 
           echo "============================"
           echo "   iccDEV PR Build Runner   "
@@ -924,6 +686,7 @@ jobs:
           echo "Container surface changed: $(sanitize_print "$CONTAINER_CHANGED")"
           echo "Docs only: $(sanitize_print "$DOCS_ONLY")"
 
+      # preflight: allow-codeql-actions reason=cache-disabled-trusted-base-summary
       - name: Generate Summary
         shell: bash --noprofile --norc {0}
         env:
@@ -932,7 +695,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
-          GITHUB_SHA: ${{ github.sha }}
+          TARGET_SHA: ${{ needs.detect-src.outputs.target_sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           RUN_NATIVE_MATRIX: ${{ needs.detect-src.outputs.run_native_matrix || 'false' }}
           CI_SCOPE: ${{ needs.detect-src.outputs.ci_scope || 'auto' }}
@@ -947,32 +710,12 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
 
-          git config --add safe.directory "$PWD"
-
-          # load trusted canonical sanitizers
-          TRUSTED_SANITIZER="$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
-          if [[ -f "$TRUSTED_SANITIZER" ]]; then
-            # shellcheck disable=SC1090
-            source "$TRUSTED_SANITIZER"
-          else
-            escape_html() {
-              local s="$1"
-              s="${s//&/&amp;}"
-              s="${s//</&lt;}"
-              s="${s//>/&gt;}"
-              s="${s//\"/&quot;}"
-              s="${s//\'/&#39;}"
-              printf '%s' "$s"
-            }
-            sanitize_line() { escape_html "$1"; }
-            sanitize_print() { escape_html "$1"; }
-          fi
+          source "$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
 
           # Safe defaults.
           : "${GITHUB_EVENT_NAME:=<none>}"
           : "${GITHUB_REPOSITORY:=<none>}"
           : "${GITHUB_REF_NAME:=<none>}"
-          : "${GITHUB_SHA:=<none>}"
           : "${GITHUB_RUN_ID:=<none>}"
           : "${RUN_NATIVE_MATRIX:=false}"
           : "${CI_SCOPE:=full}"
@@ -991,7 +734,7 @@ jobs:
             echo "- **GITHUB_Repository:** \`$(sanitize_line "${GITHUB_REPOSITORY}")\`"
             echo "- **Event type:** \`$(sanitize_line "${GITHUB_EVENT_NAME}")\`"
             echo "- **Branch:** \`$(sanitize_line "${GITHUB_REF_NAME}")\`"
-            echo "- **Commit:** \`$(sanitize_line "${GITHUB_SHA}")\`"
+            echo "- **Commit:** \`$(sanitize_line "${TARGET_SHA}")\`"
             echo "- **Run ID:** \`$(sanitize_line "${GITHUB_RUN_ID}")\`"
             echo "- **Session start:** $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
             echo "- **CI scope:** \`$(sanitize_line "${CI_SCOPE}")\`"
@@ -1006,100 +749,24 @@ jobs:
             echo "[OK] CI environment successfully initialized and ready for subsequent jobs."
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
-  validate-inputs:
-    name: Init PR Validation
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    needs: [detect-src]
-
-    outputs:
-      regression-image-tag: ${{ steps.v.outputs.regression_image_tag }}
-      fast-lane: ${{ steps.v.outputs.fast_lane }}
-      include-windows: ${{ steps.v.outputs.include_windows }}
-      warning-policy: ${{ steps.v.outputs.warning_policy }}
-
-    steps:
-      - name: Check out trusted sanitizer helper
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          # preflight: allow-codeql-actions reason=trusted-base-sanitizer-checkout
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
-          path: .trusted-workflow
-          sparse-checkout: .github/scripts
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Checkout resolved workflow-dispatch base
-        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          BASE_SHA: ${{ needs.detect-src.outputs.base_sha }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          git -C .trusted-workflow -c protocol.version=2 fetch --no-tags origin "$BASE_SHA" --depth=1
-          git -C .trusted-workflow checkout --detach "$BASE_SHA"
-
-      - name: Set up PR validation
-        id: v
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          FAST_LANE: ${{ needs.detect-src.outputs.fast_lane || 'false' }}
-          INCLUDE_WINDOWS: ${{ needs.detect-src.outputs.include_windows || 'true' }}
-          WARNING_POLICY: ${{ needs.detect-src.outputs.warning_policy || 'fail' }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          source .trusted-workflow/.github/scripts/sanitize-sed.sh
-
-          write_github_output() {
-            local key="$1"
-            local value="$2"
-
-            case "$key" in
-              regression_image_tag|fast_lane|include_windows|warning_policy) ;;
-              *)
-                echo "Invalid output key: $key" >&2
-                exit 1
-                ;;
-            esac
-
-            if [[ "$value" == *$'\r'* || "$value" == *$'\n'* ]]; then
-              echo "Invalid multiline value for output: $key" >&2
-              exit 1
-            fi
-
-            value="$(sanitize_line "$value")"
-            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_OUTPUT"  # elements-sanitized
-          }
-
-          write_github_output regression_image_tag "$REGRESSION_IMAGE_TAG"
-          write_github_output fast_lane "$FAST_LANE"
-          write_github_output include_windows "$INCLUDE_WINDOWS"
-          write_github_output warning_policy "$WARNING_POLICY"
-
   gcc15-lto-ci:
     if: ${{ needs.detect-src.outputs.run_native_matrix == 'true' }}
     name: GCC 15.2 Strict Release LTO
-    needs: [detect-src, validate-inputs]
+    needs: [detect-src]
     uses: ./.github/workflows/ci-pr-gcc15.yml
     with:
-      regression-image-tag: ${{ needs.validate-inputs.outputs.regression-image-tag }}
+      regression-image-tag: ${{ needs.detect-src.outputs.regression_image_tag }}
       target-sha: ${{ needs.detect-src.outputs.target_sha }}
+      base-sha: ${{ needs.detect-src.outputs.base_sha }}
 
   tool-tests:
     if: ${{ needs.detect-src.outputs.run_native_matrix == 'true' }}
     # Fast lane pairs sanitized Release tools with strict GCC Release LTO.
     name: ${{ needs.detect-src.outputs.fast_lane == 'true' && 'ASAN+UBSAN Release Tool Tests' || 'Core Tool Tests (Debug)' }}
-    needs: [detect-src, validate-inputs]
+    needs: [detect-src]
     uses: ./.github/workflows/ci-iccdev-tool-tests.yml
     with:
-      regression_image_tag: ${{ needs.validate-inputs.outputs.regression-image-tag }}
+      regression_image_tag: ${{ needs.detect-src.outputs.regression_image_tag }}
       tool_build_type: ${{ needs.detect-src.outputs.fast_lane == 'true' && 'Release' || 'Debug' }}
       instrumentation: ${{ needs.detect-src.outputs.fast_lane == 'true' && 'sanitizers' || 'core' }}
       target_sha: ${{ needs.detect-src.outputs.target_sha }}
@@ -1124,43 +791,46 @@ jobs:
       pr_number: ${{ needs.detect-src.outputs.pr_number }}
 
   win-ci:
-    if: ${{ needs.detect-src.outputs.run_native_matrix == 'true' && needs.validate-inputs.outputs.include-windows == 'true' }}
+    if: ${{ needs.detect-src.outputs.run_native_matrix == 'true' && needs.detect-src.outputs.include_windows == 'true' }}
     name: Windows Build & Test Profiles
-    needs: [detect-src, validate-inputs]
+    needs: [detect-src]
     uses: ./.github/workflows/ci-pr-win.yml
     with:
       target_sha: ${{ needs.detect-src.outputs.target_sha }}
+      base_sha: ${{ needs.detect-src.outputs.base_sha }}
       pr_number: ${{ needs.detect-src.outputs.pr_number }}
 
   macos-release-lto:
     if: ${{ needs.detect-src.outputs.run_native_matrix == 'true' && needs.detect-src.outputs.fast_lane != 'true' }}
     name: macOS Clang Release LTO
-    needs: [detect-src, validate-inputs]
+    needs: [detect-src]
     uses: ./.github/workflows/ci-pr-unix.yml
     with:
       os-list: '["macos-latest"]'
       build-types: '["Release"]'
       compilers: '["clang"]'
       enable-lto: true
-      warning-policy: ${{ needs.validate-inputs.outputs.warning-policy }}
+      warning-policy: ${{ needs.detect-src.outputs.warning_policy }}
       profile-test-mode: smoke
       target-sha: ${{ needs.detect-src.outputs.target_sha }}
+      base-sha: ${{ needs.detect-src.outputs.base_sha }}
       pr_number: ${{ needs.detect-src.outputs.pr_number }}
 
   # Temporarily paused for macOS runner timeouts (#3237). Keep Release LTO active.
   # macos-debug:
   #   if: ${{ needs.detect-src.outputs.run_native_matrix == 'true' && needs.detect-src.outputs.fast_lane != 'true' }}
   #   name: macOS Clang Debug
-  #   needs: [detect-src, validate-inputs]
+  #   needs: [detect-src]
   #   uses: ./.github/workflows/ci-pr-unix.yml
   #   with:
   #     os-list: '["macos-latest"]'
   #     build-types: '["Debug"]'
   #     compilers: '["clang"]'
   #     enable-lto: false
-  #     warning-policy: ${{ needs.validate-inputs.outputs.warning-policy }}
+  #     warning-policy: ${{ needs.detect-src.outputs.warning_policy }}
   #     profile-test-mode: smoke
   #     target-sha: ${{ needs.detect-src.outputs.target_sha }}
+  #     base-sha: ${{ needs.detect-src.outputs.base_sha }}
   #     pr_number: ${{ needs.detect-src.outputs.pr_number }}
 
   example-project:
@@ -1182,24 +852,11 @@ jobs:
       - name: Checkout trusted sanitizer helper
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ needs.detect-src.outputs.base_sha }}
           path: trusted-base
           sparse-checkout: .github/scripts
           fetch-depth: 1
           persist-credentials: false
-
-      - name: Checkout resolved workflow-dispatch base
-        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
-        shell: bash --noprofile --norc {0}
-        env:
-          BASH_ENV: /dev/null
-          BASE_SHA: ${{ needs.detect-src.outputs.base_sha }}
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-          git -C trusted-base -c protocol.version=2 fetch --no-tags origin "$BASE_SHA" --depth=1
-          git -C trusted-base checkout --detach "$BASE_SHA"
 
       - name: Install consumer build dependencies
         # preflight: allow-codeql-actions reason=readonly-build-target-checkout
@@ -1260,13 +917,14 @@ jobs:
   finalize:
     name: PR Summary
     runs-on: ubuntu-latest
+    cache-mode: none
     # Serialize with every maintainer-label request without dropping a pending
     # dispatcher or finalizer. The status ID below chooses the exact owner.
     concurrency:
       group: >-
         pr-summary-${{ needs.detect-src.outputs.pr_number || inputs.pr_number ||
         github.event.pull_request.number || github.ref }}-${{
-        needs.detect-src.outputs.target_sha || github.event.pull_request.head.sha || github.sha }}
+        needs.resolve-target.outputs.target_sha || github.event.pull_request.head.sha || github.sha }}
       cancel-in-progress: false
       queue: max
     permissions:
@@ -1274,11 +932,11 @@ jobs:
       actions: read  # Compare direct-run creation time with later status requests.
       statuses: write  # Publish actual manual validation to branch protection.
     needs:
+      - resolve-target
       - detect-src
       - preflight
       - risk-analysis
       - setup
-      - validate-inputs
       - gcc15-lto-ci
       # clang-tidy lint and scan-build are temporarily disabled above.
       # - lint
@@ -1292,31 +950,29 @@ jobs:
       - example-project
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Checkout base commit (trusted sanitizers)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
-          path: base
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Checkout resolved workflow-dispatch base
-        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
+      # This job uses always() to fail PR Summary even if resolution failed.
+      - name: Require resolved revisions before checkout
+        if: >-
+          needs.resolve-target.result != 'success' ||
+          needs.resolve-target.outputs.target_sha == '' || needs.resolve-target.outputs.base_sha == ''
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
-          BASE_SHA: ${{ needs.detect-src.outputs.base_sha }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          git -C base -c protocol.version=2 fetch --no-tags origin "$BASE_SHA" --depth=1
-          git -C base checkout --detach "$BASE_SHA"
+          echo "No validated CI target and helper revisions" >&2
+          exit 1
+
+      - name: Checkout base commit (trusted sanitizers)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.resolve-target.outputs.base_sha }}
+          path: base
+          sparse-checkout: .github/scripts
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: PR Details
         shell: bash --noprofile --norc {0}
@@ -1327,19 +983,19 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_HEAD_REF: ${{ github.head_ref }}
           GITHUB_BASE_REF: ${{ github.base_ref }}
-          RESOLVED_HEAD_REF_B64: ${{ needs.detect-src.outputs.head_ref_b64 }}
-          RESOLVED_BASE_REF_B64: ${{ needs.detect-src.outputs.base_ref_b64 }}
+          RESOLVED_HEAD_REF_B64: ${{ needs.resolve-target.outputs.head_ref_b64 }}
+          RESOLVED_BASE_REF_B64: ${{ needs.resolve-target.outputs.base_ref_b64 }}
           GITHUB_REF: ${{ github.ref }}
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           RUN_NATIVE_MATRIX: ${{ needs.detect-src.outputs.run_native_matrix }}
           CONTAINER_CHANGED: ${{ needs.detect-src.outputs.container_changed }}
-          FAST_LANE: ${{ needs.validate-inputs.outputs.fast-lane }}
+          FAST_LANE: ${{ needs.detect-src.outputs.fast_lane }}
+          RESOLVE_RESULT: ${{ needs.resolve-target.result }}
           DETECT_RESULT: ${{ needs.detect-src.result }}
           PREFLIGHT_RESULT: ${{ needs.preflight.result }}
           RISK_RESULT: ${{ needs['risk-analysis'].result }}
           SETUP_RESULT: ${{ needs.setup.result }}
-          VALIDATE_RESULT: ${{ needs.validate-inputs.result }}
           GCC15_LTO_RESULT: ${{ needs['gcc15-lto-ci'].result }}
           # clang-tidy lint and scan-build are temporarily disabled above.
           # LINT_RESULT: ${{ needs.lint.result }}
@@ -1358,25 +1014,10 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          git config --add safe.directory "$PWD"
-
-          # load canonical sanitizers from trusted checkout
-          TRUSTED_SANITIZER="$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
-          if [[ -f "$TRUSTED_SANITIZER" ]]; then
-            # shellcheck disable=SC1090
-            source "$TRUSTED_SANITIZER"
-          else
-            escape_html() {
-              local s="$1"
-              s="${s//&/&amp;}"
-              s="${s//</&lt;}"
-              s="${s//>/&gt;}"
-              s="${s//\"/&quot;}"
-              s="${s//\'/&#39;}"
-              printf '%s' "$s"
-            }
-            sanitize_line() { escape_html "$1"; }
-            sanitize_print() { escape_html "$1"; }
+          source "$GITHUB_WORKSPACE/base/.github/scripts/sanitize-sed.sh"
+          if ! declare -F sanitize_line detect_hidden_chars validate_ref >/dev/null; then
+            echo "Trusted base sanitizer lacks the required ref checks" >&2
+            exit 1
           fi
 
           # --- normalize upstream job results -----------------------------------
@@ -1384,7 +1025,6 @@ jobs:
           PREFLIGHT_RESULT="${PREFLIGHT_RESULT:-failure}"
           RISK_RESULT="${RISK_RESULT:-failure}"
           SETUP_RESULT="${SETUP_RESULT:-failure}"
-          VALIDATE_RESULT="${VALIDATE_RESULT:-failure}"
           RUN_NATIVE_MATRIX="${RUN_NATIVE_MATRIX:-false}"
           CONTAINER_CHANGED="${CONTAINER_CHANGED:-false}"
           FAST_LANE="${FAST_LANE:-false}"
@@ -1416,7 +1056,6 @@ jobs:
           PREFLIGHT_RESULT="$(trim_and_norm "$PREFLIGHT_RESULT")"
           RISK_RESULT="$(trim_and_norm "$RISK_RESULT")"
           SETUP_RESULT="$(trim_and_norm "$SETUP_RESULT")"
-          VALIDATE_RESULT="$(trim_and_norm "$VALIDATE_RESULT")"
           RUN_NATIVE_MATRIX="$(trim_and_norm "$RUN_NATIVE_MATRIX")"
           CONTAINER_CHANGED="$(trim_and_norm "$CONTAINER_CHANGED")"
           FAST_LANE="$(trim_and_norm "$FAST_LANE")"
@@ -1434,7 +1073,7 @@ jobs:
 
           # --- compute overall result from upstream jobs ----------------------
           job_res=success
-          required_results=("$DETECT_RESULT" "$SETUP_RESULT" "$VALIDATE_RESULT" "$GCC15_LTO_RESULT" "$LINT_RESULT" "$SCAN_RESULT" "$TOOL_RESULT" "$SANITIZER_RESULT" "$MCP_RESULT" "$WIN_RESULT" "$MACOS_RELEASE_LTO_RESULT" "$APPLE_XCODE_RESULT" "$EXAMPLE_RESULT")
+          required_results=("$DETECT_RESULT" "$SETUP_RESULT" "$GCC15_LTO_RESULT" "$LINT_RESULT" "$SCAN_RESULT" "$TOOL_RESULT" "$SANITIZER_RESULT" "$MCP_RESULT" "$WIN_RESULT" "$MACOS_RELEASE_LTO_RESULT" "$APPLE_XCODE_RESULT" "$EXAMPLE_RESULT")
           for s in "${required_results[@]}"; do
             # 'skipped' is acceptable when run_native_matrix is false.
             # only 'failure' or 'cancelled' should cause overall failure
@@ -1513,11 +1152,11 @@ jobs:
             echo ""
             echo "| Job                | Status   |"
             echo "|--------------------|----------|"
+            printf "| resolve-target     | %s |\n" "$(sanitize_line "$RESOLVE_RESULT")"
             printf "| detect-src         | %s |\n" "$(sanitize_line "$DETECT_RESULT")"
             printf "| preflight          | %s |\n" "$(sanitize_line "$PREFLIGHT_RESULT")"
             printf "| risk-analysis      | %s |\n" "$(sanitize_line "$RISK_RESULT")"
             printf "| setup              | %s |\n" "$(sanitize_line "$SETUP_RESULT")"
-            printf "| validate-inputs    | %s |\n" "$(sanitize_line "$VALIDATE_RESULT")"
             printf "| gcc15-lto-ci       | %s |\n" "$(sanitize_line "$GCC15_LTO_RESULT")"
             printf "| lint               | %s |\n" "$(sanitize_line "$LINT_RESULT")"
             printf "| scan-build         | %s |\n" "$(sanitize_line "$SCAN_RESULT")"
@@ -1541,13 +1180,14 @@ jobs:
       - name: Publish current-head validation status
         if: >-
           ${{ always() && github.event_name == 'workflow_dispatch' &&
-              (inputs.pr_number == '' || needs.detect-src.outputs.target_sha != '') }}
+              needs.resolve-target.result == 'success' &&
+              needs.resolve-target.outputs.target_sha != '' && needs.resolve-target.outputs.base_sha != '' }}
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TARGET_SHA: ${{ needs.detect-src.outputs.target_sha || github.event.pull_request.head.sha || github.sha }}
+          TARGET_SHA: ${{ needs.resolve-target.outputs.target_sha }}
           VALIDATION_RESULT: ${{ job.status }}
           CURRENT_RUN_ID: ${{ github.run_id }}
           REQUEST_STATUS_ID: ${{ inputs.request_status_id || '' }}

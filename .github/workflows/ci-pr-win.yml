@@ -28,6 +28,11 @@ on:
         required: false
         default: ""
         type: string
+      base_sha:
+        description: "Exact trusted helper SHA selected by the calling PR workflow"
+        required: false
+        default: ""
+        type: string
       pr_number:
         description: "Resolved PR number for isolated concurrency"
         required: false
@@ -67,8 +72,8 @@ jobs:
     uses: ./.github/workflows/_resolve-ci-target.yml
     with:
       target_ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
-      base_ref: ${{ github.event.pull_request.base.sha || 'master' }}
-      pr_number: ${{ inputs.pr_number || github.event.pull_request.number || '' }}
+      base_ref: ${{ github.event.pull_request.base.sha || inputs.base_sha || 'refs/heads/master' }}
+      pr_number: ${{ format('{0}', github.event.pull_request.number || inputs.pr_number || '') }}
 
   build:
     needs: resolve-target

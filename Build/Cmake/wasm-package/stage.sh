@@ -66,6 +66,7 @@ TOOLS=(
 # instantiating WebAssembly. Also used on the downloaded/published npm payload.
 validate_stage() {
     node - "$STAGE_DIR" "${TOOLS[@]}" <<'JS'
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const root = path.resolve(process.argv[2]);
@@ -100,6 +101,9 @@ for (const [dir, base] of tools) {
   if (bytes !== 8 || header.toString('hex') !== '0061736d01000000') {
     throw new Error(`Invalid WebAssembly header: ${dir}/${base}.wasm`);
   }
+}
+for (const relative of ['index.js', ...expected.values()]) {
+  execFileSync(process.execPath, ['--check', path.join(root, relative)], { stdio: 'inherit' });
 }
 console.log(`Validated ${tools.length} JS/WASM pairs and package entry point`);
 JS

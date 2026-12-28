@@ -1052,7 +1052,7 @@ class CIccOpDefModulus : public IIccOpDef
 public:
   virtual bool Exec(SIccCalcOp *op, SIccOpState &os)
   {
-    const icFloatNumber epsilon = 1e-12;        // value chosen somewhat arbitrarily to allow division to work and not overflow
+    const icFloatNumber epsilon = 1e-12f;       // value chosen somewhat arbitrarily to allow division to work and not overflow
     int j, n = op->data.select.v1+1;
     int tn = n*2;
     size_t ss = os.pStack->size();

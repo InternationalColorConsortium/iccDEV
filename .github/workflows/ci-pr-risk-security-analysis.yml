@@ -139,9 +139,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/_resolve-ci-target.yml
     with:
-      target_ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || '' }}
-      base_ref: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.workflow_sha }}
-      pr_number: ${{ github.event.pull_request.number || inputs.analysis_target == 'Specific PR number' && inputs.pr_number || '' }}
+      target_ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || inputs.analysis_target == 'Current branch workflows' && github.sha || inputs.analysis_target == 'Specific git ref' && inputs.git_ref || '' }}
+      base_ref: ${{ github.event.pull_request.base.sha || inputs.base_sha || github.workflow_sha }}
+      pr_number: ${{ format('{0}', github.event.pull_request.number || inputs.analysis_target == 'Specific PR number' && inputs.pr_number || '') }}
       require_pr: ${{ inputs.analysis_target == 'Specific PR number' }}
 
   ###########################################################################
@@ -2108,8 +2108,8 @@ jobs:
           BASH_ENV: /dev/null
           PR_HEAD_REF: ${{ github.head_ref }}
           PR_BASE_REF: ${{ github.base_ref }}
-          PR_HEAD_REF_B64: ${{ inputs.head_ref_b64 }}
-          PR_BASE_REF_B64: ${{ inputs.base_ref_b64 }}
+          PR_HEAD_REF_B64: ${{ needs.resolve-target.outputs.head_ref_b64 || inputs.head_ref_b64 }}
+          PR_BASE_REF_B64: ${{ needs.resolve-target.outputs.base_ref_b64 || inputs.base_ref_b64 }}
         # preflight: allow-codeql-actions reason=readonly-target-analysis-checkout
         run: |
           set -euo pipefail
@@ -3933,8 +3933,8 @@ jobs:
           POWERSHELL_TELEMETRY_OPTOUT: 1
           PR_HEAD_REF: ${{ github.head_ref }}
           PR_BASE_REF: ${{ github.base_ref }}
-          PR_HEAD_REF_B64: ${{ inputs.head_ref_b64 }}
-          PR_BASE_REF_B64: ${{ inputs.base_ref_b64 }}
+          PR_HEAD_REF_B64: ${{ needs.resolve-target.outputs.head_ref_b64 || inputs.head_ref_b64 }}
+          PR_BASE_REF_B64: ${{ needs.resolve-target.outputs.base_ref_b64 || inputs.base_ref_b64 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'

@@ -1632,6 +1632,8 @@ jobs:
           source emsdk/emsdk_env.sh
 
           THIRD_PARTY="$PWD/third_party"
+          # The pinned nlohmann/json install omits its source license.
+          cp "$THIRD_PARTY/nlohmann-json/LICENSE.MIT" "$THIRD_PARTY/nlohmann-json/out/LICENSE.MIT"
 
           # --- Load sanitizer for step summary ---
           SANITIZER="$GITHUB_WORKSPACE/.github/scripts/sanitize-sed.sh"
