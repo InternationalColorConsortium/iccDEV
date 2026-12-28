@@ -68,6 +68,8 @@ if(ICCDEV_APPLYPREVIEW_ENABLE_SANITIZERS)
 endif()
 
 set_target_properties(IccApplyPreviewPOC PROPERTIES
+  # Track changes to the imported core headers, including IccProfLibVer.h.
+  NO_SYSTEM_FROM_IMPORTED YES
   OBJCXX_STANDARD 17
   OBJCXX_STANDARD_REQUIRED YES
   MACOSX_BUNDLE_ICON_FILE AppIcon
