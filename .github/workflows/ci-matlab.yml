@@ -152,6 +152,7 @@ jobs:
             '-DENABLE_ICCXML=ON'
             '-DENABLE_ICCJSON=ON'
             '-DENABLE_IMAGE_TOOLS=ON'
+            '-DICCDEV_ENABLE_TELEMETRY=ON'
             '-DENABLE_CMM_TOOLS=OFF'
             '-DENABLE_IIS_TOOLS=OFF'
             '-DICC_USE_ZLIB=OFF'
@@ -175,7 +176,11 @@ jobs:
             'iccProfilePlot'
             'iccPawgReport'
             'iccDumpProfile'
+            'iccRoundTrip'
             'iccApplyNamedCmm'
+            'iccApplyProfiles'
+            'iccApplySearch'
+            'iccApplyToLink'
             '--parallel'
           )
           cmake @buildArgs
@@ -233,7 +238,9 @@ jobs:
             setenv('ICCDEV_BUILD_DIR', fullfile(pwd, 'out', 'matlab'));
             setenv('PATH', [fullfile(pwd, 'installed', 'x64-windows', 'bin') pathsep getenv('PATH')]);
             assert(strcmp(mexext(), 'mexw64'), 'Expected Windows x64 MEX support.');
-            run_ci_qa()
+            run_ci_qa();
+            test_issue_3317(getenv('ICCDEV_BUILD_DIR'));
+            test_apply_rates(getenv('ICCDEV_BUILD_DIR'))
           generate-summary: false
 
   unix:
@@ -325,12 +332,13 @@ jobs:
             -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF \
             -DENABLE_SHARED_LIBS=OFF -DENABLE_STATIC_LIBS=ON \
             -DENABLE_ICCXML=ON -DENABLE_ICCJSON=ON \
+            -DICCDEV_ENABLE_TELEMETRY=ON \
             -DENABLE_IMAGE_TOOLS=ON -DENABLE_CMM_TOOLS=OFF \
             -DENABLE_IIS_TOOLS=OFF -DICC_USE_ZLIB=ON "${options[@]}"
           cmake --build out/matlab --parallel 4 --target \
             IccProfLib2-static IccJSON2-static iccToJson iccFromJson \
             iccHeifDump iccProfilePlot iccPawgReport iccApplyNamedCmm \
-            iccFromXml iccDumpProfile
+            iccFromXml iccDumpProfile iccRoundTrip iccApplyProfiles iccApplySearch iccApplyToLink
           out/matlab/Tools/IccApplyNamedCmm/iccApplyNamedCmm \
             Testing/JsonCli/cli-float.txt 3:10 1 Testing/sRGB_v4_ICC_preference.icc 41 \
             .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
@@ -363,7 +371,9 @@ jobs:
           command: >-
             addpath('matlab');
             setenv('ICCDEV_BUILD_DIR', fullfile(pwd, 'out', 'matlab'));
-            run_ci_qa()
+            run_ci_qa();
+            test_issue_3317(getenv('ICCDEV_BUILD_DIR'));
+            test_apply_rates(getenv('ICCDEV_BUILD_DIR'))
           generate-summary: false
 
   docker-interop:

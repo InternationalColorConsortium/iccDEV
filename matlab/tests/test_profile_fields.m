@@ -22,7 +22,7 @@ function test_profile_fields(build_dir)
   for intent = 0:3
     text = strrep(source, names{4}, names{intent + 1});
     write_utf8(xml, text);
-    invoke(build_dir, 'iccFromXml', {xml, icc}, 0);
+    invoke_native_cli(build_dir, 'iccFromXml', {xml, icc}, 0);
     [words, white] = read_display(icc);
     assert(isequal(words, [intent nominal]), 'Incorrect intent or PCS illuminant.');
     profile = iccdev.IccProfile(icc);
@@ -30,7 +30,7 @@ function test_profile_fields(build_dir)
     profile.close();
     assert(h.renderingIntent == intent);
     assert(isequal([h.illuminantX h.illuminantY h.illuminantZ], nominal / 2^16));
-    report = invoke(build_dir, 'iccDumpProfile', {'-v', '1', icc}, 0);
+    report = invoke_native_cli(build_dir, 'iccDumpProfile', {'-v', '1', icc}, 0);
     assert(contains(report, 'Profile is valid for version 4.40'), '%s', report);
   end
 
@@ -47,7 +47,7 @@ function test_profile_fields(build_dir)
       xyz(channel) = value;
       write_words(icc, white, xyz);
       valid = all(round(xyz / 2^16, 4) == d50);
-      report = invoke(build_dir, 'iccDumpProfile', {'-v', '1', icc}, double(~valid));
+      report = invoke_native_cli(build_dir, 'iccDumpProfile', {'-v', '1', icc}, double(~valid));
       assert(contains(report, 'Expected one D50 XYZ value') == ~valid, '%s', report);
     end
   end
@@ -57,7 +57,7 @@ function test_profile_fields(build_dir)
   % bits 16 and 31 are outside the ICC half of the field.
   for bit = [15 16 31]
     write_words(icc, 44, 2^bit);
-    report = invoke(build_dir, 'iccDumpProfile', {'-v', '1', icc}, double(bit == 15));
+    report = invoke_native_cli(build_dir, 'iccDumpProfile', {'-v', '1', icc}, double(bit == 15));
     assert(contains(report, 'Vendor-specific profile flags (bits 16-31)') == ...
       (bit >= 16), '%s', report);
     assert(contains(report, 'Reserved profile flags (bits 2-15)') == ...
@@ -68,7 +68,7 @@ function test_profile_fields(build_dir)
   % Include a legal low word with a nonzero high word and the high bit set.
   for intent = [4 65537 2^31 2^32-1]
     write_words(icc, 64, intent);
-    report = invoke(build_dir, 'iccDumpProfile', {'-v', '1', icc}, -1);
+    report = invoke_native_cli(build_dir, 'iccDumpProfile', {'-v', '1', icc}, -1);
     diagnostic = sprintf('Unknown Intent ''%.0f'': Unknown rendering intent!', intent);
     assert(contains(report, diagnostic), '%s', report);
   end
@@ -111,39 +111,4 @@ function write_words(path, offset, values)
   assert(fwrite(f, zeros(1, 16), 'uint8') == 16);
   assert(fseek(f, offset, 'bof') == 0);
   assert(fwrite(f, values, 'uint32') == numel(values));
-end
-
-function output = invoke(build_dir, name, args, expected)
-  % Select only this build. Pass the argument vector directly, without a shell.
-  if ispc()
-    tool = fullfile(build_dir, 'bin', 'Release', [name '.exe']);
-  else
-    tool = fullfile(build_dir, 'Tools', ['I' name(2:end)], name);
-  end
-  assert(isfile(tool), 'Missing native tool %s', tool);
-  command = java.util.ArrayList();
-  command.add(java.lang.String(tool));
-  for i = 1:numel(args)
-    command.add(java.lang.String(args{i}));
-  end
-  builder = java.lang.ProcessBuilder(command);
-  if isunix() && ~ismac()
-    env = builder.environment();
-    env.put('LD_LIBRARY_PATH', iccdev.qa.native_library_path( ...
-      getenv('LD_LIBRARY_PATH'), fileparts(tool)));
-  end
-  builder.redirectErrorStream(true);
-  process = builder.start();
-  reader = java.util.Scanner(process.getInputStream());
-  reader.useDelimiter('\A');
-  output = '';
-  if reader.hasNext()
-    output = char(reader.next());
-  end
-  reader.close();
-  status = process.waitFor();
-  if isunix() && expected == -1
-    expected = 255;
-  end
-  assert(status == expected, '%s returned %d, expected %d.\n%s', name, status, expected, output);
 end

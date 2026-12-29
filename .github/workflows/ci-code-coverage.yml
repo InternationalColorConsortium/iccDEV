@@ -50,7 +50,7 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           cmake --preset linux-clang-coverage -S Build/Cmake \
-            -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
+            -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22 -DICCDEV_ENABLE_TELEMETRY=ON
           cmake --build out/linux-clang-coverage --parallel 4
 
       - name: Run CLI and native CTests
@@ -239,6 +239,34 @@ jobs:
           test "$(grep -Fxc 'Total     (  198318)' "$log_dir/formats.log")" -eq 2
 
           cd "$testing_dir"
+          # #3317 and #3318. Use the checked-in CMYK fixture even without the registry sweep.
+          export LLVM_PROFILE_FILE="$raw/formats-%p-%m.profraw"
+          iccRoundTrip Issues/987/Coated_Fogra39L_VIGC_300.icc 1 0 > "$log_dir/roundtrip.log"
+          [[ $(awk '/^Mean DeltaE:/ {print $3}' "$log_dir/roundtrip.log") == $'0.38\n0.32' ]]
+          diff -u - <(grep -E '^(DE <=|Total )' "$log_dir/roundtrip.log") <<'EXPECTED'
+          DE <= 1.0 (   71014):  35.8%
+          DE <= 2.0 (   79461):  40.1%
+          DE <= 3.0 (   85652):  43.2%
+          DE <= 5.0 (   97553):  49.2%
+          DE <=10.0 (  125876):  63.5%
+          Total     (  198318)
+          EXPECTED
+
+          # Exercise fractional milliseconds on the same small inputs as the MATLAB rate checks.
+          export LLVM_PROFILE_FILE="$raw/apply-%p-%m.profraw"
+          src=ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc
+          dst=sRGB_v4_ICC_preference.icc
+          rates="$log_dir/apply-rates.log"
+          {
+            iccApplyNamedCmm --telemetry=human JsonCli/cli-float.txt 3 1 "$dst" 1
+            iccApplySearch --telemetry=human JsonCli/cli-float.txt 3 1 "$src" 1 "$src" 1 -INIT 1
+            iccApplyProfiles --telemetry=human JsonCli/rgb-4x4-8bit.tif result.tif 1 0 0 0 1 "$src" 1 "$dst" 1
+            iccApplyToLink --telemetry=human link.icc 0 3 0 QA 0 1 1 0 "$src" 1 "$dst" 1
+          } 2> "$rates"
+          for tool in iccApplyNamedCmm iccApplySearch iccApplyProfiles iccApplyToLink; do
+            grep -E "$tool: completed .* elapsed_ms=[0-9]+[.][0-9]{6} throughput_.*_per_second=" "$rates"
+          done
+
           cmp Format/generated-spectral-observers.icc Format/generated-observer.icc
           cmp Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-json.icc
           cmp Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-xml.icc
@@ -534,14 +562,16 @@ jobs:
           : > coverage-report/ctest/profile-binary-ids.tsv
           : > coverage-report/combined/profile-binary-ids.tsv
           : > coverage-report/combined/objects.tsv
-          # The native test and its linked library share a filename prefix.
-          # Only the test executable's own counters are outside product coverage.
-          test_binary=out/linux-clang-coverage/tests/iccV5D50Test
-          test_id=$(readelf -n "$test_binary" | awk '/Build ID:/ {print $3; exit}')
-          if [[ -z "$test_id" ]]; then
-            printf 'Missing ELF build ID: %s\n' "$test_binary" >&2
-            exit 1
-          fi
+          # Exclude only the test executables. Their library profiles share the same filename prefix.
+          declare -A test_binaries=()
+          for test_binary in out/linux-clang-coverage/tests/{iccV5D50Test,iccPrmgTest}; do
+            test_id=$(readelf -n "$test_binary" | awk '/Build ID:/ {print $3; exit}')
+            if [[ -z "$test_id" ]]; then
+              printf 'Missing ELF build ID: %s\n' "$test_binary" >&2
+              exit 1
+            fi
+            test_binaries[$test_id]=$test_binary
+          done
           test_map=coverage-report/ctest/test-executables.tsv
           : > "$test_map"
           registry_profiles=()
@@ -563,17 +593,19 @@ jobs:
               */scripts/*) ;;
               *)
                 printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/ctest/profile-binary-ids.tsv
-                if [[ "$binary_id" == "$test_id" ]]; then
-                  printf '%s\t%s\t%s\n' "$test_id" "$test_binary" "$raw" >> "$test_map"
+                if [[ -n "${test_binaries[$binary_id]-}" ]]; then
+                  printf '%s\t%s\t%s\n' "$binary_id" "${test_binaries[$binary_id]}" "$raw" >> "$test_map"
                   continue
                 fi ;;
             esac
             printf '%s\t%s\n' "$binary_id" "$raw" >> coverage-report/combined/profile-binary-ids.tsv
           done
-          if [[ ! -s "$test_map" ]]; then
-            printf 'No matched CTest profiles: %s (%s)\n' "$test_binary" "$test_id" >&2
-            exit 1
-          fi
+          for test_id in "${!test_binaries[@]}"; do
+            if ! grep -q "^${test_id}[[:space:]]" "$test_map"; then
+              printf 'No matched CTest profiles: %s (%s)\n' "${test_binaries[$test_id]}" "$test_id" >&2
+              exit 1
+            fi
+          done
 
           for phase in ctest combined; do
             phase_dir="coverage-report/$phase"
@@ -919,6 +951,9 @@ jobs:
               printf "Each display profile evaluated %d PRMG samples.\n\n", $3
               exit
             }' coverage-report/scripts/formats.log
+            awk '/^Mean DeltaE:/ {mean[++n] = $3} /^Total / {
+              printf "FOGRA39 evaluated %d PRMG samples. Mean Delta E was %.2f then %.2f.\n\n", $3, mean[1], mean[2]
+            }' coverage-report/scripts/roundtrip.log
             printf '### Isolated SIMD dispatch\n\n'
             printf 'These measurements remain outside the combined coverage totals.\n\n'
             for isa in avx2 avx512; do
@@ -950,11 +985,7 @@ jobs:
                   valid,warnings,violations
                 printf "%d profiles reported PAWG failures. See registry/results.tsv.\n\n", failures
               }' coverage-report/registry/results.tsv
-              printf 'Matched all Lab triples at four decimals. '
-              awk '/^Mean DeltaE:/ {mean[++n] = $3} END {
-                printf "FOGRA39 mean Delta E was %.2f on the first round trip and %.2f on the second.\n\n",
-                  mean[1], mean[2]
-              }' coverage-report/registry/roundtrip.log
+              printf 'Matched all Lab triples at four decimals and repeated the FOGRA39 round trip.\n\n'
             elif [[ "$REGISTRY_RESULT" == failure ]]; then
               printf '### ICC Registry failed\n\nPartial registry data is excluded. All coverage below is offline.\n\n'
             else
@@ -971,6 +1002,7 @@ jobs:
               printf f, $5,$1,$6,$2,$7,$3,$8,$4}' \
               coverage-report/combined/aggregate.tsv
             printf '### Combined CLI executables\n\n'
+            printf 'Telemetry is enabled. Compare coverage using the same build options and line totals.\n\n'
             printf 'CLI metrics cover each executable source directory. '
             printf 'Linked libraries and shared sources outside that directory '
             printf 'are reported separately or excluded.\n\n'

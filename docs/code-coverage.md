@@ -23,11 +23,11 @@ built command line tool has no matched profile or is missing from the CLI table.
 Both CTest and combined totals require all four libraries. The #2385
 `iccApplyProfiles` invocation loads `IccConnect2`. Losing its profile would
 otherwise remove that library from the CTest denominator.
-The native D50 test emits separate profiles for `iccV5D50Test` and
-`IccProfLib2`. The workflow records the executable's ELF build ID and raw
-profile in `ctest/test-executables.tsv` and counts its library coverage in
-both reports. Test code stays outside product totals. An unmatched build ID
-still fails the job.
+The native D50 and PRMG tests emit separate profiles for their executables
+and `IccProfLib2`. The workflow records each test executable's ELF build ID
+and raw profile in `ctest/test-executables.tsv` and counts the library
+coverage in both reports. Test code stays outside product totals. An
+unmatched build ID still fails the job.
 
 Clang coverage builds use atomic counters so threaded tools retain consistent
 branch totals.
@@ -203,6 +203,19 @@ preserved the pairwise fixture's bytes and all 72 checked output components,
 but added no lines, regions, functions or branches. That recipe remains a
 manual check without adding CI commands or inputs.
 
+For #3317 and #3318 the offline run uses the checked-in FOGRA39 fixture
+with explicit relative colorimetric intent and MPE disabled. It checks both
+means, all five PRMG counts and percentages, and the total in
+`scripts/roundtrip.log`. The native `iccdev.prmg-table-9` CTest checks the
+exact lightness endpoints missed by the sampled grid and interpolation
+between L* = 95 and 100.
+
+The workflow enables `ICCDEV_ENABLE_TELEMETRY` for the four Apply tools.
+`scripts/apply-rates.log` records their fractional millisecond timings.
+The MATLAB checks use the same CLI arguments to compare rates with the
+record, pixel and grid counts. Compare coverage with telemetry enabled
+on both builds because this option changes the number of compiled lines.
+
 `combined/line-gains.tsv` gives the line denominator, baseline covered lines
 and successive gains for each ELF object. The baseline includes CTests,
 the initial HEIF inspection and the nine standard scripts. Each new line counts
@@ -302,7 +315,8 @@ git clone https://github.com/InternationalColorConsortium/iccDEV.git "$checkout"
 cd "$checkout"
 git branch --show-current
 git log -1 --oneline
-cmake --preset linux-clang-coverage -S Build/Cmake -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
+cmake --preset linux-clang-coverage -S Build/Cmake -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22 \
+  -DICCDEV_ENABLE_TELEMETRY=ON
 cmake --build out/linux-clang-coverage --parallel 32
 mkdir -p coverage-report
 ctest --test-dir out/linux-clang-coverage --no-tests=error -V --test-output-size-passed 65536 \
