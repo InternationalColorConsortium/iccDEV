@@ -682,12 +682,13 @@ bool CIccProfileJson::ParseJson(const IccJson &root, std::string &parseStr)
   // ParseJson() directly would otherwise abort the host.
   try {
     // The root may be the IccProfile object directly or wrapped in {"IccProfile": ...}
+    // Point at the wrapped object rather than copying it: the copy recursed
+    // once per nesting level and was where a deeply nested document
+    // overflowed the stack (#3209), and a caller passing its own parsed
+    // document here does not go through LoadJson's depth check.
     const IccJson *pProfile = &root;
-    IccJson unwrapped;
-    if (root.contains("IccProfile")) {
-      unwrapped  = root["IccProfile"];
-      pProfile   = &unwrapped;
-    }
+    if (root.contains("IccProfile"))
+      pProfile = &root["IccProfile"];
 
     if (!pProfile->contains("Header") || !pProfile->contains("Tags")) {
       parseStr += "Missing Header or Tags in JSON profile\n";
@@ -772,6 +773,17 @@ bool CIccProfileJson::LoadJson(const char *szFilename, std::string *parseStr)
     return false;
   }
   f.seekg(0, std::ios::beg);
+
+  // Refuse a document nested past kIccJsonMaxDepth before building it, so no
+  // later copy or comparison of a value inside it can recurse deep enough to
+  // overflow the stack (#3209).
+  if (!icJsonDepthWithinLimit(f)) {
+    if (parseStr) {
+      *parseStr += "JSON nesting exceeds " + std::to_string(kIccJsonMaxDepth) +
+                   " levels\n";
+    }
+    return false;
+  }
 
   IccJson root;
   try {

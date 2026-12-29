@@ -55,6 +55,10 @@ counts the bytes it receives even if a host stream reports no length. At
 the limit it checks for one more byte. End of stream is accepted. An extra
 byte fails the conversion and is never appended to the JSON text.
 
+The profile document and each calculator import file may also nest objects and
+arrays at most 256 levels deep. A deeper document is refused with a diagnostic
+and a non-zero exit status before it is parsed.
+
 Note that `iccToJson` can still emit documents larger than the bound, because
 its output grows roughly linearly with `-indent`. Measured on the profile built
 from `Testing/hybrid/CMYK-W_Overprint_Profile.xml` (3,721,864 bytes as `.icc`),
