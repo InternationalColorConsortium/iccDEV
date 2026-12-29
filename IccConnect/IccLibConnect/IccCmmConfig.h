@@ -57,7 +57,7 @@ public:
 	void reset();
 	int fromArgs(const char **args, int nArg, bool bReset=false); //returns args used
 	bool fromJson(json obj, bool bReset=false);
-	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json &obj) const;
 
 	bool m_debugCalc;
@@ -97,7 +97,7 @@ public:
 	void reset();
 	int fromArgs(const char **args, int nArg, bool bReset=false); //returns args used
 	bool fromJson(json obj, bool bReset=false);
-	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj) const;
 
 	std::string m_srcImgFile;
@@ -125,7 +125,7 @@ public:
 
 	void reset();
 	bool fromJson(json obj, bool bReset=false);
-	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj) const;
 
 	// 1 means use the normal scalar CMM. 0 means use hardware concurrency.
@@ -153,7 +153,7 @@ public:
   void reset();
   int fromArgs(const char** args, int nArg, bool bReset = false); //returns args used
   bool fromJson(json obj, bool bReset = false);
-  bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+  bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   void toJson(json& obj) const;
 
   std::string m_linkFile;
@@ -174,7 +174,7 @@ public:
 	
 	void reset();
 	bool fromJson(json obj, bool bReset=false);
-	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj) const;
 
 	bool m_useEmbedded;
@@ -208,7 +208,7 @@ public:
 	void reset();
 	int fromArgs(const char **args, int nArg, bool bReset=false); //return args used
 	bool fromJson(json obj, bool bReset=false);
-	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json &obj) const;
 
 	CIccCfgProfileArray m_profiles;
@@ -223,7 +223,7 @@ public:
 	void reset();
   int fromArgs(const char** args, int nArg, bool bReset = false); //return args used
   bool fromJson(json obj, bool bReset = false);
-  bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+  bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   void toJson(json& obj) const;
 
 	std::string m_pccPath;
@@ -242,7 +242,7 @@ public:
   void reset();
   int fromArgs(const char** args, int nArg, bool bReset = false); //return args used
   bool fromJson(json obj, bool bReset = false);
-  bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+  bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   void toJson(json& obj) const;
 
 	bool isInitialized() const { return m_bInitialized; }
@@ -279,7 +279,7 @@ public:
 
 	void reset();
 	bool fromJson(json obj, bool bReset=false);
-	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj);
 
 	std::string m_name;
@@ -304,7 +304,7 @@ public:
 	bool fromLegacy(const char *filename, bool bReset=false);
 	bool fromIt8(const char* filename, bool bReset=false);
 	bool fromJson(json obj, bool bReset=false);
-	bool fromJson(const char* szJson, bool bReset=false) { json j = json::parse(szJson, nullptr, false); return !j.is_discarded() && fromJson(j, bReset); }
+	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   // JSON and IT8 can include an earlier source alongside the current values.
   icColorSpaceSignature inputSpace() const { return m_space == icSigUnknownData ? m_srcSpace : m_space; }
   bool hasInputSamples(icColorSpaceSignature space) const;
