@@ -191,12 +191,15 @@ icFloatColorEncoding icSetJsonColorEncoding(const char* szEncode)
 bool jsonToValue(const json& j, icFloatColorEncoding& v)
 {
   std::string str;
-  if (jsonToValue(j, str)) {
-    v = icSetJsonColorEncoding(str.c_str());
-    return true;
-  }
+  if (!jsonToValue(j, str))
+    return false;
 
-  return false;
+  const icFloatColorEncoding encoding = icSetJsonColorEncoding(str.c_str());
+  if (encoding == icEncodeUnknown)
+    return false;
+
+  v = encoding;
+  return true;
 }
 
 const char* icGetJsonColorEncoding(icFloatColorEncoding v)
@@ -211,18 +214,35 @@ const char* icGetJsonColorEncoding(icFloatColorEncoding v)
 }
 
 static const char* fileEncNames[] = { "8Bit", "16Bit", "float", "sameAsSource", nullptr};
-static icFloatColorEncoding fileEncValues[] = { icEncode8Bit, icEncode16Bit, icEncodeFloat, icEncodeUnknown, icEncode8Bit };
+static icFloatColorEncoding fileEncValues[] = { icEncode8Bit, icEncode16Bit, icEncodeFloat, icEncodeUnknown };
 
-icFloatColorEncoding icSetJsonFileEncoding(const char* szEncode)
+// "sameAsSource" reads as icEncodeUnknown, so that value cannot report an
+// unrecognized name.
+static bool jsonToFileEncoding(const json& j, icFloatColorEncoding& v)
 {
+  std::string str;
+  if (!jsonToValue(j, str))
+    return false;
 
-  int i;
-  for (i = 0; fileEncNames[i]; i++) {
-    if (!stricmp(szEncode, fileEncNames[i]))
-      break;
+  for (int i = 0; fileEncNames[i]; i++) {
+    if (!stricmp(str.c_str(), fileEncNames[i])) {
+      v = fileEncValues[i];
+      return true;
+    }
   }
 
-  return fileEncValues[i];
+  return false;
+}
+
+// JSON Schema integers include 9.0, which jsonToValue<icUInt8Number> refuses.
+static bool jsonToUInt8(const json& j, icUInt8Number& v)
+{
+  double value;
+  if (!jsonToValue(j, value) || value < 0 || value > 255 || std::floor(value) < value)
+    return false;
+
+  v = static_cast<icUInt8Number>(value);
+  return true;
 }
 
 const char* icGetJsonFileEncoding(icFloatColorEncoding v)
@@ -354,23 +374,34 @@ bool CIccCfgDataApply::fromJson(json j, bool bReset)
   if (!j.is_object())
     return false;
 
-  if (bReset)
-    reset();
+  CIccCfgDataApply parsed;
+  if (!bReset)
+    parsed = *this;
 
-  jsonToValue(j["debugCalc"], m_debugCalc);
+  if (j.contains("debugCalc") && !jsonToValue(j["debugCalc"], parsed.m_debugCalc))
+    return false;
 
-  jsonToValue(j["srcType"], m_srcType);
-  if (j.find("srcSpace")!=j.end())
-    jsonToColorSpace(j["srcSpace"], m_srcSpace);
-  jsonToValue(j["srcFile"], m_srcFile);
+  if (j.contains("srcType") && !jsonToValue(j["srcType"], parsed.m_srcType))
+    return false;
+  if (j.contains("srcSpace") && !jsonToColorSpace(j["srcSpace"], parsed.m_srcSpace))
+    return false;
+  // A null srcFile selects the inline colorData section; -exportcfganddata writes it.
+  if (j.contains("srcFile") && !j["srcFile"].is_null() && !jsonToValue(j["srcFile"], parsed.m_srcFile))
+    return false;
 
-  jsonToValue(j["dstType"], m_dstType);
-  jsonToValue(j["dstFile"], m_dstFile);
-  jsonToValue(j["dstEncoding"], m_dstEncoding);
+  if (j.contains("dstType") && !jsonToValue(j["dstType"], parsed.m_dstType))
+    return false;
+  if (j.contains("dstFile") && !jsonToValue(j["dstFile"], parsed.m_dstFile))
+    return false;
+  if (j.contains("dstEncoding") && !jsonToValue(j["dstEncoding"], parsed.m_dstEncoding))
+    return false;
 
-  jsonToValue(j["dstDigits"], m_dstDigits);
-  jsonToValue(j["dstPrecision"], m_dstPrecision);
+  if (j.contains("dstDigits") && !jsonToUInt8(j["dstDigits"], parsed.m_dstDigits))
+    return false;
+  if (j.contains("dstPrecision") && !jsonToUInt8(j["dstPrecision"], parsed.m_dstPrecision))
+    return false;
 
+  *this = parsed;
   return true;
 }
 
@@ -537,8 +568,10 @@ bool CIccCfgImageApply::fromJson(json j, bool bReset)
   if (bReset)
     reset();
 
-  jsonToValue(j["srcImageFile"], m_srcImgFile);
-  jsonToValue(j["dstImageFile"], m_dstImgFile);
+  if (j.contains("srcImageFile") && !jsonToValue(j["srcImageFile"], m_srcImgFile))
+    return false;
+  if (j.contains("dstImageFile") && !jsonToValue(j["dstImageFile"], m_dstImgFile))
+    return false;
   if (j.contains("srcBase")) {
     if (!j["srcBase"].is_boolean())
       return false;
@@ -556,10 +589,8 @@ bool CIccCfgImageApply::fromJson(json j, bool bReset)
     m_srcIfdSpecified = true;
   }
   
-  std::string str;
-  if (jsonToValue(j["dstEncoding"], str))
-    m_dstEncoding = icSetJsonFileEncoding(str.c_str());
-
+  if (j.contains("dstEncoding") && !jsonToFileEncoding(j["dstEncoding"], m_dstEncoding))
+    return false;
   if (j.contains("dstCompression") && !jsonToValue(j["dstCompression"], m_dstCompression))
     return false;
   if (j.contains("dstPlanar") && !jsonToValue(j["dstPlanar"], m_dstPlanar))
@@ -2622,20 +2653,22 @@ bool CIccCfgColorData::fromJson(json j, bool bReset)
     }
   }
 
-  if (bReset)
-    reset();
+  CIccCfgColorData parsed;
+  if (!bReset)
+    parsed = *this;
 
-  std::string str;
+  if (j.contains("space") && !jsonToColorSpace(j["space"], parsed.m_space))
+    return false;
+  if (j.contains("encoding") && !jsonToValue(j["encoding"], parsed.m_encoding))
+    return false;
 
-  jsonToColorSpace(j["space"], m_space);
-  if (jsonToValue(j["encoding"], str))
-    m_encoding = icSetJsonColorEncoding(str.c_str());
+  if (j.contains("srcSpace") && !jsonToColorSpace(j["srcSpace"], parsed.m_srcSpace))
+    return false;
+  if (j.contains("srcEncoding") && !jsonToValue(j["srcEncoding"], parsed.m_srcEncoding))
+    return false;
 
-  jsonToColorSpace(j["srcSpace"], m_srcSpace);
-  if (jsonToValue(j["srcEncoding"], str))
-    m_srcEncoding = icSetJsonColorEncoding(str.c_str());
-
-  m_data.splice(m_data.end(), entries);
+  parsed.m_data.splice(parsed.m_data.end(), entries);
+  *this = parsed;
   return true;
 }
 
