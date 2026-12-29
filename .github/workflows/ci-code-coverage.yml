@@ -235,7 +235,8 @@ jobs:
           grep -Fxq 'Rendering Intent: Relative Colorimetric' "$log_dir/formats.log"
           test "$(grep -Fxc 'Mean DeltaE:       0.00' "$log_dir/formats.log")" -eq 2
           test "$(grep -Fxc 'Max DeltaE:        0.01' "$log_dir/formats.log")" -eq 2
-          grep -Fxq 'Total     (  201613)' "$log_dir/formats.log"
+          # Both display profiles use the same ICC.1:2022 Table 9 gamut boundary.
+          test "$(grep -Fxc 'Total     (  198318)' "$log_dir/formats.log")" -eq 2
 
           cd "$testing_dir"
           cmp Format/generated-spectral-observers.icc Format/generated-observer.icc
@@ -500,7 +501,7 @@ jobs:
           diff -u "$reference" "$log/lab.tsv"
           iccRoundTrip Coated_Fogra39L_VIGC_300.icc > "$log/roundtrip.log"
           [[ $(awk '/^Mean DeltaE:/ {print $3}' "$log/roundtrip.log") == $'0.38\n0.32' ]]
-          grep -E '^Total +\( *201613\)$' "$log/roundtrip.log"
+          grep -E '^Total +\( *198318\)$' "$log/roundtrip.log"
           # Require raw measurements before marking the optional sweep complete.
           shopt -s nullglob
           measured=("$raw"/*.profraw)
@@ -898,6 +899,8 @@ jobs:
             awk '/^WARN: .*embedded profile device space differs from the host .*; profile written$/ {n++}
               END {printf "\nThe hybrid script wrote %d profiles with known device space mismatches (#2781).\n", n}
             ' coverage-report/scripts/hybrid-BuildAndTest.log
+            printf '\n### Apply precision\n\n'
+            cat coverage-report/scripts/apply-summary.md
             printf '\n### Cube precision\n\n'
             cat coverage-report/scripts/Cube/precision.md
             printf '\nDirect DeviceLink (link), reimported Cube (cube) and wide-domain reimport (wide). '
@@ -911,7 +914,11 @@ jobs:
             printf 'measurement geometries 0–2, JSON, PDF pages and embedded profiles. '
             printf 'All three GDB fault simulations returned the expected tool status 1. '
             printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
-            printf 'The D50-adapted display reports its expected negative red Z warning.\n\n'
+            printf 'The D50-adapted display reports its expected negative red Z warning. '
+            awk '/^Total +\( +[0-9]+\)$/ {
+              printf "Each display profile evaluated %d PRMG samples.\n\n", $3
+              exit
+            }' coverage-report/scripts/formats.log
             printf '### Isolated SIMD dispatch\n\n'
             printf 'These measurements remain outside the combined coverage totals.\n\n'
             for isa in avx2 avx512; do
@@ -943,7 +950,11 @@ jobs:
                   valid,warnings,violations
                 printf "%d profiles reported PAWG failures. See registry/results.tsv.\n\n", failures
               }' coverage-report/registry/results.tsv
-              printf 'Matched all Lab triples at four decimals and both FOGRA39 means at two decimals.\n\n'
+              printf 'Matched all Lab triples at four decimals. '
+              awk '/^Mean DeltaE:/ {mean[++n] = $3} END {
+                printf "FOGRA39 mean Delta E was %.2f on the first round trip and %.2f on the second.\n\n",
+                  mean[1], mean[2]
+              }' coverage-report/registry/roundtrip.log
             elif [[ "$REGISTRY_RESULT" == failure ]]; then
               printf '### ICC Registry failed\n\nPartial registry data is excluded. All coverage below is offline.\n\n'
             else

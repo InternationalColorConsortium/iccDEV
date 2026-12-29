@@ -176,9 +176,9 @@ public:
     return ok;
   }
 
-  long long ElapsedMs() const
+  double ElapsedMs() const
   {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
+    return std::chrono::duration<double, std::milli>(
       std::chrono::steady_clock::now() - m_started).count();
   }
 

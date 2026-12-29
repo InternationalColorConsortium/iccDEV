@@ -1009,9 +1009,9 @@ int main(int argc, const char* argv[])
   }
 
 #ifdef ICCDEV_TELEMETRY
-  const long long elapsedMs = telemetry.ElapsedMs();
+  const double elapsedMs = telemetry.ElapsedMs();
   const double throughputRecordsPerSecond =
-    elapsedMs > 0 ? (double)inputRecords * 1000.0 / (double)elapsedMs : 0.0;
+    elapsedMs > 0 ? (double)inputRecords * 1000.0 / elapsedMs : 0.0;
   if (telemetryMode == icApplyTelemetryJsonl || !evidenceFile.empty()) {
     std::string outputDigest;
     const bool hasOutputDigest = !cfgApply.m_dstFile.empty() &&
@@ -1040,7 +1040,7 @@ int main(int argc, const char* argv[])
   }
   if (telemetryMode == icApplyTelemetryHuman) {
     fprintf(stderr,
-            "[%s] iccApplyNamedCmm: completed status=success elapsed_ms=%lld throughput_records_per_second=%.3f\n",
+            "[%s] iccApplyNamedCmm: completed status=success elapsed_ms=%.6f throughput_records_per_second=%.3f\n",
             CIccApplyToolTelemetry::TimestampUtc().c_str(),
             elapsedMs, throughputRecordsPerSecond);
     telemetry.m_humanTerminal = true;

@@ -195,9 +195,9 @@ def main() -> int:
             ratio = statistics.median(ratios)
             p_value = sign_test_p(wins, trials)
             out.append(
-                f"| {name} | {threads} | {statistics.median(base):.1f} "
-                f"| {statistics.median(head):.1f} | {ratio:.2f} "
-                f"| {wins}/{trials} | {p_value:.3f} | {verdict(ratio, p_value)} |")
+                f"| {name} | {threads} | {statistics.median(base):.3f} "
+                f"| {statistics.median(head):.3f} | {ratio:.6f} "
+                f"| {wins}/{trials} | {p_value:.6g} | {verdict(ratio, p_value)} |")
     out.append("")
     with args.report.open("a", encoding="ascii") as report:
         report.write("\n".join(out) + "\n")

@@ -46,18 +46,16 @@ namespace iccDEV {
 #endif
 
 /**********************************************************************
- * The following table is from the PRMG specification.
+ * ICC.1:2022, 6.3.3.3, Table 9, maximum PRMG chroma.
  *
  * The first dimension corresponds to hue values going from 0 to 360
- * degrees in ten degree intervals (with 360 duplicating 0 for
- * interpolation purposes.  
- * 
- * The second dimension corresponds to increasing lightness values. The
- * first entry is for 3.5 L*, succeeding entries are for L* values 
- * increasing by 5 L* from 5 to 100.  L* values below 3.5 or above 100
- * are considered to be out of gamut.
+ * degrees in ten degree intervals, with 360 duplicating 0 for interpolation.
+ *
+ * The columns correspond to L* = 3.1373, 5, 10, ..., 95, 100.
+ * The final column at L* = 100 is zero-initialized for every hue.
  */
-static icFloatNumber icPRMG_Chroma[37][20] = {
+static constexpr icFloatNumber icPRMG_MinL = 3.1373f;
+static const icFloatNumber icPRMG_Chroma[37][21] = {
   {0, 11, 26, 39, 52, 64, 74, 83, 91, 92, 91, 87, 82, 75, 67, 57, 47, 37, 25, 13},
   {0, 10, 24, 38, 50, 62, 73, 82, 90, 92, 91, 87, 82, 75, 67, 58, 48, 37, 26, 13},
   {0, 10, 23, 37, 50, 62, 73, 84, 93, 94, 94, 90, 85, 78, 70, 60, 50, 39, 27, 14},
@@ -117,7 +115,7 @@ icFloatNumber CIccPRMG::GetChroma(icFloatNumber L, icFloatNumber h)
   if (!std::isfinite(L) || !std::isfinite(h))
     return -1;
 
-  if (L < 3.5 || L > 100.0)
+  if (L < icPRMG_MinL || L > 100.0f)
     return -1;
 
   // Normalize h to the range [0, 360). The index arithmetic below relies on that
@@ -148,20 +146,18 @@ icFloatNumber CIccPRMG::GetChroma(icFloatNumber L, icFloatNumber h)
   int nLIndex;
   if (L < 5) {
     nLIndex = 0;
-    dLFraction = (L - 3.5f) / (5.0f - 3.5f);
-  } else if (L == 100.0) {
-    nLIndex = 19; // Assuming 19 is a safe index, adapt if necessary
-    dLFraction = 1.0;
+    dLFraction = (L - icPRMG_MinL) / (5.0f - icPRMG_MinL);
+  } else if (L == 100.0f) {
+    return 0.0f;
   } else {
     nLIndex = (int)((L - 5.0) / 5.0) + 1;
     dLFraction = (L - nLIndex * 5.0f) / 5.0f;
   }
 
-  // Determine the bounds of the icPRMG_Chroma array (replace with actual bounds)
+  // Both axes interpolate between adjacent entries.
   const int maxHIndex = sizeof(icPRMG_Chroma) / sizeof(icPRMG_Chroma[0]) - 1;
   const int maxLIndex = sizeof(icPRMG_Chroma[0]) / sizeof(icPRMG_Chroma[0][0]) - 1;
 
-    // Clamp indices to prevent out-of-bounds access
   nHIndex = icClamp(nHIndex, 0, maxHIndex - 1);
   nLIndex = icClamp(nLIndex, 0, maxLIndex - 1);
 

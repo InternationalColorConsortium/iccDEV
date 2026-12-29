@@ -113,8 +113,9 @@ The product and minimum are exact. The remaining channels use an absolute
 error limit of 1e-7 for float rounding. The pairwise cube checks all three
 axis comparisons, including the two larger coordinates, plus corners and ties.
 
-For #3227, `scripts/apply-summary.md` reports column alignment, profile
-requests and sample comparisons. The calculator trace must include all three
+For #3227, `scripts/apply-summary.md` and the Apply precision section of
+`report.md` report column alignment, profile requests and sample comparisons.
+The calculator trace must include all three
 input and output values at four decimals. The evidence includes Search and Silver
 replay JSON, both hybrid JSON and text pairs, and `ReverseBands.icc`.
 The hybrid check compares 72 reflectances at four decimals and allows
@@ -192,7 +193,9 @@ The format-feature display fixture exercises bidirectional transforms and
 copies its authored optional tags into the CMM.
 Its `iccRoundTrip` output in `scripts/formats.log` must report relative
 colorimetric intent, two printed mean Delta E values of 0.00, two maxima of
-0.01 and 201,613 PRMG samples. These are fixture-specific regression values
+0.01 and 198,318 PRMG samples. The sample count comes from the tool's
+0.01-step PCS grid and the ICC.1:2022 Table 9 chroma boundary, including
+the endpoints at L* = 3.1373 and 100. These are fixture-specific regression values
 at the tool's printed precision, not ICC conformance thresholds. A same-build
 Clang 22 comparison for #3293 measured 47 additional library lines and no new
 CLI lines from this call. Cube-to-XML/JSON reimports and their applications
@@ -231,7 +234,7 @@ The job compares both float Lab rows for every profile with
 `.github/ci/test-data/profile-registry-lab.tsv`. These four-decimal
 regression values agreed locally and in run 51196511194. For VIGC 300 it
 also checks both mean Delta E values (0.38 and 0.32) and the PRMG total
-(201613).
+(198,318).
 
 `registry/lab.tsv` holds the measured triples. `registry/results.tsv` holds
 row counts, dump verdicts and PAWG outcomes. PAWG exit 1 requires a

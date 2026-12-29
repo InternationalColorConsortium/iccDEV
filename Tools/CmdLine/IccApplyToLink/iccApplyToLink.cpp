@@ -1527,6 +1527,10 @@ int main(int argc, icChar* argv[])
     return -1;
   }
   const size_t lutCount = (size_t)nLutNodes;
+#ifdef ICCDEV_TELEMETRY
+  // Include grid setup on every backend, including GPU initialization and uploads.
+  CIccApplyToolTelemetry telemetry;
+#endif
   // Opt-in native Apple arm64 builds use the ordinary CMM's bulk entry point.
   // Other hosts retain single-node evaluation unless a grid backend is requested.
 #if defined(ICCDEV_LOCAL_PACKED_CPU) && defined(__APPLE__) && defined(__aarch64__)
@@ -1597,7 +1601,6 @@ int main(int argc, icChar* argv[])
   }
 
 #ifdef ICCDEV_TELEMETRY
-  CIccApplyToolTelemetry telemetry;
   telemetry.m_mode = telemetryMode;
   if (telemetryMode == icApplyTelemetryJsonl && !telemetry.Open(telemetryFile))
     return EXIT_FAILURE;
@@ -1665,7 +1668,7 @@ int main(int argc, icChar* argv[])
   const int endChannel = nLinkType == 1 ? nSrcSamples : -1;
   int lastPer = -1;
 #ifdef ICCDEV_TELEMETRY
-  long long lastHumanProgressMs = -1000;
+  double lastHumanProgressMs = -1000;
 #endif
 
   auto nextInput = [&](icFloatNumber *src) {
@@ -1681,9 +1684,9 @@ int main(int argc, icChar* argv[])
   auto reportNode = [&](size_t c) {
 #ifdef ICCDEV_TELEMETRY
     if (telemetryMode == icApplyTelemetryHuman) {
-      const long long elapsedMs = telemetry.ElapsedMs();
+      const double elapsedMs = telemetry.ElapsedMs();
       if (c == 0 || c + 1 == lutCount || elapsedMs - lastHumanProgressMs >= 1000) {
-        fprintf(stderr, "[%s] iccApplyToLink: progress nodes=%zu/%zu percent=%d elapsed_ms=%lld\n",
+        fprintf(stderr, "[%s] iccApplyToLink: progress nodes=%zu/%zu percent=%d elapsed_ms=%.6f\n",
                 CIccApplyToolTelemetry::TimestampUtc().c_str(), c + 1, lutCount,
                 GetProgressPercent(c + 1, lutCount), elapsedMs);
         lastHumanProgressMs = elapsedMs;
@@ -1796,9 +1799,9 @@ int main(int argc, icChar* argv[])
   }
 
 #ifdef ICCDEV_TELEMETRY
-  const long long elapsedMs = telemetry.ElapsedMs();
+  const double elapsedMs = telemetry.ElapsedMs();
   const double throughputNodesPerSecond =
-    elapsedMs > 0 ? (double)nLutNodes * 1000.0 / (double)elapsedMs : 0.0;
+    elapsedMs > 0 ? (double)nLutNodes * 1000.0 / elapsedMs : 0.0;
   const std::string completedFields =
     "\"status\":\"success\",\"output\":" +
     CIccApplyToolTelemetry::JsonString(linkOutput) +
@@ -1816,7 +1819,7 @@ int main(int argc, icChar* argv[])
     return EXIT_FAILURE;
   if (telemetryMode == icApplyTelemetryHuman) {
     fprintf(stderr,
-            "[%s] iccApplyToLink: completed output=%s grid_nodes=%llu elapsed_ms=%lld throughput_nodes_per_second=%.3f\n",
+            "[%s] iccApplyToLink: completed output=%s grid_nodes=%llu elapsed_ms=%.6f throughput_nodes_per_second=%.3f\n",
             CIccApplyToolTelemetry::TimestampUtc().c_str(),
             icSanitizeConsoleText(linkOutput.c_str()).c_str(),
             (unsigned long long)nLutNodes, elapsedMs, throughputNodesPerSecond);

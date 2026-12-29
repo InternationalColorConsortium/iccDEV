@@ -895,10 +895,10 @@ int main(int argc, const char* argv[])
   }
 
 #ifdef ICCDEV_TELEMETRY
-  const long long elapsedMs = telemetry.ElapsedMs();
+  const double elapsedMs = telemetry.ElapsedMs();
   const size_t outputRecordCount = outData.m_data.size();
   const double throughputRecordsPerSecond =
-    elapsedMs > 0 ? (double)outputRecordCount * 1000.0 / (double)elapsedMs : 0.0;
+    elapsedMs > 0 ? (double)outputRecordCount * 1000.0 / elapsedMs : 0.0;
   const std::string completedFields =
     "\"status\":\"success\",\"input_record_count\":" + std::to_string(recordCount) +
     ",\"output_record_count\":" + std::to_string(outputRecordCount) +
@@ -915,7 +915,7 @@ int main(int argc, const char* argv[])
     return EXIT_FAILURE;
   if (telemetryMode == icApplyTelemetryHuman) {
     fprintf(stderr,
-            "[%s] iccApplySearch: completed records=%zu elapsed_ms=%lld throughput_records_per_second=%.3f requested_threads=%d effective_threads=%d\n",
+            "[%s] iccApplySearch: completed records=%zu elapsed_ms=%.6f throughput_records_per_second=%.3f requested_threads=%d effective_threads=%d\n",
             CIccApplyToolTelemetry::TimestampUtc().c_str(),
             outputRecordCount, elapsedMs, throughputRecordsPerSecond,
             nThreads, effectiveThreads);
