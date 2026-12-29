@@ -1,4 +1,4 @@
-# Testing inputs and direct CLI checks
+# Testing Directory
 
 This directory contains tracked ICC inputs and profile-generation aids. The
 paired drivers below resolve their own input directory, so they can be invoked
@@ -407,12 +407,20 @@ They create `ICC/`, `Results/`, and `config/`, then execute these phases:
    four observing conditions. `MS_smCowsIcon.tif` is 8-channel multispectral
    data whose only colour description is the `mspc` sub-profile embedded in it,
    so the chain's first entry has an empty `iccFile` with `useV5SubProfile`.
-   This step is driven by `config/msCowsIconToCmyk.json` rather than
-   `-exportcfg`, because `connect.useSearch` is `-cfg` only; that config and
-   `config/msCowsToCmyk.json` are the only tracked files in `config/`.
+   Both `config/msCowsIconToCmyk.json` and `config/msCowsToCmyk.json`
+   use `connect.useSearch`, which requires `-cfg`.
 7. Render CMYKW and KW TIFF overprint previews. The background variants use
    `-ENV:bkgX`, `-ENV:bkgY`, and `-ENV:bkgZ`; the MCS variants add the
    `-ENV:0ni? 1` control before the v5 MCS profile sequence.
+
+For historical batch timings, strip layouts and host-specific comparisons,
+see the [packed CPU and GPU results](gpu-local/CLI-results.md).
+
+The `RunTests.sh --coverage-apply` group uses three more configurations in
+`hybrid/config/`. `rgbPageTo8Clr.json` converts the second TIFF page to
+eight channels with three rows per strip. `grayBaseToGsdf.json` processes
+only its grayscale base. `art1ToCmyk.json` writes a tiled, planar CMYK
+BigTIFF that the next command converts back to sRGB using its embedded profile.
 
 The generated TIFFs and JSON configuration exports are intentional local
 artifacts. Do not treat their presence as profile fixtures or commit them.
@@ -432,75 +440,21 @@ The inverse search's simplex stopping tolerance does not bound colour error.
 
 ## Profile Directory Reference
 
-- [`BadTests`](BadTests) contains deliberately malformed ICC, XML, and JSON
-  inputs for parser and transform rejection checks.
-- [`Calc`](Calc) demonstrates modeling with Calculator
-  MultiProcessElements. `srgbCalcTest` exercises all specified calculator
-  operations.
-- [`CalcTest`](CalcTest) contains calculator XML examples and deliberately
-  invalid binary profiles for validation and execution checks.
-- [`CLUT`](CLUT) contains 3D CLUT profiles with 8, 9, 11, 14, and 15 output
-  channels for interpolation and SIMD dispatch checks.
-- [`CMYK-3DLUTs`](CMYK-3DLUTs) contains CMYK calculator profiles that combine
-  3D lookup tables, with input vectors for transform checks.
-- [`Display`](Display) demonstrates spectral display modeling with observers
-  selected at startup. The four `sRGB_D65_*` profiles place the break-point
-  between the linear and power segments of the sRGB decoding curve at 0.0405,
-  where IEC 61966-2-1 gives 0.04045. Their XML once gave 0.04045 as the first
-  segment's `End` and 0.0405 as the second's `Start`; the binary encoding
-  keeps one break-point, the `Start`, so the built profiles have always
-  carried 0.0405. The two curves differ by about 4e-8, between the two
-  values only. The XML now states 0.0405 so that the profiles do not change
-  (#2804); moving to 0.04045 would change all four.
-- [`Encoding`](Encoding) contains three-channel encoding-class profiles,
-  including name-only and fully specified variants.
-- [`Format`](Format) contains hand-authored XML/JSON pairs for format-level
-  parser and writer symmetry, including date-time, CICP, UTF-16, and numeric
-  array coverage. `metadata-numeric-coverage` pins the issue #3092
-  `u16Fixed16ArrayType` XML factory extension and unsigned writer path with
-  values above 32767 and the fractional measurement flare from #3218.
-  `dict-localization-coverage` exercises length-delimited `mluc` records
-  (#1199, ICC.1:2022 Table 54 and ICC.2:2023 Table 62). Embedded U+0000
-  must preserve the following text. XML `HexTextData` and JSON `textHex`
-  hold UTF-8 bytes for control characters. The sequence `]]>` needs
-  hex in the XML writer and stays plain text in JSON.
-  `format-feature-coverage` covers 64-bit integers above 32 bits.
-- [`HDR`](HDR) contains BT.2100 HLG and PQ scene and display profiles for
-  full and narrow ranges, plus scene-to-display links.
-- [`hybrid`](hybrid) contains spectral and colorimetric profiles, overprint
-  examples, and image application fixtures.
-- [`ICS`](ICS) contains profile chains for Lab, XYZ, spectral
-  reflectance, and Rec.2100 HLG encodings.
-- [`mcs`](mcs) contains profiles for channel selection, linking, and
-  overprint previews with CMYK and spot colors.
-- [`Named`](Named) contains named-color profiles with tints, spectral
-  reflectance, fluorescence, and sparse notation.
-- [`Overprint`](Overprint) contains a 17-channel overprint profile, input
-  vectors, and its application scripts.
-- [`PCC`](PCC) contains abstract Profile Connection Condition profiles for
-  multiple observers, illuminants, and colorimetric intents.
-- [`SpecRef`](SpecRef) contains profiles that convert and manipulate spectral
-  reflectance, including six-channel abridged spectral encodings.
-- [`Spectral`](Spectral) contains spectral TIFF fixtures and a synthetic
-  grayscale bispectral XML input profile in `bispectral/`.
-- [`V2`](V2) contains legacy ICC v2 LUT and matrix/TRC profiles, including
-  gray and RGB examples with Lab or XYZ PCS.
-
-## CI Round-Trip Output
-
-The Linux CLI sweep prints the exact `iccFromXml` input, output, exit status,
-and raw tool log for each profile. Sanitizer findings fail the job.
-
-## Exit Status and Safe Use
-
-Check the summary for skipped steps even when a script exits zero. The primary
-generation and application lanes listed above now
-propagate CLI failures, apart from the explicitly expected invalid profiles in
-CalcTest and the hybrid sample. See
-[Interpreting results](../docs/testing.md#interpreting-results) for other
-specialized scripts.
-
-All paths are relative to the stated working directory. Before using an
-application lane, generate the profiles required by that lane. Do not pass unrecognized positional
-arguments to the profile-generation scripts, and do not substitute a profile
-where an integer encoding, interpolation, or rendering intent is required.
+- [`BadTests`](BadTests) contains deliberately malformed ICC, XML, and JSON files.
+- [`Calc`](Calc) demonstrates how to model cameras, projectors, and color spaces using the Calculator MultiProcessElement.
+- [`CalcTest`](CalcTest) contains two XML examples of calculator operations and a set of invalid calculator profiles.
+- [`CLUT`](CLUT) contains profiles with 3D lookup tables (8, 9, 11, 14, and 15 output channels) and multichannel colorant tables.
+- [`CMYK-3DLUTs`](CMYK-3DLUTs) demonstrates how to combine several 3D lookup tables in a CMYK profile using the calculator.
+- [`Display`](Display) contains colorimetric and spectral display profiles. The four `sRGB_D65_*` examples retain the original 0.0405 curve breakpoint to preserve the generated profiles (#2804).
+- [`Encoding`](Encoding) contains three-channel encoding-class profiles, including name-only and fully specified variants.
+- [`Format`](Format) shows how to represent ICC tags in XML and JSON, including localized text, numeric arrays, and response curves.
+- [`HDR`](HDR) contains BT.2100 HLG and PQ scene and display profiles for full and narrow ranges, plus scene-to-display links.
+- [`hybrid`](hybrid) demonstrates how to embed an iccMAX profile in an ICC v4 profile and includes overprint examples.
+- [`ICS`](ICS) contains profile chains for Lab, XYZ, spectral reflectance, and Rec.2100 HLG encodings.
+- [`mcs`](mcs) contains Material Connection Space profiles for channel selection, linking, and overprint previews with CMYK and spot colors.
+- [`Named`](Named) contains named-color profiles with tints, spectral reflectance, fluorescence, and sparse notation.
+- [`Overprint`](Overprint) contains a 17-channel profile that simulates overprinting CMYK and 13 spot colors.
+- [`PCC`](PCC) contains profiles that define Profile Connection Conditions for different observers and illuminants.
+- [`SpecRef`](SpecRef) contains profiles that convert and manipulate spectral reflectance, including six-channel abridged spectral encodings.
+- [`Spectral`](Spectral) contains spectral TIFF images and a grayscale bispectral input profile in `bispectral/`.
+- [`V2`](V2) contains ICC v2 gray, RGB, and CMYK profiles with a Lab or XYZ PCS.

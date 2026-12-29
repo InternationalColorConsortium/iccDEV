@@ -55,6 +55,117 @@ beside the executables. Individual CLI targets skip that step. For a targeted
 x64 Release build, add the build's `vcpkg_installed\x64-windows\bin` to the
 session PATH. Debug uses `vcpkg_installed\x64-windows\debug\bin`.
 
+## Performance feature defaults
+
+Fresh ordinary CMake configurations, including Release, leave these options
+off. The corresponding optional kernels, packed worker callbacks and TIFF
+buffers, GPU loaders, and telemetry instrumentation are excluded at compile time.
+
+| Option | Default | Build opt-in |
+|--------|---------|--------------|
+| `ICCDEV_LOCAL_PACKED_CPU` | `OFF` | Packed TIFF workers and related CPU shortcuts |
+| `ICCDEV_LOCAL_PACKED_GPU` | `OFF` | OpenCL or CUDA backends |
+| `ICCDEV_ENABLE_AVX2` | `OFF` | Runtime-dispatched AVX2 interpolation |
+| `ICCDEV_ENABLE_AVX512` | `OFF` | Experimental AVX-512 interpolation |
+| `ICCDEV_ENABLE_APPLE_NEON` | `OFF` | Apple arm64 eight-output interpolation |
+| `ICCDEV_ENABLE_TELEMETRY` | `OFF` | Receipts and performance counters |
+
+Selecting a GPU, SIMD, or telemetry preset explicitly enables its named features.
+Select packed tool execution with `--cpu-packed`, `--gpu-packed`, or
+`--gpu-grid` at runtime. AVX dispatch checks CPU and OS support. NEON builds
+are restricted to supported Apple arm64 targets. Existing baseline CMM
+interpolation and threading remain available in ordinary builds.
+
+CMake preserves option values in its cache. Use a fresh build directory when
+checking defaults or comparing ordinary and accelerated builds. GPU kernels
+are fixed program code; eligible ICC profile values are validated and passed
+as data. Compare output samples and profile bytes before interpreting timing
+differences.
+
+## Packed GPU builds
+
+Run `cd Build/Cmake` from the repository root. Use the matching pair of commands
+for your host. Each Release preset builds `iccApplyProfiles`, `iccApplyToLink`,
+`iccRoundTrip`, and `iccFromXml` in `out/<preset>` under the repository root.
+
+| Platform | Configure | Build |
+|----------|-----------|-------|
+| Windows x64, VS 2022 ClangCL and vcpkg | `cmake --preset vs2022-clangcl-x64-gpu` | `cmake --build --preset vs2022-clangcl-x64-gpu` |
+| Apple Silicon, AppleClang and Ninja | `cmake --preset macos-clang-arm64-gpu` | `cmake --build --preset macos-clang-arm64-gpu` |
+| Linux or WSL2, Clang and Ninja | `cmake --preset linux-clang-gpu` | `cmake --build --preset linux-clang-gpu` |
+
+All three enable `iccApplyProfiles --gpu-packed` and `--cpu-packed`. Windows
+uses the GPU driver's OpenCL runtime. macOS uses system OpenCL for TIFFs and
+NEON for eight-output CPU interpolation. Linux and WSL2 use Clang 22 with
+the NVPTX backend to build `sm_86` kernels and the NVIDIA driver to run them.
+The CUDA Toolkit is optional. The `--gpu-grid` mode in `iccApplyToLink` and
+`iccRoundTrip` is available on Windows and Linux/WSL2.
+Windows OpenCL grid generation requires FP32 subnormal support and
+round-to-nearest. A device that flushes subnormals to zero can change the
+serialized DeviceLink samples. An explicit device selection fails if the
+device lacks either capability. Automatic selection skips that device.
+
+For the full Linux CLI suite, choose a matching configure and build preset
+from the table below. Each uses its own `out/<preset>` directory. The shorter
+`linux-clang-gpu` build preset remains limited to the four tools above.
+
+| Build | Standard | With telemetry |
+|-------|----------|----------------|
+| Debug | `linux-clang-gpu-debug` | `linux-clang-gpu-debug-telemetry` |
+| Debug with ASan and UBSan | `linux-clang-gpu-debug-asan-ubsan` | `linux-clang-gpu-debug-asan-ubsan-telemetry` |
+| Release | `linux-clang-gpu-release` | `linux-clang-gpu-release-telemetry` |
+
+For example, run this from the repository root.
+
+```sh
+(cd Build/Cmake && cmake --preset linux-clang-gpu-release && cmake --build --preset linux-clang-gpu-release --parallel)
+```
+
+Use standard Release to measure fused CPU throughput. The telemetry builds
+accept `--telemetry=human` on the apply tools and use the standard CPU
+transform even when runtime telemetry is off. For those builds, omit
+`--require-fused` from the smoke command below and use the selected preset's
+tool paths.
+
+To select a different NVPTX compiler, configure with
+`-DICCDEV_PTX_CLANG=/path/to/clang`. The default is `clang-22` or
+`clang++-22`. Set `-DICCDEV_PTX_ARCH=sm_80` to change the minimum CUDA
+compute capability for both TIFF and grid kernels. Choices are `sm_75`,
+`sm_80`, `sm_86` (default), `sm_89`, `sm_90`, `sm_100` and `sm_120`.
+The compiler and driver must support the selected target. Use
+`ICCDEV_GPU_DEVICE` to select a zero-based GPU index at runtime.
+
+GCC can emit fused multiply-add instructions for AVX-512 interpolation.
+The resulting intermediate rounding can change output bytes or grid floats.
+The tools check native rounding before using a GPU. If the check fails,
+use the ordinary CPU path or rebuild with compatible arithmetic.
+
+The local smoke command compares packed TIFF samples and DeviceLink grids
+with the single-threaded CMM and replays an exported TIFF strip layout.
+`--require-fused` checks that both images used the fused CPU path.
+`--require-gpu` makes an unavailable GPU a failure. Omit that flag to
+allow a device skip on a CPU-only host. Run from the repository root
+after building the `linux-clang-gpu` preset.
+
+```sh
+python3 .github/scripts/iccdev-packed-cli-smoke.py --require-fused --require-gpu \
+  --apply out/linux-clang-gpu/Tools/IccApplyProfiles/iccApplyProfiles \
+  --link out/linux-clang-gpu/Tools/IccApplyToLink/iccApplyToLink \
+  --from-xml out/linux-clang-gpu/Tools/IccFromXml/iccFromXml
+```
+
+To run the CUDA path under AddressSanitizer, set `protect_shadow_gap=0`.
+With the default shadow gap, `cuInit` reports out of memory. LeakSanitizer
+also reports allocations retained by the NVIDIA driver in `libcuda.so.1`.
+Suppress only that library so leaks in iccDEV still fail the run, then use
+the sanitizer build's tool paths in the smoke command above.
+
+```sh
+printf 'leak:libcuda.so.1\n' > cuda-lsan.supp
+export ASAN_OPTIONS=protect_shadow_gap=0
+export LSAN_OPTIONS=suppressions="$PWD/cuda-lsan.supp"
+```
+
 ## Pinned nlohmann/json revision
 
 Set `ICCDEV_NLOHMANN_JSON_SHA` to a full commit SHA to fetch that revision
@@ -312,6 +423,12 @@ arm64; change `CMAKE_OSX_ARCHITECTURES` for an Xcode-supported simulator
 architecture when needed. watchOS devices use the platform's `arm64_32`
 architecture.
 
+For eight-output trilinear CPU interpolation, `-DICCDEV_ENABLE_APPLE_NEON=ON`
+requires AppleClang and a single `arm64` architecture on macOS, iOS or the
+iOS simulator. The option defaults to OFF. The
+[iOS benchmark](../examples/ios-benchapply/README.md) accepts `APPLE_NEON=ON`
+and keeps separate build trees for comparison.
+
 ```bash
 cmake --preset apple-ios-device-core -S Build/Cmake
 (cd Build/Cmake && cmake --build --preset apple-ios-device-core --parallel)
@@ -334,9 +451,13 @@ capabilities those tools depend on.
 
 The `Apple mobile core libraries` workflow discovers installed Apple SDKs,
 builds every matching minimal and extended mobile-core preset, and validates
-the resulting archive on standalone manual dispatches.
-Manual runs upload the static libraries, generated version headers, and build manifest as
-`iccdev-apple-mobile-core`. The workflow also remains callable by trusted
+the resulting archive. NEON dispatch and one- and four-thread CLUT checksum
+comparisons are manual benchmark checks; use the
+[iOS benchmark helper](../examples/ios-benchapply/README.md) with
+`APPLE_NEON=OFF` and `APPLE_NEON=ON` in separate builds.
+Manually dispatched workflow runs upload the static libraries, generated
+version headers, and build manifest as `iccdev-apple-mobile-core`.
+The workflow also remains callable by trusted
 workflow orchestration without uploading PR-controlled artifacts. Hosted
 workflows do not run the long simulator matrix; use the
 explicit local simulator commands below when that evidence is needed. Dispatch
@@ -484,7 +605,7 @@ or Mac Catalyst launch behavior aligned as one surface.
 
 | Example | Purpose | Start here |
 | --- | --- | --- |
-| `ios-benchapply` | On-device `CIccCmm::Apply` timing POC using the desktop benchmark primitives. | [examples/ios-benchapply/README.md](../examples/ios-benchapply/README.md) |
+| `ios-benchapply` | Matrix and eight-output CLUT timing with single- and four-thread checksum checks. | [examples/ios-benchapply/README.md](../examples/ios-benchapply/README.md) |
 | `ios-apply-preview` | Visual profile-apply preview with source, applied, and delta panels. | [examples/ios-apply-preview/README.md](../examples/ios-apply-preview/README.md) |
 | `ios-clut-editor` | Live profile-chain plus editable 3D CLUT preview for a selected or default image. | [examples/ios-clut-editor/README.md](../examples/ios-clut-editor/README.md) |
 
@@ -627,6 +748,18 @@ including when reconfiguring an existing build tree. An `ON` legacy value takes
 precedence over `ICCDEV_ENABLE_TELEMETRY=OFF`; set the legacy option to `OFF`
 before disabling telemetry in that build tree.
 
+A telemetry build is an instrumented build, and the fused `--cpu-packed` worker
+is not compiled in. Each thread counts into its own block; the report sums the
+blocks, so counts stay exact at any thread count. With the default
+`ICC_PERF_CLUT_TIMING_STRIDE` of 1, every CLUT call also reads the clock twice.
+On an Apple M1 (1 Mpx, 8-output CLUT, NEON on, 1, 4, and 8 threads), a
+telemetry build ran at 0.74x to 0.75x of the ordinary build with
+`ICC_PERF_STATS_FILE` unset, 0.31x with it set, and 0.56x to 0.60x with it set
+and `ICC_PERF_CLUT_TIMING_STRIDE=64`. Linux x86-64 Clang at 1, 8, and 16
+threads measured 0.29x to 0.35x and 0.72x to 0.88x for the same two settings.
+Output checksums were identical in all cases. Take throughput from an ordinary
+Release build and counters from a separate telemetry build.
+
 The telemetry presets keep their outputs separate from ordinary builds:
 
 ```sh
@@ -677,11 +810,12 @@ x86-64 and confines the ISA flag to `IccTagLutAvx2.cpp`.
 
 ### Windows AVX-512 CLUT build
 
-`vs2022-clangcl-x64-avx512-qa-flags` adds the experimental AVX-512
-implementation while retaining AVX2 and scalar/SSE fallbacks. The AVX-512
-translation unit is compiled separately, and runtime dispatch requires CPUID
-AVX-512F support plus XGETBV confirmation that XMM, YMM, opmask, and ZMM state
-are enabled by the operating system.
+`vs2022-clangcl-x64-avx512-qa-flags` compiles the experimental AVX-512
+implementation while retaining AVX2 and scalar/SSE fallbacks. Runtime AVX-512
+dispatch is intentionally disabled on Windows: matched measurements did not
+show a repeatable throughput win, including a regression in the 8-output,
+4-thread workload. This preset validates AVX-512 compile/link integration; it
+does not enable the AVX-512 runtime path.
 
 ```cmd
 cmake --preset vs2022-clangcl-x64-avx512-qa-flags -S Build/Cmake -B out/vs2022-clangcl-x64-avx512-qa-flags
@@ -689,8 +823,8 @@ cmake --build out/vs2022-clangcl-x64-avx512-qa-flags --config Release -- /m /max
 ```
 
 `ICCDEV_ENABLE_AVX512=ON` is independently opt-in and defaults to `OFF`.
-The Windows preset also enables AVX2 so AVX2-capable systems retain that
-intermediate fallback when AVX-512 is unavailable.
+The Windows preset also enables AVX2, which remains available alongside the
+existing scalar/SSE fallback.
 
 ## Runtime packaging
 

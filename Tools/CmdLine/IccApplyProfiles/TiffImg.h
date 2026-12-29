@@ -121,6 +121,9 @@ public:
   // Explicit sample format and Orientation preserve raw samples without a
   // coordinate or numeric transform. Volumes require tiles and are written
   // with TileDepth=1; line I/O traverses each Z slice in stored Y-row order.
+  // Zero nStripRows keeps the automatic strip layout for ordinary callers.
+  // Windows batch callers supply the native path for file operations and
+  // the corresponding UTF-8 szFname for diagnostics, in Create and Open.
   bool Create(const char *szFname, unsigned int nWidth, unsigned int nHeight,
               unsigned int nBPS, unsigned int nPhoto, unsigned int nSamples, unsigned int nExtraSamples,
               float fXRes, float fYRes, bool bCompress=true, bool bSep=false,
@@ -131,7 +134,9 @@ public:
               const std::vector<icUInt16Number> *pExtraSampleValues=NULL,
               unsigned int nSampleFormat=0,
               unsigned int nOrientation=ORIENTATION_TOPLEFT,
-              unsigned int nImageDepth=1);
+              unsigned int nImageDepth=1, unsigned int nStripRows=0,
+              const wchar_t *widePath=nullptr);
+  static bool FitsPackedStripBuffer(unsigned int width, unsigned int height, unsigned int rows);
   // nMaxDecodeBufferBytes bounds one internal strip or tile-band allocation.
   // Zero imposes no policy cap beyond the 32-bit buffer interface. Set
   // ICCDEV_TIFF_MAX_DECODE_MIB or pass a nonzero API argument to impose a
@@ -145,7 +150,7 @@ public:
       sharing a budget. It defers optional depth caching until all are open. */
   bool Open(const char *szFname, bool bMetadataOnly=false, unsigned int nDirectory=0,
             unsigned int nMaxDecodeBufferBytes=0, bool bAllowRawLayout=false,
-            unsigned int nRemainingTileBytes=0);
+            unsigned int nRemainingTileBytes=0, const wchar_t *widePath=nullptr);
   // Resolve the command-line default, including its strict environment opt-in.
   static bool GetDefaultDecodeBufferLimit(unsigned int &nBytes);
   bool IsTiled() const { return m_bTiled; }

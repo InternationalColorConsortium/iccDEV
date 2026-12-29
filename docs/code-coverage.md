@@ -128,7 +128,9 @@ Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 source in `interpolation.txt`. Each tetrahedral calculation writes 15
 channels. Only linear mode uses SIMD. Each build records its runtime kernel
 in `dispatch.txt`. The evidence artifact keeps the interpolation and CLI
-results. Isolated builds do not contribute to combined coverage.
+results. The summary reports the observed kernel and marks native execution
+unverified after fallback or incomplete measurement. Isolated builds do not
+contribute to combined coverage.
 
 `RunBadTests.sh` runs the selected malformed inputs in `Testing/BadTests/`.
 Each CLI invocation prints its raw output and exact exit status, and the script
@@ -145,8 +147,8 @@ Each group has a two-minute limit.
 
 | Group | Checks |
 |---|---|
-| `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Assess the bidirectional matrix/TRC display profile with `iccRoundTrip`. Expect two spectral luminance warnings and a valid format-feature dump. |
-| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. Apply the named sRGB encoding with local overrides. |
+| `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Assess the bidirectional matrix/TRC display profile with `iccRoundTrip`. Expect two spectral luminance warnings, the D50-adapted display's negative red Z warning and a valid format-feature dump. |
+| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. With two timed repeats the median averages both rates. The benchmark suite uses one repeat. Apply the named sRGB encoding with local overrides. Exercise TIFF page selection, three-row 8CLR strips, grayscale base conversion and a planar CMYK BigTIFF round trip. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
 
@@ -162,6 +164,12 @@ For #1993, `iccApplyNamedCmm` runs in `Encoding/` so `rfnm` can resolve
 the sRGB base profile. The `cept` tag supplies two overrides (ICC.2:2023
 section 8.7). This exercises the conversion path. The resulting RGB values
 have no independent numerical check here.
+
+The converted LCD fixture has red Z = -71/65536 (-0.0010833740234375).
+Independent spectral integration and Bradford adaptation reproduce all nine
+encoded matrix values. [ICC.1:2022](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.1-2022-05.pdf)
+6.3.4.2 Note 4 permits negative PCSXYZ values; see also 9.2.46 and Annex E.3.
+The workflow accepts only the three named warnings and rejects any additional warning.
 
 The two-profile perceptual chain generates RGB DeviceLinks and a 17³ Cube.
 The job matches every red-fastest Cube row to the blue-fastest ICC CLUT
@@ -233,6 +241,41 @@ across all objects. Registry gains stay outside combined totals and HTML.
 If the optional step fails, the job fails and publishes offline measurements
 without partial registry data.
 
+## Performance A/B (opt-in)
+
+Coverage builds are Debug builds with atomic counters, so they cannot measure
+throughput. Dispatch the workflow with `perf_ab` set to `true` to add a
+separate `perf-ab` job; it does not run by default.
+
+```bash
+gh workflow run ci-code-coverage.yml --ref <branch> -f perf_ab=true
+```
+
+The job builds `iccBenchApply` and `iccFromXml` in Release for the merge base
+with `master` and for the head, using GCC, Clang, and Clang with
+`ICCDEV_ENABLE_AVX2=ON`. `.github/scripts/perf-ab-compare.py` then runs both
+builds on the 8, 9 and 15-output CLUTs, a matrix profile, a v4 LUT profile,
+and an RGB-to-CMYK chain whose three-input LUT has four outputs. Rounds
+interleave base and head and alternate which goes first. By default each
+build uses five timed repeats per case in each of seven rounds. The report
+gives each build's median Mpx/s and the median of the paired head/base
+ratios. The two-sided sign test excludes ties. Six wins and one tie give
+6/6 (p = 0.03125). Six wins and one loss give 6/7 (p = 0.125).
+
+A change below 5% in the median ratio is `same`. For changes of at least
+5%, the report gives `faster` or `slower` when p is below 0.05 and
+`inconclusive` otherwise.
+
+Output checksums hash the raw float results, so they must be identical; a
+difference fails the job. Timing is report-only because hosted runners vary
+20-30% between runs. Treat a hosted result as a screen, and confirm a claimed
+gain on an idle machine with two build trees of the same compiler and flags:
+
+```bash
+python3 .github/scripts/perf-ab-compare.py --base out/base --head out/head --source . \
+  --work "$(mktemp -d)" --label local --report report.md --csv ab.csv --threads 1,4
+```
+
 ## Ubuntu 26.04 local reproduction
 
 Use a fresh checkout on the native Linux filesystem for each measurement
@@ -256,6 +299,7 @@ export GITHUB_WORKSPACE="$PWD"
 export GIT_CONFIG_GLOBAL="$PWD/coverage-report/local.gitconfig"
 export GITHUB_STEP_SUMMARY="$PWD/coverage-report/local-summary.md"
 export DEBUGINFOD_URLS=
+export SIMD_RESULT=skipped
 ```
 
 From the repository root, execute the `run:` blocks of these steps from

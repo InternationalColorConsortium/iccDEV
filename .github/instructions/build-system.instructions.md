@@ -162,7 +162,8 @@ Preset equivalents live in `Build/Cmake/CMakePresets.json`:
 | `macos-clang-guard-malloc` | macOS Debug tool build for libgmalloc |
 | `vs2022-clangcl-x64-avx2-qa-flags` | Windows ClangCL QA build with runtime-dispatched AVX2 CLUT interpolation |
 | `vs2022-clangcl-x64-avx2-diagnostics` | Windows ClangCL AVX2 build with dispatch, kernel-input, and timing tracepoints |
-| `vs2022-clangcl-x64-avx512-qa-flags` | Windows ClangCL QA build with AVX-512, AVX2, and scalar/SSE CLUT fallbacks |
+| `vs2022-clangcl-x64-avx512-qa-flags` | Windows ClangCL AVX-512 compile/link check with AVX2 and scalar/SSE runtime dispatch |
+| `vs2022-clangcl-x64-gpu`, `macos-clang-arm64-gpu`, `linux-clang-gpu` | Release packed CPU and OpenCL (Windows/macOS) or CUDA (Linux) tools |
 | `vs2022-clangcl-x64-clut-baseline-qa-flags` | Matching Windows ClangCL CLUT baseline with legacy CRT compatibility warnings suppressed |
 | `linux-clang-clut-baseline-qa-flags` | Linux/WSL2 Clang Release baseline for CLUT ISA comparisons |
 | `linux-clang-clut-avx2-qa-flags` | Linux/WSL2 Clang Release build with runtime-dispatched AVX2 CLUT interpolation |
@@ -180,12 +181,17 @@ Clang/libc++ and applies consistently to all C++ translation units in the
 build. `none` leaves the SDK default untouched. Do not use the removed
 `_LIBCPP_ENABLE_ASSERTIONS` macro; current Xcode libc++ rejects it.
 
+Keep packed CPU, GPU, AVX2, AVX-512, Apple NEON and telemetry opt-in.
+See the [build guide](../../docs/build.md) for the full CLI presets,
+output directories and sanitizer settings. Time a separate Release build
+without telemetry because telemetry changes the packed CPU implementation.
+
 The AVX2 and AVX-512 presets are opt-in QA configurations. Their ISA-specific
 translation units use scoped compiler flags; do not apply `/arch:AVX2`,
 `/arch:AVX512`, `-mavx2`, or `-mavx512f` globally. Runtime selection must keep
-the CPUID and XGETBV checks in `CIccCLUT::Interp3d()`. Compiler-flag probes use
-compile-only static-library checks so sanitizer link settings cannot produce a
-false unsupported result. On Linux, enable `ICCDEV_ENABLE_AVX2` and
+the CPUID and XGETBV checks in the helpers called by `CIccCLUT::Interp3d()`.
+Compiler-flag probes build static libraries so sanitizer link settings
+cannot produce a false unsupported result. On Linux, enable `ICCDEV_ENABLE_AVX2` and
 `ICCDEV_ENABLE_AVX512` directly; AVX-512 does not implicitly enable AVX2.
 `ICC_AVX2_CLUT_DEBUG` is diagnostic-only: it logs dispatch selection, corner
 offsets, interpolation weights, and per-kernel elapsed time through

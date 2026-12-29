@@ -18,7 +18,9 @@ Audit `examples/ios-apply-preview`, `examples/ios-benchapply`,
    exported device placeholders.
 5. Verify launch commands use the repeatable `simctl` and `devicectl` flags.
 6. Verify persisted report names, PASS sentinels, and documented copy paths
-   agree with the app code.
+   agree with the app code. For `ios-benchapply`, match `appleNeon` to the
+   linked core and verify the single- and four-thread CLUT checksums in
+   both builds. Flag a skipped CLUT separately from a passing matrix run.
 7. Verify each app's `Info.plist.in` declares `UIApplicationSceneManifest`
    naming a `UIWindowSceneDelegate`, and that its `AppDelegate` implements
    `configurationForConnectingSceneSession:`. Apps without scene lifecycle

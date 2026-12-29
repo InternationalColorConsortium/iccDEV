@@ -52,6 +52,11 @@ matching. The same code means different things in the two families (#2270).
 | `-suite` | run the built-in case table; takes no chain arguments |
 | `-csv` | machine-readable output |
 
+Each case runs one untimed warm-up before the timed repeats. Throughput is
+the median of the individual rates. For an even repeat count, it is the
+mean of the two middle rates. With `-repeats 2 -csv`, `mpx_per_sec` is
+the midpoint of `min` and `max` before rounding to three decimals.
+
 Examples:
 
 ```sh
@@ -129,7 +134,11 @@ accessors. Reported in Mval/s.
    hash is over raw float bit patterns, which is what makes it an exact
    equivalence oracle — and also what makes it sensitive to legitimate
    floating-point reassociation. A checksum difference between two different
-   builds means *investigate*, not *regression*.
+   builds means *investigate*, not *regression*. The same cases gave identical
+   checksums across x86-64 Windows (MSVC, ClangCL) and Linux (Clang, GCC)
+   builds. An arm64 build differed because the compiler contracts multiply-add
+   into fused operations by default; building it with `-ffp-contract=off`
+   reproduced the x86-64 checksums, with NEON on or off.
 
 3. **`spectral-6ch` measures an MPE chain, not `InterpND`.** `SixChanCameraRef`
    is MPE-based, so it resolves to an `Mpe` xform and never reaches

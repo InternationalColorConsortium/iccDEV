@@ -389,6 +389,12 @@
           "default": true,
           "description": "Embed the destination ICC profile in the output image, or inherit from source"
         },
+        "dstStripRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "description": "Rows per strip for uncompressed, contiguous 8-bit 8CLR TIFF output. Omit to use the default layout."
+        },
         "dstTileWidth": {
           "type": "integer",
           "minimum": 0,
@@ -412,6 +418,10 @@
         }
       },
       "allOf": [
+        {
+          "if": { "required": ["dstStripRows"] },
+          "then": { "properties": { "dstTileWidth": { "const": 0 }, "dstTileHeight": { "const": 0 } } }
+        },
         {
           "if": { "required": ["dstTileWidth"], "properties": { "dstTileWidth": { "minimum": 16 } } },
           "then": { "required": ["dstTileHeight"], "properties": { "dstTileHeight": { "minimum": 16 } } }

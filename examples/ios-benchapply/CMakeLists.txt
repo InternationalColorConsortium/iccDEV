@@ -22,6 +22,8 @@ endif()
 
 set(ICCDEV_BENCHAPPLY_BUNDLE_IDENTIFIER "org.color.iccdev.BenchApplyPOC" CACHE STRING
   "Bundle identifier registered with your Apple development team")
+set(ICCDEV_BENCHAPPLY_CLUT_PROFILE "" CACHE FILEPATH
+  "Optional eight-output DeviceLink generated from Testing/CLUT/avx2-3d-8-output.xml")
 option(ICCDEV_BENCHAPPLY_ENABLE_SANITIZERS
   "Build the app with ASan, UBSan, IntSan, and float sanitizers" OFF)
 
@@ -36,6 +38,27 @@ set_source_files_properties("${_logo}" PROPERTIES MACOSX_PACKAGE_LOCATION Resour
 add_executable(IccBenchApplyPOC MACOSX_BUNDLE
   "${_source}/main.mm" "${_source}/BenchApplyHost.h" "${_source}/BenchApplyHost.mm"
   "${_assets}" "${_logo}" "${_profile}")
+
+if(ICCDEV_BENCHAPPLY_CLUT_PROFILE)
+  get_filename_component(_clut_name "${ICCDEV_BENCHAPPLY_CLUT_PROFILE}" NAME)
+  set_source_files_properties("${ICCDEV_BENCHAPPLY_CLUT_PROFILE}" PROPERTIES
+    MACOSX_PACKAGE_LOCATION Resources)
+  target_sources(IccBenchApplyPOC PRIVATE "${ICCDEV_BENCHAPPLY_CLUT_PROFILE}")
+  target_compile_definitions(IccBenchApplyPOC PRIVATE
+    ICCDEV_BENCHAPPLY_CLUT_NAME="${_clut_name}")
+endif()
+
+# The NEON definition is private to IccTagLut.cpp. Read the linked core's
+# setting so a manual Xcode configure also labels the measurement correctly.
+set(_neon "unknown")
+if(EXISTS "${RefIccMAX_DIR}/CMakeCache.txt")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RefIccMAX_DIR}/CMakeCache.txt")
+  load_cache("${RefIccMAX_DIR}" READ_WITH_PREFIX _core_ ICCDEV_ENABLE_APPLE_NEON)
+  if(DEFINED _core_ICCDEV_ENABLE_APPLE_NEON)
+    set(_neon "${_core_ICCDEV_ENABLE_APPLE_NEON}")
+  endif()
+endif()
+target_compile_definitions(IccBenchApplyPOC PRIVATE ICCDEV_BENCHAPPLY_NEON="${_neon}")
 
 # BenchTimer.h is the desktop iccBenchApply CLI's timing/checksum/fill header
 # (Tools/CmdLine/IccBenchApply); this POC includes it directly rather than

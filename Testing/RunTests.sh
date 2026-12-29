@@ -51,13 +51,24 @@ case ${1-} in
     iccDumpProfile -v 50 Format/generated-format-feature-json.icc ALL
     # Assess both transform directions and copy the authored optional tags.
     iccRoundTrip Format/generated-format-feature-xml.icc
+    iccDumpProfile --read --diag 100 Format/generated-sequence-metadata-json.icc ALL
+    iccDumpProfile -v 100 Format/generated-response-curve-xml.icc resp
+    iccDumpProfile 100 Format/generated-compressed-text-json.icc ALL
+    iccV5DspObsToV4Dsp Display/LCDDisplay.icc PCC/XYZ_float-D65_2deg-MAT.icc Format/generated-lcd-d65-v4.icc
+    iccDumpProfile -v 100 Format/generated-lcd-d65-v4.icc wtpt
+    iccPawgReport Format/generated-lcd-d65-v4.icc
+    iccRoundTrip Format/generated-lcd-d65-v4.icc
+    iccToJson Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-v4.json
+    iccFromJson Format/generated-lcd-d65-v4.json Format/generated-lcd-d65-json.icc
+    iccToXml Format/generated-lcd-d65-v4.icc Format/generated-lcd-d65-v4.xml
+    iccFromXml Format/generated-lcd-d65-v4.xml Format/generated-lcd-d65-xml.icc
     exit 0 ;;
   --coverage-apply)
     # Search reads the RGB matrix and gray curve after profile setup (#3256).
     iccApplySearch --table Display/RgbTest.txt 0:8 1 Format/generated-format-feature-xml.icc 1 Format/generated-format-feature-xml.icc 1 -INIT 1
     iccApplySearch --table Display/GrayTest.txt 0:8 1 V2/v2GrayTRC.icc 1 V2/v2GrayTRC.icc 1 -INIT 1
     # 257 activates two workers and gives the first one the extra pixel.
-    iccBenchApply -pixels 257 -repeats 1 -threads 1,2 -metrics -perxform -leaf 1 sRGB_v4_ICC_preference.icc 1 V2/v2CmykLut16.icc 1
+    iccBenchApply -pixels 257 -repeats 2 -threads 1,2 -metrics -perxform -leaf 1 sRGB_v4_ICC_preference.icc 1 V2/v2CmykLut16.icc 1
     # Exercise the near-linear destination black point fit (#3257).
     iccApplyNamedCmm JsonCli/cli-float.txt 3:10 1 sRGB_v4_ICC_preference.icc 41 V2/v2CmykLut16.icc 41
     # The input prefers relative (1). The output prefers perceptual (0),
@@ -68,6 +79,15 @@ case ${1-} in
     # Resolve the sRGB reference by rfnm and apply the local overrides (ICC.2 8.7, #1993).
     cd Encoding
     iccApplyNamedCmm ../JsonCli/cli-16bit.txt 3 1 sRgbEncodingOverrides.icc 1 ../sRGB_v4_ICC_preference.icc 1
+    cd ../hybrid
+    mkdir -p Results
+    # xsscx/research e88f1a7f, test-profiles/tiff-codecs/seed-tiff-multi-ifd-3pages.tif
+    # Use only the gray base of the eight-channel result for the GSDF preview.
+    iccApplyProfiles --cfg config/rgbPageTo8Clr.json
+    iccApplyProfiles --cfg config/grayBaseToGsdf.json
+    # xsscx/xnuimagefuzzer 0a397142, test-images/set2-small/art1.tiff
+    iccApplyProfiles --cfg config/art1ToCmyk.json
+    iccApplyProfiles --quiet --threads 2 Results/art1-cmyk.tif Results/art1-srgb.tif 3 0 0 0 1 -embedded 1 ../sRGB_v4_ICC_preference.icc 1
     exit 0 ;;
   --coverage-plots)
     mkdir plots

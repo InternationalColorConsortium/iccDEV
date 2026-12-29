@@ -114,7 +114,9 @@ inline BenchStats icBenchRun(const std::function<void()> &fn,
   BenchStats rv;
   rv.minMpxPerSec    = rates.front();
   rv.maxMpxPerSec    = rates.back();
-  rv.medianMpxPerSec = rates[rates.size() / 2];
+  const size_t mid = rates.size() / 2;
+  rv.medianMpxPerSec = rates.size() % 2 ? rates[mid]
+                                       : (rates[mid - 1] + rates[mid]) * 0.5;
   return rv;
 }
 
