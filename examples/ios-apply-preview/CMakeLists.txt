@@ -48,6 +48,8 @@ add_executable(IccApplyPreviewPOC MACOSX_BUNDLE
   "${_source}/main.mm"
   "${_source}/ApplyPreviewHost.h"
   "${_source}/ApplyPreviewHost.mm"
+  "${_source}/../ios-common/PhotoSaveView.h"
+  "${_source}/../ios-common/PhotoSaveView.mm"
   "${_assets}"
   "${_src_profile}"
   "${_profile}")
@@ -55,16 +57,20 @@ add_executable(IccApplyPreviewPOC MACOSX_BUNDLE
 target_link_libraries(IccApplyPreviewPOC PRIVATE
   RefIccMAX::IccProfLib2-static
   "-framework CoreGraphics"
+  "-framework Photos"
   "-framework UIKit")
 target_compile_features(IccApplyPreviewPOC PRIVATE cxx_std_17)
-target_compile_options(IccApplyPreviewPOC PRIVATE -Wall -Wextra -Werror)
-target_link_options(IccApplyPreviewPOC PRIVATE LINKER:-no_warn_duplicate_libraries)
+target_compile_options(IccApplyPreviewPOC PRIVATE
+  -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wimplicit-fallthrough -Werror)
+target_link_options(IccApplyPreviewPOC PRIVATE LINKER:-fatal_warnings)
 if(ICCDEV_APPLYPREVIEW_ENABLE_SANITIZERS)
   include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/IccDevAppleSanitizers.cmake")
   iccdev_enable_apple_app_sanitizers(IccApplyPreviewPOC)
 endif()
 
 set_target_properties(IccApplyPreviewPOC PROPERTIES
+  # Track changes to the imported core headers, including IccProfLibVer.h.
+  NO_SYSTEM_FROM_IMPORTED YES
   OBJCXX_STANDARD 17
   OBJCXX_STANDARD_REQUIRED YES
   MACOSX_BUNDLE_ICON_FILE AppIcon

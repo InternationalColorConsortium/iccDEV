@@ -69,13 +69,17 @@ target_include_directories(IccBenchApplyPOC PRIVATE
 target_link_libraries(IccBenchApplyPOC PRIVATE
   RefIccMAX::IccProfLib2-static "-framework UIKit")
 target_compile_features(IccBenchApplyPOC PRIVATE cxx_std_17)
-target_compile_options(IccBenchApplyPOC PRIVATE -Wall -Wextra -Werror)
+target_compile_options(IccBenchApplyPOC PRIVATE
+  -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wimplicit-fallthrough -Werror)
+target_link_options(IccBenchApplyPOC PRIVATE LINKER:-fatal_warnings)
 if(ICCDEV_BENCHAPPLY_ENABLE_SANITIZERS)
   include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/IccDevAppleSanitizers.cmake")
   iccdev_enable_apple_app_sanitizers(IccBenchApplyPOC)
 endif()
 
 set_target_properties(IccBenchApplyPOC PROPERTIES
+  # Track changes to the imported core headers, including IccProfLibVer.h.
+  NO_SYSTEM_FROM_IMPORTED YES
   OBJCXX_STANDARD 17
   OBJCXX_STANDARD_REQUIRED YES
   MACOSX_BUNDLE_INFO_PLIST "${_source}/Info.plist.in"

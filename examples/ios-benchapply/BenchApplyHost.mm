@@ -34,7 +34,9 @@
 #include "IccProfLibVer.h"
 #include "IccProfile.h"
 
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -48,6 +50,10 @@ static NSDictionary *IccDevMeasure(CIccCmm &cmm, icUInt32Number nPixels,
 {
   const icUInt16Number nSrc = cmm.GetSourceSamples();
   const icUInt16Number nDst = cmm.GetDestSamples();
+  if (!nSrc || !nDst || nPixels <= kBenchPathologicalRows || nRepeats < 1) {
+    [summary appendString:@"FAIL: Expected valid channel counts and a nonempty workload.\n"];
+    return nil;
+  }
   std::vector<icFloatNumber> src((size_t)nPixels * nSrc);
   std::vector<icFloatNumber> dst((size_t)nPixels * nDst);
   icBenchFill(src.data(), nPixels, nSrc, seed);
@@ -65,20 +71,48 @@ static NSDictionary *IccDevMeasure(CIccCmm &cmm, icUInt32Number nPixels,
     return nil;
   }
 
+  // Verify the timed batch against one-pixel calls with this build's
+  // floating-point settings. Source and destination widths can differ for CLUTs.
+  // The final input rows deliberately include NaN/Inf.
+  std::vector<icFloatNumber> reference(nDst);
+  for (icUInt32Number i = 0; i < nPixels; ++i) {
+    const size_t srcOffset = static_cast<size_t>(i) * nSrc;
+    const size_t dstOffset = static_cast<size_t>(i) * nDst;
+    const icStatusCMM checkStatus = cmm.Apply(reference.data(), src.data() + srcOffset);
+    if (checkStatus != icCmmStatOk ||
+        std::memcmp(reference.data(), dst.data() + dstOffset,
+                    static_cast<size_t>(nDst) * sizeof(icFloatNumber)) != 0) {
+      [summary appendFormat:@"FAIL: Single-pixel check failed at pixel %u.\n", i];
+      return nil;
+    }
+    if (i < nPixels - kBenchPathologicalRows) {
+      for (auto value : reference) {
+        if (!std::isfinite(value)) {
+          [summary appendFormat:@"FAIL: Non-finite output at pixel %u.\n", i];
+          return nil;
+        }
+      }
+    }
+  }
+
   NSString *checksum = [NSString stringWithFormat:@"0x%08x",
     icBenchChecksum(dst.data(), dst.size())];
   const bool passed = !expected || [checksum isEqualToString:expected];
   [summary appendFormat:
-    @"Threads: %d\nPixels: %u\nRepeats: %d\n"
+    @"Threads: %d\nPixels: %u\nInput seed: %u\nRepeats: %d\n"
      "Median: %.3f Mpx/s\nMin:    %.3f Mpx/s\nMax:    %.3f Mpx/s\n"
      "Hash:   %@\n",
-    nThreads, nPixels, nRepeats, stats.medianMpxPerSec, stats.minMpxPerSec,
+    nThreads, nPixels, seed, nRepeats, stats.medianMpxPerSec, stats.minMpxPerSec,
     stats.maxMpxPerSec, checksum];
+  [summary appendString:@"All batch values match single-pixel output.\n"];
   if (!passed)
     [summary appendFormat:@"FAIL: expected %@\n", expected];
 
   return @{
     @"passed": @(passed),
+    @"singlePixelMatch": @YES,
+    @"comparedSamples": @(dst.size()),
+    @"seed": @(seed),
     @"threads": @(nThreads),
     @"pixels": @(nPixels),
     @"repeats": @(nRepeats),
@@ -157,8 +191,8 @@ NSString *IccDevRunBenchApply(icUInt32Number nPixels, int nRepeats)
     formatter.timeStyle = NSDateFormatterMediumStyle;
     NSString *runDate = [formatter stringFromDate:[NSDate date]];
     NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
-    NSString *shortVersion = info[@"CFBundleShortVersionString"] ?: @"unknown";
-    NSString *buildVersion = info[@"CFBundleVersion"] ?: @"unknown";
+    NSString *shortVersion = info[@"CFBundleShortVersionString"];
+    NSString *buildVersion = info[@"CFBundleVersion"];
     NSMutableString *summary = [NSMutableString stringWithFormat:
       @"ICCDEV BENCHMARK\n"
        "iccBenchApply Mobile POC\n"
@@ -170,7 +204,8 @@ NSString *IccDevRunBenchApply(icUInt32Number nPixels, int nRepeats)
        "Library: IccProfLib %s\n"
        "Platform: iOS %ld.%ld.%ld\n"
        "Apple NEON: %s\n\n",
-      runDate, shortVersion, buildVersion, ICCPROFLIBVER,
+      runDate, shortVersion ? shortVersion : @"unknown",
+      buildVersion ? buildVersion : @"unknown", ICCPROFLIBVER,
       static_cast<long>(os.majorVersion), static_cast<long>(os.minorVersion),
       static_cast<long>(os.patchVersion), ICCDEV_BENCHAPPLY_NEON];
 
@@ -212,6 +247,11 @@ NSString *IccDevRunBenchApply(icUInt32Number nPixels, int nRepeats)
     if (buildStat != icCmmStatOk) {
       [summary appendFormat:@"FAIL\n\nBuild RGB round-trip CMM: %s\n",
         CIccCmm::GetStatusText(buildStat)];
+      return IccDevFinishBenchApply(summary, false, 0);
+    }
+
+    if (cmm.GetSourceSamples() != 3 || cmm.GetDestSamples() != 3) {
+      [summary appendString:@"FAIL\n\nExpected an RGB round trip.\n"];
       return IccDevFinishBenchApply(summary, false, 0);
     }
 

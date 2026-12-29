@@ -154,8 +154,13 @@ for Messages, Mail, AirDrop, and installed share extensions.
 
 The on-screen summary and `Documents/bench-results.json` (readable via
 `xcrun devicectl device copy from`) report the median/min/max Mpx/s and
-checksum. `--exit-after-tests` makes the process exit 0/1 for automation; a
-normal launch (without that argument) leaves the report visible on screen.
+checksum. After timing, the app compares every batch sample with single-pixel
+output and checks that ordinary RGB inputs produced finite values. Changing
+the workload clears the displayed result until the next run. Use launch
+arguments `-workload quick` or `-workload large` to start with another size.
+Compare checksums only for matching input seeds, sizes and compiler settings.
+`--exit-after-tests` makes the process exit 0/1 for automation. A normal
+launch leaves the report visible on screen.
 
 The same sequence is wrapped by:
 

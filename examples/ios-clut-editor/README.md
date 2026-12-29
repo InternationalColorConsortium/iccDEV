@@ -15,6 +15,11 @@ The app builds this fixed profile chain before applying the editable CLUT:
 sRGB_v4_ICC_preference.icc -> sRGB_D65_MAT.icc
 ```
 
+The editor converts the matrix output to Apple sRGB before the editable LUT.
+Picked photos retain their orientation and aspect ratio, with transparency
+composited onto white. Exposure operates in linear light. Neutral edits bypass
+the LUT so the edited image exactly matches the managed preview.
+
 The live edit controls build an in-memory RGB 3D LUT with adjustable grid size,
 CLUT interpolation mode, exposure, contrast, saturation, and warm/cool bias. The
 bundled ICC profile chain uses fixed linear interpolation so the managed
@@ -53,6 +58,16 @@ Use a booted simulator for a terminal smoke run:
 ```bash
 examples/ios-clut-editor/build-ios.sh simulator --run-tests
 ```
+
+For an independent pixel check, add `--export-preview` to the app launch:
+
+```bash
+xcrun simctl launch --console-pty --terminate-running-process booted \
+  org.color.iccdev.ClutEditorPOC --export-preview --exit-after-tests
+```
+
+This saves `Documents/clut-editor-edited.png` for the generated input only.
+The report checksum covers the decoded RGB8 bytes in row order, without alpha.
 
 Run the same UIKit app as a Mac Catalyst app on an Apple Silicon Mac:
 
@@ -117,13 +132,17 @@ size, CLUT grid, CLUT interpolation, exposure, contrast, saturation, warm/cool,
 image-selection, return to the generated default image,
 light/dark/system appearance switching,
 source/managed/edited/delta panels, ICC and repository links, a native report
-share sheet, and an edited-image export share sheet for Files, Photos, AirDrop,
-and installed image extensions. iPhone keeps the same controls but uses a
+share sheet, and an edited-image export share sheet for Files, AirDrop,
+and installed image extensions. Tap `Save to Photos` below the panels to add
+the current edited preview as an sRGB PNG at the selected size. This requests
+add-only access on demand and leaves the original photo unchanged.
+
+iPhone keeps the same controls but uses a
 half-height logo/banner, shorter action labels, and shorter two-column preview
 rows so sliders and images fit with less scrolling; iPad and Mac Catalyst keep
 the wide dashboard layout when the current window is wide enough, and compact
 Split View or resized Catalyst windows keep the overflowing controls in a
-scrollable compact layout after size transitions. Report and image sharing are
+scrollable compact layout after size transitions. Sharing and saving are
 disabled while a fresh render is pending so exported artifacts always match the
 latest accepted controls. The UI stays intentionally simple and educational for
 students and younger Apple developers learning colorimetry concepts.

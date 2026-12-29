@@ -30,12 +30,14 @@
 #pragma once
 
 #import <UIKit/UIKit.h>
+#include "IccDefs.h"
 
 @interface IccApplyPreviewResult : NSObject
 @property(nonatomic, assign) BOOL passed;
 @property(nonatomic, strong, nullable) UIImage *sourceImage;
 @property(nonatomic, strong, nullable) UIImage *appliedImage;
 @property(nonatomic, strong, nullable) UIImage *deltaImage;
+@property(nonatomic, copy, nullable) NSString *intentSummary;
 @property(nonatomic, copy, nonnull) NSString *report;
 @end
 
@@ -44,7 +46,8 @@ extern "C" {
 #endif
 
 IccApplyPreviewResult * _Nonnull IccDevRunApplyPreview(NSUInteger edgePixels,
-                                                       BOOL useTetrahedral);
+                                                       BOOL useTetrahedral,
+                                                       icRenderingIntent intent);
 
 #ifdef __cplusplus
 }

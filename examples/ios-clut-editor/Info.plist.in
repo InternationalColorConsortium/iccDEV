@@ -10,6 +10,8 @@
   <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleIconName</key>
   <string>AppIcon</string>
+  <key>CFBundleDisplayName</key>
+  <string>CLUT Editor</string>
   <key>CFBundleName</key>
   <string>iccCLUT Editor POC</string>
   <key>CFBundlePackageType</key>
@@ -17,7 +19,7 @@
   <key>CFBundleShortVersionString</key>
   <string>1.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>3</string>
   <key>LSRequiresIPhoneOS</key>
   <${ICCDEV_CLUTEDITOR_REQUIRES_IPHONEOS}/>
   <key>NSPhotoLibraryUsageDescription</key>
