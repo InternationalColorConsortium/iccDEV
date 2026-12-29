@@ -6,10 +6,10 @@
 """Paired A/B comparison of two iccBenchApply builds.
 
 Runs the same CLUT, matrix and v4 LUT cases against a base build and a head
-build. Rounds interleave the builds and alternate which one goes first, so
-machine drift affects both equally. Each (case, threads) pair reports the
-median Mpx/s of each build, the median per-round head/base ratio, the number
-of rounds the head won, and a two-sided sign-test p-value excluding ties.
+build. Rounds interleave the builds and alternate which one goes first to
+reduce ordering effects. Each (case, threads) pair reports the median Mpx/s
+of each build, the median per-round head/base ratio, the number of rounds
+the head won, and an unadjusted two-sided sign-test p-value excluding ties.
 
 Output checksums are hashes of the raw float results, so they must be equal:
 a difference fails the run. Timing is report-only because shared runners vary
@@ -119,7 +119,7 @@ def sign_test_p(wins: int, rounds: int) -> float:
 
 def verdict(ratio: float, p_value: float) -> str:
     if abs(ratio - 1) < MATERIAL_RATIO:
-        return "same"
+        return "under 5%"
     if p_value >= SIGNIFICANT_P:
         return "inconclusive"
     return "faster" if ratio > 1 else "slower"
@@ -178,8 +178,12 @@ def main() -> int:
                    + ", ".join(f"{name}/{threads}" for name, threads in mismatches) + ".")
     else:
         out.append("Output checksums are identical for every case.")
-    out += ["", f"{args.rounds} interleaved rounds, alternating order. Timing is report-only.", "",
-            "| Case | Threads | Base Mpx/s | Head Mpx/s | Head/base | Wins/non-ties | p | Verdict |",
+    out += ["", f"{args.rounds} interleaved rounds, alternating order; "
+            f"{args.repeats} timed repeats per case, {args.pixels} pixels, "
+            f"threads {','.join(args.threads)}.",
+            "Two-sided sign-test p values exclude ties and are unadjusted for multiple "
+            "comparisons. Timing is report-only.", "",
+            "| Case | Threads | Base Mpx/s | Head Mpx/s | Median paired ratio | Wins/non-ties | Unadjusted p | Verdict |",
             "|---|---:|---:|---:|---:|---:|---:|---|"]
     for name, _, _ in CASES:
         for threads in args.threads:

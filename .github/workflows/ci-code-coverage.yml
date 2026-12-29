@@ -1019,7 +1019,39 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Resolve comparison revisions
+        id: revisions
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          source .github/scripts/sanitize-sed.sh
+          head=$(git rev-parse HEAD)
+          base=$(git merge-base "$head" origin/master)
+          if [[ ! "$base" =~ ^[0-9a-f]{40,64}$ || ! "$head" =~ ^[0-9a-f]{40,64}$ ]]; then
+            echo 'Invalid comparison revision' >&2
+            exit 1
+          fi
+          mkdir -p perf-report
+          {
+            printf 'base=%s\n' "$base"
+            printf 'head=%s\n' "$head"
+          } > perf-report/revisions.txt
+          if [[ "$base" == "$head" ]]; then
+            {
+              printf '## Performance A/B\n\n'
+              printf 'Merge base: %s\n\nHead: %s\n\n' "$base" "$head"
+              printf 'Skipped: merge base and head are identical; no revision performance comparison was run.\n'
+            } > perf-report/summary.md
+            # Only fixed text and validated hex revisions enter these outputs.
+            cat perf-report/summary.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
+            printf 'compare=false\n' >> "$GITHUB_OUTPUT" # elements-sanitized
+          else
+            printf 'compare=true\n' >> "$GITHUB_OUTPUT" # elements-sanitized
+          fi
+
       - name: Install build tools
+        if: steps.revisions.outputs.compare == 'true'
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -1030,17 +1062,14 @@ jobs:
             libheif-dev nlohmann-json3-dev
 
       - name: Build merge base and head
+        if: steps.revisions.outputs.compare == 'true'
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          base=$(git merge-base HEAD origin/master)
+          source .github/scripts/sanitize-sed.sh
+          base=$(sed -n 's/^base=//p' perf-report/revisions.txt)
           git worktree add --detach "$RUNNER_TEMP/perf-base" "$base"
-          mkdir -p perf-report
-          {
-            printf 'base=%s\n' "$base"
-            printf 'head=%s\n' "$(git rev-parse HEAD)"
-          } > perf-report/revisions.txt
           # variant:C compiler:C++ compiler:extra CMake option
           for spec in gcc:gcc:g++: clang:clang:clang++: \
             clang-avx2:clang:clang++:-DICCDEV_ENABLE_AVX2=ON; do
@@ -1061,6 +1090,7 @@ jobs:
           done
 
       - name: Compare throughput and checksums
+        if: steps.revisions.outputs.compare == 'true'
         run: |
           set -euo pipefail
           git config --global credential.helper ""

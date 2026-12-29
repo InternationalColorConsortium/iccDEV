@@ -251,20 +251,29 @@ separate `perf-ab` job; it does not run by default.
 gh workflow run ci-code-coverage.yml --ref <branch> -f perf_ab=true
 ```
 
-The job builds `iccBenchApply` and `iccFromXml` in Release for the merge base
-with `master` and for the head, using GCC, Clang, and Clang with
+The job resolves the merge base with `master` and the head before installing
+build dependencies. If the revisions are identical, it skips installation,
+builds and comparison, and publishes the immutable hashes and explicit skip
+reason in the summary and performance artifact. No revision performance
+verdict is produced.
+
+For distinct revisions, the job builds `iccBenchApply` and `iccFromXml` in
+Release for each revision, using GCC, Clang, and Clang with
 `ICCDEV_ENABLE_AVX2=ON`. `.github/scripts/perf-ab-compare.py` then runs both
 builds on the 8, 9 and 15-output CLUTs, a matrix profile, a v4 LUT profile,
 and an RGB-to-CMYK chain whose three-input LUT has four outputs. Rounds
-interleave base and head and alternate which goes first. By default each
-build uses five timed repeats per case in each of seven rounds. The report
-gives each build's median Mpx/s and the median of the paired head/base
-ratios. The two-sided sign test excludes ties. Six wins and one tie give
-6/6 (p = 0.03125). Six wins and one loss give 6/7 (p = 0.125).
+interleave base and head and alternate which goes first to reduce ordering
+effects. By default each build uses five timed repeats per case in each of
+seven rounds, with 1048576 pixels and thread counts 1 and 4. The report records
+these settings, each build's median Mpx/s and the median of the paired
+head/base ratios. The two-sided sign test excludes ties and its p values are
+unadjusted for multiple comparisons. Six wins and one tie give 6/6
+(p = 0.03125). Six wins and one loss give 6/7 (p = 0.125).
 
-A change below 5% in the median ratio is `same`. For changes of at least
-5%, the report gives `faster` or `slower` when p is below 0.05 and
-`inconclusive` otherwise.
+A change strictly below 5% in the median paired ratio is labeled `under 5%`.
+For changes of at least 5%, the report gives `faster` or `slower` when the
+unadjusted p value is below 0.05 and `inconclusive` otherwise. These labels
+are report-only timing screens.
 
 Output checksums hash the raw float results, so they must be identical; a
 difference fails the job. Timing is report-only because hosted runners vary
