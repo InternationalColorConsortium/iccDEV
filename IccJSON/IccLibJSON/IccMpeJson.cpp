@@ -2208,6 +2208,13 @@ bool CIccMpeJsonCalculator::ParseImportWithBudget(const IccJson &j, std::string 
       std::string text;
       if (!ReadCalculatorImport(file, text, parseStr, remainingImportBytes))
         return false;
+      // An import file is a document of its own, so it gets the same depth
+      // bound as the profile document that names it (#3209).
+      if (!icJsonDepthWithinLimit(text)) {
+        parseStr += "JSON nesting in import file '" + icSanitizeConsoleText(file) +
+                    "' exceeds " + std::to_string(kIccJsonMaxDepth) + " levels\n";
+        return false;
+      }
       IccJson jImport;
       try {
         jImport = IccJson::parse(text);

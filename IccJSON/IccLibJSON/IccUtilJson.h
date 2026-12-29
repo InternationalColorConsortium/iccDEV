@@ -44,6 +44,7 @@
 #include "IccTag.h"
 #include "IccJsonConfig.h"
 #include "IccJsonTypes.h"
+#include <istream>
 #include <string>
 #include <vector>
 
@@ -140,6 +141,22 @@ const int kIccJsonMaxChannels = 0xFFFF;
 // Callers with a tighter constraint (nIn == nOut, nOut == 3, ...) still apply
 // it themselves; this only establishes that the narrowing is lossless.
 bool icJsonValidChannels(int nIn, int nOut);
+
+// Deepest nesting of objects and arrays a JSON document may have. nlohmann
+// parses and destroys a document of any depth, but copying or comparing a
+// parsed value recurses once per level, so a document nested 100,000 deep
+// overflowed the stack in the first copy the reader made (#3209). libxml2's
+// own cap on XML depth, which the XML reader relies on, is also 256. The
+// tracked JSON documents nest at most 13 levels deep, and 32 nested
+// calculators, the calculator limit, reach 70.
+const int kIccJsonMaxDepth = 256;
+
+// False when the JSON value at the start of the input nests more than
+// kIccJsonMaxDepth objects and arrays deep. No tree is built. Text after the
+// value is not counted, and input that is not JSON is left to the caller's
+// own parse to report. The stream overload leaves the stream where it was.
+bool icJsonDepthWithinLimit(std::istream &in);
+bool icJsonDepthWithinLimit(const std::string &text);
 
 // ---------------------------------------------------------------------------
 // Typed array helpers (parallel to CIccXmlArrayType)
