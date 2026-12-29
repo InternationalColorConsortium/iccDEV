@@ -975,6 +975,7 @@ icValidateStatus CIccTagText::Validate(std::string sigPath, std::string &sReport
  */
 CIccTagUtf8Text::CIccTagUtf8Text()
 {
+  m_bTextAfterNul = false;
   m_szText = (icUChar*)malloc(1);
   if (m_szText) {
     m_szText[0] = '\0';
@@ -1004,6 +1005,9 @@ CIccTagUtf8Text::CIccTagUtf8Text(const CIccTagUtf8Text &ITT)
   }
   else
     m_nBufSize = 0;
+
+  // After SetText, which clears it: the copy holds the same shortened text.
+  m_bTextAfterNul = ITT.m_bTextAfterNul;
 }
 
 /**
@@ -1031,6 +1035,7 @@ CIccTagUtf8Text &CIccTagUtf8Text::operator=(const CIccTagUtf8Text &TextTag)
     SetText("");
     m_nBufSize = 0;
   }
+  m_bTextAfterNul = TextTag.m_bTextAfterNul;
 
   return *this;
 }
@@ -1066,6 +1071,8 @@ bool CIccTagUtf8Text::Read(icUInt32Number size, CIccIO *pIO)
 {
   icTagTypeSignature sig;
 
+  m_bTextAfterNul = false;
+
   if (size < (sizeof(icTagTypeSignature)+ sizeof(icUInt32Number)) || !pIO) {
     m_szText[0] = '\0';
     return false;
@@ -1089,6 +1096,20 @@ bool CIccTagUtf8Text::Read(icUInt32Number size, CIccIO *pIO)
   
   // always NULL terminate the string
   pBuf[nSize] = '\0';
+
+  // ICC.2:2023 10.2.32: the string is every byte after the 8-byte header, but
+  // m_szText ends at the first NUL, so any text after one is dropped here.
+  // Record it for Validate (#3208). NULs alone after the text are not text;
+  // Write ends the string with one.
+  const icUChar *pNul = (const icUChar*)memchr(pBuf, 0, nSize);
+  if (pNul) {
+    for (const icUChar *p = pNul; p < pBuf + nSize; p++) {
+      if (*p) {
+        m_bTextAfterNul = true;
+        break;
+      }
+    }
+  }
 
   Release();
 
@@ -1187,6 +1208,9 @@ void CIccTagUtf8Text::Describe(std::string &sDescription, int nVerboseness)
  */
 void CIccTagUtf8Text::SetText(const icUChar *szText)
 {
+  // Text set here is whole; only Read can have dropped any.
+  m_bTextAfterNul = false;
+
   if (!szText) {
     SetText("");
     return;
@@ -1340,6 +1364,15 @@ icValidateStatus CIccTagUtf8Text::Validate(std::string sigPath, std::string &sRe
       sReport += " - Text is not valid UTF-8.\n";
       rv = icMaxStatus(rv, icValidateNonCompliant);
     }
+  }
+
+  // A warning, not non-compliance: ICC.2 does not forbid a NUL in the string,
+  // but the text after it is lost to every reader of this tag (#3208).
+  if (m_bTextAfterNul) {
+    sReport += icMsgValidateWarning;
+    sReport += sSigPathName;
+    sReport += " - Text continues after a NUL character; the text after it is not read.\n";
+    rv = icMaxStatus(rv, icValidateWarning);
   }
 
   return rv;
@@ -1858,13 +1891,26 @@ icValidateStatus CIccTagZipUtf8Text::Validate(std::string sigPath, std::string &
       sReport += " - Unable to get text for tag (possibly corrupt compressed data).\n";
       rv = icMaxStatus(rv, icValidateNonCompliant);
     }
-    else if (m_nBufSize > 4 && !memcmp(m_pZipBuf, icFaultyXmlZipData, 4)) {
-      sReport += icMsgValidateNonCompliant;
-      sReport += sSigPathName;
-      sReport += " - Improperly encoded ";
-      sReport += CIccTagCreator::GetTagTypeSigName(GetType());
-      sReport += " tag.\n";
-      rv = icMaxStatus(rv, icValidateNonCompliant);
+    else {
+      if (m_nBufSize > 4 && !memcmp(m_pZipBuf, icFaultyXmlZipData, 4)) {
+        sReport += icMsgValidateNonCompliant;
+        sReport += sSigPathName;
+        sReport += " - Improperly encoded ";
+        sReport += CIccTagCreator::GetTagTypeSigName(GetType());
+        sReport += " tag.\n";
+        rv = icMaxStatus(rv, icValidateNonCompliant);
+      }
+
+      // ICC.2:2023 10.2.33: the compressed data is a UTF-8 string, the same
+      // check as utf8Type (#3123, #3208).
+      if (!sText.empty() &&
+          (sText.size() > INT_MAX ||
+           !isLegalUTF8String((const UTF8*)sText.data(), (int)sText.size()))) {
+        sReport += icMsgValidateNonCompliant;
+        sReport += sSigPathName;
+        sReport += " - Text is not valid UTF-8.\n";
+        rv = icMaxStatus(rv, icValidateNonCompliant);
+      }
     }
 #else
     sReport += icMsgValidateWarning;
