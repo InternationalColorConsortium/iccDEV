@@ -460,6 +460,13 @@ bool CIccSegmentedCurveJson::ParseJson(const IccJson &j, std::string &parseStr)
   if (!jsonExistsField(j, "segments") || !j["segments"].is_array())
     return true;
 
+  // The binary segment count is a uInt16Number.  CIccSegmentedCurve::Write()
+  // refuses more, but only once part of the file has been written (#3059).
+  if (j["segments"].size() > (std::numeric_limits<icUInt16Number>::max)()) {
+    parseStr += "SegmentedCurve has more than 65535 segments\n";
+    return false;
+  }
+
   int nSeg = 0;
   for (const IccJson &jSeg : j["segments"]) {
     nSeg++;

@@ -1947,8 +1947,12 @@ static bool icJsonParseProfDesc(const IccJson &jDesc, CIccProfileDescStruct &p, 
   jGetString(jDesc, "deviceModelSignature", sig);
   p.m_deviceModel = sig.empty() ? 0 : (icSignature)icGetSigVal(sig.c_str());
 
-  if (jsonExistsField(jDesc, "deviceAttributes") && jDesc["deviceAttributes"].is_object())
-    p.m_attributes = icJsonParseDeviceAttr(jDesc["deviceAttributes"]);
+  if (jsonExistsField(jDesc, "deviceAttributes") && jDesc["deviceAttributes"].is_object()) {
+    if (!icJsonParseDeviceAttr(jDesc["deviceAttributes"], p.m_attributes)) {
+      parseStr += "Invalid profileSequence deviceAttributes VendorSpecific: expected a hex number of at most 64 bits\n";
+      return false;
+    }
+  }
   else
     p.m_attributes = 0;
 

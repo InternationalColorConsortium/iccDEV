@@ -156,6 +156,31 @@ std::string icJsonDumpHexData(const void *pBuf, size_t nBufSize)
   return result;
 }
 
+bool icJsonGetHexNumber(const IccJson &j, const char *szField, icUInt64Number nMax,
+                        icUInt64Number &nValue)
+{
+  nValue = 0;
+  if (!jsonExistsField(j, szField))
+    return true;
+
+  std::string str;
+  if (!jGetString(j, szField, str) || str.empty())
+    return false;
+
+  icUInt64Number v = 0;
+  for (char c : str) {
+    const int digit = hexVal(c);
+    if (digit < 0 || v > (nMax >> 4))
+      return false;
+    v = (v << 4) | (icUInt64Number)digit;
+  }
+  if (v > nMax)
+    return false;
+
+  nValue = v;
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // CLUT serialization
 // ---------------------------------------------------------------------------
@@ -262,9 +287,9 @@ IccJson icJsonGetDeviceAttr(icUInt64Number devAttr)
   return j;
 }
 
-icUInt64Number icJsonParseDeviceAttr(const IccJson &j)
+bool icJsonParseDeviceAttr(const IccJson &j, icUInt64Number &attr)
 {
-  icUInt64Number attr = 0;
+  attr = 0;
   std::string s;
   jGetString(j, "ReflectiveOrTransparency", s); if (s == "transparency")   attr |= icTransparency;
   s.clear(); jGetString(j, "GlossyOrMatte",  s); if (s == "matte")         attr |= icMatte;
@@ -274,12 +299,19 @@ icUInt64Number icJsonParseDeviceAttr(const IccJson &j)
   s.clear(); jGetString(j, "MediaTexture",   s); if (s == "textured")      attr |= icTextured;
   s.clear(); jGetString(j, "MediaIsotropy",  s); if (s == "nonIsotropic")  attr |= icNonIsotropic;
   bool b = false; jGetValue(j, "SelfLuminous", b); if (b)                  attr |= icSelfLuminous;
-  s.clear(); jGetString(j, "VendorSpecific", s);
-  if (!s.empty()) {
-    unsigned long long vendor = 0;
-    if (sscanf(s.c_str(), "%llx", &vendor) != 1) vendor = 0;
-    attr |= (icUInt64Number)vendor;
-  }
+
+  // sscanf("%llx") read "-1" as every bit set, and stopped at trailing text (#3064).
+  icUInt64Number vendor = 0;
+  if (!icJsonGetHexNumber(j, "VendorSpecific", (std::numeric_limits<icUInt64Number>::max)(), vendor))
+    return false;
+  attr |= vendor;
+  return true;
+}
+
+icUInt64Number icJsonParseDeviceAttr(const IccJson &j)
+{
+  icUInt64Number attr = 0;
+  icJsonParseDeviceAttr(j, attr);
   return attr;
 }
 
