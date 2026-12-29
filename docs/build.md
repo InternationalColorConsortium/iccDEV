@@ -451,12 +451,13 @@ capabilities those tools depend on.
 
 The `Apple mobile core libraries` workflow discovers installed Apple SDKs,
 builds every matching minimal and extended mobile-core preset, and validates
-the resulting archive. Standalone manual runs also compile separate arm64
-iOS device and simulator cores with NEON enabled. On the macOS runner they
-verify NEON dispatch and compare one- and four-thread CLUT checksums with
-NEON off and on. This check leaves the packaged cores unchanged.
-Manual runs upload the static libraries, generated version headers, and build manifest as
-`iccdev-apple-mobile-core`. The workflow also remains callable by trusted
+the resulting archive. NEON dispatch and one- and four-thread CLUT checksum
+comparisons are manual benchmark checks; use the
+[iOS benchmark helper](../examples/ios-benchapply/README.md) with
+`APPLE_NEON=OFF` and `APPLE_NEON=ON` in separate builds.
+Manually dispatched workflow runs upload the static libraries, generated
+version headers, and build manifest as `iccdev-apple-mobile-core`.
+The workflow also remains callable by trusted
 workflow orchestration without uploading PR-controlled artifacts. Hosted
 workflows do not run the long simulator matrix; use the
 explicit local simulator commands below when that evidence is needed. Dispatch
