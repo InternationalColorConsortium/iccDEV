@@ -29,13 +29,14 @@ changed-line defects with a concrete trigger and impact.
   pairs, and unsupported values before calling the MEX gateway or a tool.
 - Preserve `uint8` binary profile data and UTF-8 JSON text without implicit
   character-set conversion or row/column shape changes.
-- Ensure temporary files, file handles, and Java streams are closed on success
+- Ensure temporary files, file handles, and process streams are closed on success
   and failure.
 
 ## Native Tool Integration
 
-- Require Java `ProcessBuilder` argument lists, never shell command strings,
-  for wrapper-launched tools.
+- Use the shared native-process launcher for wrapper-launched tools. Keep
+  executable paths separate from CRT-quoted arguments on Windows; quote every
+  argument literally before POSIX `exec`. Never interpret user input as shell syntax.
 - Verify an explicit tool path is a regular file and that discovered tools use
   the selected build root or a safe `PATH` entry.
 - Require nonzero tool status to surface native diagnostics and prevent output

@@ -201,10 +201,12 @@ This is the compatibility floor for the prebuilt release binaries; source
 builds remain available for the broader MATLAB/Octave versions described in
 the requirements above.
 
-The MEX gateway itself does not need Java. The plotting, PAWG, IccJSON, and
-HEIF helpers do; if `usejava('jvm')` is false because your MATLAB release does
-not include a Java runtime, install a supported JRE and select it with
-`jenv` before calling those helpers.
+Plotting, PAWG, IccJSON, HEIF and native QA use the shared native-process
+launcher: .NET in Windows MATLAB and a POSIX shell with literal argument
+quoting on macOS and Linux. No separate language runtime is required.
+Native CLI wrappers are unavailable in Windows GNU Octave; use GNU Octave
+on a POSIX host. The profile/CMM MEX gateway and independent calculations
+are unaffected.
 
 The Windows archive also includes the MEX zlib runtime when required by its
 build. It preserves the repository-relative support paths used by QA and
@@ -270,7 +272,7 @@ Fully restart MATLAB Desktop after changing user environment variables.
 If the native sources and MEX gateway have not changed since the last
 successful build, run QA without rebuilding. MATLAB Desktop can start in
 either the repository root or its `matlab` subdirectory. The following
-preflight checks the JVM, platform-native MEX, and every Release tool used by
+preflight checks native-process support, the platform-native MEX, and every Release tool used by
 `run_ci_qa` before running it:
 
 ```matlab
@@ -285,8 +287,11 @@ cd(repo_root);
 addpath(fullfile(repo_root, 'matlab'));
 addpath(fullfile(repo_root, 'matlab', 'tests'));
 
-assert(usejava('jvm'), ...
-  'Enable a supported Java runtime before running MATLAB QA.');
+if ispc()
+  assert(NET.isNETSupported(), 'Windows native QA requires .NET support.');
+else
+  assert(exist('/bin/sh', 'file') == 2, 'Native QA requires a POSIX shell.');
+end
 mex_file = fullfile(repo_root, 'matlab', '+iccdev', 'private', ...
   ['icc_mex.' mexext()]);
 assert(exist(mex_file, 'file') == 3, ...
@@ -445,7 +450,7 @@ summary = run_local_qa();
 assert(summary.failed == 0 && summary.skipped == 0);
 ```
 
-Inspect an HEIF, HEIC, or AVIF input through the shell-free MATLAB wrapper.
+Inspect an HEIF, HEIC, or AVIF input through the MATLAB native-tool wrapper.
 The interactive example requests a real user-selected image because the
 repository does not ship a generic HEIF fixture:
 
@@ -522,8 +527,7 @@ $env:ICCDEV_BUILD_DIR = $Build
 ```
 
 With `ICCDEV_BUILD_DIR` pointing to this checkout's Release binaries, run the
-assurance script in MATLAB R2016b or later with Java enabled
-(`usejava('jvm')` is true) from the repository root:
+assurance script in MATLAB R2016b or later from the repository root:
 
 ```matlab
 repo_root = pwd;
@@ -563,7 +567,8 @@ for watermark-free image QA.
 
 `iccdev.plot` renders every graph visualization exposed by the data-first
 `iccProfilePlot` tool. It requires MATLAB R2016b+ or GNU Octave 7.1+ for
-`jsondecode`, plus a Java-enabled runtime for shell-free process execution:
+`jsondecode`, plus .NET in Windows MATLAB or a POSIX shell on macOS and Linux
+for native-process execution:
 
 ```matlab
 profile_path = fullfile(repo_root, 'Testing', ...
@@ -668,7 +673,7 @@ has a different A2B0 layout but the same transform. The MacBook Pro display
 profiles used for locale checks are separate controls.
 
 With the repository's `matlab` directory on the MATLAB path, run the
-independent calculation on either ICC file. It needs no Java, MEX or CMM.
+independent calculation on either ICC file. It needs no MEX or CMM.
 
 ```matlab
 profile_path = fullfile(pwd, 'lynx-3217.icc');
@@ -693,7 +698,7 @@ This evaluates the static LUTs. It does not apply the private gain map.
 
 Q1 is `FAIL`. The CLI therefore returns 1 with a complete JSON report.
 The MATLAB audit checks the reported failures before accepting that status.
-With the MEX, Java, native tools and `matlab/tests` on the appropriate paths,
+With the MEX, the platform's native-process runtime, native tools and `matlab/tests` on the appropriate paths,
 run `test_pawg_q1(profile_path)` to compare all four unrounded Q1 metrics
 within 0.0001. Calling `test_pawg_q1()` retains the offline sRGB control.
 

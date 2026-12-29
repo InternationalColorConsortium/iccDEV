@@ -123,7 +123,7 @@ On Windows, the canonical local build root is `repo\msvc`; set
 `ICCDEV_BUILD_DIR` from PowerShell or use MATLAB `setenv` before `build_mex`.
 Do not present shell `export` as MATLAB or Windows syntax.
 When investigating a test failure with an existing MEX, first record the exact
-failed command and first error, check the selected build directory, Java,
+failed command and first error, check the selected build directory, process runtime,
 private MEX, and required native tools, then rerun the affected entry point.
 Rebuild when an artifact is absent or stale, or relevant source changed. A
 long `PATH` alone does not prove that MATLAB failed to find `cl`.
@@ -262,9 +262,9 @@ MATLAB use `setenv('ICCDEV_BUILD_DIR', build_dir)`; in Windows PowerShell use
 - `iccdev.plot` also requires the `iccProfilePlot` executable. Build that CMake
   target and keep its build root in `ICCDEV_BUILD_DIR`, or pass `BuildDir` or
   `PlotTool` explicitly. Plotting requires MATLAB R2016b+ or GNU Octave 7.1+
-  with `jsondecode` and a Java-enabled runtime.
-- `iccdev.qa.audit_pawg_q1` requires `iccPawgReport`, `jsondecode`, and a
-  Java-enabled runtime. Keep `iccPawgReport` in the minimum Release target
+  with `jsondecode` and the shared native-process launcher.
+- `iccdev.qa.audit_pawg_q1` requires `iccPawgReport`, `jsondecode`, and the
+  shared native-process launcher. Keep `iccPawgReport` in the minimum Release target
   list used by `docs/matlab-bindings.md`; verify
   `$Build\bin\Release\iccPawgReport.exe` exists before running
   `run_local_qa()`. Compare against its structured Q1 JSON metrics rather than
@@ -272,7 +272,7 @@ MATLAB use `setenv('ICCDEV_BUILD_DIR', build_dir)`; in Windows PowerShell use
   MATLAB must calculate PCS decoding, CIEDE2000, aggregation, and verdicts
   independently rather than using native metrics as its result. Both paths use
   IccProfLib CMM transforms and must reject grids above the shared sample budget.
-- `iccdev.to_json` and `iccdev.from_json` require a Java-enabled runtime plus
+- `iccdev.to_json` and `iccdev.from_json` use the shared native-process launcher plus
   the `iccToJson` and `iccFromJson` executables. Build and stage both tools
   before running `test_json_bindings`; do not add the package `private/`
   directory to MATLAB's global path to reach the process bridge.

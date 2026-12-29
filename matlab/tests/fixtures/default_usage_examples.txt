@@ -9,3 +9,4 @@ docker_validate|iccdev:dockerProfileRequired|iccdev.docker_validate(profile_path
 audit_pawg_q1|iccdev:pawgQ1ProfileRequired|iccdev.qa.audit_pawg_q1(profile_path)
 check_hdr_carrier_3217|iccdev:hdrCarrierRequired|iccdev.qa.check_hdr_carrier_3217(profile_path)
 delta_e_2000|iccdev:deltaEInputsRequired|lab1 = [50 2.6772 -79.7751; 60 10 20];
+run_native_process|iccdev:nativeCommandRequired|iccdev.qa.run_native_process({fullfile(getenv('SystemRoot'), 'System32', 'where.exe'), 'docker.exe'});

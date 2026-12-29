@@ -1,5 +1,5 @@
 function [standard_output, error_output] = run_cli_tool(tool_name, input_path, arguments, build_dir, explicit_tool, error_prefix)
-%RUN_CLI_TOOL Run an iccDEV CLI tool without invoking a shell.
+%RUN_CLI_TOOL Run an iccDEV CLI tool with literal arguments.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.
@@ -8,58 +8,19 @@ function [standard_output, error_output] = run_cli_tool(tool_name, input_path, a
     [tool_name ' input']);
   tool_path = find_tool(tool_name, build_dir, explicit_tool, error_prefix);
 
-  if exist('usejava', 'builtin') ~= 5 && exist('usejava', 'file') ~= 2
-    error([error_prefix 'JvmUnavailable'], ...
-      '%s requires a Java-enabled MATLAB or Octave runtime.', tool_name);
-  end
-  if ~usejava('jvm')
-    error([error_prefix 'JvmUnavailable'], ...
-      '%s requires a Java-enabled MATLAB or Octave runtime.', tool_name);
-  end
-
-  command = javaObject('java.util.ArrayList');
-  command.add(javaObject('java.lang.String', tool_path));
-  command.add(javaObject('java.lang.String', input_path));
-  for i = 1:numel(arguments)
-    command.add(javaObject('java.lang.String', char(arguments{i})));
-  end
-
-  error_path = [tempname '.txt'];
-  cleanup = onCleanup(@() delete_if_exists(error_path));
   try
-    builder = javaObject('java.lang.ProcessBuilder', command);
-    configure_tool_environment(builder, tool_path);
-    builder.redirectError(javaObject('java.io.File', error_path));
-    process = builder.start();
+    [status, standard_output, error_output] = ...
+      iccdev.qa.run_native_process([{tool_path, input_path}, reshape(arguments, 1, [])]);
   catch e
     error([error_prefix 'ProcessStartFailed'], ...
       'Unable to start %s: %s', tool_name, e.message);
   end
-
-  standard_output = read_stream(process.getInputStream());
-  status = process.waitFor();
-  if exist(error_path, 'file') == 2
-    error_output = fileread(error_path);
-  else
-    error_output = '';
-  end
-  clear cleanup;
 
   if status ~= 0
     diagnostics = strtrim(sprintf('%s\n%s', standard_output, error_output));
     error([error_prefix 'CommandFailed'], '%s failed with status %d:\n%s', ...
       tool_name, status, diagnostics);
   end
-end
-
-function configure_tool_environment(builder, tool_path)
-  if ispc() || ismac()
-    return;
-  end
-
-  environment = builder.environment();
-  environment.put('LD_LIBRARY_PATH', iccdev.qa.native_library_path( ...
-    getenv('LD_LIBRARY_PATH'), fileparts(tool_path)));
 end
 
 function tool_path = find_tool(tool_name, build_dir, explicit_tool, error_prefix)
@@ -147,27 +108,4 @@ function path = canonical_file(path, error_id, description)
     error(error_id, '%s not found: %s', description, path);
   end
   path = attributes.Name;
-end
-
-function output = read_stream(stream)
-  reader = javaObject('java.io.BufferedReader', ...
-    javaObject('java.io.InputStreamReader', stream));
-  lines = {};
-  line = reader.readLine();
-  while ~isempty(line)
-    lines{end+1} = char(line);
-    line = reader.readLine();
-  end
-  reader.close();
-  if isempty(lines)
-    output = '';
-  else
-    output = sprintf('%s\n', lines{:});
-  end
-end
-
-function delete_if_exists(path)
-  if exist(path, 'file') == 2
-    delete(path);
-  end
 end

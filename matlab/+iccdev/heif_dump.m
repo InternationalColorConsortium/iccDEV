@@ -5,8 +5,8 @@ function report = heif_dump(image_path, varargin)
 %   report = iccdev.heif_dump(image_path, 'BuildDir', build_dir)
 %   report = iccdev.heif_dump(image_path, 'HeifDumpTool', tool_path)
 %
-% Runs iccHeifDump through Java ProcessBuilder without a shell. The report
-% retains the native tool's carrier metadata and IccProfLib parse statuses.
+% Runs iccHeifDump through the shared literal-argument process launcher.
+% Retains the native tool's carrier metadata and IccProfLib parse statuses.
 %
 % Copyright (c) International Color Consortium.
 % BSD 3-Clause License. See LICENSE.md for details.

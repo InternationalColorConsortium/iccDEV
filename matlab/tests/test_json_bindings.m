@@ -168,10 +168,36 @@ function assert_icc_profile_structure(profile_bytes, expected_major)
     digest_bytes(45:48) = 0;
     digest_bytes(65:68) = 0;
     digest_bytes(85:100) = 0;
-    digest = javaMethod('getInstance', ...
-      'java.security.MessageDigest', 'MD5');
-    digest.update(typecast(digest_bytes, 'int8'));
-    calculated_id = typecast(digest.digest(), 'uint8');
+    if ispc() && ~exist('OCTAVE_VERSION', 'builtin')
+      digest = System.Security.Cryptography.MD5.Create();
+      cleanup = onCleanup(@() digest.Dispose());
+      calculated_id = uint8(digest.ComputeHash(digest_bytes));
+      clear cleanup;
+    elseif exist('OCTAVE_VERSION', 'builtin')
+      hex_digest = hash('md5', char(reshape(digest_bytes, 1, [])));
+      calculated_id = uint8(sscanf(hex_digest, '%2x'));
+    else
+      digest_path = tempname;
+      remove_digest_file = onCleanup(@() delete_if_exists(digest_path));
+      file_id = fopen(digest_path, 'wb');
+      assert(file_id >= 0, 'Unable to create profile ID calculation input.');
+      close_digest_file = onCleanup(@() fclose(file_id));
+      count = fwrite(file_id, digest_bytes, 'uint8');
+      assert(count == numel(digest_bytes), ...
+        'Unable to write the complete profile ID calculation input.');
+      clear close_digest_file;
+      if ismac()
+        command = {'/sbin/md5', '-q', digest_path};
+      else
+        command = {'/usr/bin/md5sum', digest_path};
+      end
+      [status, output, diagnostics] = iccdev.qa.run_native_process(command);
+      assert(status == 0, 'Profile ID calculation failed:\n%s', diagnostics);
+      hex_digest = regexp(strtrim(output), '^[0-9a-fA-F]{32}', 'match', 'once');
+      assert(~isempty(hex_digest), 'Profile ID calculation returned an invalid MD5.');
+      calculated_id = uint8(sscanf(hex_digest, '%2x'));
+      clear remove_digest_file;
+    end
     assert(isequal(stored_id(:), calculated_id(:)), ...
       'ICC profile ID does not match the required MD5 calculation.');
   end

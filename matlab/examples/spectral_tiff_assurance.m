@@ -1,7 +1,7 @@
 %SPECTRAL_TIFF_ASSURANCE Compare MATLAB pixels and ICC bytes with iccDEV TIFF tools.
 % Set ICCDEV_BUILD_DIR to a matching native build. Leave it unset in a
 % release bundle to use the tools beside the fixtures.
-% Requires MATLAB R2016b or later with Java enabled.
+% Requires MATLAB R2016b or later, with .NET support on Windows.
 % This checks lossless transport of the bundled 81-band sample and a small
 % conformant bi-spectral ICC.2 fixture. It does not perform an ICC-managed
 % spectral-to-display transform or certify radiometry. The source MetaCow
@@ -11,9 +11,10 @@
 % BSD 3-Clause License. See LICENSE.md for details.
 
 repo_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-assert(usejava('jvm'), 'iccdev:spectralJvmUnavailable', ...
-  ['The native TIFF tools need Java, but usejava(''jvm'') is false. ' ...
-   'Install a supported JRE and select it with jenv; see matlab/README.md.']);
+if ispc() && ~exist('OCTAVE_VERSION', 'builtin')
+  assert(NET.isNETSupported(), 'iccdev:spectralDotNetUnavailable', ...
+    'The native Windows TIFF tools require MATLAB with .NET support.');
+end
 
 % Release bundles keep most fixtures at the root and a subset under Testing.
 cow_path = fullfile('hybrid', 'Data', 'smCows380_5_780.tif');
@@ -171,33 +172,15 @@ function bytes = spectral_file_bytes(path)
 end
 
 function report = spectral_run_tool(error_id, args)
-  command = javaObject('java.util.ArrayList');
-  for i = 1:numel(args)
-    command.add(javaObject('java.lang.String', args{i}));
-  end
-  builder = javaObject('java.lang.ProcessBuilder', command);
-  if ~ispc() && ~ismac()
-    original_path = path;
-    path_cleanup = onCleanup(@() path(original_path));
-    addpath(fileparts(fileparts(mfilename('fullpath'))));
-    environment = builder.environment();
-    environment.put('LD_LIBRARY_PATH', iccdev.qa.native_library_path( ...
-      getenv('LD_LIBRARY_PATH'), fileparts(args{1})));
-  end
-  builder.redirectErrorStream(true);
+  original_path = path;
+  path_cleanup = onCleanup(@() path(original_path));
+  addpath(fileparts(fileparts(mfilename('fullpath'))));
   try
-    process = builder.start();
+    [status, standard_output, error_output] = iccdev.qa.run_native_process(args);
   catch cause
     error(error_id, 'Unable to start %s: %s', args{1}, cause.message);
   end
-  reader = javaObject('java.util.Scanner', process.getInputStream());
-  reader_cleanup = onCleanup(@() reader.close());
-  lines = {};
-  while reader.hasNextLine()
-    lines{end+1} = char(reader.nextLine()); %#ok<AGROW>
-  end
-  status = process.waitFor();
-  report = strjoin(lines, newline);
+  report = strtrim(sprintf('%s\n%s', standard_output, error_output));
   if status ~= 0
     error(error_id, '%s failed with exit %d:\n%s', args{1}, status, report);
   end

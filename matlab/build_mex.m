@@ -203,7 +203,11 @@ function build_mex(varargin)
     fprintf('  Runtime: %s\n', runtimeFiles{i});
   end
 
-  fprintf('Build complete. Add %s to your MATLAB path.\n', thisDir);
+  fprintf('Build complete. Run these commands in MATLAB:\n');
+  fprintf('  addpath(''%s'');\n', strrep(thisDir, '''', ''''''));
+  fprintf('  cmm = iccdev.IccCmm();\n');
+  fprintf('  assert(cmm.is_valid());\n');
+  fprintf('  cmm.close();\n');
 end
 
 function arg = quote_link_arg(arg)
