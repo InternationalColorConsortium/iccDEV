@@ -446,6 +446,10 @@ public:
 protected:
   icUChar *m_szText;
   icUInt32Number m_nBufSize;
+
+  // Read found text after a NUL in the tag data. m_szText ends at the first
+  // NUL, so that text was dropped; Validate reports it (#3208).
+  bool m_bTextAfterNul;
 };
 
 /**
