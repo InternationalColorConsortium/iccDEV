@@ -162,7 +162,7 @@ cmm.close();
 | `iccdev.qa.check_colorimetry_issue_1475()` | Compare legacy and registry D50 spectral reductions |
 | `iccdev.docker_available(image)` | Check Docker daemon and image availability |
 | `iccdev.docker_validate(profile, ...)` | Run containerized dump and round-trip validation |
-| `add_docker_path(directory)` | Add a user-selected Docker CLI directory to the current MATLAB process |
+| `add_docker_path()` / `add_docker_path(directory)` | Use a Windows Docker Desktop default or an explicit CLI directory for this MATLAB session |
 | `build_mex(...)` | Build the MEX extension |
 | `run_local_qa()` | Run local MEX regression and stress checks |
 | `run_gamma_qa()` | Verify issue #815 curveType u8Fixed8 gamma decoding |
@@ -541,19 +541,33 @@ selector in `image`, the executed digest in `resolvedImage`, and the OCI source
 revision in `sourceRevision`. Hosted CI passes an immutable digest so repeated
 workflow runs test the same image.
 
-If Docker is installed but is not on the PATH inherited by MATLAB Desktop,
-select its CLI directory explicitly:
+If Docker is installed but is not on the PATH inherited by Windows MATLAB
+Desktop, right-click **Run** on `add_docker_path.m`, or run:
+
+```matlab
+add_docker_path();
+[status, output] = system('docker version');
+disp(output);
+assert(status == 0, 'Start Docker Desktop with Linux containers and retry docker version.');
+run_docker_qa();
+```
+
+The default checks `%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin`
+first, then `%ProgramFiles%\Docker\Docker\resources\bin`, and selects a
+directory only when it contains `docker.exe`. For a custom installation or
+another OS, select the directory containing the Docker CLI:
 
 ```matlab
 docker_cli_directory = uigetdir('', 'Select the directory containing the Docker CLI');
 assert(~isequal(docker_cli_directory, 0), 'Docker CLI directory selection was cancelled.');
 add_docker_path(docker_cli_directory);
-assert(system('docker version') == 0, 'Docker Desktop is not available.');
-run_docker_qa();
 ```
 
-The helper validates the selected directory and executable, updates only the
-current MATLAB process, and does not run Docker or QA automatically.
+Then repeat the Docker verification and QA commands above. If setup fails,
+the error includes the default commands, custom-folder selection, Docker
+Desktop startup instructions, and verification steps. The helper validates
+the directory and executable and updates only the current MATLAB process;
+Docker and QA run only when you execute their commands.
 
 Reproduce the issue #1811 spectral-viewing luminance calculations without
 building the MEX gateway:

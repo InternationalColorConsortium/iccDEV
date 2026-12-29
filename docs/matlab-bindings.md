@@ -988,23 +988,34 @@ disp(result.sourceRevision);
 disp(result.imageId);
 ```
 
-If MATLAB Desktop does not inherit the Docker CLI directory:
+If Windows MATLAB Desktop does not inherit the Docker CLI directory,
+right-click **Run** on `add_docker_path.m` in the MATLAB folder, or run:
+
+```matlab
+add_docker_path();
+[status, output] = system('docker version');
+disp(output);
+assert(status == 0, 'Start Docker Desktop with Linux containers and retry docker version.');
+
+run_docker_qa();
+```
+
+The default checks `%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin`
+first, then `%ProgramFiles%\Docker\Docker\resources\bin`, and selects only
+a directory containing `docker.exe`. For a custom installation or another OS:
 
 ```matlab
 docker_cli_directory = uigetdir('', 'Select the directory containing the Docker CLI');
 assert(~isequal(docker_cli_directory, 0), 'Docker CLI directory selection was cancelled.');
 add_docker_path(docker_cli_directory);
-
-[status, output] = system('docker version');
-disp(output);
-assert(status == 0, 'Docker Desktop is not available.');
-
-run_docker_qa();
 ```
 
-The selected directory must contain `docker.exe` on Windows or `docker`
-elsewhere. The helper updates only the current MATLAB process. The Docker-only
-check covers a Docker group skipped by an earlier suite run.
+Repeat the verification and QA commands above after selecting the directory.
+Errors include copy/paste-ready default and custom-location commands plus
+Docker Desktop startup and verification instructions. The selected directory
+must contain `docker.exe` on Windows or `docker` elsewhere. The helper updates
+only the current MATLAB process and does not run Docker or QA automatically.
+The Docker-only check covers a Docker group skipped by an earlier suite run.
 
 `iccdev.docker_validate` mounts only the selected profile file read-only,
 disables container networking, drops Linux capabilities, enables
