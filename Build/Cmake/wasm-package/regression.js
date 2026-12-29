@@ -180,7 +180,6 @@ function collectInitialIccs(dir) {
 
 function parseCreateAllProfiles(scriptPath, inherited) {
   const generated = inherited ? inherited.generated : new Set();
-  const cleanupDirs = inherited ? inherited.cleanupDirs : new Set();
   const commands = inherited ? inherited.commands : [];
   const scriptDir = path.dirname(scriptPath);
   let cwd = inherited ? inherited.cwd : '';
@@ -194,15 +193,11 @@ function parseCreateAllProfiles(scriptPath, inherited) {
         : normalizeScriptDir(cwd, destination);
       continue;
     }
-    if (/find\s+\.\s+-iname\s+["']?\*\\?\.icc["']?\s+-delete/.test(line)) {
-      cleanupDirs.add(cwd);
-      continue;
-    }
     // #2328: CreateAllProfiles.sh delegates its HDR block to HDR/mkprofiles.sh
     // rather than repeating that generator's ten iccFromXml lines. This parser is
     // a third consumer of those lines, so it has to follow the call: without this
-    // the ten HDR/BT2100*.icc are absent from expectedIccs while HDR stays in
-    // cleanupDirs, and the real run below reports them as unexpected output.
+    // the ten HDR/BT2100*.icc are absent from expectedIccs, and the real run below
+    // reports them as unexpected output.
     // The callee runs in a subshell, so its cd's do not leak back into cwd here.
     const nested = line.match(/^\s*(?:sh|bash)\s+(?:-[A-Za-z]+\s+)*(\S+\.sh)\s*$/);
     if (nested) {
@@ -210,7 +205,7 @@ function parseCreateAllProfiles(scriptPath, inherited) {
       if (!fs.existsSync(nestedPath)) {
         throw new Error(`Profile generator script missing: ${nestedPath}`);
       }
-      parseCreateAllProfiles(nestedPath, { generated, cleanupDirs, commands, cwd });
+      parseCreateAllProfiles(nestedPath, { generated, commands, cwd });
       continue;
     }
     const fromXml = line.match(/^\s*iccFromXml\s+(\S+)\s+(\S+)/);
@@ -219,33 +214,16 @@ function parseCreateAllProfiles(scriptPath, inherited) {
       commands.push({ cwd, input: fromXml[1], output: fromXml[2] });
     }
   }
-  return { generated, cleanupDirs, commands };
+  return { generated, commands };
 }
 
-function isUnderCleanup(rel, cleanupDirs) {
-  const dir = path.posix.dirname(rel);
-  for (const cleanup of cleanupDirs) {
-    if (cleanup === '') return true;
-    if (dir === cleanup || dir.startsWith(cleanup + '/')) return true;
-  }
-  return false;
-}
-
-const initialIccs = collectInitialIccs(testingWork);
 const manifest = parseCreateAllProfiles(createAllProfiles);
 if (!manifest.commands.length) throw new Error('Profile generator declares no conversions');
 const expectedIccs = new Set(manifest.generated);
-for (const rel of initialIccs) {
-  if (!isUnderCleanup(rel, manifest.cleanupDirs)) {
-    expectedIccs.add(rel);
-  }
-}
 
 console.log('iccDEV WASM Profile Report: Testing/CreateAllProfiles.sh');
 console.log(`  pkg root:  ${PKG_ROOT}`);
 console.log(`  work dir:  ${work}`);
-console.log(`  expected:  ${expectedIccs.size} .icc files`);
-console.log('');
 
 const env = Object.assign({}, process.env, {
   PATH: shimDir + path.delimiter + (process.env.PATH || '/usr/bin:/bin'),
@@ -264,6 +242,11 @@ if (child.error || child.signal || child.status !== 0) {
   console.error(fs.readFileSync(logPath, 'utf8'));
   process.exit(1);
 }
+// Only ICCs that survive canonical cleanup are preserved inputs. Declared
+// conversion outputs remain required even though they do not exist yet.
+for (const rel of collectInitialIccs(testingWork)) expectedIccs.add(rel);
+console.log(`  expected:  ${expectedIccs.size} .icc files`);
+console.log('');
 const failures = [];
 for (const command of manifest.commands) {
   const args = [command.input, command.output];
