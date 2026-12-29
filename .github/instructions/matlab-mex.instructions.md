@@ -128,15 +128,13 @@ private MEX, and required native tools, then rerun the affected entry point.
 Rebuild when an artifact is absent or stale, or relevant source changed. A
 long `PATH` alone does not prove that MATLAB failed to find `cl`.
 
-`build_mex.m` searches for `IccProfLib2-static` in these directories
-(relative to its selected build root; when run from `matlab/`, the fallback
-build root is `../Build`):
-1. `ICCDEV_BUILD_DIR` environment variable (if set)
-2. `../Build/` (fallback CMake build dir)
-3. `../Build/IccProfLib/`
-4. `../Build/lib/`
-5. `../Build/Release/` and `../Build/Debug/`
-6. `../Build/IccProfLib/Release/` and `../Build/IccProfLib/Debug/`
+`build_mex.m` selects the build root from `BuildDir`, then `ICCDEV_BUILD_DIR`.
+With neither set, it uses the checkout's `msvc` directory on Windows and
+`Build` elsewhere. Explicit selections never fall back to another build.
+It searches the selected root, `IccProfLib`, `lib`, `Release`, and
+`IccProfLib/Release` for the Release library. Debug directories and names
+are searched only with `Debug`, true. A missing-library error must show the
+selected root, native configure/build commands, and MATLAB retry commands.
 
 ### Octave
 
