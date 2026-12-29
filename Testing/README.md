@@ -1,8 +1,9 @@
 # Testing inputs and direct CLI checks
 
-This directory contains tracked ICC inputs and profile-generation aids. Run a
-script from its own directory only when it is needed to prepare an input. For
-defect verification, run the affected iccDEV command line executable directly
+This directory contains tracked ICC inputs and profile-generation aids. The
+paired drivers below resolve their own input directory, so they can be invoked
+by path from another working directory. Run them only when needed to prepare
+or check inputs. For defect verification, run the affected iccDEV executable directly
 on a durable input. The removed CTest helpers used custom API paths and could
 mask defects in the command line tools. Record raw tool output and process
 status. Do not use script logic or a wrapper summary to decide whether the
@@ -11,10 +12,10 @@ command passed.
 Add a script, CTest, or test file only as `docs/testing.md` allows. New
 RunTests.sh commands are single-line direct CLI calls with literal arguments.
 
-Shell scripts use the tools on `PATH`. `CreateAllProfiles.sh` sources
-`Testing/path.sh` when it is present. Its matching batch file calls
-`path.bat` when it is present. The hybrid batch lane also accepts
-tools one directory above its working directory through `TOOLDIR`.
+Direct CLI examples require the tools on `PATH`. The primary shell drivers
+source `Testing/path.sh` when present; their batch counterparts call
+`Testing/path.bat`. The hybrid, MCS and Overprint batch lanes also accept tools
+in `Testing/` through `TOOLDIR`.
 
 ## Command-Line Conventions
 
@@ -65,10 +66,29 @@ Named, Overprint, MCS, PCC, SpecRef, and V2 into generated ICC profiles. The
 only generated outputs; it deliberately preserves the checked-in invalid
 Calculator fixtures in `CalcTest`. The V2 fixtures exercise `mft1`, `mft2`,
 matrix/TRC, gray-TRC, and the legacy Lab/XYZ PCS paths. No other positional
-argument is supported by the shell form.
+argument is supported by either form.
 
-On Unix, `CreateAllProfiles.sh` uses `iccFromXml` to build
-`Named/NamedColorSilverOverGray.icc`. Then `RunTests.sh` uses `iccFromJson`
+After generation, run the matching application and rejection drivers:
+
+```sh
+./RunTests.sh
+./RunBadTests.sh
+```
+
+```cmd
+RunTests.bat
+RunBadTests.bat
+```
+
+The shell and batch runners use the same authored XML/JSON, Named, CLUT and
+Cube inputs and CLI arguments. Both `RunTests` forms also support
+`--coverage-formats`, `--coverage-apply`, `--coverage-plots` and
+`--coverage-carriers` after a complete run. Positive commands require status
+zero; rejection commands check the expected native status (for example,
+255 on Unix corresponds to -1 on Windows).
+
+`CreateAllProfiles` uses `iccFromXml` to build
+`Named/NamedColorSilverOverGray.icc`. Then `RunTests` uses `iccFromJson`
 to build `Named/NamedColorSilverOverGray-json.icc` from the JSON fixture.
 It applies `Named/NamedColorSilverOnly.txt` over gray with the XML-derived
 profile and over black with the JSON-derived profile. At full tint each
@@ -90,8 +110,8 @@ still has no `spcg` member for Silver.
 
 ### MPE CLUT interpolation (#3225)
 
-On Unix, `CreateAllProfiles.sh` builds `CLUT/nonlinear15.icc` from XML.
-`RunTests.sh` builds its JSON twin and applies both profiles in both modes.
+Both `CreateAllProfiles` forms build `CLUT/nonlinear15.icc` from XML.
+Both `RunTests` forms build its JSON twin and apply both profiles in both modes.
 To repeat the check from `Testing/` after profile creation, run
 
 ```sh
@@ -124,17 +144,44 @@ iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 0 CLUT/generated-pairwise.i
 iccApplyNamedCmm ApplyDataFiles/rgbFloat.txt 3:10:14 1 CLUT/generated-pairwise.icc 0
 ```
 
+For a manual Cube-to-ICC-to-XML/JSON-to-ICC check, continue from the generated
+pairwise profile above. These commands work from `Testing/` on either platform:
+
+```sh
+iccToXml CLUT/generated-pairwise.icc CLUT/generated-interop-pairwise.xml
+iccFromXml CLUT/generated-interop-pairwise.xml CLUT/generated-interop-pairwise-xml.icc
+iccToJson CLUT/generated-pairwise.icc CLUT/generated-interop-pairwise.json
+iccFromJson CLUT/generated-interop-pairwise.json CLUT/generated-interop-pairwise-json.icc
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/generated-interop-pairwise-xml.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/generated-interop-pairwise-xml.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 0 CLUT/generated-interop-pairwise-json.icc 0
+iccApplyNamedCmm CLUT/nonlinear15.txt 3:10:14 1 CLUT/generated-interop-pairwise-json.icc 0
+```
+
+Compare each returned ICC with `CLUT/generated-pairwise.icc` using `cmp` or
+`fc /b`, as below. Both files should be byte-identical. The four application
+commands return 24 rows and 72 channel values matching the original profile
+exactly, including the product/minimum distinction between interpolation modes.
+[ICC.2:2023](https://archive.color.org/specification/ICC.2-2023.pdf) §8.6
+describes DeviceLinks; §11.2.3 describes the CLUT layout.
+
 ### Cube and DeviceLink checks (#3096, #3231)
 
-Run these commands in `Testing/` after `./CreateAllProfiles.sh`.
+Run these commands in `Testing/` after either `CreateAllProfiles` form.
+`link_type=1` writes Cube **text**, with `option=6` selecting six decimal
+places. `link_type=0` writes a binary ICC DeviceLink: `option=0` selects v4.3
+and `option=1` selects v5. The tool does not write a binary `.cube` variant.
 
 ```sh
 iccApplyToLink Cube/generated-argbCalc.cube 1 17 6 ci-code-coverage 0.0 1.0 0 1 Calc/argbCalc.icc 2
 iccFromCube Cube/generated-argbCalc.cube Cube/generated-argbCalc.icc
 iccDumpProfile -v Cube/generated-argbCalc.icc
+iccApplyToLink Cube/generated-interop-v4-link.icc 0 17 0 interop 0 1 1 1 sRGB_v4_ICC_preference.icc 1 sRGB_v4_ICC_preference.icc 1
+iccApplyToLink Cube/generated-interop-v5-link.icc 0 17 1 interop 0 1 1 1 sRGB_v4_ICC_preference.icc 1 sRGB_v4_ICC_preference.icc 1
 ```
 
-Expect 4,913 finite triplets. The second is `0.537404 0.000000 0.054743`.
+Expect 4,913 finite triplets in the Cube output. The second is
+`0.537404 0.000000 0.054743`.
 The aRGB inverse matrix can produce negative linear components. Its
 `B2A1` calculator limits them to the encoding range before fractional gamma
 ([Adobe RGB (1998)](https://www.adobe.com/digitalimag/pdfs/AdobeRGB1998.pdf),
@@ -177,6 +224,51 @@ then converts the two valid calculator XML fixtures and runs both through
 `iccApplyNamedCmm -debugcalc`. These commands show their output directly and
 stop if a required tool fails. Run them manually when investigating calculator
 behavior; their verbose output is excluded from automated CI lanes.
+
+## XML, JSON and Cube interoperability
+
+For a complete serialization round trip, run from `Testing/` with the tools
+on `PATH`. These commands use the same paths on Unix and Windows:
+
+```sh
+iccFromXml Format/format-feature-coverage.xml Format/generated-interop-xml.icc
+iccToXml Format/generated-interop-xml.icc Format/generated-interop-returned.xml
+iccFromXml Format/generated-interop-returned.xml Format/generated-interop-xml-returned.icc
+iccFromJson Format/format-feature-coverage.json Format/generated-interop-json.icc
+iccToJson Format/generated-interop-json.icc Format/generated-interop-returned.json
+iccFromJson Format/generated-interop-returned.json Format/generated-interop-json-returned.icc
+```
+
+Compare the complete ICC bytes on Unix:
+
+```sh
+cmp Format/generated-interop-xml.icc Format/generated-interop-xml-returned.icc
+cmp Format/generated-interop-json.icc Format/generated-interop-json-returned.icc
+```
+
+Or in Windows Command Prompt:
+
+```cmd
+fc /b Format\generated-interop-xml.icc Format\generated-interop-xml-returned.icc
+fc /b Format\generated-interop-json.icc Format\generated-interop-json-returned.icc
+```
+
+For these fixtures, expect byte-identical ICC files and comparison status zero.
+Then inspect and assess the returned display profile:
+
+```sh
+iccDumpProfile -v Format/generated-interop-xml-returned.icc
+iccPawgReport Format/generated-interop-xml-returned.icc
+iccRoundTrip Format/generated-interop-xml-returned.icc
+```
+
+Repeat the assessments for the JSON-returned profile and other returned blobs.
+Byte equality, PAWG conformance checks and transform accuracy are separate
+checks; read each tool's output as well as its status. `iccRoundTrip` assesses
+color transforms through device-to-PCS and PCS-to-device directions, so both
+must be available. It does not compare serialized files. For a forward-only
+DeviceLink, inspect with `iccDumpProfile` and `iccPawgReport`, then apply known
+vectors as in the pairwise example instead of using `iccRoundTrip`.
 
 ## Authored XML and JSON Fixtures
 
@@ -275,8 +367,9 @@ six-channel selector consumes all six samples. Both previews must succeed in
 CI; the coverage job saves their logs.
 
 `BadTests/` holds deliberate rejection fixtures. Run them through
-`RunBadTests.sh`; broad positive `iccToXml` and `iccDumpProfile` sweeps exclude
-that directory. `iccFromXml` may write a profile while returning a validation
+`RunBadTests.sh` or `RunBadTests.bat`; broad positive `iccToXml` and
+`iccDumpProfile` sweeps exclude that directory. `iccFromXml` may write a
+profile while returning a validation
 failure, so check its exit code as well as its output.
 
 ## Hybrid TIFF, Spectral, and V5-to-V4 Lane
@@ -331,6 +424,11 @@ inverse-search chain as phase 6 over the full 600x420 `MS_smCows.tif` that phase
 so the full image takes minutes where the icon takes seconds -- too long for the
 sanitizer legs that run the hybrid pipeline. Run `BuildAndTest` first; the
 scripts check for the inputs it produces.
+Both full-image drivers explicitly pass `-threads 0` for automatic worker
+selection, matching `connect.threads` in `config/msCowsToCmyk.json`.
+For comparisons between builds, evaluate the stored CMYK values through the
+same forward profiles and four PCCs, then compare their weighted Lab residuals.
+The inverse search's simplex stopping tolerance does not bound colour error.
 
 ## Profile Directory Reference
 

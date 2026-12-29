@@ -44,9 +44,31 @@ Tool reference: ../../../docs/tools-cli-reference.md
 
 ## Test
 
+From the installed package directory:
+
 ```bash
 node test_all.js
 ```
+
+The staged tree and release ZIP additionally include `regression.js`; the npm
+tarball does not. From that staged or extracted ZIP directory, run:
+
+```bash
+node regression.js
+```
+
+The report converts each profile declared by `Testing/CreateAllProfiles.sh`
+and its HDR generator independently, preserving tool output and exit statuses.
+It continues after individual conversion failures. Exit 0 means no findings;
+exit 3 means a completed report has conversion or output-inventory findings.
+Other nonzero statuses indicate setup or infrastructure failure, including
+unexpected JavaScript exceptions and WebAssembly traps. The standalone
+`ci-pr-wasm` workflow records completed profile findings without failing the
+build; infrastructure failures remain blocking.
+
+Release packaging checks file completeness, module paths and WASM headers.
+It runs `node --check` on `index.js` and all 17 loaders without executing
+package code or instantiating modules.
 
 ## Maintainer release publishing
 

@@ -6,6 +6,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -14,22 +15,26 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
+WASM_PACKAGE = ROOT / "Build/Cmake/wasm-package"
 
 
-@pytest.mark.parametrize(
-    ("workflow_name", "job_name"),
-    [
+@pytest.fixture(
+    params=[
         ("ci-latest-release.yml", "wasm"),
         ("ci-pr-wasm.yml", "wasm-build-and-validate"),
     ],
 )
-def test_wasm_archives_use_bounded_retries_and_checksums(workflow_name, job_name):
+def wasm_steps(request):
+    workflow_name, job_name = request.param
     workflow = yaml.safe_load(
         (ROOT / ".github/workflows" / workflow_name).read_text(encoding="ascii")
     )
-    steps = workflow["jobs"][job_name]["steps"]
+    return workflow["jobs"][job_name]["steps"]
+
+
+def test_wasm_archives_use_bounded_retries_and_checksums(wasm_steps):
     build = next(
-        step["run"] for step in steps
+        step["run"] for step in wasm_steps
         if step["name"].startswith("Build third-party dependencies")
     )
     assert "curl -sLO" not in build
@@ -55,6 +60,95 @@ def test_wasm_archives_use_bounded_retries_and_checksums(workflow_name, job_name
         assert "--connect-timeout 30 --max-time 60" in command
         assert f"--output {archive}" in command
         assert f"{checksum}  {archive}" in build
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX Bash and path syntax required")
+def test_wasm_configure_preserves_json_license(wasm_steps, tmp_path):
+    configure = next(
+        step["run"] for step in wasm_steps
+        if step["name"].startswith("Configure and Build iccDEV-WASM")
+    )
+    dep = tmp_path / "third_party/nlohmann-json"
+    (dep / "out").mkdir(parents=True)
+    (dep / "LICENSE.MIT").write_bytes(b"pinned source notice\n")
+    setup = configure[configure.index("THIRD_PARTY="):configure.index("emcmake cmake")]
+    subprocess.run(
+        ["bash", "-euc", setup], cwd=tmp_path, check=True,
+        env={**os.environ, "BASH_ENV": os.devnull, "GITHUB_WORKSPACE": str(tmp_path)},
+    )
+    assert (dep / "out/LICENSE.MIT").read_bytes() == (dep / "LICENSE.MIT").read_bytes()
+
+
+@pytest.fixture
+def wasm_stage(tmp_path):
+    if os.name == "nt" or not shutil.which("node"):
+        pytest.skip("WASM package checks require POSIX and Node.js")
+    stage = tmp_path / "wasm-stage"
+    stage.mkdir()
+    for name in ("index.js", "regression.js", "README.md"):
+        shutil.copyfile(WASM_PACKAGE / name, stage / name)
+    shutil.copyfile(ROOT / "LICENSE.md", stage / "LICENSE")
+    shutil.copyfile(WASM_PACKAGE / "package.json.in", stage / "package.json")
+    entry = (stage / "index.js").read_text(encoding="ascii")
+    for relative in re.findall(r"require\('\./(\w+/\w+\.js)'\)", entry):
+        loader = stage / relative
+        loader.parent.mkdir()
+        loader.write_text("throw new Error('must not execute');", encoding="ascii")
+        loader.with_suffix(".wasm").write_bytes(b"\0asm\1\0\0\0")
+    return stage
+
+
+def test_wasm_validation_checks_syntax_without_running_loaders(wasm_stage):
+    validate = ["bash", str(WASM_PACKAGE / "stage.sh"), "--validate", str(wasm_stage)]
+    subprocess.run(validate, check=True)
+    for file in (wasm_stage / "index.js", wasm_stage / "IccFromXml/iccFromXml.js"):
+        original = file.read_bytes()
+        file.write_bytes(original + b"\nfunction truncated() {")
+        result = subprocess.run(validate, capture_output=True, text=True, check=False)
+        assert result.returncode != 0
+        assert "SyntaxError" in result.stderr and file.name in result.stderr
+        file.write_bytes(original)
+
+
+@pytest.mark.parametrize(
+    ("action", "status", "diagnostic"),
+    [
+        ("return 8", 3, "Conversions: 1 passed, 1 failed"),
+        ("throw {name: 'ExitStatus', status: 8}", 3, "Conversions: 1 passed, 1 failed"),
+        ("throw new TypeError('broken tool')", 1, "TypeError: broken tool"),
+        ("throw new WebAssembly.RuntimeError('unreachable')", 1, "RuntimeError: unreachable"),
+    ],
+)
+def test_wasm_report_distinguishes_tool_exits_from_exceptions(
+    wasm_stage, tmp_path, action, status, diagnostic
+):
+    (wasm_stage / "Testing").mkdir()
+    (wasm_stage / "Testing/CreateAllProfiles.sh").write_text(
+        'if [ "$1" = clean ]; then exit 0; fi\n'
+        "iccFromXml first.xml first.icc\niccFromXml second.xml second.icc\n",
+        encoding="ascii",
+    )
+    (wasm_stage / "IccFromXml/iccFromXml.js").write_text(
+        """let output;
+module.exports = () => ({
+  FS: { mkdir() {}, writeFile() {}, readdir: () => output ? [output] : [],
+        lstat: () => ({mtime: 1}), isDir: () => false, isFile: () => true, readFile: () => [1] },
+  callMain([input, file]) {
+    if (input === 'first.xml') { ACTION; }
+    output = file;
+    return 0;
+  }
+});
+""".replace("ACTION", action),
+        encoding="ascii",
+    )
+    result = subprocess.run(
+        ["node", "regression.js"], cwd=wasm_stage, env={**os.environ, "TMPDIR": str(tmp_path)},
+        capture_output=True, text=True, check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == status, output
+    assert diagnostic in output
 
 
 def test_release_publication_is_not_cancelled():
@@ -86,10 +180,17 @@ def test_release_windows_build_supports_manifest_and_pinned_dependencies():
     assert "$actualSha256 -ne $assetSha256" in pinned
     assert 'throw "Pinned vcpkg release asset SHA256 mismatch:' in pinned
     assert "'-DVCPKG_MANIFEST_MODE=OFF'" in pinned
-    assert "vcpkg integrate install" in manifest
-    assert "vcpkg install" in manifest
-    assert "(Get-Command vcpkg -CommandType Application -ErrorAction Stop).Source" in manifest
-    assert "$env:VCPKG_ROOT = Split-Path -Parent $vcpkgExecutable" in manifest
+    assert "$baseline = $manifest.'builtin-baseline'" in manifest
+    assert "Join-Path $env:RUNNER_TEMP 'iccdev-release-vcpkg'" in manifest
+    commands = (
+        "git clone --no-checkout https://github.com/microsoft/vcpkg.git $env:VCPKG_ROOT",
+        "git -C $env:VCPKG_ROOT checkout --detach $baseline",
+        "& (Join-Path $env:VCPKG_ROOT 'bootstrap-vcpkg.bat') -disableMetrics",
+        "& (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') install --triplet x64-windows",
+    )
+    positions = [manifest.index(command) for command in commands]
+    assert positions == sorted(positions)
+    assert '"-DVCPKG_INSTALLED_DIR=$env:VCPKG_INSTALLED_DIR"' in manifest
     assert "Join-Path $env:VCPKG_ROOT 'scripts\\buildsystems\\vcpkg.cmake'" in build
     assert "vcpkg toolchain file not found: $vcpkgToolchain" in build
     assert "cmake --preset vs2022-x64 -B msvc -S Build/Cmake" in build

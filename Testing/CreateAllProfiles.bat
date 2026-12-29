@@ -1,11 +1,14 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 if not "%~2"=="" goto usage
-if not "%~1"=="" if /i not "%~1"=="clean" goto usage
+if not "%~1"=="" if not "%~1"=="clean" goto usage
 pushd "%~dp0" || exit /b 1
 if exist path.bat call .\path.bat
+set "status=%ERRORLEVEL%"
+if not "%status%"=="0" goto finish
 call :profiles %~1
 set "status=%ERRORLEVEL%"
+:finish
 popd
 exit /b %status%
 
@@ -14,14 +17,29 @@ echo Usage: CreateAllProfiles.bat [clean] 1>&2
 exit /b 1
 
 :profiles
-if /i "%~1"=="clean" goto do_begin
+REM Delete only declared generated filenames, and only for explicit clean.
+if "%~1"=="clean" goto do_begin
 where iccFromXml || exit /b 1
-where iccFromJson || exit /b 1
 :do_begin
 
 cd Calc || exit /b 1
-if /i not "%~1"=="clean" goto do_Calc
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_Calc
+for %%F in (
+  "CameraModel.icc"
+  "ElevenChanKubelkaMunk.icc"
+  "RGBWProjector.icc"
+  "argbCalc.icc"
+  "srgbCalcTest.icc"
+  "srgbCalc++Test.icc"
+  "argbCalc-json.icc"
+  "generated-argbCalc.json"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Calc
 :do_Calc
 @echo on
@@ -43,9 +61,15 @@ REM calcVars.xml is not a standalone XML file
 :end_Calc
 
 cd ..\CalcTest || exit /b 1
-if /i not "%~1"=="clean" goto do_CalcTest
+if not "%~1"=="clean" goto do_CalcTest
 REM Keep the committed non-XML fixtures and remove only generated outputs.
-del /F/Q calcCheckInit.icc calcExercizeOps.icc 2>NUL:
+for %%F in (calcCheckInit.icc calcExercizeOps.icc) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%F" (
+    del /F/Q "%%F"
+    if exist "%%F" exit /b 1
+  )
+)
 goto end_CalcTest
 :do_CalcTest
 @echo on
@@ -57,8 +81,14 @@ iccFromXml calcExercizeOps.xml calcExercizeOps.icc
 :end_CalcTest
 
 cd ..\CLUT || exit /b 1
-if /i not "%~1"=="clean" goto do_CLUT
-del /F/Q nonlinear15.icc xclr-input.icc 2>NUL
+if not "%~1"=="clean" goto do_CLUT
+for %%F in (nonlinear15.icc nonlinear15-json.icc generated-pairwise.icc xclr-input.icc xclr-xyz.icc) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%F" (
+    del /F/Q "%%F"
+    if exist "%%F" exit /b 1
+  )
+)
 goto end_CLUT
 :do_CLUT
 @echo on
@@ -70,8 +100,17 @@ iccFromXml xclr-input.xml xclr-input.icc
 :end_CLUT
 
 cd ..\CMYK-3DLUTs || exit /b 1
-if /i not "%~1"=="clean" goto do_CMYK-3DLUTs
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_CMYK-3DLUTs
+for %%F in (
+  "CMYK-3DLUTs.icc"
+  "CMYK-3DLUTs2.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_CMYK-3DLUTs
 :do_CMYK-3DLUTs
 @echo on
@@ -82,9 +121,62 @@ iccFromXml CMYK-3DLUTs2.xml CMYK-3DLUTs2.icc
 @echo off
 :end_CMYK-3DLUTs
 
+if not "%~1"=="clean" goto end_CubeClean
+for %%F in (
+  ..\Cube\generated-sRGB-v4.cube
+  ..\Cube\generated-sRGB-v4.cube.icc
+  ..\Cube\generated-sRGB-v4-link.icc
+  ..\Cube\generated-sRGB-v5-link.icc
+  ..\Cube\generated-domain.icc
+  ..\Cube\generated-input-range.icc
+  ..\Cube\generated-underflow-samples.icc
+  ..\Cube\generated-range.cube
+  ..\Cube\generated-range.icc
+  ..\Cube\generated-xclr-in.icc
+  ..\Cube\generated-xclr-out.icc
+  ..\Cube\generated-xclr-xyz.icc
+  ..\Cube\generated-xclr-in-v5.icc
+  ..\Cube\generated-xclr-out-v5.icc
+  ..\Cube\generated-linear.cube
+  ..\Cube\generated-tetra.cube
+  ..\Cube\generated-argbCalc.cube
+  ..\Cube\generated-argbCalc-json.cube
+  ..\Cube\generated-argbCalc.icc
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%F" (
+    del /F/Q "%%F"
+    if exist "%%F" exit /b 1
+  )
+)
+:end_CubeClean
+
 cd ..\Display || exit /b 1
-if /i not "%~1"=="clean" goto do_Display
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_Display
+for %%F in (
+  "GrayGSDF.icc"
+  "LCDDisplay.icc"
+  "LaserProjector.icc"
+  "Rec2020rgbColorimetric.icc"
+  "Rec2020rgbSpectral.icc"
+  "Rec2100HlgFull.icc"
+  "Rec2100HlgNarrow.icc"
+  "RgbGSDF.icc"
+  "SpectralObserverElements.icc"
+  "SpectralRangeTags.icc"
+  "sRGB_D65_MAT-300cdm2.icc"
+  "sRGB_D65_MAT-500cdm2.icc"
+  "sRGB_D65_MAT.icc"
+  "sRGB_D65_colorimetric.icc"
+  "Rec2100HlgFullCC.icc"
+  "Rec2100HlgFullNC.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Display
 :do_Display
 @echo on
@@ -120,8 +212,19 @@ iccFromXml sRGB_D65_colorimetric.xml sRGB_D65_colorimetric.icc
 :end_Display
 
 cd ..\Encoding || exit /b 1
-if /i not "%~1"=="clean" goto do_Encoding
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_Encoding
+for %%F in (
+  "ISO22028-Encoded-sRGB.icc"
+  "ISO22028-Encoded-bg-sRGB.icc"
+  "sRgbEncoding.icc"
+  "sRgbEncodingOverrides.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Encoding
 :do_Encoding
 @echo on
@@ -137,8 +240,28 @@ iccFromXml sRgbEncodingOverrides.xml sRgbEncodingOverrides.icc
 :end_Encoding
 
 cd ..\ICS || exit /b 1
-if /i not "%~1"=="clean" goto do_ICS
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_ICS
+for %%F in (
+  "Lab_float-D65_2deg-Part1.icc"
+  "Lab_float-IllumA_2deg-Part2.icc"
+  "Lab_int-D65_2deg-Part1.icc"
+  "Lab_int-IllumA_2deg-Part2.icc"
+  "Rec2100HlgFull-Part1.icc"
+  "Rec2100HlgFull-Part2.icc"
+  "Rec2100HlgFull-Part3.icc"
+  "Spec400_10_700-D50_2deg-Part1.icc"
+  "Spec400_10_700-D93_2deg-Part2.icc"
+  "XYZ_float-D65_2deg-Part1.icc"
+  "XYZ_float-IllumA_2deg-Part2.icc"
+  "XYZ_int-D65_2deg-Part1.icc"
+  "XYZ_int-IllumA_2deg-Part2.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_ICS
 :do_ICS
 @echo on
@@ -172,8 +295,22 @@ iccFromXml XYZ_int-IllumA_2deg-Part2.xml   XYZ_int-IllumA_2deg-Part2.icc
 :end_ICS
 
 cd ..\Named || exit /b 1
-if /i not "%~1"=="clean" goto do_Named
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_Named
+for %%F in (
+  "FluorescentNamedColor.icc"
+  "NamedColor.icc"
+  "NamedColorSilverOverGray.icc"
+  "SparseMatrixNamedColor.icc"
+  "SparseMatrixNamedColorTint.icc"
+  "NamedColorV4.icc"
+  "NamedColorSilverOverGray-json.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Named
 :do_Named
 @echo on
@@ -192,9 +329,38 @@ iccFromXml NamedColorV4.xml NamedColorV4.icc
 @echo off
 :end_Named
 
+cd ..\Overprint || exit /b 1
+if not "%~1"=="clean" goto do_Overprint
+for %%F in (
+  "17ChanPart1.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
+goto end_Overprint
+:do_Overprint
+@echo on
+iccFromXml 17ChanPart1.xml 17ChanPart1.icc
+@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
+@echo off
+:end_Overprint
+
 cd ..\mcs || exit /b 1
-if /i not "%~1"=="clean" goto do_mcs
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_mcs
+for %%F in (
+  "17ChanWithSpots-MVIS.icc"
+  "18ChanWithSpots-MVIS.icc"
+  "6ChanSelect-MID.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_mcs
 :do_mcs
 @echo on
@@ -207,20 +373,24 @@ iccFromXml 6ChanSelect-MID.xml 6ChanSelect-MID.icc
 @echo off
 :end_mcs
 
-cd ..\Overprint || exit /b 1
-if /i not "%~1"=="clean" goto do_Overprint
-del /F/Q *.icc 2>NUL:
-goto end_Overprint
-:do_Overprint
-@echo on
-iccFromXml 17ChanPart1.xml 17ChanPart1.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-@echo off
-:end_Overprint
-
-cd ..\mcs\Flexo-CMYKOGP || exit /b 1
-if /i not "%~1"=="clean" goto do_Flexo-CMYKOGP
-del /F/Q *.icc 2>NUL:
+cd Flexo-CMYKOGP || exit /b 1
+if not "%~1"=="clean" goto do_Flexo-CMYKOGP
+for %%F in (
+  "4ChanSelect-MID.icc"
+  "4ChanLink-MLNK.icc"
+  "7ChanSelect-MID.icc"
+  "CGYK-SelectMID.icc"
+  "CMPK-SelectMID.icc"
+  "CMYK-SelectMID.icc"
+  "CMYKOGP-MVIS-Smooth.icc"
+  "OMYK-SelectMID.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_Flexo-CMYKOGP
 :do_Flexo-CMYKOGP
 @echo on
@@ -244,8 +414,109 @@ iccFromXml OMYK-SelectMID.xml  OMYK-SelectMID.icc
 :end_Flexo-CMYKOGP
 
 cd ..\..\PCC || exit /b 1
-if /i not "%~1"=="clean" goto do_PCC
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_PCC
+for %%F in (
+  "Lab_float-D50_2deg.icc"
+  "Lab_float-D93_2deg-MAT.icc"
+  "Lab_int-D50_2deg.icc"
+  "Lab_int-D65_2deg-MAT.icc"
+  "Lab_int-IllumA_2deg-MAT.icc"
+  "ReverseBands.icc"
+  "Spec380_10_730-D50_2deg.icc"
+  "Spec380_10_730-D65_2deg-MAT.icc"
+  "Spec380_1_780-D50_2deg.icc"
+  "Spec380_5_780-D50_2deg.icc"
+  "Spec400_10_700-B_2deg-Abs.icc"
+  "Spec400_10_700-B_2deg-CAM.icc"
+  "Spec400_10_700-B_2deg-CAT02.icc"
+  "Spec400_10_700-B_2deg-MAT.icc"
+  "Spec400_10_700-D50_10deg-Abs.icc"
+  "Spec400_10_700-D50_10deg-MAT.icc"
+  "Spec400_10_700-D50_20yo2deg-MAT.icc"
+  "Spec400_10_700-D50_2deg-Abs.icc"
+  "Spec400_10_700-D50_2deg.icc"
+  "Spec400_10_700-D50_40yo2deg-MAT.icc"
+  "Spec400_10_700-D50_60yo2deg-MAT.icc"
+  "Spec400_10_700-D50_80yo2deg-MAT.icc"
+  "Spec400_10_700-D65_10deg-Abs.icc"
+  "Spec400_10_700-D65_10deg-MAT.icc"
+  "Spec400_10_700-D65_20yo2deg-MAT.icc"
+  "Spec400_10_700-D65_2deg-Abs.icc"
+  "Spec400_10_700-D65_2deg-MAT.icc"
+  "Spec400_10_700-D65_40yo2deg-MAT.icc"
+  "Spec400_10_700-D65_60yo2deg-MAT.icc"
+  "Spec400_10_700-D65_80yo2deg-MAT.icc"
+  "Spec400_10_700-D93_10deg-Abs.icc"
+  "Spec400_10_700-D93_10deg-MAT.icc"
+  "Spec400_10_700-D93_2deg-Abs.icc"
+  "Spec400_10_700-D93_2deg-MAT.icc"
+  "Spec400_10_700-DB_2deg-Abs.icc"
+  "Spec400_10_700-DB_2deg-CAT02.icc"
+  "Spec400_10_700-DB_2deg-MAT.icc"
+  "Spec400_10_700-DG_2deg-Abs.icc"
+  "Spec400_10_700-DG_2deg-CAT02.icc"
+  "Spec400_10_700-DG_2deg-MAT.icc"
+  "Spec400_10_700-DR_2deg-Abs.icc"
+  "Spec400_10_700-DR_2deg-CAT02.icc"
+  "Spec400_10_700-DR_2deg-MAT.icc"
+  "Spec400_10_700-F11_2deg-CAT.icc"
+  "Spec400_10_700-F11_2deg-MAT.icc"
+  "Spec400_10_700-G_2deg-Abs.icc"
+  "Spec400_10_700-G_2deg-CAT02.icc"
+  "Spec400_10_700-G_2deg-MAT.icc"
+  "Spec400_10_700-IllumA_10deg-Abs.icc"
+  "Spec400_10_700-IllumA_10deg-MAT.icc"
+  "Spec400_10_700-IllumA_2deg-Abs.icc"
+  "Spec400_10_700-IllumA_2deg-CAT.icc"
+  "Spec400_10_700-IllumA_2deg-MAT.icc"
+  "Spec400_10_700-N_2deg-Abs.icc"
+  "Spec400_10_700-N_2deg-CAT02.icc"
+  "Spec400_10_700-N_2deg-MAT.icc"
+  "Spec400_10_700-R1_2deg-Abs.icc"
+  "Spec400_10_700-R1_2deg-CAT02.icc"
+  "Spec400_10_700-R1_2deg-MAT.icc"
+  "Spec400_10_700-R2_2deg-Abs.icc"
+  "Spec400_10_700-R2_2deg-CAT02.icc"
+  "Spec400_10_700-R2_2deg-MAT.icc"
+  "Spec400_10_700-Y_2deg-Abs.icc"
+  "Spec400_10_700-Y_2deg-CAT02.icc"
+  "Spec400_10_700-Y_2deg-MAT.icc"
+  "XYZ_float-D50_2deg.icc"
+  "XYZ_float-D65_2deg-MAT.icc"
+  "XYZ_int-D50_2deg.icc"
+  "XYZ_int-D65_2deg-MAT-Lvl2.icc"
+  "XYZ_int-D65_2deg-MAT.icc"
+  "CustomLab_int-D65_2deg.icc"
+  "CustomObserverLab_int-D65_2deg.icc"
+  "CustomObservers\Cat1Lab-D50_2deg.icc"
+  "CustomObservers\Cat1Lab-D65_2deg.icc"
+  "CustomObservers\Cat2Lab-D50_2deg.icc"
+  "CustomObservers\Cat2Lab-D65_2deg.icc"
+  "CustomObservers\Cat3Lab-D50_2deg.icc"
+  "CustomObservers\Cat3Lab-D65_2deg.icc"
+  "CustomObservers\Cat4Lab-D50_2deg.icc"
+  "CustomObservers\Cat4Lab-D65_2deg.icc"
+  "CustomObservers\Cat5Lab-D50_2deg.icc"
+  "CustomObservers\Cat5Lab-D65_2deg.icc"
+  "CustomObservers\Cat6Lab-D50_2deg.icc"
+  "CustomObservers\Cat6Lab-D65_2deg.icc"
+  "CustomObservers\Cat7Lab-D50_2deg.icc"
+  "CustomObservers\Cat7Lab-D65_2deg.icc"
+  "CustomObservers\Cat8Lab-D50_2deg.icc"
+  "CustomObservers\Cat8Lab-D65_2deg.icc"
+  "CustomObservers\Cat9Lab-D50_2deg.icc"
+  "CustomObservers\Cat9Lab-D65_2deg.icc"
+  "CustomObservers\Cat10Lab-D50_2deg.icc"
+  "CustomObservers\Cat10Lab-D65_2deg.icc"
+  "CustomObservers\Lab2015-D50_2deg.icc"
+  "CustomObservers\Lab2015-D65_2deg.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_PCC
 :do_PCC
 @echo on
@@ -259,11 +530,11 @@ iccFromXml Lab_int-D65_2deg-MAT.xml Lab_int-D65_2deg-MAT.icc
 @if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
 iccFromXml Lab_int-IllumA_2deg-MAT.xml Lab_int-IllumA_2deg-MAT.icc
 @if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
+iccFromXml ReverseBands.xml ReverseBands.icc
+@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
 iccFromXml Spec380_10_730-D50_2deg.xml Spec380_10_730-D50_2deg.icc
 @if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
 iccFromXml Spec380_10_730-D65_2deg-MAT.xml Spec380_10_730-D65_2deg-MAT.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml ReverseBands.xml ReverseBands.icc
 @if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
 iccFromXml Spec380_1_780-D50_2deg.xml Spec380_1_780-D50_2deg.icc
 @if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
@@ -393,8 +664,22 @@ iccFromXml XYZ_int-D65_2deg-MAT.xml XYZ_int-D65_2deg-MAT.icc
 :end_PCC
 
 cd ..\SpecRef || exit /b 1
-if /i not "%~1"=="clean" goto do_SpecRef
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_SpecRef
+for %%F in (
+  "argbRef.icc"
+  "SixChanCameraRef.icc"
+  "SixChanInputRef.icc"
+  "srgbRef.icc"
+  "RefDecC.icc"
+  "RefDecH.icc"
+  "RefIncW.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_SpecRef
 :do_SpecRef
 @echo on
@@ -419,8 +704,25 @@ REM RefEstimationImport.xml is not a standalone XML file
 cd .. || exit /b 1
 
 cd HDR || exit /b 1
-if /i not "%~1"=="clean" goto do_HDR
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_HDR
+for %%F in (
+  "BT2100HlgFullScene.icc"
+  "BT2100HlgNarrowScene.icc"
+  "BT2100HlgFullDisplay.icc"
+  "BT2100HlgNarrowDisplay.icc"
+  "BT2100PQFullScene.icc"
+  "BT2100PQNarrowScene.icc"
+  "BT2100PQFullDisplay.icc"
+  "BT2100PQNarrowDisplay.icc"
+  "BT2100HlgSceneToDisplayLink.icc"
+  "BT2100PQSceneToDisplayLink.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_HDR
 :do_HDR
 REM #2328: HDR\mkprofiles.bat already builds exactly these ten profiles, so call it
@@ -438,8 +740,20 @@ cd .. || exit /b 1
 
 REM ICC v2 LUT, matrix/TRC and gray TRC profiles.
 cd V2 || exit /b 1
-if /i not "%~1"=="clean" goto do_V2
-del /F/Q *.icc 2>NUL:
+if not "%~1"=="clean" goto do_V2
+for %%F in (
+  "v2CmykLut16.icc"
+  "v2RgbLut8.icc"
+  "v2RgbMatrixTRC.icc"
+  "v2GrayTRC.icc"
+  "v2GrayTRCLab.icc"
+) do (
+  if exist "%%~F\" exit /b 1
+  if exist "%%~F" (
+    del /F/Q "%%~F"
+    if exist "%%~F" exit /b 1
+  )
+)
 goto end_V2
 :do_V2
 @echo on
@@ -458,172 +772,9 @@ iccFromXml v2GrayTRCLab.xml v2GrayTRCLab.icc
 
 cd .. || exit /b 1
 
-REM Additional authored XML and JSON profiles used by the Unix coverage run.
-if /i not "%~1"=="clean" goto do_Authored
-for %%F in (
-  Named\NamedColorSilverOverGray-json.icc
-  Format\generated-acs-bookends-json.icc
-  Format\generated-compressed-text-json.icc
-  Format\generated-dict-localization-json.icc
-  Format\generated-format-feature-json.icc
-  Format\generated-metadata-numeric-json.icc
-  Format\generated-response-curve-json.icc
-  Format\generated-sequence-metadata-json.icc
-  Format\generated-acs-bookends-xml.icc
-  Format\generated-compressed-text-xml.icc
-  Format\generated-dict-localization-xml.icc
-  Format\generated-format-feature-xml.icc
-  Format\generated-metadata-numeric-xml.icc
-  Format\generated-response-curve-xml.icc
-  Format\generated-sequence-metadata-xml.icc
-  Format\generated-u16fixed16-xml-precision.icc
-  CLUT\nonlinear15-json.icc
-  CLUT\generated-avx2-3d-8.icc
-  CLUT\generated-avx2-3d-9.icc
-  CLUT\generated-avx2-3d-11.icc
-  CLUT\generated-avx2-3d-14.icc
-  CLUT\generated-avx2-3d-15.icc
-  Display\Rec2100HlgFullCC.icc
-  Display\Rec2100HlgFullNC.icc
-  PCC\CustomLab_int-D65_2deg.icc
-  PCC\CustomObserverLab_int-D65_2deg.icc
-  PCC\CustomObservers\Cat1Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat1Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat2Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat2Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat3Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat3Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat4Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat4Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat5Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat5Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat6Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat6Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat7Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat7Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat8Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat8Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat9Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat9Lab-D65_2deg.icc
-  PCC\CustomObservers\Cat10Lab-D50_2deg.icc
-  PCC\CustomObservers\Cat10Lab-D65_2deg.icc
-  PCC\CustomObservers\Lab2015-D50_2deg.icc
-  PCC\CustomObservers\Lab2015-D65_2deg.icc
-  Spectral\bispectral\generated-gray-bs0004.icc
-  JsonCli\generated-sRGB-authored.icc
-  CLUT\xclr-xyz.icc
-) do if exist "%%F" del /F/Q "%%F"
-goto end_Authored
-:do_Authored
-@echo on
-iccFromJson Named\NamedColorSilverOverGray.json Named\NamedColorSilverOverGray-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson Format\acs-bookends-coverage.json Format\generated-acs-bookends-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson Format\compressed-text-coverage.json Format\generated-compressed-text-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson Format\dict-localization-coverage.json Format\generated-dict-localization-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson Format\format-feature-coverage.json Format\generated-format-feature-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson Format\metadata-numeric-coverage.json Format\generated-metadata-numeric-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson Format\response-curve-coverage.json Format\generated-response-curve-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson Format\sequence-metadata-coverage.json Format\generated-sequence-metadata-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\acs-bookends-coverage.xml Format\generated-acs-bookends-xml.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\compressed-text-coverage.xml Format\generated-compressed-text-xml.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\dict-localization-coverage.xml Format\generated-dict-localization-xml.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\format-feature-coverage.xml Format\generated-format-feature-xml.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\metadata-numeric-coverage.xml Format\generated-metadata-numeric-xml.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\response-curve-coverage.xml Format\generated-response-curve-xml.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\sequence-metadata-coverage.xml Format\generated-sequence-metadata-xml.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Format\u16fixed16-xml-precision-coverage.xml Format\generated-u16fixed16-xml-precision.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson CLUT\nonlinear15.json CLUT\nonlinear15-json.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml CLUT\avx2-3d-8-output.xml CLUT\generated-avx2-3d-8.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml CLUT\avx2-3d-9-output.xml CLUT\generated-avx2-3d-9.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml CLUT\avx2-3d-11-output.xml CLUT\generated-avx2-3d-11.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml CLUT\avx2-3d-14-output.xml CLUT\generated-avx2-3d-14.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml CLUT\avx2-3d-15-output.xml CLUT\generated-avx2-3d-15.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Display\Rec2100HlgFullCC.xml Display\Rec2100HlgFullCC.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Display\Rec2100HlgFullNC.xml Display\Rec2100HlgFullNC.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomLab_int-D65_2deg.xml PCC\CustomLab_int-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObserverLab_int-D65_2deg.xml PCC\CustomObserverLab_int-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat1Lab-D50_2deg.xml PCC\CustomObservers\Cat1Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat1Lab-D65_2deg.xml PCC\CustomObservers\Cat1Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat2Lab-D50_2deg.xml PCC\CustomObservers\Cat2Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat2Lab-D65_2deg.xml PCC\CustomObservers\Cat2Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat3Lab-D50_2deg.xml PCC\CustomObservers\Cat3Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat3Lab-D65_2deg.xml PCC\CustomObservers\Cat3Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat4Lab-D50_2deg.xml PCC\CustomObservers\Cat4Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat4Lab-D65_2deg.xml PCC\CustomObservers\Cat4Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat5Lab-D50_2deg.xml PCC\CustomObservers\Cat5Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat5Lab-D65_2deg.xml PCC\CustomObservers\Cat5Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat6Lab-D50_2deg.xml PCC\CustomObservers\Cat6Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat6Lab-D65_2deg.xml PCC\CustomObservers\Cat6Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat7Lab-D50_2deg.xml PCC\CustomObservers\Cat7Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat7Lab-D65_2deg.xml PCC\CustomObservers\Cat7Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat8Lab-D50_2deg.xml PCC\CustomObservers\Cat8Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat8Lab-D65_2deg.xml PCC\CustomObservers\Cat8Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat9Lab-D50_2deg.xml PCC\CustomObservers\Cat9Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat9Lab-D65_2deg.xml PCC\CustomObservers\Cat9Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat10Lab-D50_2deg.xml PCC\CustomObservers\Cat10Lab-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Cat10Lab-D65_2deg.xml PCC\CustomObservers\Cat10Lab-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Lab2015-D50_2deg.xml PCC\CustomObservers\Lab2015-D50_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml PCC\CustomObservers\Lab2015-D65_2deg.xml PCC\CustomObservers\Lab2015-D65_2deg.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromXml Spectral\bispectral\gray-bs0004.xml Spectral\bispectral\generated-gray-bs0004.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson sRGB_v4_ICC_preference.json JsonCli\generated-sRGB-authored.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-iccFromJson CLUT\xclr-xyz.json CLUT\xclr-xyz.icc
-@if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%
-@echo off
-:end_Authored
-
 set /a count=0 >nul
 for /r %%F in (*.icc) do set /a count+=1 >nul
-if /i "%~1"=="clean" (
+if "%~1"=="clean" (
   echo ICC files after clean: %count%
 ) else (
   echo ICC files: %count%

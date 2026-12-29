@@ -935,6 +935,11 @@ def main():
         help="MCP transport (default: stdio)",
     )
     parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address for local SSE/HTTP clients (default: 127.0.0.1)",
+    )
+    parser.add_argument(
         "--port",
         type=int,
         default=8080,
@@ -945,7 +950,21 @@ def main():
     if args.transport == "stdio":
         mcp.run()
     else:
-        mcp.run(transport=args.transport, port=args.port)
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        # Docker forwards published ports to the container interface. Preserve
+        # the SDK's loopback Host and Origin checks for that listener too.
+        local_clients = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
+            allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+        )
+        mcp.run(
+            transport=args.transport,
+            host=args.host,
+            port=args.port,
+            transport_security=local_clients,
+        )
 
 
 if __name__ == "__main__":

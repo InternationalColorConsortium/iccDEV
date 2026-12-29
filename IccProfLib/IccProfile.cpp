@@ -2282,7 +2282,8 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
       rv = icMaxStatus(rv, icValidateWarning);
     }
 
-    // Report on various bits of profile flags as per Table 21 in v4.3.0
+    // ICC.1:2022 7.2.11 (Table 21) and ICC.2:2023 7.2.13 (Table 18)
+    // reserve the low 16 bits for ICC. The upper half is bits 16 through 31.
     if(m_Header.version<icVersionNumberV5 && m_Header.flags & 0x0000FFFC) {
         sReport += icMsgValidateNonCompliant;
         sReport += "Reserved profile flags (bits 2-15) are non-zero.\n";
@@ -2296,7 +2297,7 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
 
     if(m_Header.flags & 0xFFFF0000) {
         sReport += icMsgValidateWarning;
-        sReport += "Vendor-specific profile flags (bits 16-32) are non-zero.\n";
+        sReport += "Vendor-specific profile flags (bits 16-31) are non-zero.\n";
         rv = icMaxStatus(rv, icValidateWarning);
     }
 
@@ -2416,14 +2417,10 @@ icValidateStatus CIccProfile::CheckHeader(std::string &sReport, const CIccProfil
       rv = icMaxStatus(rv, icValidateWarning);
     }
 
-    switch(m_Header.renderingIntent) {
-    case icPerceptual:
-    case icRelativeColorimetric:
-    case icSaturation:
-    case icAbsoluteColorimetric:
-      break;
-
-    default:
+    // ICC.1:2022 7.2.15 (Table 23) and ICC.2:2023 7.2.17 (Table 20)
+    // define 0 through 3. Compare the whole uInt32Number so the high 16
+    // bits must also be zero.
+    if (m_Header.renderingIntent > icAbsoluteColorimetric) {
       sReport += icMsgValidateCriticalError;
       snprintf(buf, bufSize, "%s: Unknown rendering intent!\n", Info.GetRenderingIntentName((icRenderingIntent)m_Header.renderingIntent));
       sReport += buf;

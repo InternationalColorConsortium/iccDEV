@@ -266,9 +266,14 @@ Inspect a dispatched run by its run ID; its check run is attached to the
 trusted `master` ref, while its `PR Summary` status is on the PR head.
 
 Run `gh workflow run longbuildctest.yml --ref BRANCH` for the comprehensive
-`ci-qa-pr` matrix. The Unix, Windows and container CTest jobs run all
-registered CLI tests without selection inputs. For the optional branch
-screen, see `pre-pr-security-cycle.md`.
+`ci-qa-pr` matrix. To reduce demand on hosted macOS runners and avoid
+capacity failures, `_build-matrix.yml` temporarily pauses the standard macOS
+Python 3.14 build and macOS Clang Debug CTests (#3293). Only macOS Clang
+Release CTests request a Mac, reducing demand from three runners to one.
+Ubuntu retains the standard build and both Release and Debug CTests.
+The Unix, Windows and container CTest jobs run all registered CLI tests
+without selection inputs. For the optional branch screen, see
+`pre-pr-security-cycle.md`.
 
 Container-surface changes benefit from local canonical-image validation. The
 existing `ci-docker.yml` workflow is a separate manual image validation and

@@ -20,8 +20,8 @@ stops if the target byte order cannot be determined.
 
 | Platform | Packages |
 |----------|----------|
-| Ubuntu | `libheif-dev libpng-dev libjpeg-dev libtiff-dev libxml2-dev zlib1g-dev libwxgtk3.2-dev libwxgtk-media3.2-dev libwxgtk-webview3.2-dev wx-common wx3.2-headers nlohmann-json3-dev cmake make ninja-build` |
-| macOS | `libheif libpng jpeg-turbo libtiff libxml2 zlib wxwidgets nlohmann-json` |
+| Ubuntu | `pkg-config libheif-dev libpng-dev libjpeg-dev libtiff-dev libxml2-dev zlib1g-dev libwxgtk3.2-dev libwxgtk-media3.2-dev libwxgtk-webview3.2-dev wx-common wx3.2-headers nlohmann-json3-dev cmake make ninja-build` |
+| macOS | `pkgconf libheif libpng jpeg-turbo libtiff libxml2 zlib wxwidgets nlohmann-json` |
 | Windows | MSVC 2022 or 2026 with vcpkg-managed `libheif`, `libpng`, `libjpeg-turbo`, `libtiff`, `libxml2`, `zlib`, `wxwidgets`, `nlohmann-json` |
 
 These are full development environments, not direct dependencies of every
@@ -104,7 +104,7 @@ JSON target supplies the headers selected by this option.
 ## Ubuntu
 
 ```bash
-sudo apt install -y libheif-dev libpng-dev libjpeg-dev libtiff-dev libxml2-dev zlib1g-dev \
+sudo apt install -y pkg-config libheif-dev libpng-dev libjpeg-dev libtiff-dev libxml2-dev zlib1g-dev \
   libwxgtk3.2-dev libwxgtk-media3.2-dev libwxgtk-webview3.2-dev \
   wx-common wx3.2-headers nlohmann-json3-dev curl git make cmake \
   clang clang-tools build-essential ninja-build
@@ -237,7 +237,7 @@ The macOS Clang and Xcode presets target Apple Silicon (`arm64`). Use an
 Apple Silicon host for these builds; Intel macOS hosts are unsupported.
 
 ```bash
-brew install nlohmann-json libxml2 zlib wxwidgets libtiff libpng jpeg-turbo
+brew install pkgconf libheif nlohmann-json libxml2 zlib wxwidgets libtiff libpng jpeg-turbo
 git clone https://github.com/InternationalColorConsortium/iccDEV.git iccdev
 cd iccdev
 cmake --preset macos-xcode -S Build/Cmake -B out/macos-xcode
@@ -540,7 +540,10 @@ Windows presets place iccDEV `.exe` and `.dll` runtime artifacts together under
 example `out\vs2022-x64\bin\Release\iccToXml.exe`; no manual PATH update is
 required for iccDEV project DLLs.
 
-IccConnect and JSON CLI tools:
+For MinGW image tools, install `mingw-w64-ucrt-x86_64-libheif` alongside
+the other UCRT64 image dependencies and use the `mingw-x64` preset.
+The following `mingw-core-x64` examples build IccConnect and JSON CLI
+tools with image tools disabled.
 
 `cmd.exe`:
 
@@ -719,8 +722,10 @@ smoke and uploads the `reficcmax-runtime-packages-linux` artifact.
 Its Windows release bundle includes the tested `IccDEVCmm.dll` and usage guide
 under `IccDEVCmm/` as well as the DLL at the bundle root for runtime loading.
 The manual
-`windows_vcpkg_source` input defaults to manifest installation; the
-`pinned-release-bundle` choice uses the immutable
+`windows_vcpkg_source` input defaults to manifest installation. That path clones
+vcpkg into the runner's temporary directory, checks out the manifest's
+`builtin-baseline`, and bootstraps the matching tool before installing.
+The `pinned-release-bundle` choice uses the immutable
 <a href="https://github.com/InternationalColorConsortium/iccDEV/releases/tag/vcpkg-win-23241-libheif-deps">vcpkg-win-23241-libheif-deps release</a>
 in classic mode after checking its fixed SHA-256 digest. This option changes
 only the Windows release build's dependency source.
@@ -1015,7 +1020,11 @@ baseline and a release tag for a released image.
 ## Python Wheel Validation
 
 The comprehensive `_build-matrix.yml` caller uses Python 3.14 for its standard
-Ubuntu/macOS builds and full Windows build. This extends routine build
+Ubuntu build and full Windows build. To reduce runner demand and avoid
+capacity failures, `ci-qa-pr` temporarily pauses the standard macOS Python
+3.14 build and macOS Debug CTests (#3293). Its single macOS runner executes
+Clang Release CTests. The separate wheel jobs are unchanged.
+Using Python 3.14 extends routine build
 and test coverage to the newest supported CPython, alongside the reflectance
 CLUT ownership and CI-analysis work tracked in issue #2941. Both reusable
 build workflows pass that explicit input to `actions/setup-python`; their
@@ -1060,8 +1069,9 @@ steps, see [Python packaging PR, merge, and production release](python-packaging
 ## vcpkg Consumers
 
 The `ports/iccdev/` overlay port builds core static libraries and CLI tools.
+It disables image tools. Use the full source manifests for `iccHeifDump`.
 The pinned vcpkg registry baseline is
-`04a9d8e5212d01ee1dd9478eadd9caade4f8b0d4`. Keep the root and
+`d7d5eee2611cd25a114e65ac4d148738f206be81`. Keep the root and
 `Build/Cmake` manifests, the `hello-iccdev` registry configuration, and both
 vcpkg CI bootstrap paths synchronized when updating it. The overlay port
 manifest intentionally has no registry baseline.

@@ -19,13 +19,20 @@
                       GlossyOrMatte="glossy"
                       MediaPolarity="positive"
                       MediaColour="colour"/>
-    <RenderingIntent>Relative Colorimetric</RenderingIntent>
+    <RenderingIntent>ICC-absolute colorimetric</RenderingIntent>
     <PCSIlluminant>
       <XYZNumber X="0.9642" Y="1.0" Z="0.8249"/>
     </PCSIlluminant>
     <ProfileCreator>ICC </ProfileCreator>
   </Header>
   <Tags>
+    <measurementTag><measurementType>
+      <StandardObserver>CIE 1931 (two degree) standard observer</StandardObserver>
+      <MeasurementBacking X="0.9642" Y="1.0" Z="0.8249"/>
+      <Geometry>Geometry 0-d or d-0</Geometry>
+      <Flare>0.0</Flare>
+      <StandardIlluminant>Illuminant D50</StandardIlluminant>
+    </measurementType></measurementTag>
     <profileDescriptionTag>
       <multiLocalizedUnicodeType>
         <LocalizedText LanguageCountry="enUS">Authored XML and JSON format feature coverage</LocalizedText>

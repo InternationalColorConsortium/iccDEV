@@ -149,7 +149,7 @@ jobs:
             '-DENABLE_WXWIDGETS=OFF'
             '-DENABLE_SHARED_LIBS=OFF'
             '-DENABLE_STATIC_LIBS=ON'
-            '-DENABLE_ICCXML=OFF'
+            '-DENABLE_ICCXML=ON'
             '-DENABLE_ICCJSON=ON'
             '-DENABLE_IMAGE_TOOLS=ON'
             '-DENABLE_CMM_TOOLS=OFF'
@@ -170,6 +170,7 @@ jobs:
             'IccJSON2-static'
             'iccToJson'
             'iccFromJson'
+            'iccFromXml'
             'iccHeifDump'
             'iccProfilePlot'
             'iccPawgReport'
@@ -291,9 +292,9 @@ jobs:
             bash .trusted-helpers/.github/scripts/ci-safe-apt-update.sh
             sudo apt-get install -y --no-install-recommends \
               build-essential cmake pkg-config libheif-dev libpng-dev libtiff-dev \
-              libjpeg-dev nlohmann-json3-dev zlib1g-dev
+              libjpeg-dev libxml2-dev nlohmann-json3-dev zlib1g-dev
           else
-            packages=(pkgconf libheif libpng libtiff jpeg-turbo nlohmann-json zlib)
+            packages=(pkgconf libheif libpng libtiff jpeg-turbo libxml2 nlohmann-json zlib)
             missing=()
             for package in "${packages[@]}"; do
               if ! brew list --versions "$package" >/dev/null 2>&1; then
@@ -314,7 +315,8 @@ jobs:
           options=()
           if [ "$RUNNER_OS" = macOS ]; then
             jpeg_prefix="$(brew --prefix jpeg-turbo)"
-            options+=("-DCMAKE_PREFIX_PATH=$(brew --prefix)"
+            options+=("-DCMAKE_PREFIX_PATH=$(brew --prefix libxml2);$(brew --prefix)"
+              "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"
               "-DJPEG_LIBRARY=$jpeg_prefix/lib/libjpeg.dylib"
               "-DJPEG_INCLUDE_DIR=$jpeg_prefix/include")
           fi
@@ -322,12 +324,13 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_TOOLS=ON -DENABLE_WXWIDGETS=OFF \
             -DENABLE_SHARED_LIBS=OFF -DENABLE_STATIC_LIBS=ON \
-            -DENABLE_ICCXML=OFF -DENABLE_ICCJSON=ON \
+            -DENABLE_ICCXML=ON -DENABLE_ICCJSON=ON \
             -DENABLE_IMAGE_TOOLS=ON -DENABLE_CMM_TOOLS=OFF \
             -DENABLE_IIS_TOOLS=OFF -DICC_USE_ZLIB=ON "${options[@]}"
           cmake --build out/matlab --parallel 4 --target \
             IccProfLib2-static IccJSON2-static iccToJson iccFromJson \
-            iccHeifDump iccProfilePlot iccPawgReport iccApplyNamedCmm
+            iccHeifDump iccProfilePlot iccPawgReport iccApplyNamedCmm \
+            iccFromXml iccDumpProfile
           out/matlab/Tools/IccApplyNamedCmm/iccApplyNamedCmm \
             Testing/JsonCli/cli-float.txt 3:10 1 Testing/sRGB_v4_ICC_preference.icc 41 \
             .github/ci/test-data/issue-3144-specsep-cmyk/profile.icc 41
@@ -345,6 +348,14 @@ jobs:
             addpath('matlab');
             build_mex('BuildDir', fullfile(pwd, 'out', 'matlab'))
           generate-summary: false
+
+      - name: Inspect macOS MEX deployment target
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN || true
+          xcrun vtool -show-build matlab/+iccdev/private/icc_mex.mexmaca64
 
       - name: Run shared native MATLAB QA (Docker checked in separate job)
         uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde

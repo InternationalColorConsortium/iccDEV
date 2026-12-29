@@ -1,0 +1,22 @@
+{
+  "dataFiles": {
+    "srcType": "legacy",
+    "srcFile": "JsonCli/cli-16bit.txt",
+    "dstType": "legacy",
+    "dstEncoding": "16Bit",
+    "dstPrecision": 0,
+    "dstDigits": 0
+  },
+  "imageFiles": {
+    "srcImageFile": "JsonCli/rgb-4x4-8bit.tif",
+    "dstImageFile": "JsonCli/generated-auto-intent.tif",
+    "dstEncoding": "8Bit",
+    "dstCompression": false,
+    "dstPlanar": false,
+    "dstEmbedIcc": false
+  },
+  "profileSequence": [
+    { "iccFile": "ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc" },
+    { "iccFile": "sRGB_v4_ICC_preference.icc" }
+  ]
+}

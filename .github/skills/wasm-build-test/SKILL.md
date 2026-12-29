@@ -26,9 +26,12 @@ does not assemble HTML pages or run browser/Playwright checks.
    Check the RGBA split and #3225 numerical results for all six RGB
    orderings in both modes from both XML and JSON.
 
-4. **Run profile parity regression**
+4. **Run the profile report**
    ```bash
    node regression.js
    ```
-   Require successful profile creation and the exact expected ICC path set.
-   The total includes preserved input profiles.
+   Review every conversion status and the expected ICC path set, including
+   preserved input profiles. Conversions continue after individual failures;
+   the command returns nonzero when findings remain. The standalone WASM
+   workflow reports these findings without failing the build. Release
+   packaging stages and archives modules without running these regressions.

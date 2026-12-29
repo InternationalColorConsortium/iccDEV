@@ -62,6 +62,11 @@ on:
         required: false
         default: ""
         type: string
+      base-sha:
+        description: "Exact trusted helper SHA selected by the calling PR workflow"
+        required: false
+        default: ""
+        type: string
       pr_number:
         description: "Resolved PR number for isolated concurrency"
         required: false
@@ -113,7 +118,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # preflight: allow-codeql-actions reason=readonly-build-target-checkout
-          ref: ${{ inputs.target-sha || github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ inputs.target-sha || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -121,7 +126,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # preflight: allow-codeql-actions reason=trusted-base-sanitizer-checkout
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ github.event.pull_request.base.sha || inputs.base-sha || 'refs/heads/master' }}
           path: .trusted-workflow
           sparse-checkout: .github/scripts
           fetch-depth: 1
@@ -230,8 +235,8 @@ jobs:
               ;;
           esac
           packages=(
-            build-essential cmake \
-            libpng-dev libxml2-dev libtiff-dev \
+            build-essential cmake pkg-config \
+            libheif-dev libpng-dev libxml2-dev libtiff-dev \
             nlohmann-json3-dev libwxgtk3.2-dev wx-common \
             python3 python3-pip curl git
           )
@@ -255,7 +260,7 @@ jobs:
           unset GITHUB_TOKEN || true
           git config --add safe.directory "$PWD"
           source .trusted-workflow/.github/scripts/sanitize-sed.sh
-          brew install cmake llvm wxwidgets libpng libtiff libxml2 nlohmann-json jpeg-turbo
+          brew install cmake llvm wxwidgets pkgconf libheif libpng libtiff libxml2 nlohmann-json jpeg-turbo
 
       - name: Set Compiler Environment Variables
         shell: bash --noprofile --norc {0}
@@ -363,6 +368,15 @@ jobs:
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
+          heif_fixture=.github/ci/test-data/heif/valid-prof.heic
+          if [[ ! -f "$heif_fixture" ]]; then
+            heif_fixture=.github/ci/tooling/heif/img/valid-prof.heic
+          fi
+          if [[ ! -f "$heif_fixture" ]]; then
+            echo "::error::HEIF smoke fixture is missing from both supported locations"
+            exit 1
+          fi
+          ./Build/Tools/IccHeifDump/iccHeifDump "$heif_fixture"
           ctest --test-dir Build --no-tests=error -V
 
       - name: Verify Static Libraries Contain Native Objects

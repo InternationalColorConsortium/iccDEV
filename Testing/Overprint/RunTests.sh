@@ -13,10 +13,11 @@ set -e
 echo "====================== Entering Overprint/RunTests.sh =========================="
 
 # Auto-source path.sh if present (sets PATH and LD_LIBRARY_PATH/DYLD_LIBRARY_PATH)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$SCRIPT_DIR/../path.sh" ]; then
-	. "$SCRIPT_DIR/../path.sh"
+overprint_dir="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+if [ -f "$overprint_dir/../path.sh" ]; then
+	. "$overprint_dir/../path.sh"
 fi
+cd "$overprint_dir"
 
 iccApplyNamedCmm 17ChanData.txt 3 0 17ChanPart1.icc 1
 

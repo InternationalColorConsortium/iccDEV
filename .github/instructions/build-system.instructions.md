@@ -15,8 +15,8 @@ Primary build file: `Build/Cmake/CMakeLists.txt`
 - Compiler floor: GCC 11+, Clang 10+, MSVC 19.30+
 - Recommended compilers for the strict-warning tier: GCC 15+, Clang 14+,
   MSVC 19.40+
-- Dependencies: libpng, libjpeg-turbo, libtiff, libxml2, wxwidgets,
-  nlohmann-json
+- Dependencies: libheif, libpng, libjpeg-turbo, libtiff, libxml2, wxwidgets,
+  nlohmann-json. Unix builds use pkg-config to discover libheif.
 
 ## Platform Notes
 

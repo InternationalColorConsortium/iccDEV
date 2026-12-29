@@ -4,7 +4,11 @@
 coverage instrumentation and runs CLI and native CTests with
 `ctest -V`. Each direct CLI test names the target binary and its literal arguments
 in `Build/Cmake/Testing/ToolCoverage.cmake` or an issue-specific CMake file.
-The verbose job log contains each tool's output and process status.
+The CTest count includes fixture setup and CMake assertions. The JUnit report
+retains up to 64 KiB per passing test so validation and PAWG verdicts fit.
+See the verbose job log or `LastTest.log` for longer output. A CTest verdict depends on the
+test properties, including any required output pattern. Use the direct CLI
+to verify a process exit status.
 `ENABLE_TESTS=ON` includes the Testing definitions; `ICCDEV_ENABLE_CTEST=ON`
 registers these direct CLI invocations without adding an IDE subproject.
 
@@ -16,6 +20,9 @@ before merging, then reports each core library and built CLI executable from
 executable's source directory. Linked libraries and shared sources outside
 that directory are reported separately or excluded. The workflow fails if a
 built command line tool has no matched profile or is missing from the CLI table.
+Both CTest and combined totals require all four libraries. The #2385
+`iccApplyProfiles` invocation loads `IccConnect2`. Losing its profile would
+otherwise remove that library from the CTest denominator.
 The native D50 test emits separate profiles for `iccV5D50Test` and
 `IccProfLib2`. The workflow records the executable's ELF build ID and raw
 profile in `ctest/test-executables.tsv` and counts its library coverage in
@@ -35,7 +42,7 @@ one thread, so the applies in `hybrid/BuildAndTest.sh` dominate the job time
 for every build type.
 The CLI table gives covered and total lines so the denominator is explicit.
 The Actions summary and `report.md` show measured coverage, JUnit counts
-and script exit statuses. The evidence artifact also contains tool logs,
+and script or group statuses. The evidence artifact also contains tool logs,
 profile maps, detailed QA results and text reports. Download the separate
 `iccdev-code-coverage-html` artifact and open `index.html` to browse annotated
 source coverage. The evidence artifact omits the duplicate HTML tree. A script's
@@ -48,6 +55,9 @@ creation. Each Testing script, including both MCS preview scripts, must
 succeed. On failure the job stops and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
 The same table records elapsed milliseconds (10 ms resolution) and log bytes.
+Status 0 includes expected rejections. The hybrid script also writes profiles
+with known device space mismatches (#2781). The `faults` group succeeds when
+all three simulated failures return status 1 and meet the output checks.
 
 ## Interpolation and CLI output
 
@@ -63,11 +73,33 @@ flare in both documents, compares all four profiles byte for byte and
 requires both `meas` dumps in `RunTests.log` to show `0x0000028F`.
 Comparing files alone would miss both readers replacing the value with zero.
 
+The coverage job checks the four-byte rendering intent at offset 64
+(ICC.1:2022 Table 23 and ICC.2:2023 Table 20). The generated RGB links
+record perceptual (0) and the Lab-to-RGB links record saturation (2) in
+both v4 and v5. The sRGB source has no `B2A2`, so these links exercise
+the perceptual table fallback. The v4 saturation link must round-trip
+byte for byte through XML and JSON. Cube text carries the sampled values
+without an ICC header or rendering-intent field.
+
+For #2387, the metadata and format-feature XML fixtures use the names
+`Media-relative colorimetric` (1) and `ICC-absolute colorimetric` (3).
+Their ICC headers must match the JSON imports. The profile ID alone cannot
+detect a changed intent. The gray input and the two format fixtures
+exercise measurement geometries 0 (unknown), 1 (0/45 or 45/0) and
+2 (0/d or d/0). For #3294, the PAWG log must print the unknown intent
+`0xF3000000` as unsigned decimal `4076863488`.
+
 For #3096 and #3231, `scripts/Cube/` holds the generated tables, aRGB
 profiles and JSON, and exported links. The replay checks both interpolation
 modes at all 125 pairwise grid points, the three imported precision-zero
 domain curves, V4 xCLR links with their required colorant tables, V5 links
 without legacy tables and all 4,913 aRGB triplets after a JSON round trip.
+The checker reads the five xCLR binaries independently of the dump text.
+It checks their headers, tag directories and required tags. For V4 it checks
+the input and output tables against the xCLR endpoints, including type,
+reserved bytes, count, record length and unique padded ASCII names
+(ICC.1:2022 section 8.6 and Table 34). The V5 fixtures use `A2B0` and omit
+the legacy tables. ICC.2:2023 section 8.6 also allows `D2B0`.
 Check the rejection diagnostics in `RunBadTests.log`.
 Under `combined/tools/`, the `-functions.txt` and `-branches.txt` files for
 `iccApplyToLink` and `iccFromCube` show which code ran. A zero count alone
@@ -82,7 +114,8 @@ error limit of 1e-7 for float rounding. The pairwise cube checks all three
 axis comparisons, including the two larger coordinates, plus corners and ties.
 
 For #3227, `scripts/apply-summary.md` reports column alignment, profile
-requests and sample comparisons. The evidence includes Search and Silver
+requests and sample comparisons. The calculator trace must include all three
+input and output values at four decimals. The evidence includes Search and Silver
 replay JSON, both hybrid JSON and text pairs, and `ReverseBands.icc`.
 The hybrid check compares 72 reflectances at four decimals and allows
 0.01 percentage point of CMYK round-trip error. Silver checks 36 shared
@@ -112,10 +145,23 @@ Each group has a two-minute limit.
 
 | Group | Checks |
 |---|---|
-| `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Expect two spectral luminance warnings and a valid format-feature dump. |
-| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. |
+| `--coverage-formats` | Compare ICC bytes through spectral and float DeviceLink XML and named-color JSON. Check RGB grid order and precision for ordinary and wide-domain cubes. Assess the bidirectional matrix/TRC display profile with `iccRoundTrip`. Expect two spectral luminance warnings and a valid format-feature dump. |
+| `--coverage-apply` | Run `iccApplySearch` on v4 RGB matrix/TRC and v2 grayscale ramps. Match one- and two-thread sRGB to CMYK checksums at 257 pixels, split 129/128. Apply the named sRGB encoding with local overrides. |
 | `--coverage-plots` | Parse graph and visualization JSON, check image lengths and verify both three-page PDFs. |
 | `--coverage-carriers` | Compare PNG and JPEG embedded ICC bytes and verify the HEIF extraction digest. Stage `valid-prof.heic` from the HEIF CI fixtures in `Testing/CLI/` first. |
+
+For #3293, `JsonCli/automatic-intent.json` omits both intents. The input
+profile prefers relative, while the output profile prefers perceptual.
+Automatic output selection inherits the input intent. The job checks the
+16-bit RGB result (32051, 32054, 32053) for mid-gray and compares the
+TIFF byte for byte with an explicit relative/relative conversion. Inverse
+search uses the destination profile as a forward input, so an omitted
+destination intent there uses that profile's own header.
+
+For #1993, `iccApplyNamedCmm` runs in `Encoding/` so `rfnm` can resolve
+the sRGB base profile. The `cept` tag supplies two overrides (ICC.2:2023
+section 8.7). This exercises the conversion path. The resulting RGB values
+have no independent numerical check here.
 
 The two-profile perceptual chain generates RGB DeviceLinks and a 17³ Cube.
 The job matches every red-fastest Cube row to the blue-fastest ICC CLUT
@@ -126,10 +172,33 @@ one endpoint. Verify all 8,000 triples against the corresponding corners
 of the ordinary grid, the reimported CLUT and its input curves.
 `scripts/Cube/` contains the Cube text, CLUT XML and maximum errors.
 
+For an end-to-end manual recipe, see
+[XML, JSON and Cube interoperability](https://github.com/InternationalColorConsortium/iccDEV/blob/master/Testing/README.md#xml-json-and-cube-interoperability).
+Serialization checks compare ICC bytes and authored tag values. Application
+checks compare samples against an independent formula or reference. PAWG
+and validation verdicts assess the profile separately. `iccRoundTrip` assesses
+device-to-PCS-to-device transforms and requires both directions; it does
+not test file serialization or apply universally to DeviceLinks.
+
+The format-feature display fixture exercises bidirectional transforms and
+copies its authored optional tags into the CMM.
+Its `iccRoundTrip` output in `scripts/formats.log` must report relative
+colorimetric intent, two printed mean Delta E values of 0.00, two maxima of
+0.01 and 201,613 PRMG samples. These are fixture-specific regression values
+at the tool's printed precision, not ICC conformance thresholds. A same-build
+Clang 22 comparison for #3293 measured 47 additional library lines and no new
+CLI lines from this call. Cube-to-XML/JSON reimports and their applications
+preserved the pairwise fixture's bytes and all 72 checked output components,
+but added no lines, regions, functions or branches. That recipe remains a
+manual check without adding CI commands or inputs.
+
 `combined/line-gains.tsv` gives the line denominator, baseline covered lines
-and successive gains for each ELF object. The baseline includes direct tests
-and the standard scripts, including the HEIF inspection. Each new line counts
-once per object in the first group to reach it. The CLI sum can count shared
+and successive gains for each ELF object. The baseline includes CTests,
+the initial HEIF inspection and the nine standard scripts. Each new line counts
+once per object in the first group to reach it. Add library and CLI gains to
+their own previous totals. For example, `carriers` can reach new PNG, JPEG
+and HEIF tool lines even when the library total stays unchanged. Combined
+totals include all groups through `faults`. The CLI sum can count shared
 source in multiple executables. Compare covered and total counts on the
 same build and inputs. Rounded percentages can hide a one-branch change.
 
@@ -172,7 +241,7 @@ measure before configuring CMake.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake gdb jq libxml2-utils ninja-build libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
+sudo apt-get install -y clang-22 llvm-22 libclang-rt-22-dev binutils cmake gdb jq libxml2-utils ninja-build pkg-config libjpeg-dev libpng-dev libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
 checkout=$(mktemp -d "$HOME/iccdev-coverage.XXXXXXXX")
 git clone https://github.com/InternationalColorConsortium/iccDEV.git "$checkout"
 cd "$checkout"
@@ -181,7 +250,8 @@ git log -1 --oneline
 cmake --preset linux-clang-coverage -S Build/Cmake -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
 cmake --build out/linux-clang-coverage --parallel 32
 mkdir -p coverage-report
-ctest --test-dir out/linux-clang-coverage --no-tests=error -V --output-junit "$PWD/coverage-report/ctest-results.xml"
+ctest --test-dir out/linux-clang-coverage --no-tests=error -V --test-output-size-passed 65536 \
+  --output-junit "$PWD/coverage-report/ctest-results.xml"
 export GITHUB_WORKSPACE="$PWD"
 export GIT_CONFIG_GLOBAL="$PWD/coverage-report/local.gitconfig"
 export GITHUB_STEP_SUMMARY="$PWD/coverage-report/local-summary.md"
@@ -203,6 +273,8 @@ local to this checkout.
    lists and annotated HTML reports.
 3. **Measure isolated SIMD paths for MPE CLUT interpolation** builds only
    `iccApplyNamedCmm` and its dependencies for each variant.
+   Set `export SIMD_RESULT=success` after it succeeds, `failure` on failure
+   or `skipped` if omitted.
 4. **Publish measured coverage summary** reads the script statuses and
    writes `coverage-report/report.md`.
 
@@ -235,6 +307,8 @@ with the test that requires it. Merge each profile set by
 ELF build ID as above, and compare covered lines, regions, branches, and
 functions for the libraries and CLI executables. Use the result and the
 specific correctness requirement when deciding whether to retain the test.
+If a subset omits a library's only consumer, compare the individual objects
+and count zero hits for that library with its full denominator unchanged.
 Report a gain of zero when no additional lines, regions, branches or
 functions execute. Judge correctness from the tool output and the asserted
 result.
@@ -271,6 +345,18 @@ and checks the stored colour values.
 
 ```bash
 ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3258-' -V
+```
+
+Issue #3293 uses the same profile in reverse. Its `B2A2` saturation table
+differs from `B2A0` and `B2A1`. The CTests check the dump, header intent 2,
+Lab-to-CMYK endpoints and every 16-bit output in the 3-by-3-by-3 `A2B0`
+DeviceLink CLUT. The reference scales v4 Lab by 65280/65535 for the v2
+source, evaluates the input curves, tetrahedrally interpolates the
+37-by-37-by-37 table, then evaluates the output curves. The tolerance
+is one code per channel. These ink values are specific to FOGRA39.
+
+```bash
+ctest --test-dir out/linux-clang-coverage -R '^iccdev[.]issue-3293-' -V
 ```
 
 Issue #3260 uses the FOGRA39 profile from #987. The fixture invokes

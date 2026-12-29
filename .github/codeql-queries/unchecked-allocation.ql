@@ -14,6 +14,7 @@
  */
 
 import cpp
+import semmle.code.cpp.controlflow.Dereferenced
 
 /**
  * A call to a memory allocation function.
@@ -39,6 +40,8 @@ where
     assign.getLValue().(VariableAccess).getTarget() = v and
     exists(VariableAccess use |
       use.getTarget() = v and
+      // Assignments and null tests do not access the allocated storage.
+      dereferenced(use) and
       use.getLocation().getStartLine() > assign.getLocation().getStartLine() and
       use.getLocation().getStartLine() < assign.getLocation().getStartLine() + 5 and
       // A direct comparison (for example, `return buffer != NULL`) checks the

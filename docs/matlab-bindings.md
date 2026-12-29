@@ -116,7 +116,7 @@ $BuildArgs = @(
   '--config', 'Release'
   '--target', 'IccProfLib2-static', 'IccJSON2-static', 'iccToJson',
     'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport',
-    'iccApplyNamedCmm'
+    'iccApplyNamedCmm', 'iccFromXml', 'iccDumpProfile'
   '--', '/m'
 )
 & $CmakeExe @BuildArgs
@@ -138,7 +138,9 @@ if ($LASTEXITCODE -ne 0) {
 $PlotTool = Join-Path $Build 'bin\Release\iccProfilePlot.exe'
 $PawgTool = Join-Path $Build 'bin\Release\iccPawgReport.exe'
 $HeifTool = Join-Path $Build 'bin\Release\iccHeifDump.exe'
-foreach ($RequiredTool in @($PlotTool, $PawgTool, $HeifTool)) {
+$XmlTool = Join-Path $Build 'bin\Release\iccFromXml.exe'
+$DumpTool = Join-Path $Build 'bin\Release\iccDumpProfile.exe'
+foreach ($RequiredTool in @($PlotTool, $PawgTool, $HeifTool, $XmlTool, $DumpTool)) {
   if (-not (Test-Path $RequiredTool -PathType Leaf)) {
     throw "Required MATLAB QA tool was not built: $RequiredTool"
   }
@@ -186,7 +188,10 @@ if ($LASTEXITCODE -ne 0) {
 
 The build script selects a Release `IccProfLib2` library. If the selected CMake
 tree has `ICC_USE_ZLIB=ON`, it also links the matching Windows import library
-and stages the runtime DLL beside `icc_mex.mexw64`.
+and stages the runtime DLL beside `icc_mex.mexw64`. The Windows vcpkg
+manifest uses `libz.lib` and `libz.dll` for Release with zlib 1.4. Debug
+uses `libzd.lib` and `libzd.dll`. Older dependency exports can use `z.lib`
+and `z.dll`.
 
 The rolling release bundles include the MATLAB tree and a platform-native MEX
 gateway: `icc_mex.mexw64` for Windows x64, `icc_mex.mexa64` for Linux x86_64,
@@ -291,6 +296,7 @@ build_dir = getenv('ICCDEV_BUILD_DIR');
 assert(~isempty(build_dir) && exist(build_dir, 'dir') == 7, ...
   'Set ICCDEV_BUILD_DIR to a configured iccDEV build directory.');
 required_tools = {'iccToJson.exe', 'iccFromJson.exe', ...
+  'iccFromXml.exe', 'iccDumpProfile.exe', ...
   'iccHeifDump.exe', 'iccProfilePlot.exe', 'iccPawgReport.exe'};
 for i = 1:numel(required_tools)
   tool_file = fullfile(build_dir, 'bin', 'Release', required_tools{i});
@@ -302,8 +308,8 @@ summary = run_ci_qa();
 disp(summary);
 ```
 
-`run_ci_qa` also checks the MEX and build directory, runs the native HEIF
-smoke, plotting, and the comprehensive MATLAB suite, then runs two examples.
+`run_ci_qa` checks the MEX and build directory, runs the native HEIF and
+profile field checks, plotting, and the MATLAB suite, then runs two examples.
 Only a separately tested Docker interoperability group may skip. Native CI
 jobs do not preload the Docker image. They can report this skip while the
 dedicated Linux Docker job pulls and tests its pinned image. Windows Docker
@@ -742,6 +748,34 @@ Interpret the layers separately:
 - Run the native command line tool on the same profile when comparing its
   validation status and diagnostic wording.
 
+## macOS deployment target
+
+`build_mex` reads a nonempty `CMAKE_OSX_DEPLOYMENT_TARGET` from the selected
+build's `CMakeCache.txt` and passes it to both the MEX compiler and linker.
+The macOS MATLAB CI and rolling-release builds explicitly target macOS 15.0,
+matching the existing native library minimum on their macOS 15 runners.
+MATLAB R2023b remains the prebuilt MATLAB compatibility floor.
+
+For a different macOS minimum, configure `CMAKE_OSX_DEPLOYMENT_TARGET`
+before building the ICC library and use dependencies compatible with that
+minimum. An absent or empty cache value leaves MATLAB's defaults in effect.
+
+## Profile fields and display white point
+
+`test_profile_fields(getenv('ICCDEV_BUILD_DIR'))` uses the current build's
+`iccFromXml` and `iccDumpProfile`. It imports the four rendering intents,
+reads bytes 64–79 in big-endian order, and compares the intent and illuminant
+with the MEX header. It checks the native diagnostics for invalid unsigned
+intents and flags at bits 15, 16 and 31.
+
+[ICC.1:2022](https://www.color.org/specifications/ICC.1-2022-05.pdf)
+sections 4.6, 7.2.16 and 9.2.36 require a v4 display's `wtpt` to represent
+D50 rounded to four decimals. MATLAB locates the tag in the binary table
+and checks both ends of each interval and the adjacent values. The accepted
+15.16 integers are 63187–63193 for X, 65533–65539 for Y and 54058–54063
+for Z. The test changes temporary copies and leaves the header illuminant
+unchanged.
+
 ## ICC.2 D50 classification
 
 [ICC.2:2023](https://github.com/xsscx/research/blob/main/docs/iccDEV/specifications/ICC.2-2023.pdf)
@@ -772,8 +806,7 @@ encoded = floor(xyz * 65536 + 0.5);
 decoded = encoded / 65536;
 approximate = all(abs(single(decoded) - single([0.9642 1 0.8249])) ...
   < single(0.0004), 2);
-strict = all(floor(single(decoded) * 10000 + single(0.5)) ...
-  == floor(single([0.9642 1 0.8249]) * 10000 + single(0.5)), 2);
+strict = all(round(decoded, 4) == [0.9642 1 0.8249], 2);
 assert(isequal(encoded, [63190 65536 54061; ...
   63190 65536 54074; 63209 65536 54061]));
 assert(isequal(approximate, logical([1; 1; 1])));

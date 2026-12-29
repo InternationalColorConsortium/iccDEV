@@ -1004,10 +1004,6 @@ endif()
 message(STATUS "")
 message(STATUS "Initializing Install Paths with GNUInstallDirs...")
 include(GNUInstallDirs)
-if(ENABLE_INSTALL_RIM AND ICCDEV_NLOHMANN_JSON_SHA AND TARGET nlohmann_json::nlohmann_json)
-  install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT"
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/nlohmann_json")
-endif()
 message(STATUS "GNU Install Include Dir: ${CMAKE_INSTALL_INCLUDEDIR}")
 message(STATUS "GNU Install Library Dir: ${CMAKE_INSTALL_LIBDIR}")
 message(STATUS "GNU Install CMake Dir  : ${CMAKE_INSTALL_DATAROOTDIR}/cmake")
@@ -1016,6 +1012,65 @@ set(CMAKE_INSTALL_DOCDIR "${CMAKE_INSTALL_DATAROOTDIR}/doc/${PACKAGE_NAME}" CACH
 set(ICCDEV_RUNTIME_COMPONENT runtime)
 set(ICCDEV_DEVELOPMENT_COMPONENT dev)
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "${ICCDEV_RUNTIME_COMPONENT}")
+
+if(ENABLE_INSTALL_RIM AND TARGET nlohmann_json::nlohmann_json)
+  # Header-only JSON code is compiled into the runtime. Preserve its license
+  # and embedded third-party notices for every dependency provider.
+  get_target_property(_iccdev_json_include_dirs nlohmann_json::nlohmann_json
+    INTERFACE_INCLUDE_DIRECTORIES)
+  set(_iccdev_json_headers "")
+  foreach(_iccdev_json_include_dir IN LISTS _iccdev_json_include_dirs)
+    if(_iccdev_json_include_dir MATCHES "^\\$<BUILD_INTERFACE:(.*)>$")
+      set(_iccdev_json_include_dir "${CMAKE_MATCH_1}")
+    endif()
+    if(EXISTS "${_iccdev_json_include_dir}/nlohmann/json.hpp")
+      # Homebrew links include/nlohmann into a shared prefix; the license stays in the keg.
+      get_filename_component(_iccdev_json_headers "${_iccdev_json_include_dir}/nlohmann" REALPATH)
+      break()
+    endif()
+  endforeach()
+  if(NOT _iccdev_json_headers)
+    message(FATAL_ERROR "Cannot locate nlohmann-json runtime headers")
+  endif()
+  get_filename_component(_iccdev_json_prefix "${_iccdev_json_headers}/../.." ABSOLUTE)
+  set(ICCDEV_NLOHMANN_JSON_LICENSE_FILE "" CACHE FILEPATH
+    "Path to the nlohmann-json license/copyright when omitted by its package")
+  set(_iccdev_json_license "")
+  if(ICCDEV_NLOHMANN_JSON_LICENSE_FILE)
+    set(_iccdev_json_license_candidates "${ICCDEV_NLOHMANN_JSON_LICENSE_FILE}")
+  else()
+    set(_iccdev_json_license_candidates
+      "${_iccdev_json_prefix}/LICENSE.MIT"
+      "${_iccdev_json_prefix}/share/licenses/nlohmann_json/LICENSE.MIT"
+      "${_iccdev_json_prefix}/share/licenses/json/LICENSE.MIT"
+      "${_iccdev_json_prefix}/share/doc/nlohmann_json/LICENSE.MIT"
+      "${_iccdev_json_prefix}/share/nlohmann-json/copyright"
+      "${_iccdev_json_prefix}/share/doc/nlohmann-json3-dev/copyright")
+  endif()
+  foreach(_iccdev_json_candidate IN LISTS _iccdev_json_license_candidates)
+    if(NOT EXISTS "${_iccdev_json_candidate}" OR IS_DIRECTORY "${_iccdev_json_candidate}")
+      continue()
+    endif()
+    file(SIZE "${_iccdev_json_candidate}" _iccdev_json_license_size)
+    if(_iccdev_json_license_size GREATER 0)
+      set(_iccdev_json_license "${_iccdev_json_candidate}")
+      break()
+    endif()
+  endforeach()
+  if(NOT _iccdev_json_license)
+    message(FATAL_ERROR
+      "Cannot locate nonempty nlohmann-json license/copyright; "
+      "set ICCDEV_NLOHMANN_JSON_LICENSE_FILE to its path")
+  endif()
+  set(_iccdev_json_notice_dest "${CMAKE_INSTALL_DOCDIR}/third-party-licenses/nlohmann-json")
+  install(FILES "${_iccdev_json_license}"
+    DESTINATION "${_iccdev_json_notice_dest}"
+    COMPONENT "${ICCDEV_RUNTIME_COMPONENT}")
+  install(DIRECTORY "${_iccdev_json_headers}"
+    DESTINATION "${_iccdev_json_notice_dest}/runtime-attributions"
+    COMPONENT "${ICCDEV_RUNTIME_COMPONENT}"
+    FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
+endif()
 
 # Installed Linux tools and shared libraries must find the iccDEV libraries
 # within the same prefix, including when the prefix is relocated.

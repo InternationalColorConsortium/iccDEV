@@ -6,7 +6,7 @@
       "DataColourSpace": "RGB ",
       "PCS": "XYZ ",
       "CreationDateTime": "2026-11-17T12:34:56",
-      "RenderingIntent": "Relative",
+      "RenderingIntent": "Absolute",
       "PCSIlluminant": [
         0.9642,
         1.0,
@@ -15,6 +15,8 @@
       "ProfileCreator": "ICC "
     },
     "Tags": [
+      {"measurementTag": {"data": {"type": "measurementType", "standardObserver": 1,
+        "backing": [0.9642, 1.0, 0.8249], "geometry": 2, "flare": 0.0, "illuminant": 1}}},
       {
         "profileDescriptionTag": {
           "data": {

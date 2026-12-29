@@ -8,6 +8,7 @@
 #
 ###############################################################
 name: GCC 15.2 Release LTO
+cache-mode: none
 
 permissions:
   contents: read
@@ -22,6 +23,10 @@ on:
         type: string
       target-sha:
         description: "Exact commit SHA to validate"
+        required: true
+        type: string
+      base-sha:
+        description: "Exact trusted helper SHA selected by the calling PR workflow"
         required: true
         type: string
 
@@ -54,7 +59,7 @@ jobs:
       - name: Checkout trusted sanitizer
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'master' }}
+          ref: ${{ inputs.base-sha }}
           path: trusted-base
           persist-credentials: false
           fetch-depth: 1

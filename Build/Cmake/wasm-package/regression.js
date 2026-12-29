@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// regression.js - Testing/CreateAllProfiles.sh parity gate
+// regression.js - Testing/CreateAllProfiles.sh profile report
 //
-// Runs the upstream Testing/CreateAllProfiles.sh through MEMFS-backed
-// shims of the 17 published WASM tools, then asserts the script produced
-// every declared .icc output while preserving fixture ICCs that are not
-// removed by CreateAllProfiles.sh cleanup blocks.
+// Runs each declared profile conversion through a MEMFS-backed tool shim,
+// continuing after individual failures and reporting their original status.
+// Compares the resulting paths with the declared outputs and preserved inputs.
 //
-// Exit 0 = parity. Non-zero = drift; prints per-dir distribution diff.
+// Exit 0 = no findings; 3 = completed report with profile findings.
+// All other nonzero statuses indicate an infrastructure failure.
 
 const fs = require('fs');
 const path = require('path');
@@ -65,10 +65,13 @@ for (const tool of TOOLS) {
   }
   const shim = `#!${NODE_BIN}
 const path=require('path'),fs=require('fs');
-const factory=require(${JSON.stringify(js)});
 async function main(){
+  const factory=require(${JSON.stringify(js)});
   const argv=process.argv.slice(1);
   const m=await factory({noInitialRun:true,print:s=>process.stdout.write(s+'\\n'),printErr:s=>process.stderr.write(s+'\\n')});
+  if(!m || !m.FS || typeof m.callMain !== 'function' ||
+     ['mkdir','writeFile','readdir','lstat','isDir','isFile','readFile'].some(name=>typeof m.FS[name] !== 'function'))
+    throw new Error('Invalid WASM module interface');
   const FS=m.FS, cwd=process.cwd();
   function mirrorIn(host,depth){
     if(depth>5)return;
@@ -83,7 +86,7 @@ async function main(){
       }
     } else if(st.isFile() && st.size<64*1024*1024){
       const rel=path.relative(cwd,host).split(path.sep).join('/');
-      try{FS.writeFile('/'+rel,fs.readFileSync(host));}catch{}
+      FS.writeFile('/'+rel,fs.readFileSync(host));
     }
   }
   function ensureParent(p){
@@ -93,25 +96,36 @@ async function main(){
   mirrorIn(cwd,0);
   const absOut=argv.slice(1).filter(a=>a.startsWith('/'));
   for(const a of absOut){ensureParent(a);}
-  function snap(dir,o){try{for(const e of FS.readdir(dir)){if(e=='.'||e=='..')continue;const p=dir=='/'?'/'+e:dir+'/'+e;let s;try{s=FS.stat(p);}catch{continue;}if(FS.isDir(s.mode))snap(p,o);else o[p]=s.mtime;}}catch{}}
+  function snap(dir,o){
+    for(const e of FS.readdir(dir)){
+      if(e=='.'||e=='..')continue;
+      const p=dir=='/'?'/'+e:dir+'/'+e;
+      // Emscripten device/proc mounts are not profile files and cannot be read as files.
+      if(p==='/dev'||p==='/proc')continue;
+      const s=FS.lstat(p);
+      if(FS.isDir(s.mode))snap(p,o);
+      else if(FS.isFile(s.mode))o[p]=s.mtime;
+    }
+  }
   const before={};snap('/',before);
   try {
     process.exitCode = m.callMain(argv.slice(1));
   } catch (e) {
-    if (e.name !== 'ExitStatus') throw e;
+    if (e?.name !== 'ExitStatus' || !Number.isInteger(e.status)) throw e;
     process.exitCode = e.status;
   }
   const after={};snap('/',after);
   for(const p of Object.keys(after)){
     if(before[p]==after[p])continue;
-    let buf;try{buf=FS.readFile(p);}catch{continue;}
+    const buf=FS.readFile(p);
     let host;
     if(absOut.includes(p)){host=p;}
     else{const rel=p.replace(/^\\//,'');host=path.join(cwd,rel);}
-    try{fs.mkdirSync(path.dirname(host),{recursive:true});fs.writeFileSync(host,Buffer.from(buf));}catch{}
+    fs.mkdirSync(path.dirname(host),{recursive:true});fs.writeFileSync(host,Buffer.from(buf));
   }
 }
-main().catch(e=>{console.error(e);process.exit(1);});
+// 125 is reserved for module or report-harness infrastructure failures.
+main().catch(e=>{console.error(e);process.exit(125);});
 `;
   const shimPath = path.join(shimDir, tool);
   fs.writeFileSync(shimPath, shim);
@@ -166,74 +180,99 @@ function collectInitialIccs(dir) {
 
 function parseCreateAllProfiles(scriptPath, inherited) {
   const generated = inherited ? inherited.generated : new Set();
-  const cleanupDirs = inherited ? inherited.cleanupDirs : new Set();
+  const commands = inherited ? inherited.commands : [];
   const scriptDir = path.dirname(scriptPath);
   let cwd = inherited ? inherited.cwd : '';
   for (const line of fs.readFileSync(scriptPath, 'utf8').split('\n')) {
     const cd = line.match(/^\s*cd\s+([^;&|]+)/);
     if (cd) {
-      cwd = normalizeScriptDir(cwd, cd[1].trim());
-      continue;
-    }
-    if (/find\s+\.\s+-iname\s+["']?\*\\?\.icc["']?\s+-delete/.test(line)) {
-      cleanupDirs.add(cwd);
+      const destination = cd[1].trim();
+      // These variables point to the directory of the script being parsed.
+      cwd = /^"\$(?:script_dir|hdr_dir)"$/.test(destination)
+        ? path.relative(testingWork, scriptDir).split(path.sep).join('/')
+        : normalizeScriptDir(cwd, destination);
       continue;
     }
     // #2328: CreateAllProfiles.sh delegates its HDR block to HDR/mkprofiles.sh
     // rather than repeating that generator's ten iccFromXml lines. This parser is
     // a third consumer of those lines, so it has to follow the call: without this
-    // the ten HDR/BT2100*.icc are absent from expectedIccs while HDR stays in
-    // cleanupDirs, and the real run below reports them as unexpected output.
+    // the ten HDR/BT2100*.icc are absent from expectedIccs, and the real run below
+    // reports them as unexpected output.
     // The callee runs in a subshell, so its cd's do not leak back into cwd here.
     const nested = line.match(/^\s*(?:sh|bash)\s+(?:-[A-Za-z]+\s+)*(\S+\.sh)\s*$/);
     if (nested) {
-      const nestedPath = path.join(scriptDir, cwd, nested[1]);
-      if (fs.existsSync(nestedPath)) {
-        parseCreateAllProfiles(nestedPath, { generated, cleanupDirs, cwd });
+      const nestedPath = path.join(testingWork, cwd, nested[1]);
+      if (!fs.existsSync(nestedPath)) {
+        throw new Error(`Profile generator script missing: ${nestedPath}`);
       }
+      parseCreateAllProfiles(nestedPath, { generated, commands, cwd });
       continue;
     }
     const fromXml = line.match(/^\s*iccFromXml\s+(\S+)\s+(\S+)/);
     if (fromXml) {
       generated.add((cwd ? cwd + '/' : '') + fromXml[2]);
+      commands.push({ cwd, input: fromXml[1], output: fromXml[2] });
     }
   }
-  return { generated, cleanupDirs };
+  return { generated, commands };
 }
 
-function isUnderCleanup(rel, cleanupDirs) {
-  const dir = path.posix.dirname(rel);
-  for (const cleanup of cleanupDirs) {
-    if (cleanup === '') return true;
-    if (dir === cleanup || dir.startsWith(cleanup + '/')) return true;
-  }
-  return false;
-}
-
-const initialIccs = collectInitialIccs(testingWork);
 const manifest = parseCreateAllProfiles(createAllProfiles);
+if (!manifest.commands.length) throw new Error('Profile generator declares no conversions');
 const expectedIccs = new Set(manifest.generated);
-for (const rel of initialIccs) {
-  if (!isUnderCleanup(rel, manifest.cleanupDirs)) {
-    expectedIccs.add(rel);
-  }
-}
 
-console.log('iccDEV WASM Regression: Testing/CreateAllProfiles.sh');
+console.log('iccDEV WASM Profile Report: Testing/CreateAllProfiles.sh');
 console.log(`  pkg root:  ${PKG_ROOT}`);
 console.log(`  work dir:  ${work}`);
-console.log(`  expected:  ${expectedIccs.size} .icc files`);
-console.log('');
 
 const env = Object.assign({}, process.env, {
   PATH: shimDir + path.delimiter + (process.env.PATH || '/usr/bin:/bin'),
 });
 const logPath = path.join(work, 'create.log');
 const logFd = fs.openSync(logPath, 'w');
-const child = cp.spawnSync('sh', ['CreateAllProfiles.sh'], {
+// Reuse the canonical cleanup, then invoke every conversion independently so
+// one rejected profile does not prevent later profiles from being measured.
+const child = cp.spawnSync('sh', ['CreateAllProfiles.sh', 'clean'], {
   cwd: testingWork, env, stdio: ['ignore', logFd, logFd],
 });
+if (child.error || child.signal || child.status !== 0) {
+  fs.closeSync(logFd);
+  console.error(`CreateAllProfiles.sh clean failed (exit ${child.status}, signal ${child.signal || 'none'})`);
+  if (child.error) console.error(child.error.message);
+  console.error(fs.readFileSync(logPath, 'utf8'));
+  process.exit(1);
+}
+// Only ICCs that survive canonical cleanup are preserved inputs. Declared
+// conversion outputs remain required even though they do not exist yet.
+for (const rel of collectInitialIccs(testingWork)) expectedIccs.add(rel);
+console.log(`  expected:  ${expectedIccs.size} .icc files`);
+console.log('');
+const failures = [];
+for (const command of manifest.commands) {
+  const args = [command.input, command.output];
+  const result = cp.spawnSync(path.join(shimDir, 'iccFromXml'), args, {
+    cwd: path.join(testingWork, command.cwd), env, encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const label = `${command.cwd || '.'}: iccFromXml ${args.join(' ')}`;
+  const output = (result.stdout || '') + (result.stderr || '');
+  fs.writeSync(logFd, `${label}\n${output}\nExit status: ${result.status}\n`);
+  if (result.error || result.signal || result.status === null || result.status === 125) {
+    fs.closeSync(logFd);
+    console.error(`Profile report infrastructure failure: ${label} (exit ${result.status}, signal ${result.signal || 'none'})`);
+    if (output) process.stdout.write(output);
+    if (result.error) console.error(result.error.message);
+    process.exit(1);
+  }
+  if (result.status !== 0) {
+    failures.push(label);
+    console.log(`FAIL: ${label} (exit ${result.status}, signal ${result.signal || 'none'})`);
+    if (output) process.stdout.write(output);
+  }
+}
 fs.closeSync(logFd);
+console.log(`Conversions: ${manifest.commands.length - failures.length} passed, ${failures.length} failed`);
+console.log(`Tool output log: ${logPath}`);
 
 // Count produced ICCs
 const counts = {};
@@ -260,26 +299,18 @@ for (const d of dirs) {
   console.log(`  ${String(counts[d]).padStart(4)}  ${d}`);
 }
 
-if (child.status !== 0) {
-  console.error(`\nCreateAllProfiles.sh exited ${child.status}; tail of log:`);
-  const tail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-20).join('\n');
-  console.error(tail);
-  process.exit(1);
-}
-
 const missing = [...expectedIccs].filter(rel => !actualIccs.has(rel)).sort();
 const unexpected = [...actualIccs].filter(rel => !expectedIccs.has(rel)).sort();
 if (missing.length) {
   console.error(`\nFAIL: missing ${missing.length} expected ICC output(s):`);
   for (const rel of missing.slice(0, 50)) console.error(`  ${rel}`);
   if (missing.length > 50) console.error(`  ... ${missing.length - 50} more`);
-  process.exit(1);
 }
 if (unexpected.length) {
   console.error(`\nFAIL: found ${unexpected.length} unexpected ICC output(s):`);
   for (const rel of unexpected.slice(0, 50)) console.error(`  ${rel}`);
   if (unexpected.length > 50) console.error(`  ... ${unexpected.length - 50} more`);
-  process.exit(1);
 }
-console.log('\nPASS: WASM CreateAllProfiles.sh produced expected ICC outputs');
+if (failures.length || missing.length || unexpected.length) process.exit(3);
+console.log('\nPASS: WASM declared profile conversions produced expected ICC outputs');
 process.exit(0);

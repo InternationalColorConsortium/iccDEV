@@ -314,6 +314,8 @@ $ConfigureArgs = @(
   '-A', 'x64'
   "-DCMAKE_TOOLCHAIN_FILE=$Toolchain"
   '-DENABLE_TOOLS=ON'
+  '-DENABLE_ICCXML=ON'
+  '-DENABLE_ICCJSON=ON'
   '-DENABLE_IMAGE_TOOLS=ON'
 )
 & $CmakeExe @ConfigureArgs
@@ -324,7 +326,8 @@ $BuildArgs = @(
   '--build', $Build
   '--config', 'Release'
   '--target', 'IccProfLib2-static', 'IccJSON2-static', 'iccToJson',
-    'iccFromJson', 'iccHeifDump', 'iccProfilePlot', 'iccPawgReport'
+    'iccFromJson', 'iccFromXml', 'iccDumpProfile', 'iccHeifDump',
+    'iccProfilePlot', 'iccPawgReport'
   '--', '/m'
 )
 & $CmakeExe @BuildArgs
@@ -346,7 +349,10 @@ $PawgTool = Join-Path $Build 'bin\Release\iccPawgReport.exe'
 $ToJsonTool = Join-Path $Build 'bin\Release\iccToJson.exe'
 $FromJsonTool = Join-Path $Build 'bin\Release\iccFromJson.exe'
 $HeifTool = Join-Path $Build 'bin\Release\iccHeifDump.exe'
-foreach ($RequiredTool in @($PlotTool, $PawgTool, $ToJsonTool, $FromJsonTool, $HeifTool)) {
+$XmlTool = Join-Path $Build 'bin\Release\iccFromXml.exe'
+$DumpTool = Join-Path $Build 'bin\Release\iccDumpProfile.exe'
+foreach ($RequiredTool in @($PlotTool, $PawgTool, $ToJsonTool, $FromJsonTool,
+    $HeifTool, $XmlTool, $DumpTool)) {
   if (-not (Test-Path $RequiredTool -PathType Leaf)) {
     throw "Required MATLAB QA tool was not built: $RequiredTool"
   }
@@ -360,9 +366,8 @@ build_mex('BuildDir', fullfile(repo_root, 'msvc'));
 
 When `ICC_USE_ZLIB=ON`, `build_mex` reads `CMakeCache.txt`, links the matching
 vcpkg zlib import library, and copies its runtime DLL beside `icc_mex`.
-`iccToJson`, `iccFromJson`, `iccHeifDump`, `iccProfilePlot`, and
-`iccPawgReport` are required QA prerequisites; do not defer any of these
-targets until after MATLAB testing starts.
+Build `iccToJson`, `iccFromJson`, `iccFromXml`, `iccDumpProfile`, `iccHeifDump`,
+`iccProfilePlot` and `iccPawgReport` before starting MATLAB QA.
 
 Then render every graph exposed by a profile:
 
@@ -423,6 +428,10 @@ assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
 assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
   'iccFromJson.exe')), 'Build iccFromJson before MATLAB QA.');
 assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
+  'iccFromXml.exe')), 'Build iccFromXml before MATLAB QA.');
+assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
+  'iccDumpProfile.exe')), 'Build iccDumpProfile before MATLAB QA.');
+assert(isfile(fullfile(build_dir, 'bin', 'Release', ...
   'iccHeifDump.exe')), 'Build iccHeifDump before MATLAB QA.');
 addpath(fullfile(repo_root, 'matlab'));
 addpath(fullfile(repo_root, 'matlab', 'tests'));
@@ -431,6 +440,7 @@ disp(summary);
 ```
 
 `run_ci_qa` includes the regression suite, PAWG Q1, native HEIF smoke,
+[profile fields and display white point](../docs/matlab-bindings.md#profile-fields-and-display-white-point),
 plotting, profile, bulk transform, apply-handle, missing-profile and
 [destination BPC checks](../docs/matlab-bindings.md#destination-black-point-compensation).
 It requires a Java-enabled runtime and a platform-native private MEX gateway.

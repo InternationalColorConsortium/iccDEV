@@ -6,8 +6,15 @@
 #
 # Intent: Exercise expected rejection paths with direct CLI invocations.
 #################################################################################
-# Run from Testing/ after CreateAllProfiles.sh generates the input profiles.
+# Run after CreateAllProfiles.sh generates the input profiles.
 # Each command is a direct invocation. Keep its output and exact exit status.
+set -e
+script_dir="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+if [ -f "$script_dir/path.sh" ]; then
+  . "$script_dir/path.sh"
+fi
+cd "$script_dir"
+set +e
 set -u
 
 # A missing input can return the same status as a rejected input.

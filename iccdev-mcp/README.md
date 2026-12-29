@@ -102,6 +102,11 @@ The unified image uses a shell default. Start an MCP transport explicitly:
 docker run --rm -i ghcr.io/internationalcolorconsortium/iccdev:latest \
   iccdev-mcp-entrypoint mcp
 
+# MCP Streamable HTTP endpoint at http://127.0.0.1:8080/mcp
+docker run --rm -p 127.0.0.1:8080:8080 \
+  ghcr.io/internationalcolorconsortium/iccdev:latest \
+  iccdev-mcp-entrypoint http
+
 # REST API mode on http://127.0.0.1:8080
 docker run --rm -p 127.0.0.1:8080:8080 \
   ghcr.io/internationalcolorconsortium/iccdev:latest \
@@ -113,7 +118,12 @@ groups MCP-backed API routes, shows REST-only utility routes such as
 file browsing and upload, and runs tools without requiring a separate client.
 
 Supported container modes are `mcp`/`stdio`, `rest`/`api`, `sse`, and
-`streamable-http`/`http`.
+`streamable-http`/`http`. For SSE, replace `http` with `sse` and connect to
+`http://127.0.0.1:8080/sse`. Run one mode per published port. The Docker
+entrypoint listens on the container interface so Docker can forward the
+port. Publish it on host loopback as shown. Standalone `iccdev-mcp` uses
+`127.0.0.1` by default. The MCP HTTP and SSE modes accept local Host and
+Origin values even when the bind address changes.
 
 Useful runtime defaults are already configured:
 

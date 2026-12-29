@@ -20,7 +20,7 @@ if(NOT WIN32)
   return()
 endif()
 
-if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
   configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/install-iis-runtime-deps.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/install-iis-runtime-deps.cmake"
@@ -110,8 +110,22 @@ if(ENABLE_INSTALL_RIM)
       "${WINNT_ROOT}/iis-isapi.openapi.yaml"
     DESTINATION ${CMAKE_INSTALL_DOCDIR}/iccdev
     COMPONENT ${ICCDEV_RUNTIME_COMPONENT})
-  if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+  if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
     install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/install-iis-runtime-deps.cmake" COMPONENT ${ICCDEV_RUNTIME_COMPONENT})
+    # The runtime installer copies the triplet's DLLs. Keep their notices
+    # with the installed tools, including in standalone CPack archives.
+    set(_triplet_root "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+    file(GLOB _port_notices LIST_DIRECTORIES false CONFIGURE_DEPENDS
+      "${_triplet_root}/share/*/copyright")
+    foreach(_notice IN LISTS _port_notices)
+      get_filename_component(_port_dir "${_notice}" DIRECTORY)
+      get_filename_component(_port "${_port_dir}" NAME)
+      set(_notice_dest "${CMAKE_INSTALL_DOCDIR}/third-party-licenses/vcpkg/${_port}")
+      install(FILES "${_notice}" DESTINATION "${_notice_dest}"
+        COMPONENT ${ICCDEV_RUNTIME_COMPONENT})
+      install(FILES "${_port_dir}/vcpkg.spdx.json" DESTINATION "${_notice_dest}"
+        COMPONENT ${ICCDEV_RUNTIME_COMPONENT} OPTIONAL)
+    endforeach()
   endif()
 endif()
 

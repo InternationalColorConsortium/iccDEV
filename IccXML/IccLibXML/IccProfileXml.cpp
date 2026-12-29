@@ -703,20 +703,17 @@ bool CIccProfileXml::ParseBasic(xmlNode *pNode, std::string &parseStr)
         return false;
       }
     }
-		else if (!icXmlStrCmp(pNode->name, "RenderingIntent")) {
-          if (!pNode->children || !pNode->children->content) {
-            parseStr += "Cannot parse RenderingIntent, no value specified\n";
-            continue;
-          }
-          if (!strcmp((const char*)pNode->children->content, "Perceptual"))
-            m_Header.renderingIntent = icPerceptual;
-          else if (!strcmp((const char*)pNode->children->content, "Relative Colorimetric") || !strcmp((const char*)pNode->children->content, "Relative"))
-            m_Header.renderingIntent = icRelativeColorimetric;
-          else if (!strcmp((const char*)pNode->children->content, "Saturation"))
-            m_Header.renderingIntent = icSaturation;
-          else if (!strcmp((const char*)pNode->children->content, "Absolute Colorimetric") || !strcmp((const char*)pNode->children->content, "Absolute"))
-            m_Header.renderingIntent = icAbsoluteColorimetric;
-		}
+    else if (!icXmlStrCmp(pNode->name, "RenderingIntent")) {
+      if (!pNode->children || !pNode->children->content) {
+        parseStr += "Cannot parse RenderingIntent, no value specified\n";
+        continue;
+      }
+      // ICC.1:2022 7.2.15 (Table 23) and ICC.2:2023 7.2.17 (Table 20)
+      // define the binary values. Accept the same intent names and legacy
+      // aliases as the JSON reader.
+      m_Header.renderingIntent = icGetRenderingIntentValue(
+        reinterpret_cast<const icChar *>(pNode->children->content));
+    }
 		else if (!icXmlStrCmp(pNode->name, "PCSIlluminant")) { 
 			xmlNode *xyzNode = icXmlFindNode(pNode->children, "XYZNumber");
 

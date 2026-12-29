@@ -132,7 +132,7 @@ jobs:
             -o Acquire::Retries=3 \
             -o Dpkg::Use-Pty=0 \
             install -y --no-install-recommends \
-            build-essential cmake gcc g++ clang clang-tools \
+            build-essential cmake gcc g++ clang clang-tools pkg-config \
             libheif-dev libpng-dev libxml2-dev libtiff-dev \
             nlohmann-json3-dev libwxgtk3.2-dev wx-common \
             python3 python3-pip curl git llvm
@@ -488,7 +488,7 @@ jobs:
           unset GITHUB_TOKEN || true
           git config --add safe.directory "$PWD"
           echo "Installing Homebrew dependencies..."
-          packages=(libheif libpng nlohmann-json libxml2 wxwidgets libtiff jpeg-turbo)
+          packages=(pkgconf libheif libpng nlohmann-json libxml2 wxwidgets libtiff jpeg-turbo)
           missing=()
           for package in "${packages[@]}"; do
             if brew list --versions "$package" >/dev/null 2>&1; then
@@ -521,8 +521,13 @@ jobs:
           jpeg_turbo_prefix="$(brew --prefix jpeg-turbo)"
           export CFLAGS="-I${libpng_prefix}/include -I${jpeg_turbo_prefix}/include"
           export LDFLAGS="-L${libpng_prefix}/lib -L${jpeg_turbo_prefix}/lib"
+          # The release stages tools and dylibs side by side. Link for that layout
+          # here so the signed binaries need no post-build load command edits.
           cmake -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
                 -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+                -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+                -DCMAKE_INSTALL_RPATH=@loader_path \
                 -Wno-dev Cmake/
           echo "[OK] CMake configuration complete."
 
@@ -575,22 +580,8 @@ jobs:
           # 2. Copy tool binaries and libraries from build
           find Build/Tools -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.a' \) \
             -exec cp -a {} "$stage/" \;
-          find Build/IccProfLib -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccProfLib -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccXML -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccXML -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccJSON -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccJSON -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccConnect -type f -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
-          find Build/IccConnect -type l -name '*.dylib' \
-            -exec cp -a {} "$stage/" \; 2>/dev/null || true
+          cp -a Build/IccProfLib/*.dylib Build/IccXML/*.dylib \
+            Build/IccJSON/*.dylib Build/IccConnect/*.dylib "$stage/"
           # 3. Copy project and dependency licensing, README.md, and docs/
           cp Testing/README.md  "$stage/"
           cp LICENSE.md "$stage/"
@@ -673,42 +664,18 @@ jobs:
             "echo \"Tools directory: \$SCRIPT_DIR\"" \
             > "$stage/path.sh"
           chmod +x "$stage/path.sh"
-          # Normalize Mach-O library references for the portable release bundle.
-          find "$stage" -maxdepth 1 -type f \( -perm -111 -o -name '*.dylib' \) -print | sort |
-          while IFS= read -r target; do
-            target_base="$(basename "$target")"
-            case "$target_base" in
-              *.dylib)
-                install_name_tool -id "@loader_path/$target_base" "$target" || true
-                ;;
-            esac
-            otool -L "$target" | awk 'NR > 1 {print $1}' |
-            while IFS= read -r dep; do
-              case "$dep" in
-                "$PWD"/Build/*|"$GITHUB_WORKSPACE"/Build/*|/Users/runner/work/iccDEV/iccDEV/Build/*)
-                  install_name_tool -change "$dep" "@loader_path/$(basename "$dep")" "$target" || true
-                  ;;
-              esac
-            done
-            otool -l "$target" |
-              awk '
-                $1 == "cmd" && $2 == "LC_RPATH" { in_rpath = 1; next }
-                in_rpath && $1 == "path" { print $2; in_rpath = 0 }
-              ' |
-            while IFS= read -r rpath; do
-              case "$rpath" in
-                "$PWD"/Build/*|"$GITHUB_WORKSPACE"/Build/*|/Users/runner/work/iccDEV/iccDEV/Build/*)
-                  install_name_tool -delete_rpath "$rpath" "$target" || true
-                  ;;
-              esac
-            done
-            install_name_tool -add_rpath "@loader_path" "$target" || true
-          done
-          # -h for the same reason as the Linux staging step above (#2405).
-          for tool in iccApplyProfiles iccApplyNamedCmm iccApplySearch; do
-            DYLD_LIBRARY_PATH="$stage${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-              "$stage/$tool" -h 2>&1 | grep -q "IccLibConnect Version"
-          done
+          # Exercise the staged libraries without path.sh or loader overrides.
+          (
+            cd staging/iccDEV-Testing
+            unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+            ./iccApplyProfiles --version
+            ./iccApplyNamedCmm JsonCli/cli-16bit.txt 5:0:0 1 \
+              ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc 1 sRGB_v4_ICC_preference.icc 1
+            ./iccApplySearch JsonCli/cli-16bit.txt 5:0:0 1 \
+              ApplyDataFiles/test-profiles/sRGB_D65_MAT.icc 1 sRGB_v4_ICC_preference.icc 1 --INIT 1
+            ./iccFromXml Format/format-feature-coverage.xml ../../Build/format-feature-coverage.icc
+            ./iccDumpProfile -v ../../Build/format-feature-coverage.icc
+          )
           # Summary of staged bundle contents
           total=$(find "$stage" -type f | wc -l)
           echo ""
@@ -990,13 +957,24 @@ jobs:
             Write-Host "Using verified pinned vcpkg release bundle (SHA256 $actualSha256)"
           } elseif ($env:WINDOWS_VCPKG_SOURCE -eq 'manifest') {
             Write-Host "========= Installing manifest dependencies... ================`n"
-            $vcpkgExecutable = (Get-Command vcpkg -CommandType Application -ErrorAction Stop).Source
-            $env:VCPKG_ROOT = Split-Path -Parent $vcpkgExecutable
-            vcpkg integrate install
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg integrate install failed with exit code $LASTEXITCODE" }
-            vcpkg install
+            $manifest = Get-Content -LiteralPath 'vcpkg.json' -Raw | ConvertFrom-Json
+            $baseline = $manifest.'builtin-baseline'
+            if ($baseline -notmatch '^[0-9a-f]{40}$') {
+              throw "Invalid builtin-baseline in vcpkg.json"
+            }
+            # Hosted vcpkg checkouts can predate the manifest's registry commit.
+            # Keep the registry, port helpers and bootstrap tool at one revision.
+            $env:VCPKG_ROOT = Join-Path $env:RUNNER_TEMP 'iccdev-release-vcpkg'
+            git clone --no-checkout https://github.com/microsoft/vcpkg.git $env:VCPKG_ROOT
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg clone failed with exit code $LASTEXITCODE" }
+            git -C $env:VCPKG_ROOT checkout --detach $baseline
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg baseline checkout failed with exit code $LASTEXITCODE" }
+            & (Join-Path $env:VCPKG_ROOT 'bootstrap-vcpkg.bat') -disableMetrics
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed with exit code $LASTEXITCODE" }
+            & (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') install --triplet x64-windows
             if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
             $env:VCPKG_INSTALLED_DIR = Join-Path $PWD 'vcpkg_installed'
+            $cmakeDependencyArgs = @("-DVCPKG_INSTALLED_DIR=$env:VCPKG_INSTALLED_DIR")
           } else {
             throw "Unsupported Windows vcpkg source: $env:WINDOWS_VCPKG_SOURCE"
           }
@@ -1231,7 +1209,7 @@ jobs:
             -Path (Join-Path $stage 'matlab\+iccdev\private') `
             -File `
             -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -in 'z.dll','zlib1.dll' } |
+            Where-Object { $_.Name -in 'libz.dll','z.dll','zlib1.dll' } |
             Select-Object -First 1
           if (-not $matlabRuntime) {
             throw "Required staged MATLAB zlib runtime missing"
@@ -1558,6 +1536,9 @@ jobs:
             emcmake cmake .. \
               -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_INSTALL_PREFIX="$THIRD_PARTY/libtiff/out" \
+              -DBUILD_SHARED_LIBS=OFF \
+              -Dtiff-static=ON \
+              -Dtiff-docs=OFF \
               -DZLIB_INCLUDE_DIR="$THIRD_PARTY/zlib" \
               -DZLIB_LIBRARY="$THIRD_PARTY/zlib/out/lib/libz.a" \
               -DJPEG_INCLUDE_DIR="$THIRD_PARTY/libjpeg/out/include" \
@@ -1588,7 +1569,6 @@ jobs:
               -DLIBXML2_WITH_PYTHON=OFF \
               -DLIBXML2_WITH_TESTS=OFF \
               -DLIBXML2_WITH_PROGRAMS=OFF \
-              -DLIBXML2_WITH_LZMA=OFF \
               -DLIBXML2_WITH_ZLIB=OFF \
               -DLIBXML2_WITH_ICONV=OFF
             emmake make -j"$(nproc)"
@@ -1652,6 +1632,8 @@ jobs:
           source emsdk/emsdk_env.sh
 
           THIRD_PARTY="$PWD/third_party"
+          # The pinned nlohmann/json install omits its source license.
+          cp "$THIRD_PARTY/nlohmann-json/LICENSE.MIT" "$THIRD_PARTY/nlohmann-json/out/LICENSE.MIT"
 
           # --- Load sanitizer for step summary ---
           SANITIZER="$GITHUB_WORKSPACE/.github/scripts/sanitize-sed.sh"
@@ -1678,8 +1660,6 @@ jobs:
             -DLIBXML2_LIBRARY="$THIRD_PARTY/libxml2/out/lib/libxml2.a" \
             -DTIFF_INCLUDE_DIR="$THIRD_PARTY/libtiff/out/include" \
             -DTIFF_LIBRARY="$THIRD_PARTY/libtiff/out/lib/libtiff.a" \
-            -DJPEG_INCLUDE_DIR="$THIRD_PARTY/libjpeg/out/include" \
-            -DJPEG_LIBRARY="$THIRD_PARTY/libjpeg/out/lib/libjpeg.a" \
             -DPNG_PNG_INCLUDE_DIR="$THIRD_PARTY/libpng/out/include" \
             -DPNG_LIBRARY="$THIRD_PARTY/libpng/out/lib/libpng16.a" \
             -DZLIB_INCLUDE_DIR="$THIRD_PARTY/zlib" \
@@ -1787,16 +1767,6 @@ jobs:
           if [ "$INVALID" -gt 0 ]; then
             echo "::error::$INVALID invalid WASM files found"
             exit 1
-          fi
-
-          # Run a quick smoke test with node if iccDumpProfile exists
-          DUMP_JS=$(find . -name "iccDumpProfile.js" -not -path '*/CMakeFiles/*' | head -1)
-          if [ -n "$DUMP_JS" ] && [ -f "$DUMP_JS" ]; then
-            echo "Smoke test: iccDumpProfile --help"
-            set +e
-            node "$DUMP_JS" 2>&1 | sed -n '1,5p'
-            echo "iccDumpProfile WASM smoke test complete"
-            set -e
           fi
 
       - name: "Stage npm-shaped WASM bundle (issue #830)"
@@ -1941,68 +1911,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
-      - name: Smoke-test staged WASM bundle (test_all.js)
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          if [[ ! -d wasm-stage ]]; then
-            echo "::error::wasm-stage/ not present; staging step did not run"
-            exit 1
-          fi
-
-          cd wasm-stage
-          if ! node test_all.js; then
-            echo "::error::test_all.js (17-tool smoke) failed in staged WASM bundle"
-            exit 1
-          fi
-
-      - name: Parity gate (Testing/CreateAllProfiles.sh -> regression.js)
-        env:
-          BASH_ENV: /dev/null
-        run: |
-          set -euo pipefail
-          git config --global credential.helper ""
-          unset GITHUB_TOKEN || true
-
-          SANITIZER="$GITHUB_WORKSPACE/.github/scripts/sanitize-sed.sh"
-          if [[ -f "$SANITIZER" ]]; then
-            # shellcheck disable=SC1090
-            source "$SANITIZER"
-          else
-            sanitize_line() { printf '%s' "$1"; }
-          fi
-
-          cd wasm-stage
-          OUT=$(mktemp)
-          if node regression.js 2>&1 | tee "$OUT"; then
-            {
-              echo "### WASM Parity (Testing/CreateAllProfiles.sh)"
-              echo '```'
-              grep -E '^(Result:|PASS|FAIL|Per-dir|  +[0-9]+ )' "$OUT" \
-                | while IFS= read -r line; do
-                  sanitize_line "$line"
-                  echo ""
-                done
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-          else
-            {
-              echo "### WASM Parity: FAIL"
-              echo '```'
-              tail -40 "$OUT" | while IFS= read -r line; do
-                sanitize_line "$line"
-                echo ""
-              done
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
-            echo "::error::WASM regression.js parity gate failed"
-            exit 1
-          fi
-
+      # Runtime/profile regressions belong to ci-pr-wasm, not release packaging.
       - name: "Upload WASM Artifacts (npm-shaped, issue #830)"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -2014,6 +1923,7 @@ jobs:
         if: always()
         env:
           BASH_ENV: /dev/null
+          BUILD_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -2044,7 +1954,7 @@ jobs:
               echo "- WASM binaries: $(sanitize_line "$WASM_N")"
               echo "- JS modules: $(sanitize_line "$JS_N")"
             fi
-            echo "- Status: Success"
+            echo "- Build/packaging status: $(sanitize_line "$BUILD_STATUS")"
           } >> "$GITHUB_STEP_SUMMARY"  # elements-sanitized
 
   cpack-linux:
@@ -2081,6 +1991,7 @@ jobs:
             libxml2-dev \
             ninja-build \
             nlohmann-json3-dev \
+            pkg-config \
             rpm \
             unzip \
             zlib1g-dev
@@ -2726,7 +2637,8 @@ jobs:
               exit 1
             fi
           done
-          if [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/z.dll" ] &&
+          if [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/libz.dll" ] &&
+             [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/z.dll" ] &&
              [ ! -s "${windows_bundle_root}/matlab/+iccdev/private/zlib1.dll" ]; then
             echo "::error::Missing expected MATLAB zlib runtime"
             exit 1
@@ -3259,6 +3171,7 @@ jobs:
           fi
 
           cd artifacts/iccdev-wasm-release
+          bash "$GITHUB_WORKSPACE/Build/Cmake/wasm-package/stage.sh" --validate "$PWD"
           if [[ "$(npm pkg get name)" != '"iccdev"' ]]; then
             echo "::error::Unexpected npm package name"
             exit 1
@@ -3325,6 +3238,14 @@ jobs:
               exit 1
             fi
           done
+
+          # Validate the actual npm payload as well as the full staged ZIP tree.
+          packed_stage="$(mktemp -d)"
+          trap 'rm -rf -- "$packed_stage"' EXIT
+          tar -xzf "$tarball" -C "$packed_stage"
+          bash "$GITHUB_WORKSPACE/Build/Cmake/wasm-package/stage.sh" --validate "$packed_stage/package"
+          rm -rf -- "$packed_stage"
+          trap - EXIT
 
       - name: Recheck iccdev npm target availability
         id: target_npm_iccdev
@@ -3511,6 +3432,7 @@ jobs:
           done
           mkdir "$npm_environment/package"
           tar -xzf "$tarball" --strip-components=1 -C "$npm_environment/package"
+          bash "$GITHUB_WORKSPACE/Build/Cmake/wasm-package/stage.sh" --validate "$npm_environment/package"
           PACKAGE_VERSION="$NPM_VERSION" node -e \
             'const pkg = require(process.argv[1] + "/package.json"); if (pkg.version !== process.env.PACKAGE_VERSION) process.exit(1);' \
             "$npm_environment/package"

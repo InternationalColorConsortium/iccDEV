@@ -346,32 +346,28 @@ void icColorValue(icChar *szValue, size_t nameSize, icFloatNumber nValue,
   }
 }
 
-static bool icIsS15Fixed16NumberNear(icS15Fixed16Number F, icFloatNumber D)
+static bool icMatchesD50Component(icS15Fixed16Number value, int tenThousandths)
 {
-  //icFloatNumber v=icFtoD(F);
-  
-  if (std::isnan(D) || std::isinf(D))
-    return false;
-
-  icFloatNumber ff = floorf(F*10000.0f/65536.0f + 0.5f);
-  icFloatNumber df = floorf(D*10000.0f + 0.5f);
-  return ff == df;
-
-  // original (wrong) code was
-  //return (icUInt32Number)(F*10000.0f + 0.5) == (icUInt32Number)(D*10000.0f + 0.5);
+  // ICC.1:2022 4.6 (Table 4) and 7.2.16. Each s15Fixed16Number is
+  // value / 65536. Rounding to four decimals puts this scaled difference
+  // within half of 65536. Neither half-step is representable for D50.
+  // Widen before multiplying so the full signed 15.16 range fits.
+  const long long delta = 10000LL * value - 65536LL * tenThousandths;
+  return delta >= -32768 && delta < 32768;
 }
 
 bool icIsIllumD50(icXYZNumber xyz)
 {
-  return icIsS15Fixed16NumberNear(xyz.X, 0.9642f) && 
-         icIsS15Fixed16NumberNear(xyz.Y, 1.0000f) && 
-         icIsS15Fixed16NumberNear(xyz.Z, 0.8249f);
+  // ICC.1:2022 9.2.36 requires the 7.2.16 PCS white for a display's wtpt.
+  return icMatchesD50Component(xyz.X, 9642) &&
+         icMatchesD50Component(xyz.Y, 10000) &&
+         icMatchesD50Component(xyz.Z, 8249);
 }
 
 bool icIsIllumD50Approx(icXYZNumber xyz)
 {
-  // Keep the existing header comparison, including its strict inequality.
-  // The strict four-decimal helper above remains available for v4 tag rules.
+  // ICC.2:2023 7.2.18 allows close approximations, including Z = 0.8251.
+  // The header/PCC tolerance below is iccDEV policy, separate from v4 wtpt.
   return fabsf(icFtoD(xyz.X) - 0.9642f) < 0.0004f &&
          fabsf(icFtoD(xyz.Y) - 1.0000f) < 0.0004f &&
          fabsf(icFtoD(xyz.Z) - 0.8249f) < 0.0004f;
@@ -2453,7 +2449,9 @@ const icChar *CIccInfo::GetRenderingIntentName(icRenderingIntent val, bool bIsV5
       return "Absolute Colorimetric";
 
   default:
-    snprintf(m_szStr, m_bufSize, "Unknown Intent '%d'", val);
+    // ICC.1:2022 7.2.15 and ICC.2:2023 7.2.17 encode bytes 64-67 as a
+    // uInt32Number. Preserve the original unsigned value in diagnostics.
+    snprintf(m_szStr, m_bufSize, "Unknown Intent '%u'", static_cast<unsigned int>(val));
     return m_szStr;
   }
 }

@@ -4,10 +4,11 @@ set -e
 ## Copyright (c) 2025 International Color Consortium. All rights reserved.
 
 # Auto-source path.sh if present (sets PATH and LD_LIBRARY_PATH/DYLD_LIBRARY_PATH)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$SCRIPT_DIR/../path.sh" ]; then
-	. "$SCRIPT_DIR/../path.sh"
+display_dir="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+if [ -f "$display_dir/../path.sh" ]; then
+	. "$display_dir/../path.sh"
 fi
+cd "$display_dir"
 
 iccApplyNamedCmm RgbTest.txt 3 0 Rec2020rgbColorimetric.icc 1 ../PCC/XYZ_int-D50_2deg.icc 1
 iccApplyNamedCmm RgbTest.txt 3 0 Rec2020rgbSpectral.icc 1 ../PCC/XYZ_int-D50_2deg.icc 1

@@ -36,7 +36,7 @@ jobs:
           bash .github/scripts/ci-safe-apt-update.sh
           bash .github/scripts/ci-ensure-llvm-22.sh clang-22 llvm-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
-            binutils cmake gdb jq libxml2-utils ninja-build libjpeg-dev libpng-dev \
+            binutils cmake gdb jq libxml2-utils ninja-build pkg-config libjpeg-dev libpng-dev \
             libtiff-dev libxml2-dev libheif-dev nlohmann-json3-dev poppler-utils wget
 
       - name: Build instrumented CLI tools
@@ -54,7 +54,9 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           mkdir -p coverage-report
+          # Keep the final validation and PAWG verdicts in passing tests' JUnit output.
           ctest --test-dir out/linux-clang-coverage --no-tests=error -V \
+            --test-output-size-passed 65536 \
             --output-junit "$GITHUB_WORKSPACE/coverage-report/ctest-results.xml"
 
       - name: Exercise Testing CLI scripts for coverage
@@ -212,6 +214,9 @@ jobs:
               done
               [[ $(grep -Fxc -- '-PCC must immediately follow a profile and rendering intent' "$log") == 2 ]]
               grep -Fx 'Out-of-range cube output at node 2 of 8, channel 1' "$log"
+              # #3294. Header bytes f3 00 00 00 must be reported unsigned.
+              grep -Fq "Unknown Intent '4076863488': Unknown rendering intent!" "$log"
+              grep -Fxq 'Warning! - Vendor-specific profile flags (bits 16-31) are non-zero.' "$log"
               # A missing input also exits 1. Require the profile read failure.
               grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
                 echo "Missing named-color profile read diagnostic" >&2
@@ -220,10 +225,31 @@ jobs:
             fi
           done
 
+          # These are fixture-specific values at iccRoundTrip's printed precision,
+          # not general ICC conformance or colour-accuracy tolerances.
+          grep -Fxq 'Rendering Intent: Relative Colorimetric' "$log_dir/formats.log"
+          test "$(grep -Fxc 'Mean DeltaE:       0.00' "$log_dir/formats.log")" -eq 2
+          test "$(grep -Fxc 'Max DeltaE:        0.01' "$log_dir/formats.log")" -eq 2
+          grep -Fxq 'Total     (  201613)' "$log_dir/formats.log"
+
           cd "$testing_dir"
           cmp Format/generated-spectral-observers.icc Format/generated-observer.icc
           cmp Named/NamedColorV4.icc Format/generated-named.icc
           cmp Cube/generated-rgb-v5-link.icc Format/generated-link.icc
+          cmp Cube/generated-sRGB-v4-link.icc Format/generated-saturation-xml.icc
+          cmp Cube/generated-sRGB-v4-link.icc Format/generated-saturation-json.icc
+          cmp Format/generated-format-feature-xml.icc Format/generated-format-feature-json.icc
+          # ICC.1 Table 23 and ICC.2 Table 20. The profile ID excludes this word.
+          for pair in 0:Cube/generated-rgb-v{4,5}-link.icc \
+                      1:Format/generated-metadata-numeric-xml.icc \
+                      2:Cube/generated-sRGB-v{4,5}-link.icc \
+                      3:Format/generated-format-feature-xml.icc; do
+            intent=$(od -An -tx1 -j64 -N4 "${pair#*:}" | tr -d ' ')
+            [[ "$intent" == "0000000${pair%%:*}" ]] || {
+              printf 'Unexpected rendering intent %s in %s\n' "$intent" "${pair#*:}" >&2
+              exit 1
+            }
+          done
           cp Cube/generated-{rgb,wide,env-pcc}.cube Format/generated-{link,cube,wide}.xml "$log_dir/Cube/"
           python3 - <<'PY' | tee "$log_dir/Cube/precision.md"
           from decimal import Decimal
@@ -303,11 +329,25 @@ jobs:
           PY
           jq -e 'type == "object"' Format/generated-named.json > /dev/null
           grep -Fx 'Profile is valid for version 4.40' "$log_dir/formats.log"
+          grep -Fx 'Geometry Unknown' "$log_dir/formats.log"
+          grep -Fx 'Geometry 0-d or d-0' "$log_dir/formats.log"
+          [[ $(grep -Fxc 'Geometry 0-45 or 45-0' "$log_dir/RunTests.log") -ge 2 ]]
           grep -F 'Profile has warning(s) for version 5.00' "$log_dir/formats.log"
           grep -F 'Warning! - spectralViewingConditionsTag::>illuminantXYZ' "$log_dir/formats.log"
           grep -F 'Warning! - spectralViewingConditionsTag::>surroundXYZ' "$log_dir/formats.log"
           [[ $(grep -c '^Warning!' "$log_dir/formats.log") == 2 ]]
           grep -Fx '  pixels_per_apply=257' "$log_dir/apply.log"
+          # Match the explicit relative/relative transform for both CLI entry points.
+          cmp JsonCli/generated-auto-intent.tif JsonCli/generated-relative.tif
+          awk '
+            /^Requested intent: automatic$/ { automatic++ }
+            automatic == 2 && $1 == "Output" && $2 ~ /^[RGB]$/ { rgb = rgb $2 $3 }
+            END { exit !(automatic == 2 && rgb == "R32051G32054B32053") }
+          ' "$log_dir/apply.log"
+          # Require a complete RGB row for the named encoding. The values are not a colour reference.
+          grep -Fxq '; sRgbEncodingOverrides.icc' "$log_dir/apply.log"
+          test "$(grep -Exc '([[:space:]]+-?[0-9]+[.][0-9]{4}){3}[[:space:]]+;( 32768[.]0000){3}' \
+            "$log_dir/apply.log")" -eq 1
           # shellcheck disable=SC2016
           awk '$NF == "OK" && $(NF-1) ~ /^0x[0-9a-f]+$/ {
               thread = $(NF-4); count[thread]++; sum[thread] = $(NF-1)
@@ -525,6 +565,7 @@ jobs:
 
           for phase in ctest combined; do
             phase_dir="coverage-report/$phase"
+            summaries=()
             printf 'library\tprofiles\tregions\tfunctions\tlines\tbranches\tstatus\n' \
               > "$phase_dir/libraries.tsv"
             for spec in IccProfLib2:IccProfLib IccXML2:IccXML \
@@ -546,12 +587,7 @@ jobs:
                 '$1 == id {print $2}' "$phase_dir/profile-binary-ids.tsv" \
                 > "$inputs"
               if [[ ! -s "$inputs" ]]; then
-                if [[ "$phase" == ctest && "$name" == IccConnect2 ]]; then
-                  printf '%s\t0\t-\t-\t-\t-\tnot linked\n' "$name" \
-                    >> "$phase_dir/libraries.tsv"
-                  continue
-                fi
-                printf 'No matched profiles: %s\n' "$library" >&2
+                printf 'No matched profiles for %s: %s\n' "$phase" "$library" >&2
                 exit 1
               fi
               llvm-profdata-22 merge -sparse --input-files="$inputs" \
@@ -591,6 +627,7 @@ jobs:
                    .data[0].totals.branches.percent, "measured" ] | @tsv' \
                 "$phase_dir/$name-summary.json" \
                 >> "$phase_dir/libraries.tsv"
+              summaries+=("$phase_dir/$name-summary.json")
               cat "$phase_dir/$name.txt"
             done
             jq -rs '
@@ -598,7 +635,7 @@ jobs:
                 [(map(.data[0].totals[$key].covered) | add), (map(.data[0].totals[$key].count) | add)];
               [counts("regions"), counts("functions"), counts("lines"), counts("branches")] |
               (map(.[0] * 100 / .[1]) + map(join("/"))) | @tsv
-            ' "$phase_dir"/*-summary.json > "$phase_dir/aggregate.tsv"
+            ' "${summaries[@]}" > "$phase_dir/aggregate.tsv"
           done
 
           printf 'tool\tprofiles\tregions\tfunctions\tlines\tlines_covered\tlines_total\tbranches\n' \
@@ -705,7 +742,9 @@ jobs:
             printf '%s%s\n' \
               '<!doctype html><html lang="en"><head><meta charset="utf-8">' \
               '<title>iccDEV code coverage</title></head><body>'
-            printf '<h1>iccDEV code coverage</h1><p>Open a report to inspect annotated source lines.</p>\n'
+            printf '<h1>iccDEV code coverage</h1><p>Commit <code>%s</code></p>\n' "$(git rev-parse HEAD)"
+            printf '<p>Combined coverage includes CTests and the offline Testing scripts. '
+            printf 'The optional ICC Registry sweep and isolated SIMD builds are excluded.</p>\n'
             for phase in combined ctest; do
               printf '<h2>%s libraries</h2><ul>\n' "$phase"
               # shellcheck disable=SC2016
@@ -723,6 +762,7 @@ jobs:
           } > coverage-report/html/index.html
 
       - name: Measure isolated SIMD paths for MPE CLUT interpolation
+        id: simd
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -803,6 +843,7 @@ jobs:
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         env:
           REGISTRY_RESULT: ${{ steps.registry.outcome }}
+          SIMD_RESULT: ${{ steps.simd.outcome }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -822,51 +863,70 @@ jobs:
             git rev-parse HEAD
             printf '\n'
             printf 'Download iccdev-code-coverage-html and open index.html for annotated source coverage.\n\n'
-            printf '### CLI and native CTests\n\n'
-            printf '%s tests; %s failures; %s skipped. Metrics use only CTest profiles.\n\n' \
+            printf '### CTest coverage\n\n'
+            printf '%s cases, %s failures, %s skipped. Counts include setup and assertion steps.\n\n' \
               "$tests" "$failures" "$skipped"
             printf 'Native tests contribute library coverage. Test executable code is excluded from product totals.\n\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
             printf '|---|---:|---:|---:|---:|---:|---|\n'
-            awk -F '\t' 'NR > 1 {if ($7 == "measured")
-              printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n", $1,$2,$3,$4,$5,$6,$7;
-              else printf "| %s | %s | - | - | - | - | %s |\n", $1,$2,$7}' \
+            awk -F '\t' 'NR > 1 {printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %.2f%% | %s |\n",
+              $1,$2,$3,$4,$5,$6,$7}' \
               coverage-report/ctest/libraries.tsv
-            awk -F '\t' '{f = "| **Linked core aggregate** | | %s **%.2f%%** | %s **%.2f%%** | "
+            awk -F '\t' '{f = "| **Four-library aggregate** | | %s **%.2f%%** | %s **%.2f%%** | "
               f = f "%s **%.2f%%** | %s **%.2f%%** | |\n\n"
               printf f, $5,$1,$6,$2,$7,$3,$8,$4}' \
               coverage-report/ctest/aggregate.tsv
-            printf '### CTests and Testing CLI scripts\n\n'
-            printf 'Script exit statuses and output are preserved in the artifact. '
-            printf 'Coverage measures execution. Separate checks verify selected outputs.\n\n'
             cat coverage-report/combined/line-gains.md
-            printf '| Testing script or group | Exit status | ms | Log bytes |\n'
+            printf '### Testing scripts and groups\n\n'
+            printf 'Status 0 includes expected tool failures. Elapsed times have 10 ms resolution. '
+            printf 'Coverage measures execution. Separate checks verify selected outputs.\n\n'
+            printf '| Testing script or group | Status | Elapsed (ms) | Log bytes |\n'
             printf '|---|---:|---:|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %d | %d | %d |\n", $1,$2,$3,$4}' \
               coverage-report/scripts/status.tsv
+            awk '/^WARN: .*embedded profile device space differs from the host .*; profile written$/ {n++}
+              END {printf "\nThe hybrid script wrote %d profiles with known device space mismatches (#2781).\n", n}
+            ' coverage-report/scripts/hybrid-BuildAndTest.log
             printf '\n### Cube precision\n\n'
             cat coverage-report/scripts/Cube/precision.md
             printf '\nDirect DeviceLink (link), reimported Cube (cube) and wide-domain reimport (wide). '
             printf 'Validated all wide-domain nodes against the eight clipped RGB corners.\n\n'
             printf 'Non-finite and out-of-range Cube exports stopped at node 2 and left no output file. '
-            printf 'All benchmark cases ran. The 257-pixel checksums matched across one and two threads. '
-            printf 'Checked three byte-identical ICC round trips, JSON, PDF pages and embedded profiles. '
-            printf 'GDB simulated buffer initialization failure for Cube export and both benchmark settings. '
+            awk '/thread sweep\(s\) passed, 0 case\(s\) skipped[.]$/ {
+              printf "%d benchmark thread sweeps passed with no skips. ", $1
+            }' coverage-report/scripts/RunTests.log
+            printf 'The 257-pixel checksums matched across one and two threads. '
+            printf 'Checked five byte-identical ICC round trips, header intents 0–3, '
+            printf 'measurement geometries 0–2, JSON, PDF pages and embedded profiles. '
+            printf 'All three GDB fault simulations returned the expected tool status 1. '
             printf 'The spectral observer dump reports two expected luminance warnings.\n\n'
+            printf '### Isolated SIMD checks (excluded from coverage totals)\n\n'
+            if [[ "$SIMD_RESULT" == success ]]; then
+              cat coverage-report/scripts/{avx2,avx512}/dispatch.txt
+              printf '\n'
+            elif [[ "$SIMD_RESULT" == failure ]]; then
+              printf 'SIMD checks failed. See the job log.\n\n'
+            else
+              printf 'SIMD checks skipped.\n\n'
+            fi
             if [[ "$REGISTRY_RESULT" == success ]]; then
               printf '### ICC Registry (separate)\n\n'
               printf 'Elapsed time including downloads was %d seconds. ' \
                 "$(cat coverage-report/registry/elapsed-seconds.txt)"
               awk -F '\t' 'NR > 1 {
-                violations += ($2 ~ /violates/); warnings += ($2 ~ /warning/); failures += ($3 == 1); rows += $6
+                valid += ($2 ~ /is valid/); violations += ($2 ~ /violates/); warnings += ($2 ~ /warning/)
+                failures += ($3 == 1); rows += $6
               } END {
                 printf "%d pinned profiles and %d output rows. ", NR-1,rows
-                printf "Dump verdicts include %d warnings-only and %d noncompliant profiles. ", warnings,violations
+                printf "Dump verdicts cover %d valid, %d warnings-only and %d noncompliant profiles. ",
+                  valid,warnings,violations
                 printf "%d profiles reported PAWG failures. See registry/results.tsv.\n\n", failures
               }' coverage-report/registry/results.tsv
-              printf 'Matched all 58 Lab triples at four decimals and both FOGRA39 means at two decimals.\n\n'
+              printf 'Matched all Lab triples at four decimals and both FOGRA39 means at two decimals.\n\n'
             elif [[ "$REGISTRY_RESULT" == failure ]]; then
               printf '### ICC Registry failed\n\nPartial registry data is excluded. All coverage below is offline.\n\n'
+            else
+              printf '### ICC Registry\n\nOptional sweep skipped.\n\n'
             fi
             printf '### Combined libraries\n\n'
             printf '| Library | Raw profiles | Regions | Functions | Lines | Branches | Status |\n'
@@ -878,6 +938,7 @@ jobs:
               f = f "%s **%.2f%%** | %s **%.2f%%** | |\n\n"
               printf f, $5,$1,$6,$2,$7,$3,$8,$4}' \
               coverage-report/combined/aggregate.tsv
+            printf '### Combined CLI executables\n\n'
             printf 'CLI metrics cover each executable source directory. '
             printf 'Linked libraries and shared sources outside that directory '
             printf 'are reported separately or excluded.\n\n'
@@ -886,6 +947,9 @@ jobs:
             awk -F '\t' 'NR > 1 {
               printf "| %s | %s | %.2f%% | %.2f%% | %.2f%% | %s/%s | %.2f%% |\n", \
                 $1,$2,$3,$4,$5,$6,$7,$8
+              covered += $6; total += $7
+            } END {
+              printf "| **CLI line total** | | | | **%.2f%%** | **%d/%d** | |\n", 100*covered/total,covered,total
             }' \
               coverage-report/combined/tools.tsv
           } > coverage-report/report.md

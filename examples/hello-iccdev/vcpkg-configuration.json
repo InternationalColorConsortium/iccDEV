@@ -1,7 +1,7 @@
 {
   "default-registry": {
     "kind": "builtin",
-    "baseline": "04a9d8e5212d01ee1dd9478eadd9caade4f8b0d4"
+    "baseline": "d7d5eee2611cd25a114e65ac4d148738f206be81"
   },
   "overlay-ports": [
     "../../ports/iccdev"

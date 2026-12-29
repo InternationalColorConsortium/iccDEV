@@ -39,7 +39,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Keep one macOS runner for Release CTests to avoid capacity failures (#3293).
+        os:
+          # - macos-latest
+          - ubuntu-latest
     uses: ./.github/workflows/_build-test-unix.yml
     with:
       os: ${{ matrix.os }}
@@ -47,9 +50,26 @@ jobs:
       run-full-tests: ${{ matrix.os == 'ubuntu-latest' }}
       timeout-minutes: ${{ matrix.os == 'macos-latest' && 60 || 45 }}
 
-  unix-direct-ctest:
+  # Report each OS independently when a hosted runner cannot be acquired.
+  ubuntu-direct-ctest:
     uses: ./.github/workflows/ci-pr-unix.yml
     with:
+      os-list: '["ubuntu-latest"]'
+      build-types: '["Release", "Debug"]'
+      target-sha: ${{ github.sha }}
+
+  macos-direct-ctest:
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type:
+          # Pause macOS Debug until hosted runner capacity recovers (#3293).
+          # - Debug
+          - Release
+    uses: ./.github/workflows/ci-pr-unix.yml
+    with:
+      os-list: '["macos-latest"]'
+      build-types: '["${{ matrix.build_type }}"]'
       target-sha: ${{ github.sha }}
 
   container-direct-ctest:
@@ -105,7 +125,7 @@ jobs:
           bash .github/scripts/ci-safe-apt-update.sh
           bash .github/scripts/ci-ensure-llvm-22.sh clang-22 libclang-rt-22-dev
           sudo apt-get install -y --no-install-recommends \
-            cmake clang-22 libclang-rt-22-dev \
+            cmake clang-22 libclang-rt-22-dev pkg-config libheif-dev \
             libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
           read -r -a cmake_options <<< "$MATRIX_OPTIONS"
           cmake -S Build/Cmake -B "out/${MATRIX_NAME}" \
@@ -166,7 +186,8 @@ jobs:
             llvm_packages+=(libclang-rt-22-dev)
           fi
           bash .github/scripts/ci-ensure-llvm-22.sh "${llvm_packages[@]}"
-          packages=(binutils cmake clang-22 libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev)
+          packages=(binutils cmake clang-22 pkg-config libheif-dev libjpeg-dev libpng-dev
+                    libtiff-dev libxml2-dev nlohmann-json3-dev)
           if [ "$MATRIX_NAME" = coverage ]; then
             packages+=(libclang-rt-22-dev)
           fi
@@ -222,7 +243,8 @@ jobs:
           source .trusted-workflow/.github/scripts/sanitize-sed.sh
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            cmake clang libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
+            cmake clang pkg-config libheif-dev libjpeg-dev libpng-dev \
+            libtiff-dev libxml2-dev nlohmann-json3-dev
           cmake -S Build/Cmake -B out/version-headers -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON
           cmake --build out/version-headers --parallel "$(nproc)"
           test -f out/version-headers/IccProfLib/IccProfLibVer.h
@@ -257,7 +279,8 @@ jobs:
           source .trusted-workflow/.github/scripts/sanitize-sed.sh
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            cmake clang libjpeg-dev libpng-dev libtiff-dev libxml2-dev nlohmann-json3-dev
+            cmake clang pkg-config libheif-dev libjpeg-dev libpng-dev \
+            libtiff-dev libxml2-dev nlohmann-json3-dev
           cmake -S Build/Cmake -B out/clean-rebuild -DCMAKE_BUILD_TYPE=Release -DENABLE_TOOLS=ON
           cmake --build out/clean-rebuild --parallel "$(nproc)"
           cmake --build out/clean-rebuild --target clean
@@ -267,7 +290,8 @@ jobs:
     if: always()
     needs:
       - standard-builds
-      - unix-direct-ctest
+      - ubuntu-direct-ctest
+      - macos-direct-ctest
       - container-direct-ctest
       - sanitizer-builds
       - option-matrix
@@ -298,7 +322,8 @@ jobs:
           REPORT_TITLE: ${{ inputs['report-title'] }}
           INCLUDE_WINDOWS: ${{ inputs['include-windows'] && 'true' || 'false' }}
           STANDARD_RESULT: ${{ needs.standard-builds.result }}
-          UNIX_CTEST_RESULT: ${{ needs.unix-direct-ctest.result }}
+          UBUNTU_CTEST_RESULT: ${{ needs.ubuntu-direct-ctest.result }}
+          MACOS_CTEST_RESULT: ${{ needs.macos-direct-ctest.result }}
           CONTAINER_CTEST_RESULT: ${{ needs.container-direct-ctest.result }}
           SANITIZER_RESULT: ${{ needs.sanitizer-builds.result }}
           OPTION_RESULT: ${{ needs.option-matrix.result }}
@@ -323,8 +348,9 @@ jobs:
           write_summary_line "|---|---|"
           summary_failed=false
           for result in \
-            "Standard builds:${STANDARD_RESULT}" \
-            "Unix and macOS direct CLI CTests:${UNIX_CTEST_RESULT}" \
+            "Standard Ubuntu build:${STANDARD_RESULT}" \
+            "Ubuntu Release and Debug direct CLI CTests:${UBUNTU_CTEST_RESULT}" \
+            "macOS Release direct CLI CTests:${MACOS_CTEST_RESULT}" \
             "Container direct CLI CTests:${CONTAINER_CTEST_RESULT}" \
             "Sanitizer builds:${SANITIZER_RESULT}" \
             "Option matrix:${OPTION_RESULT}" \

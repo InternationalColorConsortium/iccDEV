@@ -63,6 +63,7 @@ jobs:
             gcc \
             git-lfs \
             jq \
+            libheif-dev \
             libjpeg-dev \
             libpng-dev \
             libtiff-dev \

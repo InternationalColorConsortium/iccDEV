@@ -13,6 +13,9 @@ if [ "$#" -ne 0 ]; then
   echo "usage: $0" >&2
   exit 2
 fi
+SCRIPT_DIR="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+
 # Four hosts below embed an ICC.2 child of a different device space, which
 # Technical Note 04-2018 rules out, so iccFromXml validates them invalid and
 # exits 1 while still writing the profile (#2693).  They are kept until the
@@ -117,6 +120,6 @@ iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevOS-R.json Data/TSh
 iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevOS-G.json Data/TShirtDesignCMYKW.tif Results/TShirtDesignPrevOS-G.tif 1 1 0 0 0 -ENV:bkgX 0.0985 -ENV:bkgY 0.159 -ENV:bkgZ 0.122 ICC/CMYK-STop_Overprint_Profile.icc 10001 ../sRGB_v4_ICC_preference.icc 1
 iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevOS-B.json Data/TShirtDesignCMYKW.tif Results/TShirtDesignPrevOS-B.tif 1 1 0 0 0 -ENV:bkgX 0.2099 -ENV:bkgY 0.182 -ENV:bkgZ 0.498 ICC/CMYK-STop_Overprint_Profile.icc 10001 ../sRGB_v4_ICC_preference.icc 1
 iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevOS-K.json Data/TShirtDesignCMYKW.tif Results/TShirtDesignPrevOS-K.tif 1 1 0 0 0 -ENV:bkgX 0 -ENV:bkgY 0 -ENV:bkgZ 0 ICC/CMYK-STop_Overprint_Profile.icc 10001 ../sRGB_v4_ICC_preference.icc 1
-iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevUW-G-M.json Data/TShirtDesignKW.tif Results/TShirtDesignPrevUW-G-M.tif 1 1 0 0 0 ICC/MW-Mid_Overprint.icc 80 -ENV:bkgX 0.0985 -ENV:bkgY 0.159 -ENV:bkgZ 0.122 -ENV:0ni? 1 ICC/CMYK-W_Overprint_Profile.icc 10080 ../sRGB_v4_ICC_preference.icc 1
-iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevUS-G-M.json Data/TShirtDesignKW.tif Results/TShirtDesignPrevUS-G-M.tif 1 1 0 0 0 ICC/MS-Mid_Overprint.icc 80 -ENV:bkgX 0.0985 -ENV:bkgY 0.159 -ENV:bkgZ 0.122 -ENV:0ni? 1 ICC/CMYK-S_Overprint_Profile.icc 10080 ../sRGB_v4_ICC_preference.icc 1
-iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevUS-W-CS.json Data/TShirtDesignKW.tif Results/TShirtDesignPrevUS-W-CS.tif 1 1 0 0 0 ICC/SC-Mid_Overprint.icc 80 -ENV:0ni? 1 ICC/CMYK-STop_Overprint_Profile.icc 10080 ../sRGB_v4_ICC_preference.icc 1
+iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevUW-G-M.json Data/TShirtDesignKW.tif Results/TShirtDesignPrevUW-G-M.tif 1 1 0 0 0 ICC/MW-Mid_Overprint.icc 80 -ENV:bkgX 0.0985 -ENV:bkgY 0.159 -ENV:bkgZ 0.122 "-ENV:0ni?" 1 ICC/CMYK-W_Overprint_Profile.icc 10080 ../sRGB_v4_ICC_preference.icc 1
+iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevUS-G-M.json Data/TShirtDesignKW.tif Results/TShirtDesignPrevUS-G-M.tif 1 1 0 0 0 ICC/MS-Mid_Overprint.icc 80 -ENV:bkgX 0.0985 -ENV:bkgY 0.159 -ENV:bkgZ 0.122 "-ENV:0ni?" 1 ICC/CMYK-S_Overprint_Profile.icc 10080 ../sRGB_v4_ICC_preference.icc 1
+iccApplyProfiles -threads 0 -exportcfg config/TShirtDesignPrevUS-W-CS.json Data/TShirtDesignKW.tif Results/TShirtDesignPrevUS-W-CS.tif 1 1 0 0 0 ICC/SC-Mid_Overprint.icc 80 "-ENV:0ni?" 1 ICC/CMYK-STop_Overprint_Profile.icc 10080 ../sRGB_v4_ICC_preference.icc 1

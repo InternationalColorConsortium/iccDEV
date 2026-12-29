@@ -122,6 +122,23 @@ function build_mex(varargin)
       '/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR']};
   elseif ismac()
     cxxFlags = {'CXXFLAGS=$CXXFLAGS -std=c++17'};
+    cachePath = fullfile(buildDir, 'CMakeCache.txt');
+    if exist(cachePath, 'file')
+      target = regexp(fileread(cachePath), ...
+        '(?m)^CMAKE_OSX_DEPLOYMENT_TARGET:[^=\r\n]*=([^\r\n]*)', ...
+        'tokens', 'once');
+      if ~isempty(target) && ~isempty(strtrim(target{1}))
+        deploymentTarget = strtrim(target{1});
+        if isempty(regexp(deploymentTarget, '^\d+(\.\d+){0,2}$', 'once'))
+          error('iccdev:invalidDeploymentTarget', ...
+            'Invalid CMAKE_OSX_DEPLOYMENT_TARGET in %s.', cachePath);
+        end
+        fprintf('  macOS deployment target: %s\n', deploymentTarget);
+        targetFlag = [' -mmacosx-version-min=' deploymentTarget];
+        cxxFlags{1} = [cxxFlags{1} targetFlag];
+        cxxFlags{end+1} = ['LDFLAGS=$LDFLAGS' targetFlag];
+      end
+    end
   else
     cxxFlags = {'CXXFLAGS=$CXXFLAGS -std=c++17', ...
       'LDFLAGS=$LDFLAGS -static-libstdc++'};
@@ -251,22 +268,30 @@ function [linkArgs, runtimeFiles] = find_optional_dependencies( ...
   staticTriplet = ~isempty(strfind(triplet, '-static')); %#ok<STREMP>
   if debugBuild
     libraryCandidates = {
+      fullfile(tripletRoot, 'debug', 'lib', 'libzd.lib')
+      fullfile(tripletRoot, 'debug', 'lib', 'libzsd.lib')
       fullfile(tripletRoot, 'debug', 'lib', 'zd.lib')
+      fullfile(tripletRoot, 'debug', 'lib', 'zsd.lib')
       fullfile(tripletRoot, 'debug', 'lib', 'zlibd.lib')
       fullfile(tripletRoot, 'debug', 'lib', 'zlibstaticd.lib')
     };
     runtimeCandidates = {
+      fullfile(tripletRoot, 'debug', 'bin', 'libzd.dll')
       fullfile(tripletRoot, 'debug', 'bin', 'zd.dll')
       fullfile(tripletRoot, 'debug', 'bin', 'z.dll')
       fullfile(tripletRoot, 'debug', 'bin', 'zlibd1.dll')
     };
   else
     libraryCandidates = {
+      fullfile(tripletRoot, 'lib', 'libz.lib')
+      fullfile(tripletRoot, 'lib', 'libzs.lib')
       fullfile(tripletRoot, 'lib', 'z.lib')
+      fullfile(tripletRoot, 'lib', 'zs.lib')
       fullfile(tripletRoot, 'lib', 'zlib.lib')
       fullfile(tripletRoot, 'lib', 'zlibstatic.lib')
     };
     runtimeCandidates = {
+      fullfile(tripletRoot, 'bin', 'libz.dll')
       fullfile(tripletRoot, 'bin', 'z.dll')
       fullfile(tripletRoot, 'bin', 'zlib1.dll')
     };

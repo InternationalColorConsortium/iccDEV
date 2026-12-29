@@ -21,6 +21,7 @@ gh run view <RUN_ID> --repo InternationalColorConsortium/iccDEV --log-failed
 | `ci-pr-action.yml` | ubuntu-latest orchestrator and delegated runners | Varies by selected lane | GCC tool gates, macOS Release LTO (Debug temporarily paused under #3237), path-scoped Debug ASAN/UBSAN on initial PR actions and optional Windows validation |
 | `ci-codeql-security.yml` | ubuntu-latest | Clang | Maintainer-dispatched product C/C++ analysis; not a required PR check |
 | `ci-pr-unix.yml` | ubuntu-latest, macos-latest | System GCC/Clang by default; GCC 15/Clang 22 selectable on Linux | Versioned compilers come from runner packages or signed APT repositories |
+| `ci-qa-pr` via `_build-matrix.yml` | ubuntu-latest, macos-latest, Windows, container | Direct Unix CTests use Ubuntu GCC Release and Debug and macOS Clang Release | To avoid capacity failures, only Release CTests request a Mac. The standard macOS Python 3.14 build and Debug CTests are temporarily paused (#3293). |
 | `ci-pr-win.yml` | windows-latest, windows-2022 | MSVC, ClangCL, MinGW UCRT64 | MSVC and ClangCL use Debug. MinGW uses Release on windows-2022. |
 | `ci-sanitizer-tests.yml` | ubuntu-latest, windows-2025-vs2026 | N/A (shell tests) | Bash and PowerShell sanitizer-helper regressions |
 | `ci-pr-wasm.yml` | ubuntu-latest | emcc | Release WASM PR parity gate |
@@ -126,7 +127,7 @@ Compare Release/LTO with Debug and inspect RTTI ownership with `nm -m`.
 
 ### Ubuntu (local Clang build)
 ```bash
-sudo apt install -y libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
+sudo apt install -y pkg-config libheif-dev libpng-dev libjpeg-dev libtiff-dev libxml2-dev \
   nlohmann-json3-dev cmake clang clang-tools build-essential
 cd Build && cmake Cmake -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
 make -j"$(nproc)"
