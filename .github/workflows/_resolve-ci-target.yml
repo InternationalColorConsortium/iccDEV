@@ -147,59 +147,60 @@ jobs:
                   ).returncode:
                       fail("Invalid CI branch or tag name")
 
-          with tempfile.TemporaryDirectory(
+          # Leave cleanup to the ephemeral runner; Git maintenance may still be writing.
+          directory = tempfile.mkdtemp(
               prefix="iccdev-ci-refs-", dir=os.environ["RUNNER_TEMP"]
-          ) as directory:
-              git_dir = Path(directory) / "source.git"
-              subprocess.run(
-                  ["git", "init", "--bare", "--quiet", str(git_dir)], check=True
+          )
+          git_dir = Path(directory) / "source.git"
+          subprocess.run(
+              ["git", "init", "--bare", "--quiet", str(git_dir)], check=True
+          )
+
+          def git(*arguments):
+              return subprocess.run(
+                  ["git", "-C", str(git_dir), *arguments], check=True,
+                  text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+              ).stdout.strip()
+
+          try:
+              git(
+                  "-c", "credential.helper=", "fetch", "--quiet",
+                  "--filter=tree:0", "--no-tags",
+                  f"https://github.com/{repository}.git",
+                  "+refs/heads/*:refs/heads/*",
+                  "+refs/tags/*:refs/tags/*",
               )
 
-              def git(*arguments):
-                  return subprocess.run(
-                      ["git", "-C", str(git_dir), *arguments], check=True,
-                      text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                  ).stdout.strip()
+              def resolve(value):
+                  if commit.fullmatch(value) or value.startswith("refs/"):
+                      candidates = [value]
+                  else:
+                      candidates = ["refs/heads/" + value, "refs/tags/" + value]
+                  commits = []
+                  for candidate in candidates:
+                      try:
+                          commits.append(git(
+                              "rev-parse", "--verify", "--end-of-options",
+                              candidate + "^{commit}",
+                          ))
+                      except subprocess.CalledProcessError:
+                          pass
+                  if len(commits) != 1:
+                      fail("CI revision is missing or ambiguous; use an explicit branch or tag")
+                  sha = commits[0]
+                  if commit.fullmatch(value) and sha != value.lower():
+                      fail("An exact CI commit must name the commit itself")
+                  if not commit.fullmatch(sha) or not git(
+                      "for-each-ref", "--contains=" + sha, "--format=%(refname)",
+                      "refs/heads/", "refs/tags/",
+                  ):
+                      fail("CI commit is not reachable from an iccDEV branch or tag")
+                  return sha
 
-              try:
-                  git(
-                      "-c", "credential.helper=", "fetch", "--quiet",
-                      "--filter=tree:0", "--no-tags",
-                      f"https://github.com/{repository}.git",
-                      "+refs/heads/*:refs/heads/*",
-                      "+refs/tags/*:refs/tags/*",
-                  )
-
-                  def resolve(value):
-                      if commit.fullmatch(value) or value.startswith("refs/"):
-                          candidates = [value]
-                      else:
-                          candidates = ["refs/heads/" + value, "refs/tags/" + value]
-                      commits = []
-                      for candidate in candidates:
-                          try:
-                              commits.append(git(
-                                  "rev-parse", "--verify", "--end-of-options",
-                                  candidate + "^{commit}",
-                              ))
-                          except subprocess.CalledProcessError:
-                              pass
-                      if len(commits) != 1:
-                          fail("CI revision is missing or ambiguous; use an explicit branch or tag")
-                      sha = commits[0]
-                      if commit.fullmatch(value) and sha != value.lower():
-                          fail("An exact CI commit must name the commit itself")
-                      if not commit.fullmatch(sha) or not git(
-                          "for-each-ref", "--contains=" + sha, "--format=%(refname)",
-                          "refs/heads/", "refs/tags/",
-                      ):
-                          fail("CI commit is not reachable from an iccDEV branch or tag")
-                      return sha
-
-                  target_sha = resolve(target)
-                  base_sha = resolve(base)
-              except subprocess.CalledProcessError:
-                  fail("Unable to validate the iccDEV branch and tag commit graph")
+              target_sha = resolve(target)
+              base_sha = resolve(base)
+          except subprocess.CalledProcessError:
+              fail("Unable to validate the iccDEV branch and tag commit graph")
           if pr_head and target_sha.lower() != pr_head.lower():
               fail("PR head changed or does not match the requested CI target")
           # Keep raw PR refs out of checkout inputs and preserve their bytes for Unicode checks.
