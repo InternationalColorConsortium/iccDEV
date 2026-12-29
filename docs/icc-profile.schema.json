@@ -27,7 +27,7 @@
     "HexNumber": {
       "type": "string",
       "pattern": "^[0-9a-fA-F]+$",
-      "description": "A hex integer, not a payload blob: written fixed-width by snprintf and read back by sscanf(\"%x\"), which accepts any digit count. Distinct from HexString, whose pair-wise rule does not apply here."
+      "description": "A hex integer, not a payload blob: written fixed-width, and read with any digit count as long as the value fits the field. Distinct from HexString, whose pair-wise rule does not apply here."
     },
 
     "DateTime": {

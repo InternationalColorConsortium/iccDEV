@@ -46,6 +46,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <set>
 #include <map>
@@ -85,21 +86,21 @@ static IccJson icJsonGetHeaderFlags(icUInt32Number flags)
   return j;
 }
 
-static icUInt32Number icJsonParseHeaderFlags(const IccJson &j)
+static bool icJsonParseHeaderFlags(const IccJson &j, icUInt32Number &flags)
 {
-  icUInt32Number flags = 0;
+  flags = 0;
   bool b = false;
   jGetValue(j, "EmbeddedInFile", b);          if (b) flags |= icEmbeddedProfileTrue;
   b = false; jGetValue(j, "UseWithEmbeddedDataOnly", b); if (b) flags |= icUseWithEmbeddedDataOnly;
   b = false; jGetValue(j, "ExtendedRangePCS", b);        if (b) flags |= icExtendedRangePCS;
   b = false; jGetValue(j, "MCSNeedsSubset", b);          if (b) flags |= icMCSNeedsSubsetTrue;
-  std::string vendor;
-  jGetString(j, "VendorFlags", vendor);
-  if (!vendor.empty()) {
-    unsigned v = 0;
-    if (sscanf(vendor.c_str(), "%x", &v) == 1) flags |= v;
-  }
-  return flags;
+
+  // sscanf("%x") kept the low 32 bits of a longer value (#3064).
+  icUInt64Number vendor = 0;
+  if (!icJsonGetHexNumber(j, "VendorFlags", (std::numeric_limits<icUInt32Number>::max)(), vendor))
+    return false;
+  flags |= (icUInt32Number)vendor;
+  return true;
 }
 
 // icJsonGetDeviceAttr and icJsonParseDeviceAttr are now in IccUtilJson
@@ -397,11 +398,17 @@ bool CIccProfileJson::ParseBasic(const IccJson &header, std::string &parseStr)
   if (jGetString(header, "ProfileCreator", str))
     m_Header.creator = (icSignature)icGetSigVal(str.c_str());
 
-  if (header.contains("CMMFlags") && header["CMMFlags"].is_object())
-    m_Header.flags = icJsonParseHeaderFlags(header["CMMFlags"]);
+  if (header.contains("CMMFlags") && header["CMMFlags"].is_object() &&
+      !icJsonParseHeaderFlags(header["CMMFlags"], m_Header.flags)) {
+    parseStr += "Invalid CMMFlags VendorFlags: expected a hex number of at most 32 bits\n";
+    return false;
+  }
 
-  if (header.contains("DeviceAttributes") && header["DeviceAttributes"].is_object())
-    m_Header.attributes = icJsonParseDeviceAttr(header["DeviceAttributes"]);
+  if (header.contains("DeviceAttributes") && header["DeviceAttributes"].is_object() &&
+      !icJsonParseDeviceAttr(header["DeviceAttributes"], m_Header.attributes)) {
+    parseStr += "Invalid DeviceAttributes VendorSpecific: expected a hex number of at most 64 bits\n";
+    return false;
+  }
 
   if (jGetString(header, "RenderingIntent", str))
     m_Header.renderingIntent = icGetRenderingIntentValue(str.c_str());

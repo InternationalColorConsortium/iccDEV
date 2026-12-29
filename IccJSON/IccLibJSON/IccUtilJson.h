@@ -61,6 +61,11 @@ bool           icJsonValidHexData(const char *szText);
 // the char * helpers stop, so a string holding one is not hex (#3120).
 bool           icJsonValidHexData(const std::string &str);
 std::string    icJsonDumpHexData(const void *pBuf, size_t nBufSize);
+// Reads an optional HexNumber field (docs/icc-profile.schema.json): a string of
+// hex digits, any number of them, whose value is at most nMax.  An absent field
+// reads as 0.  Returns false for anything else.
+bool           icJsonGetHexNumber(const IccJson &j, const char *szField, icUInt64Number nMax,
+                                  icUInt64Number &nValue);
 
 // ---------------------------------------------------------------------------
 // CLUT serialization
@@ -76,6 +81,9 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
 // ---------------------------------------------------------------------------
 icUInt64Number icJsonGetDeviceAttrValue(const IccJson &j);
 IccJson        icJsonGetDeviceAttr(icUInt64Number devAttr);
+// The first form returns false when VendorSpecific is not a 64-bit hex number;
+// attr then holds the named bits only, which is what the second form returns.
+bool           icJsonParseDeviceAttr(const IccJson &j, icUInt64Number &attr);
 icUInt64Number icJsonParseDeviceAttr(const IccJson &j);
 
 // ---------------------------------------------------------------------------
