@@ -1,3 +1,7 @@
-# Docker-only workflow policy and security analyzers.
-PyYAML==6.0.5
-zizmor==1.33.1
+# Docker-only wheels for Ubuntu 26.04 (CPython 3.14, amd64 and arm64).
+PyYAML==6.0.5 \
+    --hash=sha256:33a42822785818bfb7622680a044ac602ff6552c4fd42b126d6ffeee0829e041 \
+    --hash=sha256:e89399a0b45571b040cc90c71e88749f99681a15f04e42b74a59181bfbbcd9aa
+zizmor==1.34.0 \
+    --hash=sha256:e571bfa5d8d97da8c5979bd03a8748a3abb9a3aab029bb9e7411572e49537e10 \
+    --hash=sha256:59fba6dcc0e2c6f13d57da518dafc58ea155d278bd8b7f94e354524988c97cfd

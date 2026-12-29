@@ -59,8 +59,8 @@ function invoke_without_arguments(name)
       iccdev.qa.check_hdr_carrier_3217();
     case 'delta_e_2000'
       iccdev.qa.delta_e_2000();
-    case 'add_docker_path'
-      add_docker_path();
+    case 'run_native_process'
+      iccdev.qa.run_native_process();
     otherwise
       error('iccdev:unknownUsageFixture', ...
         'Unknown usage guidance fixture entry: %s', name);

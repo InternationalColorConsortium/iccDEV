@@ -36,7 +36,7 @@ LABEL org.opencontainers.image.title="iccDEV" \
 # the incomplete index from the preceding attempt.
 RUN for attempt in 1 2 3; do \
       rm -rf /var/lib/apt/lists/*; \
-      if apt-get -o Acquire::Retries=3 update \
+      if apt-get -o Acquire::Retries=3 --error-on=any update \
        && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     afl++=4.33c-1.1ubuntu1 \
     apt=3.2.2ubuntu0.1 \
@@ -91,6 +91,7 @@ RUN for attempt in 1 2 3; do \
     lldb-22=1:22.1.2-1ubuntu1 \
     libxml2-16=2.15.2+dfsg-0.1ubuntu0.3 \
     libxml2-dev=2.15.2+dfsg-0.1ubuntu0.3 \
+    libxml2-utils=2.15.2+dfsg-0.1ubuntu0.3 \
     lcov=2.4-3 \
     linux-perf=7.0.0-56.56 \
     lsb-release=12.1-2build1 \
@@ -105,10 +106,12 @@ RUN for attempt in 1 2 3; do \
     openssl-provider-legacy=3.5.5-1ubuntu3.8 \
     passwd=1:4.17.4-2ubuntu3.2 \
     pkg-config=2.5.1-4 \
+    poppler-utils=26.01.0-2ubuntu0.3 \
     python3=3.14.3-0ubuntu2 \
     python3-dev=3.14.3-0ubuntu2 \
     python3-pip=25.1.1+dfsg-1ubuntu2 \
     python3-venv=3.14.3-0ubuntu2 \
+    rust-coreutils=0.10.0-1ubuntu2~26.04.2 \
     sed=4.9-2ubuntu1 \
     shellcheck=0.11.0-2 \
     strace=6.19+ds-0ubuntu5 \
@@ -117,6 +120,7 @@ RUN for attempt in 1 2 3; do \
     unzip=6.0-29ubuntu1 \
     util-linux=2.41.3-3ubuntu2.4 \
     valgrind=1:3.26.0-0ubuntu1 \
+    wget=1.25.0-2ubuntu4.5 \
     wx-common=3.2.9+dfsg-1 \
     yamllint=1.37.1-1 \
     zlib1g-dev=1:1.3.dfsg+really1.3.1-1ubuntu3.2; then \
@@ -128,7 +132,7 @@ RUN for attempt in 1 2 3; do \
       sleep "$((attempt * 10))"; \
     done \
  && apt-get check \
- && for tool in cloc doxygen dot find sort lscpu unzip; do \
+ && for tool in cloc doxygen dot find sort lscpu unzip xmllint pdfinfo wget; do \
       command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 1; }; \
     done \
  && test -s /usr/share/doc/libheif-dev/copyright \
@@ -187,10 +191,10 @@ COPY --chmod=0644 LICENSE.md /usr/share/doc/iccdev/copyright
 COPY --chmod=0644 Build/Cmake/Packaging/THIRD-PARTY-NOTICES.md /usr/share/doc/iccdev/THIRD-PARTY-NOTICES.md
 COPY --chown=iccdev-ci:iccdev-ci .github/ci/requirements /workspace/iccDEV/.github/ci/requirements
 
-RUN hadolint_version="2.17.0" \
+RUN hadolint_version="2.19.0" \
  && case "$TARGETARCH" in \
-      amd64) hadolint_arch="x86_64"; hadolint_sha256="f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3" ;; \
-      arm64) hadolint_arch="arm64"; hadolint_sha256="10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf" ;; \
+      amd64) hadolint_arch="x86_64"; hadolint_sha256="be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c" ;; \
+      arm64) hadolint_arch="arm64"; hadolint_sha256="368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d" ;; \
       *) echo "Unsupported Docker target architecture: $TARGETARCH" >&2; exit 2 ;; \
     esac \
  && curl -fsSLo /tmp/hadolint \
@@ -243,21 +247,23 @@ RUN case "$TARGETARCH" in \
  && codeql_languages="$(codeql resolve languages --format=json)" \
  && for language in actions cpp python; do \
       printf '%s\n' "$codeql_languages" \
-        | jq -e --arg language "$language" 'has($language)' >/dev/null; \
+        | jq -e --arg language "$language" 'has($language)' >/dev/null || exit 1; \
     done \
  && for language in csharp go java ruby rust swift; do \
       printf '%s\n' "$codeql_languages" \
-        | jq -e --arg language "$language" 'has($language) | not' >/dev/null; \
+        | jq -e --arg language "$language" 'has($language) | not' >/dev/null || exit 1; \
     done
 
 RUN python3 -m venv /opt/iccdev-workflow-qa \
  && /opt/iccdev-workflow-qa/bin/python -m pip install \
       --upgrade \
+      --no-cache-dir \
       'pip>=25.1.1' \
       'setuptools>=78.1.1' \
       --quiet \
  && /opt/iccdev-workflow-qa/bin/python -m pip install \
       --only-binary=:all: \
+      --require-hashes \
       --no-cache-dir \
       -r /workspace/iccDEV/.github/ci/requirements/docker-workflow-qa.txt \
       --quiet \
@@ -290,6 +296,7 @@ RUN find /workspace/iccDEV/.github/scripts -maxdepth 1 -type f -name '*.sh' -exe
 RUN python3 -m venv /opt/iccdev-mcp \
  && /opt/iccdev-mcp/bin/python -m pip install \
       --upgrade \
+      --no-cache-dir \
       'pip>=25.1.1' \
       'setuptools>=78.1.1' \
       'msgpack>=1.2.1' \

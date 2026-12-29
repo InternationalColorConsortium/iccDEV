@@ -45,7 +45,7 @@ fprintf('Wavelength labels 380:5:780 nm were supplied explicitly.\n');
 fprintf('The source image has a MetaCow attribution strip baked into its pixels.\n');
 fprintf('Viewer false color is a band preview, not an ICC color transform.\n');
 
-if usejava('desktop')
+if ~batchStartupOptionUsed()
   hyperspectralViewer(hcube);
 else
   fprintf('Desktop viewer skipped in batch mode; run this script in desktop MATLAB to open it.\n');

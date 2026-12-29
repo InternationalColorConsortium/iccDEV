@@ -24,13 +24,14 @@ ICC color profile library, built as a MEX extension.
 - IccProfLib2 built (static library)
 
 `iccdev.plot` additionally requires MATLAB R2016b+ or GNU Octave 7.1+ for
-`jsondecode`, plus a Java-enabled runtime for shell-free process execution.
-The PAWG Q1 audit has the same runtime requirements and also requires the
-`iccPawgReport` executable. IccJSON conversion requires the same Java-enabled
-runtime plus `iccToJson` and `iccFromJson`.
-`iccdev.heif_dump` requires the same Java-enabled runtime plus `iccHeifDump`.
-If `usejava('jvm')` is false because your MATLAB release does not include a
-Java runtime, install a supported JRE and select it with `jenv`.
+`jsondecode`. Windows MATLAB runs native tools through .NET. macOS, Linux
+and GNU Octave on POSIX hosts use the OS shell with literal argument quoting.
+No separate language runtime is required.
+The PAWG Q1 audit also requires `iccPawgReport`; IccJSON conversion requires
+`iccToJson` and `iccFromJson`; `iccdev.heif_dump` requires `iccHeifDump`.
+Windows MATLAB users can check `NET.isNETSupported()`. Native CLI wrappers
+are unavailable in Windows GNU Octave; use GNU Octave on a POSIX host.
+The profile/CMM MEX gateway and independent calculations are unaffected.
 
 ## Quick Start
 
@@ -162,7 +163,7 @@ cmm.close();
 | `iccdev.qa.check_colorimetry_issue_1475()` | Compare legacy and registry D50 spectral reductions |
 | `iccdev.docker_available(image)` | Check Docker daemon and image availability |
 | `iccdev.docker_validate(profile, ...)` | Run containerized dump and round-trip validation |
-| `add_docker_path(directory)` | Add a user-selected Docker CLI directory to the current MATLAB process |
+| `add_docker_path()` / `add_docker_path(directory)` | Use a Windows Docker Desktop default or an explicit CLI directory for this MATLAB session |
 | `build_mex(...)` | Build the MEX extension |
 | `run_local_qa()` | Run local MEX regression and stress checks |
 | `run_gamma_qa()` | Verify issue #815 curveType u8Fixed8 gamma decoding |
@@ -188,9 +189,9 @@ profile_bytes = iccdev.from_json(json_text);
 
 `from_json` also accepts an existing JSON file path. It treats other scalar
 text as UTF-8 JSON content and returns a `uint8` column vector. Both functions
-run the native tools through a Java process without a shell, preserve the
-native parser diagnostics, and do not produce an ICC result after a parse
-failure. File imports are disabled by default; pass
+run the native tools through the shared literal-argument launcher, preserve
+the native parser diagnostics, and do not produce an ICC result after a
+parse failure. File imports are disabled by default; pass
 `'AllowFileImports', true` only for trusted local JSON with sidecars.
 
 `test_json_bindings` exercises checked-in ICC.1/v4 and ICC.2/v5 profiles. It
@@ -202,8 +203,9 @@ complete class-specific or tag-type conformance.
 
 ### HEIF ICC inspection
 
-`iccdev.heif_dump` invokes `iccHeifDump` through Java `ProcessBuilder`, never
-a shell. It returns the native carrier metadata and IccProfLib parse statuses.
+`iccdev.heif_dump` invokes `iccHeifDump` through the shared native-process
+launcher. It returns the native carrier
+metadata and IccProfLib parse statuses.
 The MATLAB example opens a visible file chooser because the repository does not
 ship a generic HEIF input fixture:
 
@@ -443,7 +445,8 @@ disp(summary);
 [profile fields and display white point](../docs/matlab-bindings.md#profile-fields-and-display-white-point),
 plotting, profile, bulk transform, apply-handle, missing-profile and
 [destination BPC checks](../docs/matlab-bindings.md#destination-black-point-compensation).
-It requires a Java-enabled runtime and a platform-native private MEX gateway.
+It requires a platform-native private MEX gateway, plus .NET in Windows
+MATLAB or a POSIX shell on macOS and Linux.
 
 ### Spectral TIFF assurance and viewer
 
@@ -464,7 +467,7 @@ if ($LASTEXITCODE -ne 0 -or $SpecSepHelp -notmatch '--split') {
 $env:ICCDEV_BUILD_DIR = $Build
 ```
 
-From the repository root in MATLAB R2016b or later with Java enabled, the
+From the repository root in MATLAB R2016b or later, the
 assurance script compares all 81 decoded cow bands after split/reassembly.
 It also checks the clean 2-by-2 bi-spectral fixture's grayscale pixels and
 ICC.2 profile bytes:
@@ -508,7 +511,7 @@ metrics = iccdev.qa.check_hdr_carrier_3217(profile_path)
 metrics.smoothness
 ```
 
-With the MEX, Java and `iccPawgReport` available, run
+With the MEX, `iccPawgReport` and the platform's native-process runtime available, run
 `test_pawg_q1(profile_path)` from the MATLAB tests path to compare the Q1
 numbers. A successful comparison confirms the profile's Q1 `FAIL` verdict.
 
@@ -541,19 +544,33 @@ selector in `image`, the executed digest in `resolvedImage`, and the OCI source
 revision in `sourceRevision`. Hosted CI passes an immutable digest so repeated
 workflow runs test the same image.
 
-If Docker is installed but is not on the PATH inherited by MATLAB Desktop,
-select its CLI directory explicitly:
+If Docker is installed but is not on the PATH inherited by Windows MATLAB
+Desktop, right-click **Run** on `add_docker_path.m`, or run:
+
+```matlab
+add_docker_path();
+[status, output] = system('docker version');
+disp(output);
+assert(status == 0, 'Start Docker Desktop with Linux containers and retry docker version.');
+run_docker_qa();
+```
+
+The default checks `%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin`
+first, then `%ProgramFiles%\Docker\Docker\resources\bin`, and selects a
+directory only when it contains `docker.exe`. For a custom installation or
+another OS, select the directory containing the Docker CLI:
 
 ```matlab
 docker_cli_directory = uigetdir('', 'Select the directory containing the Docker CLI');
 assert(~isequal(docker_cli_directory, 0), 'Docker CLI directory selection was cancelled.');
 add_docker_path(docker_cli_directory);
-assert(system('docker version') == 0, 'Docker Desktop is not available.');
-run_docker_qa();
 ```
 
-The helper validates the selected directory and executable, updates only the
-current MATLAB process, and does not run Docker or QA automatically.
+Then repeat the Docker verification and QA commands above. If setup fails,
+the error includes the default commands, custom-folder selection, Docker
+Desktop startup instructions, and verification steps. The helper validates
+the directory and executable and updates only the current MATLAB process;
+Docker and QA run only when you execute their commands.
 
 Reproduce the issue #1811 spectral-viewing luminance calculations without
 building the MEX gateway:

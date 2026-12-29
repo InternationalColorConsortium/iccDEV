@@ -198,11 +198,10 @@ struct CIccApplyTelemetry {
     return true;
   }
 
-  long long ElapsedMs() const
+  double ElapsedMs() const
   {
-    const std::chrono::steady_clock::duration elapsed =
-      std::chrono::steady_clock::now() - m_started;
-    return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+    return std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - m_started).count();
   }
 
   static std::string TimestampUtc()
@@ -2255,8 +2254,8 @@ int main(int argc, const char** argv)
   int lastPer = -1;
   int curper;
 #ifdef ICCDEV_TELEMETRY
-  long long lastStructuredProgressMs = -1;
-  long long lastHumanProgressMs = -1;
+  double lastStructuredProgressMs = -1;
+  double lastHumanProgressMs = -1;
 
   auto emitProgress = [&](unsigned int completedRows) -> bool {
     const bool wantsStructured = telemetryMode == icTelemetryJsonl;
@@ -2264,14 +2263,14 @@ int main(int argc, const char** argv)
     if (!wantsStructured && !wantsHuman)
       return true;
 
-    const long long elapsedMs = telemetry.ElapsedMs();
+    const double elapsedMs = telemetry.ElapsedMs();
     const bool emitStructured = wantsStructured &&
       (lastStructuredProgressMs < 0 ||
-       elapsedMs - lastStructuredProgressMs >= (long long)telemetryIntervalMs ||
+       elapsedMs - lastStructuredProgressMs >= (double)telemetryIntervalMs ||
        completedRows == inputHeight);
     const bool emitHuman = wantsHuman &&
       (lastHumanProgressMs < 0 ||
-       elapsedMs - lastHumanProgressMs >= (long long)telemetryIntervalMs ||
+       elapsedMs - lastHumanProgressMs >= (double)telemetryIntervalMs ||
        completedRows == inputHeight);
     if (!emitStructured && !emitHuman)
       return true;
@@ -2284,17 +2283,17 @@ int main(int argc, const char** argv)
       (double)completedPixels * 100.0 / (double)totalPixels : 100.0;
     const bool hasMeasuredRate = elapsedMs > 0 && completedPixels > 0;
     const double throughputPixelsPerSecond = hasMeasuredRate ?
-      (double)completedPixels * 1000.0 / (double)elapsedMs : 0.0;
+      (double)completedPixels * 1000.0 / elapsedMs : 0.0;
     json estimatedRemainingMs = nullptr;
     json estimatedTotalMs = nullptr;
     if (completedPixels >= totalPixels)
       estimatedRemainingMs = 0;
     if (hasMeasuredRate) {
-      estimatedTotalMs = (long long)((double)elapsedMs * (double)totalPixels /
+      estimatedTotalMs = (long long)(elapsedMs * (double)totalPixels /
                                      (double)completedPixels);
       if (completedPixels < totalPixels) {
         estimatedRemainingMs =
-          (long long)((double)elapsedMs * (double)(totalPixels - completedPixels) /
+          (long long)(elapsedMs * (double)(totalPixels - completedPixels) /
                       (double)completedPixels);
       }
     }
@@ -2325,7 +2324,7 @@ int main(int argc, const char** argv)
       const std::string timestamp = CIccApplyTelemetry::TimestampUtc();
       if (estimatedTotalMs.is_number_integer()) {
         fprintf(stderr,
-                "[%s] iccApplyProfiles: progress rows=%u/%u pixels=%llu/%llu percent=%.3f elapsed_ms=%lld throughput_pixels_per_second=%.3f eta_ms=%lld estimated_total_ms=%lld requested_threads=%d effective_threads=%d mode=%s\n",
+                "[%s] iccApplyProfiles: progress rows=%u/%u pixels=%llu/%llu percent=%.3f elapsed_ms=%.6f throughput_pixels_per_second=%.3f eta_ms=%lld estimated_total_ms=%lld requested_threads=%d effective_threads=%d mode=%s\n",
                 timestamp.c_str(), completedRows, inputHeight, completedPixels,
                 totalPixels, percentComplete, elapsedMs, throughputPixelsPerSecond,
                 estimatedRemainingMs.is_number_integer() ?
@@ -2336,7 +2335,7 @@ int main(int argc, const char** argv)
       }
       else {
         fprintf(stderr,
-                "[%s] iccApplyProfiles: progress rows=%u/%u pixels=%llu/%llu percent=%.3f elapsed_ms=%lld throughput_pixels_per_second=%.3f eta_ms=%s estimated_total_ms=unavailable requested_threads=%d effective_threads=%d mode=%s\n",
+                "[%s] iccApplyProfiles: progress rows=%u/%u pixels=%llu/%llu percent=%.3f elapsed_ms=%.6f throughput_pixels_per_second=%.3f eta_ms=%s estimated_total_ms=unavailable requested_threads=%d effective_threads=%d mode=%s\n",
                 timestamp.c_str(), completedRows, inputHeight, completedPixels,
                 totalPixels, percentComplete, elapsedMs, throughputPixelsPerSecond,
                 estimatedRemainingMs.is_number_integer() ? "0" : "unavailable",
@@ -2693,11 +2692,11 @@ int main(int argc, const char** argv)
       }))
     bApplySuccess = false;
 
-  const long long elapsedMs = telemetry.ElapsedMs();
+  const double elapsedMs = telemetry.ElapsedMs();
   const unsigned long long completedPixels =
     (unsigned long long)i * inputWidth;
   const double throughputPixelsPerSecond =
-    elapsedMs > 0 ? (double)completedPixels * 1000.0 / (double)elapsedMs : 0.0;
+    elapsedMs > 0 ? (double)completedPixels * 1000.0 / elapsedMs : 0.0;
   bool evidenceWriteFailed = false;
   if (bApplySuccess && !evidenceFile.empty()) {
     FILE* evidence = icOpenNewRegularWriteTextFile(evidenceFile.c_str());
@@ -2767,7 +2766,7 @@ int main(int argc, const char** argv)
 
   if (bVerbose && !bQuiet) {
     fprintf(stderr,
-            "[%s] iccApplyProfiles: completed status=%s elapsed_ms=%lld throughput_pixels_per_second=%.3f completed_pixels=%llu total_pixels=%llu requested_threads=%d effective_threads=%d mode=%s\n",
+            "[%s] iccApplyProfiles: completed status=%s elapsed_ms=%.6f throughput_pixels_per_second=%.3f completed_pixels=%llu total_pixels=%llu requested_threads=%d effective_threads=%d mode=%s\n",
             CIccApplyTelemetry::TimestampUtc().c_str(),
             bApplySuccess ? "success" : "tool_failure", elapsedMs,
             throughputPixelsPerSecond, completedPixels,

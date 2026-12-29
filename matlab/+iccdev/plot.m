@@ -390,55 +390,12 @@ function path = canonical_file(path, error_id, description)
 end
 
 function [status, output, error_output] = run_process(arguments)
-  if exist('usejava', 'builtin') ~= 5 && exist('usejava', 'file') ~= 2
-    error('iccdev:plotJvmUnavailable', ...
-      'iccdev.plot requires a Java-enabled MATLAB or Octave runtime.');
-  end
-  if ~usejava('jvm')
-    error('iccdev:plotJvmUnavailable', ...
-      'iccdev.plot requires a Java-enabled MATLAB or Octave runtime.');
-  end
-
-  command = javaObject('java.util.ArrayList');
-  for i = 1:numel(arguments)
-    command.add(javaObject('java.lang.String', char(arguments{i})));
-  end
-  error_path = [tempname '.txt'];
-  cleanup = onCleanup(@() delete_if_exists(error_path));
   try
-    builder = javaObject('java.lang.ProcessBuilder', command);
-    if ~ispc() && ~ismac()
-      builder.environment().put('LD_LIBRARY_PATH', ...
-        iccdev.qa.native_library_path(getenv('LD_LIBRARY_PATH'), ...
-        fileparts(char(arguments{1}))));
-    end
-    builder.redirectError(javaObject('java.io.File', error_path));
-    process = builder.start();
+    [status, output, error_output] = iccdev.qa.run_native_process(arguments);
   catch e
     error('iccdev:plotProcessStartFailed', ...
       'Unable to start iccProfilePlot: %s', e.message);
   end
-  output = read_java_stream(process.getInputStream());
-  status = process.waitFor();
-  if exist(error_path, 'file') == 2
-    error_output = fileread(error_path);
-  else
-    error_output = '';
-  end
-  clear cleanup;
-end
-
-function output = read_java_stream(stream)
-  reader = javaObject('java.io.BufferedReader', ...
-    javaObject('java.io.InputStreamReader', stream));
-  lines = {};
-  line = reader.readLine();
-  while ~isempty(line)
-    lines{end+1} = char(line); %#ok<AGROW>
-    line = reader.readLine();
-  end
-  reader.close();
-  output = strjoin(lines, newline);
 end
 
 function delete_if_exists(path)
