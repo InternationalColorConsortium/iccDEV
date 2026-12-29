@@ -47,6 +47,7 @@
  //////////////////////////////////////////////////////////////////////
 
 #include "IccJsonUtil.h"
+#include "IccJsonDepth.h"
 #include "IccUtil.h"
 #include "IccFileUtil.h"
 #include <cmath>
@@ -503,6 +504,14 @@ bool loadJsonFrom(json& j, const char* szFname)
     std::string buf(flen, '\0');
 
     if (fread(&buf[0], 1, buf.size(), f) == buf.size()) {
+      // The config readers take a json by value, and that copy recurses once
+      // per nesting level, so a deeper document overflowed the stack (#3305).
+      if (!icJsonDepthWithinLimit(buf)) {
+        fprintf(stderr, "JSON nesting in '%s' exceeds %d levels\n",
+                icSanitizeConsoleText(szFname).c_str(), kIccJsonMaxDepth);
+        fclose(f);
+        return false;
+      }
       try {
         j = json::parse(buf);
         rv = true;
@@ -518,6 +527,20 @@ bool loadJsonFrom(json& j, const char* szFname)
   }
 
   return rv;
+}
+
+bool parseJsonText(json& j, const char* szJson)
+{
+  j.clear();
+  if (!szJson)
+    return false;
+
+  const std::string text(szJson);
+  if (!icJsonDepthWithinLimit(text))
+    return false;
+
+  j = json::parse(text, nullptr, false);
+  return !j.is_discarded();
 }
 
 #ifdef USEICCDEVNAMESPACE

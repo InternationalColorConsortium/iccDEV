@@ -122,7 +122,10 @@ bool jsonExistsField(const json& j, const char* field);
 // JSON File I/O
 // ========================
 bool saveJsonAs(const json& j, const char* szFname, int indent = 1);
+// Both refuse a document nested more than kIccJsonMaxDepth levels deep, and
+// return false for text that is not JSON.  Only loadJsonFrom() reports why.
 bool loadJsonFrom(json& j, const char* szFname);
+bool parseJsonText(json& j, const char* szJson);
 
 // ========================
 // Prevent Duplicate Explicit Instantiation

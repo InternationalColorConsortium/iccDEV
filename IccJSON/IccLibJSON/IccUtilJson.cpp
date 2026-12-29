@@ -547,61 +547,6 @@ bool icJsonValidChannels(int nIn, int nOut)
          nOut <= kIccJsonMaxChannels;
 }
 
-namespace {
-
-// Counts the brackets of the first JSON value, skipping string contents, and
-// stops once that value closes or the count passes kIccJsonMaxDepth. This is
-// not a JSON parser: on a valid document the count is exactly the nesting
-// depth, and on anything else the caller's parse reports the error. A full
-// nlohmann pass, through its SAX interface, made iccFromJson about 55% slower
-// on a 22 MB document, because the lexer converts every number and copies
-// every string; this reads each byte once and keeps nothing.
-class CIccJsonDepthScan
-{
-public:
-  // Scans the next n bytes. Returns false once the verdict is known.
-  bool Scan(const char *p, size_t n)
-  {
-    for (size_t i = 0; i < n; i++) {
-      const char c = p[i];
-      if (m_bInString) {
-        if (m_bEscape)
-          m_bEscape = false;
-        else if (c == '\\')
-          m_bEscape = true;
-        else if (c == '"')
-          m_bInString = false;
-      }
-      else if (c == '"') {
-        m_bInString = true;
-      }
-      else if (c == '[' || c == '{') {
-        if (++m_nDepth > kIccJsonMaxDepth) {
-          m_bTooDeep = true;
-          return false;
-        }
-      }
-      else if (c == ']' || c == '}') {
-        // The first value has closed. Stopping here leaves any text after
-        // it, which "stream >> json" ignores, out of the count.
-        if (--m_nDepth <= 0)
-          return false;
-      }
-    }
-    return true;
-  }
-
-  bool TooDeep() const { return m_bTooDeep; }
-
-private:
-  int  m_nDepth = 0;
-  bool m_bInString = false;
-  bool m_bEscape = false;
-  bool m_bTooDeep = false;
-};
-
-} // namespace
-
 // The stream is left where it was, so the caller's parse reads the same bytes.
 bool icJsonDepthWithinLimit(std::istream &in)
 {
@@ -614,13 +559,6 @@ bool icJsonDepthWithinLimit(std::istream &in)
   }
   in.clear();
   in.seekg(start);
-  return !scan.TooDeep();
-}
-
-bool icJsonDepthWithinLimit(const std::string &text)
-{
-  CIccJsonDepthScan scan;
-  scan.Scan(text.data(), text.size());
   return !scan.TooDeep();
 }
 
