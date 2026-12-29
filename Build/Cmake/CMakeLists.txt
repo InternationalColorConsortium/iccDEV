@@ -1033,14 +1033,21 @@ if(ENABLE_INSTALL_RIM AND TARGET nlohmann_json::nlohmann_json)
     message(FATAL_ERROR "Cannot locate nlohmann-json runtime headers")
   endif()
   get_filename_component(_iccdev_json_prefix "${_iccdev_json_headers}/../.." ABSOLUTE)
+  set(ICCDEV_NLOHMANN_JSON_LICENSE_FILE "" CACHE FILEPATH
+    "Path to the nlohmann-json license/copyright when omitted by its package")
   set(_iccdev_json_license "")
-  foreach(_iccdev_json_candidate IN ITEMS
+  if(ICCDEV_NLOHMANN_JSON_LICENSE_FILE)
+    set(_iccdev_json_license_candidates "${ICCDEV_NLOHMANN_JSON_LICENSE_FILE}")
+  else()
+    set(_iccdev_json_license_candidates
       "${_iccdev_json_prefix}/LICENSE.MIT"
       "${_iccdev_json_prefix}/share/licenses/nlohmann_json/LICENSE.MIT"
       "${_iccdev_json_prefix}/share/licenses/json/LICENSE.MIT"
       "${_iccdev_json_prefix}/share/doc/nlohmann_json/LICENSE.MIT"
       "${_iccdev_json_prefix}/share/nlohmann-json/copyright"
       "${_iccdev_json_prefix}/share/doc/nlohmann-json3-dev/copyright")
+  endif()
+  foreach(_iccdev_json_candidate IN LISTS _iccdev_json_license_candidates)
     if(NOT EXISTS "${_iccdev_json_candidate}" OR IS_DIRECTORY "${_iccdev_json_candidate}")
       continue()
     endif()
@@ -1051,7 +1058,9 @@ if(ENABLE_INSTALL_RIM AND TARGET nlohmann_json::nlohmann_json)
     endif()
   endforeach()
   if(NOT _iccdev_json_license)
-    message(FATAL_ERROR "Cannot locate nonempty nlohmann-json license/copyright under ${_iccdev_json_prefix}")
+    message(FATAL_ERROR
+      "Cannot locate nonempty nlohmann-json license/copyright; "
+      "set ICCDEV_NLOHMANN_JSON_LICENSE_FILE to its path")
   endif()
   set(_iccdev_json_notice_dest "${CMAKE_INSTALL_DOCDIR}/third-party-licenses/nlohmann-json")
   install(FILES "${_iccdev_json_license}"

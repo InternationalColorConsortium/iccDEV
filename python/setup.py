@@ -227,7 +227,7 @@ def _find_zlib_runtime_dll(build_dir, library):
     if "-static" in triplet or library_name in ("libzs.lib", "zs.lib", "zlibstatic.lib"):
         return None
 
-    if triplet and library_name == "libz.lib":
+    if library_name == "libz.lib":
         runtime = os.path.join(os.path.dirname(os.path.dirname(library)), "bin", "libz.dll")
         if not os.path.isfile(runtime):
             raise RuntimeError(f"Missing zlib runtime for {library}: {runtime}")
