@@ -99,8 +99,12 @@ test presets for Release. With a directory argument, a plain Visual Studio
 build selects Debug even if `CMAKE_BUILD_TYPE` is set. Specify `--config Release`
 for builds and installs, and `-C Release` for CTest and CPack. Substitute
 `Debug`, `MinSizeRel` or `RelWithDebInfo` throughout for other configurations.
-Ninja Multi-Config defaults to Release
-when available and accepts `-DCMAKE_DEFAULT_BUILD_TYPE=Debug` at configure time.
+Ninja Multi-Config defaults to Release when available and accepts
+`-DCMAKE_DEFAULT_BUILD_TYPE=Debug` at configure time.
+
+See [iccDEV issue #3323](https://github.com/InternationalColorConsortium/iccDEV/issues/3323)
+for the Windows build defaults, multi-config package names and static library
+optimization settings.
 
 ## Performance feature defaults
 
