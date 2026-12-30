@@ -42,18 +42,54 @@ with `(cd Build/Cmake && cmake --list-presets)` in a Unix shell. On Windows,
 run `cmake --list-presets` from `Build/Cmake`. Choose an available preset
 or use the matching configure options for that revision.
 
-Visual Studio presets use vcpkg through `VCPKG_ROOT`. For the Visual Studio
+MSVC and ClangCL presets use vcpkg through `VCPKG_ROOT`. For the Visual Studio
 Community system vcpkg layout, set `VCPKG_ROOT` to
 `C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg`, or pass
 `-DCMAKE_TOOLCHAIN_FILE=C:/Program Files/Microsoft Visual Studio/2022/Community/VC/vcpkg/scripts/buildsystems/vcpkg.cmake`
 on the configure command line.
 
-Visual Studio presets install manifest dependencies during configuration.
+These presets install manifest dependencies during configuration.
 A fresh build directory can reuse third-party packages from the vcpkg cache.
 The default build runs `iccdev-stage-windows-runtime` to copy dependency DLLs
 beside the executables. Individual CLI targets skip that step. For a targeted
 x64 Release build, add the build's `vcpkg_installed\x64-windows\bin` to the
 session PATH. Debug uses `vcpkg_installed\x64-windows\debug\bin`.
+
+## Release and Debug builds
+
+Fresh single-configuration builds (Ninja or Make) default to Release.
+Choose Debug with `-DCMAKE_BUILD_TYPE=Debug` in a separate build directory.
+An existing cache keeps its build type. On a fresh configure, an explicit
+command-line or preset value takes precedence over the environment.
+
+The following Ninja presets build the tools and enable CTest. Run from
+`Build/Cmake`. For MSVC and ClangCL use an x64 Developer PowerShell with
+`VCPKG_ROOT` set and the selected compiler on `PATH`.
+
+| Toolchain | Configure, build and test preset |
+|---|---|
+| Windows MSVC | `windows-msvc-release` |
+| Windows ClangCL | `windows-clangcl-release` |
+| Windows MinGW UCRT64 | `mingw-x64-ctest` |
+| Linux GCC | `linux-gcc-release` |
+| Linux Clang | `linux-clang-release` |
+
+For example, either build command below uses the same Release directory.
+
+```powershell
+cmake --preset windows-msvc-release
+cmake --build --preset windows-msvc-release --parallel
+cmake --build ../../out/windows-msvc-release --parallel
+ctest --preset windows-msvc-release
+```
+
+Visual Studio solution builds select the configuration at build time.
+Use the matching `vs2022-x64-ctest` or `vs2022-clangcl-x64-ctest` build and
+test presets for Release. With a directory argument, a plain Visual Studio
+build selects Debug even if `CMAKE_BUILD_TYPE` is set. Specify `--config Release`
+for builds and installs, and `-C Release` for CTest and CPack. Substitute
+`Debug` throughout for a Debug build. Ninja Multi-Config defaults to Release
+when available and accepts `-DCMAKE_DEFAULT_BUILD_TYPE=Debug` at configure time.
 
 ## Performance feature defaults
 
@@ -227,8 +263,9 @@ cmake --build out/linux-clang -j"$(nproc)"
 ```
 
 `ENABLE_TESTS=ON` includes the Testing CMake definitions at the project root.
-`ICCDEV_ENABLE_CTEST=ON` registers the direct CLI CTests and requires both
-`ENABLE_TESTS=ON` and `ENABLE_TOOLS=ON`. The include does not add a Testing
+`ICCDEV_ENABLE_CTEST=ON` registers the direct CLI CTests and requires
+`ENABLE_TESTS=ON` and `ENABLE_TOOLS=ON`. Keep XML, JSON, image tools and
+zlib enabled for the full suite. The include does not add a Testing
 subproject to Xcode or Visual Studio solutions. With the default
 `ICCDEV_ENABLE_CTEST=OFF`, no CTest target is added.
 
@@ -653,7 +690,7 @@ stuck console attachment cannot outlive a successful or failed smoke. The
 git clone https://github.com/InternationalColorConsortium/iccDEV.git iccdev
 cd iccdev
 cmake --preset vs2022-x64 -S Build/Cmake -B out/vs2022-x64
-cmake --build out/vs2022-x64 --config Release -- /m /maxcpucount
+cmake --build out/vs2022-x64 --config Release --parallel
 ```
 
 Windows presets place iccDEV `.exe` and `.dll` runtime artifacts together under

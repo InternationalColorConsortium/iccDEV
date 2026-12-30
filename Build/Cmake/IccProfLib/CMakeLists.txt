@@ -354,7 +354,9 @@ IF(ENABLE_STATIC_LIBS)
   # so consumers can link with any toolchain.  Disable LTO per-target as
   # defense-in-depth regardless of the global CMAKE_INTERPROCEDURAL_OPTIMIZATION
   # setting.  (See GitHub issue #814.)
-  set_target_properties(${TARGET_NAME}-static PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+  set_target_properties(${TARGET_NAME}-static PROPERTIES
+    INTERPROCEDURAL_OPTIMIZATION OFF
+    INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
   # Enforce C++17 standard per-target
   target_compile_features(${TARGET_NAME}-static PUBLIC cxx_std_17)
