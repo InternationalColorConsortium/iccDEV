@@ -55,10 +55,12 @@ beside the executables. Individual CLI targets skip that step. For a targeted
 x64 Release build, add the build's `vcpkg_installed\x64-windows\bin` to the
 session PATH. Debug uses `vcpkg_installed\x64-windows\debug\bin`.
 
-## Release and Debug builds
+## Choosing a build configuration
 
 Fresh single-configuration builds (Ninja or Make) default to Release.
-Choose Debug with `-DCMAKE_BUILD_TYPE=Debug` in a separate build directory.
+Use `-DCMAKE_BUILD_TYPE=Debug` in a separate build directory for debugging.
+Choose `MinSizeRel` for size optimization or `RelWithDebInfo` for an
+optimized build with debug symbols.
 An existing cache keeps its build type. On a fresh configure, an explicit
 command-line or preset value takes precedence over the environment.
 
@@ -83,12 +85,21 @@ cmake --build ../../out/windows-msvc-release --parallel
 ctest --preset windows-msvc-release
 ```
 
+To override a Ninja preset, use a separate directory for all three commands.
+
+```powershell
+cmake --preset windows-msvc-release -B ../../out/msvc-size -DCMAKE_BUILD_TYPE=MinSizeRel
+cmake --build ../../out/msvc-size --parallel
+ctest --test-dir ../../out/msvc-size --output-on-failure
+```
+
 Visual Studio solution builds select the configuration at build time.
 Use the matching `vs2022-x64-ctest` or `vs2022-clangcl-x64-ctest` build and
 test presets for Release. With a directory argument, a plain Visual Studio
 build selects Debug even if `CMAKE_BUILD_TYPE` is set. Specify `--config Release`
 for builds and installs, and `-C Release` for CTest and CPack. Substitute
-`Debug` throughout for a Debug build. Ninja Multi-Config defaults to Release
+`Debug`, `MinSizeRel` or `RelWithDebInfo` throughout for other configurations.
+Ninja Multi-Config defaults to Release
 when available and accepts `-DCMAKE_DEFAULT_BUILD_TYPE=Debug` at configure time.
 
 ## Performance feature defaults
