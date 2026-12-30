@@ -1,3 +1,17 @@
+# CPack reads this module again after selecting its generator and -C configuration.
+# Only binary packages have an install project. Keep the source archive name.
+if(CPACK_PROJECT_CONFIG_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+  if(CPACK_INSTALL_CMAKE_PROJECTS)
+    list(FIND CPACK_ICCDEV_CONFIGURATIONS "${CPACK_BUILD_CONFIG}" _config_index)
+    if(_config_index EQUAL -1)
+      message(FATAL_ERROR "Use cpack -C with one of: ${CPACK_ICCDEV_CONFIGURATIONS}")
+    endif()
+    string(REPLACE "$<CONFIG>" "${CPACK_BUILD_CONFIG}" CPACK_PACKAGE_FILE_NAME
+      "${CPACK_PACKAGE_FILE_NAME}")
+  endif()
+  return()
+endif()
+
 set(ICCDEV_PACKAGING_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Packaging")
 set(ICCDEV_PACKAGING_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/Packaging")
 file(MAKE_DIRECTORY "${ICCDEV_PACKAGING_BINARY_DIR}")
@@ -7,9 +21,12 @@ if(NOT GIT_COMMIT_HASH)
   set(GIT_COMMIT_HASH "unknown")
 endif()
 
-set(ICCDEV_PACKAGE_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
-if(NOT ICCDEV_PACKAGE_BUILD_TYPE)
-  set(ICCDEV_PACKAGE_BUILD_TYPE "multi-config")
+if(_is_multi_config)
+  set(ICCDEV_PACKAGE_BUILD_TYPE "$<CONFIG>")
+  set(CPACK_ICCDEV_CONFIGURATIONS "${CMAKE_CONFIGURATION_TYPES}")
+  set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_LIST_FILE}")
+else()
+  set(ICCDEV_PACKAGE_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
 endif()
 if(CMAKE_SYSTEM_PROCESSOR)
   set(ICCDEV_PACKAGE_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
@@ -22,11 +39,15 @@ configure_file(
   "${ICCDEV_PACKAGING_BINARY_DIR}/README.md"
   @ONLY
 )
-configure_file(
-  "${ICCDEV_PACKAGING_SOURCE_DIR}/VERSION.in"
-  "${ICCDEV_PACKAGING_BINARY_DIR}/VERSION"
-  @ONLY
-)
+set(_version_file "${ICCDEV_PACKAGING_BINARY_DIR}/VERSION")
+if(_is_multi_config)
+  set(_version_file "${ICCDEV_PACKAGING_BINARY_DIR}/$<CONFIG>/VERSION")
+  configure_file("${ICCDEV_PACKAGING_SOURCE_DIR}/VERSION.in"
+    "${ICCDEV_PACKAGING_BINARY_DIR}/VERSION.in" @ONLY)
+  file(GENERATE OUTPUT "${_version_file}" INPUT "${ICCDEV_PACKAGING_BINARY_DIR}/VERSION.in")
+else()
+  configure_file("${ICCDEV_PACKAGING_SOURCE_DIR}/VERSION.in" "${_version_file}" @ONLY)
+endif()
 configure_file(
   "${ICCDEV_PACKAGING_SOURCE_DIR}/GenerateToolCatalog.cmake.in"
   "${ICCDEV_PACKAGING_BINARY_DIR}/GenerateToolCatalog.cmake"
@@ -41,7 +62,7 @@ endif()
 install(FILES
     "${ICCDEV_LICENSE_FILE}"
     "${ICCDEV_PACKAGING_BINARY_DIR}/README.md"
-    "${ICCDEV_PACKAGING_BINARY_DIR}/VERSION"
+    "${_version_file}"
     "${ICCDEV_PACKAGING_SOURCE_DIR}/THIRD-PARTY-NOTICES.md"
   DESTINATION "${CMAKE_INSTALL_DOCDIR}"
   COMPONENT "${ICCDEV_RUNTIME_COMPONENT}"

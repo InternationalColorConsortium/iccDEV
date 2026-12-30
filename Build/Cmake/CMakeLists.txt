@@ -83,7 +83,7 @@ message(STATUS "")
 set(CMAKE_VERBOSE_MAKEFILE OFF)
 
 # ----------------------------------------------------------------------
-# Define Default Configurations (for MSVC/Xcode/Ninja Multi-Config generators)
+# Define default configurations before project() initializes the compiler.
 # ----------------------------------------------------------------------
 # CMAKE_CONFIGURATION_TYPES is only meaningful for multi-config generators.
 # Setting it on single-config generators (Make, Ninja) causes downstream
@@ -92,10 +92,20 @@ set(CMAKE_VERBOSE_MAKEFILE OFF)
 # of native object code.  (See GitHub issue #814.)
 
 get_property(_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-if(_is_multi_config AND NOT CMAKE_CONFIGURATION_TYPES)
-  set(CMAKE_CONFIGURATION_TYPES "Debug;Release;RelWithDebInfo;MinSizeRel" CACHE STRING "Available configurations" FORCE)
-  set_property(GLOBAL PROPERTY DEBUG_CONFIGURATIONS Debug)
-  set_property(GLOBAL PROPERTY RELEASE_CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+if(_is_multi_config)
+  if(NOT CMAKE_CONFIGURATION_TYPES AND "$ENV{CMAKE_CONFIGURATION_TYPES}" STREQUAL "")
+    set(CMAKE_CONFIGURATION_TYPES "Debug;Release;RelWithDebInfo;MinSizeRel" CACHE STRING "Available configurations" FORCE)
+    set_property(GLOBAL PROPERTY DEBUG_CONFIGURATIONS Debug)
+    set_property(GLOBAL PROPERTY RELEASE_CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+  endif()
+elseif("${CMAKE_BUILD_TYPE}" STREQUAL "")
+  # Windows-MSVC initializes single-config builds to Debug during project().
+  # Honor the environment on first configure, just as CMake 3.22+ does.
+  if(NOT DEFINED CMAKE_BUILD_TYPE AND NOT "$ENV{CMAKE_BUILD_TYPE}" STREQUAL "")
+    set(CMAKE_BUILD_TYPE "$ENV{CMAKE_BUILD_TYPE}" CACHE STRING "Choose the type of build.")
+  else()
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
+  endif()
 endif()
 
 # ----------------------------------------------------------------------
@@ -217,6 +227,13 @@ endif()
 # ----------------------------------------------------------------------
 
 project(RefIccMAX LANGUAGES C CXX)
+if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config" AND NOT DEFINED CMAKE_DEFAULT_BUILD_TYPE)
+  if("Release" IN_LIST CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_DEFAULT_BUILD_TYPE Release)
+  else()
+    list(GET CMAKE_CONFIGURATION_TYPES 0 CMAKE_DEFAULT_BUILD_TYPE)
+  endif()
+endif()
 set(PROJECT_UP_NAME "REFICCMAX")
 set(PROJECT_DOWN_NAME "reficcmax")
 
@@ -319,14 +336,6 @@ if(GIT_COMMIT_HASH)
     endif()
 else()
     set(${PROJECT_UP_NAME}_VERSION_FULL "${${PROJECT_UP_NAME}_VERSION}")
-endif()
-
-# ----------------------------------------------------------------------
-# Default Build Type (set early, before any display messages)
-# ----------------------------------------------------------------------
-
-if(NOT CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
 endif()
 
 # ----------------------------------------------------------------------
@@ -555,7 +564,6 @@ endif()
 if(VERBOSE_CONFIG)
   message(STATUS "")
   message(STATUS "### Cross-Platform Debugging ###")
-  message(STATUS "Build Type              : ${CMAKE_BUILD_TYPE}")
   message(STATUS "Install Prefix          : ${CMAKE_INSTALL_PREFIX}")
   message(STATUS "Build Generator         : ${CMAKE_GENERATOR}")
   message(STATUS "Build Tool              : ${CMAKE_MAKE_PROGRAM}")
@@ -568,11 +576,13 @@ endif()
 if(VERBOSE_CONFIG)
   message(STATUS "")
   message(STATUS "### Build Configuration ###")
-  message(STATUS "Build Type              : ${CMAKE_BUILD_TYPE}")
   message(STATUS "C++ Standard            : C++${CMAKE_CXX_STANDARD}")
   message(STATUS "C++ Flags               : ${CMAKE_CXX_FLAGS}")
   message(STATUS "C Flags                 : ${CMAKE_C_FLAGS}")
-  message(STATUS "Active Config Flags     : ${CMAKE_CXX_FLAGS_${CMAKE_BUILD_TYPE}}")
+  if(NOT _is_multi_config)
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" _config_upper)
+    message(STATUS "Active Config Flags     : ${CMAKE_CXX_FLAGS_${_config_upper}}")
+  endif()
 endif()
 
 
@@ -673,8 +683,7 @@ option(ICCDEV_ENABLE_TAINT_TRACE  "Enable runtime-gated tainted read/write diagn
 set(_ICCDEV_TAINT_TRACE_ACTIVE "${ICCDEV_ENABLE_TAINT_TRACE}")
 set(_ICCDEV_RELEASE_BUILD_TYPES RELEASE RELWITHDEBINFO MINSIZEREL)
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _ICCDEV_BUILD_TYPE_UPPER)
-get_property(_ICCDEV_IS_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-if(ICCDEV_ENABLE_TAINT_TRACE AND NOT _ICCDEV_IS_MULTI_CONFIG AND
+if(ICCDEV_ENABLE_TAINT_TRACE AND NOT _is_multi_config AND
    _ICCDEV_BUILD_TYPE_UPPER IN_LIST _ICCDEV_RELEASE_BUILD_TYPES)
   message(STATUS
     "ICCDEV_ENABLE_TAINT_TRACE inactive: diagnostics are compiled out of ${CMAKE_BUILD_TYPE} builds")
@@ -1111,7 +1120,7 @@ if(ICC_TRACE_NAN_ENABLED)
 endif()
 
 if(_ICCDEV_TAINT_TRACE_ACTIVE)
-  if(_ICCDEV_IS_MULTI_CONFIG)
+  if(_is_multi_config)
     add_compile_definitions(
       "$<$<NOT:$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>>:ICC_TAINT_TRACE_ENABLED=1>")
     message(STATUS
@@ -1612,10 +1621,14 @@ macro(_iccdev_add_cxx_flag_if_supported FLAG VAR)
 endmacro()
 
 function(_iccdev_configure_fortify_source PLATFORM_NAME)
-  if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+  if(_is_multi_config)
+    set(_optimized "$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>")
+    add_compile_definitions("$<${_optimized}:_FORTIFY_SOURCE=2>")
+    add_compile_options("$<$<NOT:${_optimized}>:-U_FORTIFY_SOURCE>")
+  elseif(_ICCDEV_BUILD_TYPE_UPPER IN_LIST _ICCDEV_RELEASE_BUILD_TYPES)
     add_compile_definitions(_FORTIFY_SOURCE=2)
     message(STATUS "${PLATFORM_NAME}: _FORTIFY_SOURCE=2 enabled for optimized ${CMAKE_BUILD_TYPE} build")
-  elseif(NOT _is_multi_config)
+  else()
     add_compile_options(-U_FORTIFY_SOURCE)
     message(STATUS "${PLATFORM_NAME}: _FORTIFY_SOURCE undefined for non-optimized ${CMAKE_BUILD_TYPE} build")
   endif()
@@ -1669,7 +1682,7 @@ elseif(ipo_supported)
     # enable LTO for Release only
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
     message(STATUS ">>> Link-Time Optimization (LTO) enabled for Release configuration (multi-config)")
-  elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
+  elseif(_ICCDEV_BUILD_TYPE_UPPER STREQUAL "RELEASE")
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
     message(STATUS ">>> Link-Time Optimization (LTO) enabled for Release builds")
   else()
@@ -1716,7 +1729,14 @@ endif()
 
 message(STATUS "")
 message(STATUS "### Build Type Configuration ###")
-message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
+if(_is_multi_config)
+  message(STATUS "Available configurations: ${CMAKE_CONFIGURATION_TYPES} (select with --config)")
+  if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
+    message(STATUS "Default build.ninja configuration: ${CMAKE_DEFAULT_BUILD_TYPE}")
+  endif()
+else()
+  message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
+endif()
 
 # ----------------------------------------------------------------------
 # Compiler Flag Setup (Baseline)

@@ -54,12 +54,18 @@
       }
     },
     {
-      "name": "vs2022-x64",
+      "name": "release-ctest-base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/../../out/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ICCDEV_ENABLE_CTEST": "ON"
+      }
+    },
+    {
+      "name": "windows-vcpkg-base",
+      "hidden": true,
       "inherits": "default-base",
-      "displayName": "Windows MSVC (VS2022)",
-      "description": "Builds Windows executables and DLLs into bin/<Config> so tools run from the build tree without an iccDEV PATH helper.",
-      "generator": "Visual Studio 17 2022",
-      "architecture": "x64",
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
@@ -70,6 +76,35 @@
         "VCPKG_MANIFEST_DIR": "${sourceDir}",
         "ICCDEV_WINDOWS_UNIFIED_RUNTIME": "ON"
       }
+    },
+    {
+      "name": "windows-msvc-release",
+      "inherits": ["windows-vcpkg-base", "release-ctest-base"],
+      "displayName": "Windows MSVC Release (Ninja)",
+      "description": "Run from an x64 Developer PowerShell with VCPKG_ROOT set.",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
+      "name": "windows-clangcl-release",
+      "inherits": ["windows-vcpkg-base", "release-ctest-base"],
+      "displayName": "Windows ClangCL Release (Ninja)",
+      "description": "Run from an x64 Developer PowerShell with clang-cl on PATH and VCPKG_ROOT set.",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "ICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS": "ON"
+      }
+    },
+    {
+      "name": "vs2022-x64",
+      "inherits": "windows-vcpkg-base",
+      "displayName": "Windows MSVC (VS2022)",
+      "description": "Builds Windows executables and DLLs into bin/<Config> so tools run from the build tree without an iccDEV PATH helper.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64"
     },
     {
       "name": "vs2022-clangcl-x64",
@@ -318,6 +353,16 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
       }
+    },
+    {
+      "name": "linux-gcc-release",
+      "inherits": ["linux-gcc", "release-ctest-base"],
+      "displayName": "Linux GCC Release (Ninja)"
+    },
+    {
+      "name": "linux-clang-release",
+      "inherits": ["linux-clang", "release-ctest-base"],
+      "displayName": "Linux Clang Release (Ninja)"
     },
     {
       "name": "linux-clang-gpu",
@@ -946,6 +991,43 @@
   ],
   "buildPresets": [
     {
+      "name": "windows-msvc-release",
+      "configurePreset": "windows-msvc-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "windows-clangcl-release",
+      "configurePreset": "windows-clangcl-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "vs2022-x64-ctest",
+      "configurePreset": "vs2022-x64-ctest",
+      "configuration": "Release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "vs2022-clangcl-x64-ctest",
+      "configurePreset": "vs2022-clangcl-x64-ctest",
+      "configuration": "Release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "mingw-x64-ctest",
+      "configurePreset": "mingw-x64-ctest",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "linux-gcc-release",
+      "configurePreset": "linux-gcc-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
+    },
+    {
+      "name": "linux-clang-release",
+      "configurePreset": "linux-clang-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
+    },
+    {
       "name": "vs2022-x64-json-qa",
       "configurePreset": "vs2022-x64-json-qa",
       "configuration": "Release",
@@ -1197,6 +1279,30 @@
     }
   ],
   "testPresets": [
+    {
+      "name": "windows-msvc-release",
+      "configurePreset": "windows-msvc-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+      "output": {"outputOnFailure": true},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "windows-clangcl-release",
+      "inherits": "windows-msvc-release",
+      "configurePreset": "windows-clangcl-release"
+    },
+    {
+      "name": "linux-gcc-release",
+      "configurePreset": "linux-gcc-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+      "output": {"outputOnFailure": true},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "linux-clang-release",
+      "inherits": "linux-gcc-release",
+      "configurePreset": "linux-clang-release"
+    },
     {
       "name": "vs2022-x64-json-qa",
       "inherits": "vs2022-x64-ctest",

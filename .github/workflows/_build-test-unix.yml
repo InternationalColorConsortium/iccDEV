@@ -955,11 +955,15 @@ jobs:
             echo "## Build + Test: ${RUNNER_OS}"
             echo ""
 
-            # Profile inventory
-            TOTAL_ICC=$(find "${WORKSPACE_DIR}/Testing" \
-              -path "${WORKSPACE_DIR}/Testing/BadTests" -prune -o \
-              -type f -name '*.icc' -print | wc -l)
-            echo "**Broad CLI inventory:** $(sanitize_line "$TOTAL_ICC") ICC profiles"
+            # Checkout can be cancelled before the Testing directory exists.
+            if [ -d "${WORKSPACE_DIR}/Testing" ]; then
+              TOTAL_ICC=$(find "${WORKSPACE_DIR}/Testing" \
+                -path "${WORKSPACE_DIR}/Testing/BadTests" -prune -o \
+                -type f -name '*.icc' -print | wc -l)
+              echo "**Broad CLI inventory:** $(sanitize_line "$TOTAL_ICC") ICC profiles"
+            else
+              echo "ICC profile inventory unavailable because the Testing directory is missing."
+            fi
             echo ""
 
             echo "### Saved logs"

@@ -2401,7 +2401,7 @@ bool icParseMeasurementFlareName(const std::string &name, icMeasurementFlare &fl
     const char prefix[] = "Unknown Flare '";
     if (name.size() <= sizeof(prefix) || name.compare(0, sizeof(prefix) - 1, prefix) || name.back() != '\'')
       return false;
-    icInt32Number raw;
+    icInt32Number raw = 0;
     const char *end = name.data() + name.size() - 1;
     const auto result = std::from_chars(name.data() + sizeof(prefix) - 1, end, raw);
     if (result.ec != std::errc() || result.ptr != end)
