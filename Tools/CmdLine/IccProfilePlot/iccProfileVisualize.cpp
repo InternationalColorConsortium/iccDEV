@@ -219,7 +219,7 @@ std::string AddGraphLabels( const point2D &basepoint, bool isVertical,
     pt00 += tickLength + position - point2D(0,labelSize);
     commands << pt00 << " Td ";
   }
-  commands << "(" << text << ") Tj ET\n";
+  commands << "(" << icPdfEscape(text) << ") Tj ET\n";
 
   return commands.str();
 }
@@ -1181,7 +1181,7 @@ int renderCurveGraph( const iccviz::Graph &graph, PDFWriter &pdffile )
       commands << " " << indent << " " << -leading << " Td ";
       indent = 0.0f;
     }
-    commands << "(" << label << ") Tj\n";
+    commands << "(" << icPdfEscape(label) << ") Tj\n";
   }
   commands << "ET\n";
 

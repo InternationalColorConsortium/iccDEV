@@ -606,7 +606,7 @@ void PDFOutlineParent::WriteContent( std::ostream &out )
 
 void PDFOutlineEntry::WriteContent( std::ostream &out )
 {
-  out << "<< /Title (" << m_name << ")";
+  out << "<< /Title (" << icPdfEscape(m_name) << ")";
   out << " /Parent " << m_outlineParentIndex << " 0 R";
   if (m_prevIndex != 0)
     out << " /Prev " << m_prevIndex << " 0 R";
@@ -812,7 +812,7 @@ std::string PDFSingleLineTextLabel( const point2D &basepoint, bool isVertical,
     pt00 += tickLength + position - point2D(0,textSizePts);
     commands << pt00 << " Td ";
   }
-  commands << "(" << text << ") Tj ET\n";
+  commands << "(" << icPdfEscape(text) << ") Tj ET\n";
 
   return commands.str();
 }
@@ -868,7 +868,7 @@ std::string PDFMultiLineText( const point2D &basepoint,
       commands << " " << (relative+offset) << " Td ";
       second_line_indent = 0.0f;
     }
-    commands << "(" << label << ") Tj\n";
+    commands << "(" << icPdfEscape(label) << ") Tj\n";
     
     last_textHalf = textHalf;
     last_textWidth = textWidth;
@@ -1047,7 +1047,7 @@ std::string PDFDrawGridTable( gridTable &table, const point2D &basepoint,
       commands << row[x].m_textColor << " rg ";
       commands << "BT /F1 " << table.m_textSize << " Tf ";
       commands << offset << " Td ";
-      commands << "(" << row[x].m_text << ") Tj ET\n";
+      commands << "(" << icPdfEscape(row[x].m_text) << ") Tj ET\n";
     }
   }
   // grestore

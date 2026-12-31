@@ -346,6 +346,36 @@ inline std::string icJsonEscape(const std::string& text)
   return icJsonEscape(text.c_str());
 }
 
+// Text for a PDF literal string, written between ( and ).  A parenthesis or a
+// backslash in a profile's colour name otherwise ends the string or starts an
+// escape, and the rest of the name is run as drawing operators (#3087, #3116).
+// Control characters go out as octal escapes (ISO 32000-1, 7.3.4.2).  Every
+// other byte is unchanged.
+inline std::string icPdfEscape(const std::string& text)
+{
+  std::string result;
+
+  for (size_t i = 0; i < text.size(); i++) {
+    const unsigned char ch = static_cast<unsigned char>(text[i]);
+
+    if (ch == '(' || ch == ')' || ch == '\\') {
+      result += '\\';
+      result += text[i];
+    }
+    else if (ch < 0x20 || ch == 0x7f) {
+      result += '\\';
+      result += (char)('0' + (ch >> 6));
+      result += (char)('0' + ((ch >> 3) & 7));
+      result += (char)('0' + (ch & 7));
+    }
+    else {
+      result += text[i];
+    }
+  }
+
+  return result;
+}
+
 inline ICC_CMDLINE_NO_SANITIZE_INTEGER unsigned int icSha256Rotr(unsigned int x, unsigned int n)
 {
   return (x >> n) | (x << (32 - n));
