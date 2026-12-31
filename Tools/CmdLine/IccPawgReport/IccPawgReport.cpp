@@ -105,6 +105,7 @@ int main(int argc, char *argv[])
 #endif
     else if ( strcasecmp( argv[k], "-V" ) == 0
             || strcasecmp( argv[k], "--V" ) == 0
+            || strcasecmp( argv[k], "-h" ) == 0
             || strcasecmp( argv[k], "-help" ) == 0
             || strcasecmp( argv[k], "--help" ) == 0
             || strcasecmp( argv[k], "-version" ) == 0

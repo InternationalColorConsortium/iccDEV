@@ -49,6 +49,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "IccFileUtil.h"
@@ -196,6 +197,10 @@ static void usage() {
 }
 
 int main(int argc, char* argv[]) {
+  if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
+    usage();
+    return 0;
+  }
   if (argc < 3) { usage(); return argc < 2 ? 0 : 1; }
 
   const char* path = argv[1];

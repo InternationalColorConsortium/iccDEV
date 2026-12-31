@@ -1958,6 +1958,7 @@ filename_list parse_arguments( int argc, char *argv[] )
     }
     else if ( strcasecmp( argv[c], "-V" ) == 0
             || strcasecmp( argv[c], "--V" ) == 0
+            || strcasecmp( argv[c], "-h" ) == 0
             || strcasecmp( argv[c], "-help" ) == 0
             || strcasecmp( argv[c], "--help" ) == 0
             || strcasecmp( argv[c], "-version" ) == 0

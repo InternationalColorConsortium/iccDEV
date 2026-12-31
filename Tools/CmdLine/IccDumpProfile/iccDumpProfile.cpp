@@ -371,6 +371,21 @@ bool DumpTagEntry(CIccProfile *pIcc, IccTagEntry &entry, int nVerboseness)
   return DumpTagCore(pIcc, pTag, entry.TagInfo.sig, nVerboseness);
 }
 
+// Takes a whole nonzero integer as the verbosity, clamped to 1-100. Anything
+// else, such as a profile called "123.icc", leaves the verbosity alone, so the
+// documented default of 100 applies (#2248).
+static bool ParseVerbosity(const char *szArg, int &verbosity)
+{
+  char *endptr = nullptr;
+  errno = 0;
+  const long value = strtol(szArg, &endptr, 10);
+  if (value == 0 || errno == ERANGE || *endptr != '\0')
+    return false;
+
+  verbosity = (int)std::max(1L, std::min(value, 100L));
+  return true;
+}
+
 void printUsage(void)
 {
 #if defined(ICCDEV_ENABLE_QA_FLAGS)
@@ -379,10 +394,11 @@ void printUsage(void)
     // The default build rejects both flags, so the synopsis must not offer them.
     printf("Usage: iccDumpProfile {-v} {int} {--diag} {--read} profile {tagId to dump/\"ALL\"}\n");
 #endif
-    printf("\nThe -v option causes profile validation to be performed.\n"
+    printf("\nThe -v option causes profile validation to be performed. It may stand anywhere.\n"
            "Validation exits 0 for valid profiles or warnings only, 1 for noncompliance.\n"
            "Critical validation errors return -1 in text mode.\n"
            "The optional integer parameter specifies verboseness of output (1-100, default=100).\n"
+           "  -h, --help  Print this text and exit 0\n"
            "  --diag   Enable diagnostic mode (size checks, load tracing to stderr)\n"
            "  --read   Use ReadIccProfile (eager load) instead of OpenIccProfile (lazy)\n");
 #if defined(ICCDEV_ENABLE_QA_FLAGS)
@@ -533,8 +549,17 @@ int main(int argc, char* argv[])
   bool bQaFlags = false;
 #endif
 
+  // The tool only reads, so a help flag is a help request wherever it stands.
+  int k;
+  for (k = 1; k < argc; k++) {
+    if (!stricmp(argv[k], "-h") || !stricmp(argv[k], "--help")) {
+      printUsage();
+      return 0;
+    }
+  }
+
   // Consume position-independent flags from anywhere in argv.
-  int k = 1;
+  k = 1;
   while (k < argc) {
     bool bConsumedFlag = false;
     if (strcmp(argv[k], "--diag") == 0) {
@@ -589,83 +614,47 @@ int main(int argc, char* argv[])
     return 0;
   }
 
-  if (!strncmp(argv[1], "-V", 2) || !strncmp(argv[1], "-v", 2)) {
+  // -v is taken wherever it stands, with the integer that may follow it (#3055).
+  // Only the first argument may spell it with a suffix, as it always could.
+  bool bVerbositySet = false;
+  k = 1;
+  while (k < argc) {
+    const bool bSuffixed = k == 1 && !bDumpValidation && argv[k][0] == '-' && (argv[k][1] == 'v' || argv[k][1] == 'V');
+    if (stricmp(argv[k], "-v") && !bSuffixed) {
+      k++;
+      continue;
+    }
+    bDumpValidation = true;
+    int nUsed = 1;
+    if (k + 1 < argc && ParseVerbosity(argv[k + 1], verbosity)) {
+      bVerbositySet = true;
+      nUsed = 2;
+    }
+    for (int m = k; m < argc - nUsed; m++)
+      argv[m] = argv[m + nUsed];
+    argc -= nUsed;
+  }
+
+  if (!bVerbositySet && argc > nArg && ParseVerbosity(argv[nArg], verbosity))
     nArg++;
-    if (argc <= nArg) {
-      printUsage();
-      return -1;
-    }
+  if (argc <= nArg) {
+    printUsage();
+    return -1;
+  }
 
-    // support case where ICC filename starts with an integer: e.g. "123.icc"
-    char *endptr = nullptr;
-    verbosity = (int)strtol(argv[nArg], &endptr, 10);
-    if ((verbosity != 0L) && (errno != ERANGE) && ((endptr == nullptr) || (*endptr == '\0'))) {
-      // clamp verbosity to 1-100 inclusive
-      if (verbosity < 0)
-        verbosity = 1;
-      else if (verbosity > 100)
-        verbosity = 100;
-      nArg++;
-      if (argc <= nArg) {
-        printUsage();
-        return -1;
-      }
-    }
-    else {
-      // The token was not accepted as a verbosity argument, so it is the profile
-      // filename and the documented default (usage text: "default=100") applies.
-      //
-      // Restoring here rather than under the old `argv[nArg] == endptr` test matters
-      // because strtol() has ALREADY overwritten verbosity by this point. That test
-      // only fired when strtol consumed nothing at all, so a filename that merely
-      // starts with digits kept the parsed value: "123.icc" -- the very case the
-      // comment above exists to support -- left verbosity at 123, outside the
-      // documented 1-100 range, and "50test.icc" left it at 50.
-      verbosity = 100;
-    }
+  // "ALL profile" means "profile ALL" (#3055), unless a file is called ALL.
+  struct stat stAll;
+  if (argc > nArg + 1 && !stricmp(argv[nArg], "ALL") && stat(argv[nArg], &stAll) != 0)
+    std::swap(argv[nArg], argv[nArg + 1]);
 
+  if (bDumpValidation) {
     pIcc = ValidateIccProfile(argv[nArg], sReport, nStatus);
     // An open failure can leave nStatus unchanged. Both output modes
     // must report a critical error when validation could not load a profile.
     if (!pIcc)
       nStatus = icValidateCriticalError;
-    bDumpValidation = true;
   }
   else {
-    // support case where ICC filename starts with an integer: e.g. "123.icc"
-    char* endptr = nullptr;
-    verbosity = (int)strtol(argv[nArg], &endptr, 10);
-    if ((verbosity != 0L) && (errno != ERANGE) && ((endptr == nullptr) || (*endptr == '\0'))) {
-      // clamp verbosity to 1-100 inclusive
-      if (verbosity < 0)
-        verbosity = 1;
-      else if (verbosity > 100)
-        verbosity = 100;
-      nArg++;
-      if (argc <= nArg) {
-        printUsage();
-        return -1;
-      }
-    }
-    else {
-      // #2248: this branch had no counterpart to the -v branch's recovery, so an
-      // ordinary filename left verbosity at whatever strtol() returned -- 0 for a
-      // name with no leading digit. The documented default is 100, so every plain
-      // `iccDumpProfile <file>` ran at minimum verbosity instead of maximum, and the
-      // two branches disagreed about what "no integer given" means. Same restoration
-      // as above, for the same reason.
-      //
-      // This is the branch that carries the output-volume change, and it is large:
-      // the gates that newly open are the `nVerboseness > 50` / `> 75` CLUT and
-      // curve dumps in IccTagLut.cpp, IccTagMPE.cpp and IccMpeACS.cpp. Measured
-      // across Testing/, `<file> ALL` grows about 6x in total bytes; the worst
-      // single profile, Testing/hybrid/ICC/CMYK_Hybrid_Profile.icc, goes from 133
-      // lines / 0.02 s to 517455 lines / 0.53 s. That is the documented behaviour
-      // rather than a regression. A future, larger profile may need more
-      // time when a caller chooses the `ALL` mode.
-      verbosity = 100;
-    }
-
     pIcc = bUseRead ? ReadIccProfile(argv[nArg]) : OpenIccProfile(argv[nArg]);
   }
 

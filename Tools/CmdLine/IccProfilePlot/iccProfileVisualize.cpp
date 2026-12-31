@@ -1515,7 +1515,7 @@ int main(int argc, char* argv[])
 #endif // WIN32
 #endif // MEMORY_LEAK_CHECK && _DEBUG
 
-  if (argc <= 1) {
+  if (argc <= 1 || !strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) {
     printUsage();
     return 0;
   }

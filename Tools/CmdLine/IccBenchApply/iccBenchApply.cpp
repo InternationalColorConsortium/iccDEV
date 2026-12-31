@@ -711,6 +711,10 @@ int main(int argc, const char *argv[])
     Usage();
     return 1;
   }
+  if (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) {
+    Usage();
+    return 0;
+  }
 
   int nArg = 1;
 
