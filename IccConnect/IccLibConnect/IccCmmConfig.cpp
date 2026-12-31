@@ -1006,7 +1006,9 @@ bool CIccCfgProfile::fromJson(json j, bool bReset)
   if (!bReset)
     parsed = *this;
 
-  jsonToValue(j["iccFile"], parsed.m_iccFile);
+  // toJson() writes a null iccFile for an embedded profile; read it as omitted.
+  if (j.contains("iccFile") && !j["iccFile"].is_null() && !jsonToValue(j["iccFile"], parsed.m_iccFile))
+    return false;
 
   if (j.contains("intent") && !icGetJsonRenderingIntent(j["intent"], parsed.m_intent))
     return false;
@@ -1037,15 +1039,21 @@ bool CIccCfgProfile::fromJson(json j, bool bReset)
   if (j.contains("iccEnvVars") && !jsonToValue(j["iccEnvVars"], parsed.m_iccEnvVars))
     return false;
 
-  jsonToValue(j["pccFile"], parsed.m_pccFile);
+  if (j.contains("pccFile") && !jsonToValue(j["pccFile"], parsed.m_pccFile))
+    return false;
   if (j.contains("pccEnvVars") && !jsonToValue(j["pccEnvVars"], parsed.m_pccEnvVars))
     return false;
 
-  jsonToValue(j["adjustPcsLuminance"], parsed.m_adjustPcsLuminance);
-  jsonToValue(j["useBPC"], parsed.m_useBPC);
-  jsonToValue(j["useHToS"], parsed.m_useHToS);
-  jsonToValue(j["useV5SubProfile"], parsed.m_useV5SubProfile);
-  jsonToValue(j["useD2BxB2Dx"], parsed.m_useD2BxB2Dx);
+  if (j.contains("adjustPcsLuminance") && !jsonToValue(j["adjustPcsLuminance"], parsed.m_adjustPcsLuminance))
+    return false;
+  if (j.contains("useBPC") && !jsonToValue(j["useBPC"], parsed.m_useBPC))
+    return false;
+  if (j.contains("useHToS") && !jsonToValue(j["useHToS"], parsed.m_useHToS))
+    return false;
+  if (j.contains("useV5SubProfile") && !jsonToValue(j["useV5SubProfile"], parsed.m_useV5SubProfile))
+    return false;
+  if (j.contains("useD2BxB2Dx") && !jsonToValue(j["useD2BxB2Dx"], parsed.m_useD2BxB2Dx))
+    return false;
 
   str.clear();
   if (j.contains("interpolation") && !jsonToValue(j["interpolation"], str))
@@ -1849,8 +1857,10 @@ bool CIccCfgSearchApply::fromJsonInit(json j)
 
   if (j.contains("useD2BxB2Dx") && !jsonToValue(j["useD2BxB2Dx"], m_useD2BxB2DxInitial))
     return false;
-  jsonToValue(j["adjustPcsLuminance"], m_adjustPcsLuminanceInitial);
-  jsonToValue(j["useV5SubProfile"], m_useV5SubProfileInitial);
+  if (j.contains("adjustPcsLuminance") && !jsonToValue(j["adjustPcsLuminance"], m_adjustPcsLuminanceInitial))
+    return false;
+  if (j.contains("useV5SubProfile") && !jsonToValue(j["useV5SubProfile"], m_useV5SubProfileInitial))
+    return false;
 
   str.clear();
   if (j.contains("interpolation") && !jsonToValue(j["interpolation"], str))
