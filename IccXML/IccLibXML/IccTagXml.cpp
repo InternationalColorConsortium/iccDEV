@@ -3145,6 +3145,26 @@ bool CIccTagXmlSpectralViewingConditions::ToXml(std::string &xml, std::string bl
   return true;
 }
 
+static bool icXmlIlluminantStart(const char *text, icFloatNumber &value)
+{
+  if (icXmlParseFloat(text, value))
+    return true;
+
+  // Before #56 iccToXml wrote this one attribute with "%.8f." (#3331).
+  // Accept the extra dot only if a positive float16 wavelength would have
+  // produced exactly this spelling. 65504 is the largest finite float16.
+  char legacy[sizeof("65504.00000000.")];
+  const size_t len = strlen(text);
+  if (!len || len >= sizeof(legacy) || text[len - 1] != '.')
+    return false;
+
+  if (!icXmlParseFloat(std::string(text, len - 1).c_str(), value) || value <= 0)
+    return false;
+
+  snprintf(legacy, sizeof(legacy), "%.8f.", icF16toF(icFtoF16(value)));
+  return !strcmp(text, legacy);
+}
+
 bool CIccTagXmlSpectralViewingConditions::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
   xmlNode *pChild;
@@ -3278,8 +3298,10 @@ bool CIccTagXmlSpectralViewingConditions::ParseXml(xmlNode *pNode, std::string &
     attr = icXmlFindAttr(pChild, "start");
     if (attr) {
       icFloatNumber v = 0;
-      if (!icXmlFloatValue(icXmlAttrValue(attr), v, parseStr, "IlluminantSPD start"))
+      if (!icXmlIlluminantStart(icXmlAttrValue(attr), v)) {
+        parseStr += "Invalid number for IlluminantSPD start\n";
         return false;
+      }
       m_illuminantRange.start = icFtoF16(v);
     }
     attr = icXmlFindAttr(pChild, "end");
