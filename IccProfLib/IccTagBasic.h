@@ -435,6 +435,11 @@ public:
   void SetText(const icUChar *szText);
   void SetText(const icChar *szText) { SetText((icUChar*)szText); }
   
+  // The whole string, with any NUL and the text after it. GetText and SetText
+  // stop at the first NUL.
+  std::string GetTextData() const;
+  void SetTextData(const std::string &text);
+
   CIccTagUtf8Text& operator=(const icUChar *szText);
   CIccTagUtf8Text& operator=(const icChar *szText) { return operator=((icUChar*)szText); }
 
@@ -447,9 +452,10 @@ protected:
   icUChar *m_szText;
   icUInt32Number m_nBufSize;
 
-  // Read found text after a NUL in the tag data. m_szText ends at the first
-  // NUL, so that text was dropped; Validate reports it (#3208).
-  bool m_bTextAfterNul;
+  // The tag data after the first NUL, when it holds more than NULs. m_szText
+  // ends at that NUL, so GetText and Describe do not show it. Validate reports
+  // it (#3208), and Write and the converters carry it unchanged (#3309).
+  std::string m_sAfterNul;
 };
 
 /**

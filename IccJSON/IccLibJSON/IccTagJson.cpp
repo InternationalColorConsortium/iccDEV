@@ -310,10 +310,8 @@ bool CIccTagJsonText::ParseJson(const IccJson &j, std::string & /*parseStr*/)
 
 bool CIccTagJsonUtf8Text::ToJson(IccJson &j)
 {
-  if (m_szText)
-    j["text"] = std::string((const char*)m_szText);
-  else
-    j["text"] = "";
+  // With any NUL and the text after it, which JSON writes as \u0000 (#3309).
+  j["text"] = GetTextData();
   return true;
 }
 
@@ -321,7 +319,7 @@ bool CIccTagJsonUtf8Text::ParseJson(const IccJson &j, std::string & /*parseStr*/
 {
   std::string s;
   if (jGetString(j, "text", s))
-    SetText(s.c_str());
+    SetTextData(s);
   return true;
 }
 
