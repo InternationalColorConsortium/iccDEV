@@ -11,6 +11,10 @@ Run without arguments to print the current command syntax and supported options:
 iccDumpProfile
 ```
 
+`-h` or `--help` anywhere prints the same text and exits 0. `-v`, with its
+optional integer, may also stand anywhere, and `ALL` may come before the
+profile: `iccDumpProfile ALL profile.icc -v 50`.
+
 Validation messages start with `Warning!`, `Error!`, or `NonCompliant!`. The
 overall validation status appears near the `Validation Report` section.
 With `-v`, a valid profile or warnings alone return 0. A noncompliant
