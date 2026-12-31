@@ -395,12 +395,18 @@
     {
       "name": "linux-gcc-release",
       "inherits": ["linux-gcc", "release-ctest-base"],
-      "displayName": "Linux GCC Release (Ninja)"
+      "displayName": "Linux GCC Release (Ninja)",
+      "cacheVariables": {
+        "ENABLE_WXWIDGETS": "OFF"
+      }
     },
     {
       "name": "linux-clang-release",
       "inherits": ["linux-clang", "release-ctest-base"],
-      "displayName": "Linux Clang Release (Ninja)"
+      "displayName": "Linux Clang Release (Ninja)",
+      "cacheVariables": {
+        "ENABLE_WXWIDGETS": "OFF"
+      }
     },
     {
       "name": "linux-clang-gpu",
@@ -452,24 +458,6 @@
       "name": "linux-clang-gpu-release-telemetry",
       "inherits": ["linux-clang-gpu-release", "telemetry-base"],
       "displayName": "Linux Clang packed CPU and CUDA Release (telemetry)"
-    },
-    {
-      "name": "linux-gcc-release",
-      "inherits": "linux-gcc",
-      "displayName": "Linux GCC Release",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "ENABLE_WXWIDGETS": "OFF"
-      }
-    },
-    {
-      "name": "linux-clang-release",
-      "inherits": "linux-clang",
-      "displayName": "Linux Clang Release",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "ENABLE_WXWIDGETS": "OFF"
-      }
     },
     {
       "name": "linux-clang-ctest",
@@ -1067,33 +1055,6 @@
       "name": "windows-clangcl-release",
       "configurePreset": "windows-clangcl-release",
       "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
-    },
-    {
-      "name": "vs2022-x64-ctest",
-      "configurePreset": "vs2022-x64-ctest",
-      "configuration": "Release",
-      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
-    },
-    {
-      "name": "vs2022-clangcl-x64-ctest",
-      "configurePreset": "vs2022-clangcl-x64-ctest",
-      "configuration": "Release",
-      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
-    },
-    {
-      "name": "mingw-x64-ctest",
-      "configurePreset": "mingw-x64-ctest",
-      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
-    },
-    {
-      "name": "linux-gcc-release",
-      "configurePreset": "linux-gcc-release",
-      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
-    },
-    {
-      "name": "linux-clang-release",
-      "configurePreset": "linux-clang-release",
-      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
     },
     {
       "name": "vs2022-x64-json-qa",
