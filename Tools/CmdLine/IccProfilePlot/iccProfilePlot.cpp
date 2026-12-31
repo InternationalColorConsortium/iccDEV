@@ -55,29 +55,10 @@
 
 // -- tiny hand-rolled JSON emitter (no third-party deps, like IccPawgReport) --
 
-static void jsonEscape(const std::string& s, std::string& out) {
-  for (char ch : s) {
-    unsigned char c = static_cast<unsigned char>(ch);
-    switch (c) {
-      case '"':  out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\b': out += "\\b";  break;
-      case '\f': out += "\\f";  break;
-      case '\n': out += "\\n";  break;
-      case '\r': out += "\\r";  break;
-      case '\t': out += "\\t";  break;
-      default:
-        if (c < 0x20) { char buf[8]; std::snprintf(buf, sizeof buf, "\\u%04x", c); out += buf; }
-        else out += ch;
-    }
-  }
-}
-
 static std::string jstr(const std::string& s) {
-  std::string out = "\"";
-  jsonEscape(s, out);
-  out += "\"";
-  return out;
+  // The shared escaper: a name from the profile need not be UTF-8, and its raw
+  // bytes made the document undecodable (#3121).
+  return "\"" + icJsonEscape(s) + "\"";
 }
 
 static std::string jnum(double v) {
