@@ -207,12 +207,17 @@ static bool isTextLegalCDATA( const char *szText )
   return true;
 }
 
+static void icXmlDumpHexTextData(std::string &xml, const std::string &blanks, const char *pText, size_t nSize)
+{
+  xml += blanks + "<HexTextData>";
+  icXmlDumpHexData(xml, blanks+" ", (void*)pText, (icUInt32Number)nSize);
+  xml += blanks + "</HexTextData>\n";
+}
+
 static bool icXmlDumpTextData(std::string &xml, std::string blanks, const char *szText, bool bConvert=true)
 {
   if ( !isTextLegalCDATA(szText) ) {
-    xml += blanks + "<HexTextData>";
-    icXmlDumpHexData(xml, blanks+" ", (void*)szText, (icUInt32Number)strlen(szText));
-    xml += blanks + "</HexTextData>\n";
+    icXmlDumpHexTextData(xml, blanks, szText, strlen(szText));
   }
   else {
     std::string buf;
@@ -355,6 +360,13 @@ bool CIccTagXmlText::ToXml(std::string &xml, std::string blanks/* = ""*/)
 
 bool CIccTagXmlUtf8Text::ToXml(std::string &xml, std::string blanks/* = ""*/)
 {
+  // XML cannot carry a NUL, so text that continues after one goes out as hex
+  // and comes back whole (#3309).
+  if (!m_sAfterNul.empty()) {
+    const std::string text = GetTextData();
+    icXmlDumpHexTextData(xml, blanks, text.data(), text.size());
+    return true;
+  }
   return icXmlDumpTextData(xml, blanks, (icChar*)m_szText, false);
 }
 
@@ -382,7 +394,10 @@ bool CIccTagXmlUtf16Text::ToXml(std::string &xml, std::string blanks/* = ""*/)
   return icXmlDumpTextData(xml, blanks, GetText(buf), false);
 }
 
-static bool icXmlParseTextString(xmlNode *pNode, std::string &parseStr, std::string &str, bool bConvert = true)
+// bKeepNul keeps a NUL inside HexTextData and the text after it; without it the
+// element's text ends there.
+static bool icXmlParseTextString(xmlNode *pNode, std::string &parseStr, std::string &str, bool bConvert = true,
+                                 bool bKeepNul = false)
 {
   while (pNode) {
     if (pNode->type==XML_ELEMENT_NODE) {
@@ -402,7 +417,10 @@ static bool icXmlParseTextString(xmlNode *pNode, std::string &parseStr, std::str
         strPtr[hexSize] = 0;
         strPtr[hexSize+1] = 0;
         
-        str += (char*)strPtr;
+        if (bKeepNul)
+          str.append((char*)strPtr, hexSize);
+        else
+          str += (char*)strPtr;
       }      
       else if (!icXmlStrCmp(pNode->name, "TextData") ) {
         std::string buf;
@@ -482,11 +500,11 @@ bool CIccTagXmlText::ParseXml(xmlNode *pNode, std::string &parseStr)
 bool CIccTagXmlUtf8Text::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
   std::string outStr;
-  if( !icXmlParseTextString(pNode, parseStr, outStr, false) )
+  if( !icXmlParseTextString(pNode, parseStr, outStr, false, true) )
     return false;
   
   // even an empty string is a valid string
-  SetText(outStr.c_str());
+  SetTextData(outStr);
   return true;
 }
 

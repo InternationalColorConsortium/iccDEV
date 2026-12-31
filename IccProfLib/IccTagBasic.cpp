@@ -975,7 +975,6 @@ icValidateStatus CIccTagText::Validate(std::string sigPath, std::string &sReport
  */
 CIccTagUtf8Text::CIccTagUtf8Text()
 {
-  m_bTextAfterNul = false;
   m_szText = (icUChar*)malloc(1);
   if (m_szText) {
     m_szText[0] = '\0';
@@ -1006,8 +1005,8 @@ CIccTagUtf8Text::CIccTagUtf8Text(const CIccTagUtf8Text &ITT)
   else
     m_nBufSize = 0;
 
-  // After SetText, which clears it: the copy holds the same shortened text.
-  m_bTextAfterNul = ITT.m_bTextAfterNul;
+  // After SetText, which clears it.
+  m_sAfterNul = ITT.m_sAfterNul;
 }
 
 /**
@@ -1025,17 +1024,10 @@ CIccTagUtf8Text &CIccTagUtf8Text::operator=(const CIccTagUtf8Text &TextTag)
   if (&TextTag == this)
     return *this;
 
-  m_szText = (icUChar*)malloc(1);
-  if (m_szText) {
-    m_szText[0] = '\0';
-    m_nBufSize = 1;
-    SetText(TextTag.m_szText);
-  }
-  else {
-    SetText("");
-    m_nBufSize = 0;
-  }
-  m_bTextAfterNul = TextTag.m_bTextAfterNul;
+  // SetText reuses the buffer this tag already owns. Allocating a new one here
+  // leaked it on every assignment (#3309).
+  SetText(TextTag.m_szText);
+  m_sAfterNul = TextTag.m_sAfterNul;
 
   return *this;
 }
@@ -1071,7 +1063,7 @@ bool CIccTagUtf8Text::Read(icUInt32Number size, CIccIO *pIO)
 {
   icTagTypeSignature sig;
 
-  m_bTextAfterNul = false;
+  m_sAfterNul.clear();
 
   if (size < (sizeof(icTagTypeSignature)+ sizeof(icUInt32Number)) || !pIO) {
     m_szText[0] = '\0';
@@ -1098,17 +1090,13 @@ bool CIccTagUtf8Text::Read(icUInt32Number size, CIccIO *pIO)
   pBuf[nSize] = '\0';
 
   // ICC.2:2023 10.2.32: the string is every byte after the 8-byte header, but
-  // m_szText ends at the first NUL, so any text after one is dropped here.
-  // Record it for Validate (#3208). NULs alone after the text are not text;
-  // Write ends the string with one.
+  // m_szText ends at the first NUL, so keep the rest beside it (#3208, #3309).
+  // NULs alone after the text are not text; Write ends the string with one.
   const icUChar *pNul = (const icUChar*)memchr(pBuf, 0, nSize);
   if (pNul) {
-    for (const icUChar *p = pNul; p < pBuf + nSize; p++) {
-      if (*p) {
-        m_bTextAfterNul = true;
-        break;
-      }
-    }
+    m_sAfterNul.assign((const icChar*)pNul + 1, (size_t)(pBuf + nSize - pNul - 1));
+    if (m_sAfterNul.find_first_not_of('\0') == std::string::npos)
+      m_sAfterNul.clear();
   }
 
   Release();
@@ -1150,7 +1138,55 @@ bool CIccTagUtf8Text::Write(CIccIO *pIO)
   if (pIO->Write8(m_szText, nSize) != nSize)
     return false;
 
+  // The NUL written above is the one this text follows.
+  if (!m_sAfterNul.empty() &&
+      pIO->Write8((void*)m_sAfterNul.data(), m_sAfterNul.size()) != m_sAfterNul.size())
+    return false;
+
   return true;
+}
+
+/**
+ ****************************************************************************
+ * Name: CIccTagUtf8Text::GetTextData
+ *
+ * Purpose: Get the whole string, with any NUL and the text after it
+ *
+ * Return: The text; if it goes on past a NUL, every byte, a closing NUL included
+ *****************************************************************************
+ */
+std::string CIccTagUtf8Text::GetTextData() const
+{
+  std::string text;
+
+  if (m_szText)
+    text = (const icChar*)m_szText;
+
+  if (!m_sAfterNul.empty()) {
+    text += '\0';
+    text += m_sAfterNul;
+  }
+
+  return text;
+}
+
+/**
+ ****************************************************************************
+ * Name: CIccTagUtf8Text::SetTextData
+ *
+ * Purpose: Set the whole string, keeping any text after a NUL
+ *
+ * Args:
+ *  text - the string; NULs with nothing after them are dropped
+ *****************************************************************************
+ */
+void CIccTagUtf8Text::SetTextData(const std::string &text)
+{
+  SetText(text.c_str());
+
+  const size_t nNul = text.find('\0');
+  if (nNul != std::string::npos && text.find_first_not_of('\0', nNul) != std::string::npos)
+    m_sAfterNul = text.substr(nNul + 1);
 }
 
 /**
@@ -1208,8 +1244,8 @@ void CIccTagUtf8Text::Describe(std::string &sDescription, int nVerboseness)
  */
 void CIccTagUtf8Text::SetText(const icUChar *szText)
 {
-  // Text set here is whole; only Read can have dropped any.
-  m_bTextAfterNul = false;
+  // A C string has nothing after its NUL. SetTextData adds the rest.
+  m_sAfterNul.clear();
 
   if (!szText) {
     SetText("");
@@ -1367,11 +1403,11 @@ icValidateStatus CIccTagUtf8Text::Validate(std::string sigPath, std::string &sRe
   }
 
   // A warning, not non-compliance: ICC.2 does not forbid a NUL in the string,
-  // but the text after it is lost to every reader of this tag (#3208).
-  if (m_bTextAfterNul) {
+  // but GetText and the text dump end there (#3208).
+  if (!m_sAfterNul.empty()) {
     sReport += icMsgValidateWarning;
     sReport += sSigPathName;
-    sReport += " - Text continues after a NUL character; the text after it is not read.\n";
+    sReport += " - Text continues after a NUL character; only the text before it is shown.\n";
     rv = icMaxStatus(rv, icValidateWarning);
   }
 
