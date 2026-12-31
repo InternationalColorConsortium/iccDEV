@@ -2134,6 +2134,78 @@ static std::string EncodeCfgName(const std::string& name)
   return out;
 }
 
+// #3115: names and labels are the only free text in an IT8 data row, and CGATS
+// has no spelling for a tab or a line break inside a field. Written as they are,
+// a tab adds a field and moves every number after it one column to the right, and
+// a line break adds a row. Quoting would not help a reader that splits on tabs,
+// so the control characters are written as \xNN and fromIt8() decodes them.
+//
+// This is not EncodeCfgName(): that one also escapes the double quote, and an IT8
+// name is often a quoted string that has to come back out the way it went in.
+// Only these change, so every other name is written byte for byte as before:
+//
+//   C0, DEL, C1  as in EncodeCfgName(), C1 as its two UTF-8 bytes.
+//   \            only where the name itself spells \xNN, so that decoding is exact.
+//   END_DATA     its first letter, because a row that starts with it ends the table.
+static bool IsIt8Escape(const std::string& text, size_t pos)
+{
+  return text.size() - pos >= 4 && text[pos] == '\\' && text[pos + 1] == 'x' &&
+         HexDigit(text[pos + 2]) >= 0 && HexDigit(text[pos + 3]) >= 0;
+}
+
+static std::string EncodeIt8Field(const std::string& text)
+{
+  static const icChar hex[] = "0123456789ABCDEF";
+  const bool bEndsTable = text == "END_DATA";
+  std::string out;
+
+  for (size_t i = 0; i < text.size(); i++) {
+    const unsigned char ch = (unsigned char)text[i];
+    size_t nEscape = 0;
+
+    if (ch < 0x20 || ch == 0x7f || IsIt8Escape(text, i) || (bEndsTable && i == 0)) {
+      nEscape = 1;
+    }
+    else if (ch == 0xc2 && i + 1 < text.size()) {
+      const unsigned char next = (unsigned char)text[i + 1];
+      if (next >= 0x80 && next <= 0x9f)
+        nEscape = 2;
+    }
+
+    if (!nEscape) {
+      out += text[i];
+      continue;
+    }
+
+    for (size_t n = 0; n < nEscape; n++) {
+      const unsigned char byte = (unsigned char)text[i + n];
+      out += "\\x";
+      out += hex[byte >> 4];
+      out += hex[byte & 0xf];
+    }
+    i += nEscape - 1;
+  }
+
+  return out;
+}
+
+static std::string DecodeIt8Field(const std::string& text)
+{
+  std::string out;
+
+  for (size_t i = 0; i < text.size(); i++) {
+    if (IsIt8Escape(text, i)) {
+      out += (icChar)((HexDigit(text[i + 2]) << 4) | HexDigit(text[i + 3]));
+      i += 3;
+    }
+    else {
+      out += text[i];
+    }
+  }
+
+  return out;
+}
+
 static bool ParseName(std::string& name, const icChar* pString)
 {
   if (strncmp(pString, "{ \"", 3))
@@ -2529,30 +2601,37 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
     // indexed from the format line.  A trailing tab adds one empty field.
     if (line.size() < nFields)
       return false;
+    // #3115: so are rows with more fields than the format line declares. Which
+    // column the extra one belongs to is unknown, so any number after it may be
+    // read from the wrong place. Empty trailing fields shift nothing.
+    for (size_t i = nFields; i < line.size(); i++) {
+      if (!line[i].empty())
+        return false;
+    }
     CIccCfgDataEntryPtr pData(new CIccCfgDataEntry);
 
     if (nId >= 0 && (size_t)nId < line.size()) {
       pData->m_index = atoi(line[nId].c_str());
     }
     else if (nLabel >= 0 && (size_t)nLabel < line.size()) {
-      pData->m_label = line[nLabel];
+      pData->m_label = DecodeIt8Field(line[nLabel]);
     }
 
     if (names.size() > 0) {
       if (names[0].second == "NAME") {
         if (names[0].first >= 0)
-          pData->m_name = line[names[0].first];
+          pData->m_name = DecodeIt8Field(line[names[0].first]);
         if (names.size() > 1) {
           if (names[1].first >= 0)
-            pData->m_srcName = line[names[1].first];
+            pData->m_srcName = DecodeIt8Field(line[names[1].first]);
         }
       }
       else if (names[0].second == "SRC_NAME") {
         if (names[0].first >= 0)
-          pData->m_srcName = line[names[0].first];
+          pData->m_srcName = DecodeIt8Field(line[names[0].first]);
         if (names.size() > 1) {
           if (names[1].first >= 0)
-            pData->m_name = line[names[1].first];
+            pData->m_name = DecodeIt8Field(line[names[1].first]);
         }
       }
     }
@@ -3270,7 +3349,7 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
       if (pCurEntry->m_label.size() == 0)
         line += "\"\"";
       else
-        line += pCurEntry->m_label;
+        line += EncodeIt8Field(pCurEntry->m_label);
     }
 
     if (bShowName) {
@@ -3278,7 +3357,7 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
       if (pCurEntry->m_name.size() == 0)
         line += "\"\"";
       else
-        line += pCurEntry->m_name;
+        line += EncodeIt8Field(pCurEntry->m_name);
     }
 
     if (bShowValues) {
@@ -3299,7 +3378,7 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
       if (pCurEntry->m_srcName.size() == 0)
         line += "\"\"";
       else
-        line += pCurEntry->m_srcName;
+        line += EncodeIt8Field(pCurEntry->m_srcName);
     }
 
     if (bShowSrcValues) {
