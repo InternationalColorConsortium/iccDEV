@@ -815,12 +815,13 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
           // *pRegion may not have value.
           std::string text;
           bool bMalformed = false;
-          bool bHaveText = pRegion && icXmlParseLocalizedText(pNode, text, &bMalformed);
+          // An element without content is an empty text, as an empty CDATA is.
+          icXmlParseLocalizedText(pNode, text, &bMalformed);
           if (bMalformed) {
             parseStr += "Malformed hex in Unicode text.\n";
             return false;
           }
-          if (bHaveText) {
+          if (pRegion) {
             CIccUTF16String wstr;
             if (!wstr.FromUtf8(text.data(), text.size())) {
               parseStr += "Invalid UTF-8 in Unicode text.\n";
@@ -849,13 +850,20 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
                 m_uzUnicodeText[i] = wstr[i];
               }  
 
+              // An earlier, longer Unicode element leaves its text in the buffer.
+              m_uzUnicodeText[nSize] = 0;
+
               // include the null termintor in the string size.
               m_nUnicodeSize = nSize + 1;
 
               //unicodeExists = true;
             }
-            else
+            else {
+              // GetUnicodeBuffer() gives an empty text two terminators.
               m_uzUnicodeText[0] = 0;
+              m_uzUnicodeText[1] = 0;
+              m_nUnicodeSize = 2;
+            }
           }
         }
         else if (!icXmlStrCmp(pNode->name, "MacScript")) {
