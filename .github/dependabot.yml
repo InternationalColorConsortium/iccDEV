@@ -42,7 +42,7 @@ updates:
 
   - package-ecosystem: "pip"
     directories:
-      - "/.github/ci"
+      - "/.github/ci/release"
       - "/.github/ci/requirements"
     schedule:
       interval: "weekly"

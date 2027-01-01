@@ -541,8 +541,9 @@ Interactive QA selects
 `ghcr.io/internationalcolorconsortium/iccdev:latest` by default, pulls it once,
 and executes its resolved repository digest. The result records the requested
 selector in `image`, the executed digest in `resolvedImage`, and the OCI source
-revision in `sourceRevision`. Hosted CI passes an immutable digest so repeated
-workflow runs test the same image.
+revision in `sourceRevision`. Hosted CI pulls `latest` once, resolves its
+repository digest, passes that immutable digest to `run_docker_qa`, and
+records it in the job summary.
 
 If Docker is installed but is not on the PATH inherited by Windows MATLAB
 Desktop, right-click **Run** on `add_docker_path.m`, or run:

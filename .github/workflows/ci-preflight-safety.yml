@@ -124,15 +124,16 @@ jobs:
             'pytest>=9.0.3,<10' \
             'PyYAML>=6,<7' \
             'yamllint>=1.35,<2' \
-            'zizmor>=1.34,<2' \
+            'zizmor==1.34.0' \
             --quiet
           echo "/tmp/iccdev-preflight/bin" >> "$GITHUB_PATH"
 
           # jactionlint v2.5.0 and later v2 releases support GitHub's
-          # concurrency.queue syntax. The /v2 module path excludes the v3
-          # rewrite, and GOTOOLCHAIN=auto selects the Go release it requires.
+          # concurrency.queue syntax. Pin an exact release; the Go checksum
+          # database keeps a published version immutable. GOTOOLCHAIN=auto
+          # selects the Go release the module requires.
           GOTOOLCHAIN=auto go install \
-            github.com/jdx/jactionlint/v2/cmd/jactionlint@latest
+            github.com/jdx/jactionlint/v2/cmd/jactionlint@v2.7.2
           # The trusted-base scanner still calls actionlint -no-color while
           # this change is under review. Keep that invocation functional.
           cat > "$(go env GOPATH)/bin/actionlint" <<'SH'

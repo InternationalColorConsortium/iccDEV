@@ -1365,10 +1365,10 @@ jobs:
 
           echo "## 8. zizmor GitHub Actions SAST" >> "$RISK_REPORT_PATH"
           echo "" >> "$RISK_REPORT_PATH"
-          echo "Runs zizmor 1.x offline against workflow and composite-action definitions." >> "$RISK_REPORT_PATH"
+          echo "Runs pinned zizmor offline against workflow and composite-action definitions." >> "$RISK_REPORT_PATH"
           echo "" >> "$RISK_REPORT_PATH"
 
-          ZIZMOR_REQUIREMENT="zizmor>=1.34,<2"
+          ZIZMOR_VERSION="1.34.0"
           ZIZMOR_VENV="${RUNNER_TEMP}/zizmor-venv"
           ZIZMOR_JSON="${RUNNER_TEMP}/zizmor-findings.json"
           ZIZMOR_LOG="${RUNNER_TEMP}/zizmor.log"
@@ -1380,8 +1380,7 @@ jobs:
 
           python3 -I -m venv "$ZIZMOR_VENV"
           "$ZIZMOR_VENV/bin/python" -I -m pip install --upgrade "pip>=24.0,<27" > "$ZIZMOR_LOG" 2>&1
-          "$ZIZMOR_VENV/bin/python" -I -m pip install "$ZIZMOR_REQUIREMENT" >> "$ZIZMOR_LOG" 2>&1
-          ZIZMOR_VERSION=$("$ZIZMOR_VENV/bin/python" -I -m pip show zizmor 2>/dev/null | awk '/^Version:/ { print $2 }')
+          "$ZIZMOR_VENV/bin/python" -I -m pip install "zizmor==${ZIZMOR_VERSION}" >> "$ZIZMOR_LOG" 2>&1
 
           {
             echo "| Tool | Version |"

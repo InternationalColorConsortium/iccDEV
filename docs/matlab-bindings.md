@@ -978,9 +978,10 @@ docker pull ghcr.io/internationalcolorconsortium/iccdev:latest
 ```
 
 The manual `ci-matlab.yml` Docker job uses the same `latest` tag, so it needs
-no digest maintenance. The job log prints the resolved digest, source
-revision, and image ID. Pass that digest to `run_docker_qa` to reproduce a
-hosted run exactly.
+no digest maintenance. Its pull step resolves the tag once, passes that digest
+to MATLAB, and records it in the job summary; the job log also prints the
+source revision and image ID. Pass that digest to `run_docker_qa` to reproduce
+a hosted run exactly.
 
 Run the MATLAB validation:
 
@@ -1035,8 +1036,7 @@ pass `'Pull', true` when a mutable tag must first be refreshed.
 The output contract is recorded in
 `matlab/tests/fixtures/docker_expected.txt`. Interactive local QA refreshes the
 published `latest` tag and pins that invocation to its resolved digest. Hosted
-CI supplies the documented immutable digest so a repeated workflow tests the
-same image.
+CI resolves `latest` once in its pull step and passes that digest to MATLAB.
 
 ## Troubleshooting
 
@@ -1097,7 +1097,8 @@ For media white scaling, see
 
 `.github/workflows/ci-matlab.yml` runs only by manual dispatch. It uses read-only
 permissions, trusted-base sanitizer helpers, SHA-pinned actions, a focused
-dependency-free MATLAB calculation stage and a digest-pinned container job.
+dependency-free MATLAB calculation stage and a container job that validates the
+resolved digest of `latest`.
 Windows caches the pinned vcpkg export and verifies its SHA-256 before
 extraction, including on cache hits. Windows, Linux and macOS run the
 native BPC command, the MEX regression and the MATLAB/native Q1 comparison.

@@ -2376,7 +2376,7 @@ jobs:
           source .github/scripts/sanitize-sed.sh
           python3 -m pip install --no-cache-dir --require-hashes \
             --only-binary=:all: --index-url https://pypi.org/simple \
-            -r .github/ci/downstream-oidc-requirements.txt
+            -r .github/ci/release/downstream-oidc-requirements.txt
 
       - name: Set up Node.js for npm provenance verification
         if: >-

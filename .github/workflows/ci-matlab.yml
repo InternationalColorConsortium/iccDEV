@@ -381,7 +381,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # run_docker_qa resolves the tag to a repository digest and reports it.
+      # The pull step resolves this tag once and MATLAB validates that digest.
       ICCDEV_IMAGE: ghcr.io/internationalcolorconsortium/iccdev:latest
 
     steps:
@@ -407,6 +407,7 @@ jobs:
           release: R2026a
 
       - name: Pull published container
+        id: image
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
@@ -417,12 +418,22 @@ jobs:
           source .trusted-helpers/.github/scripts/sanitize-sed.sh
 
           docker pull "${ICCDEV_IMAGE}"
+          image_ref="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${ICCDEV_IMAGE}" |
+            grep -m1 -E '^ghcr\.io/internationalcolorconsortium/iccdev@sha256:[0-9a-f]{64}$')" || {
+            echo "::error::Could not resolve ${ICCDEV_IMAGE} to a repository digest"
+            exit 1
+          }
+          printf 'image_ref=%s\n' "$(sanitize_line "$image_ref")" >> "$GITHUB_OUTPUT"
+          printf 'MATLAB Docker QA image: %s resolved to %s\n' \
+            "$(sanitize_line "$ICCDEV_IMAGE")" "$(sanitize_line "$image_ref")" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate published container from MATLAB
         # matlab-actions/run-command v3
         uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        env:
+          ICCDEV_IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         with:
           command: >-
             addpath('matlab');
-            run_docker_qa(getenv('ICCDEV_IMAGE'))
+            run_docker_qa(getenv('ICCDEV_IMAGE_REF'))
           generate-summary: false
