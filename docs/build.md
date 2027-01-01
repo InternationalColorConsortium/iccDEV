@@ -1256,11 +1256,11 @@ steps, see [Python packaging PR, merge, and production release](python-packaging
 
 The `ports/iccdev/` overlay port builds core static libraries and CLI tools.
 It disables image tools. Use the full source manifests for `iccHeifDump`.
-The pinned vcpkg registry baseline is
-`d7d5eee2611cd25a114e65ac4d148738f206be81`. Keep the root and
-`Build/Cmake` manifests, the `hello-iccdev` registry configuration, and both
-vcpkg CI bootstrap paths synchronized when updating it. The overlay port
-manifest intentionally has no registry baseline.
+The pinned vcpkg registry baseline is the `builtin-baseline` in the root
+`vcpkg.json`. Keep the root and `Build/Cmake` manifests and the `hello-iccdev`
+registry configuration synchronized when updating it; the vcpkg CI bootstrap
+steps read the root manifest. The overlay port manifest intentionally has no
+registry baseline.
 
 The overlay pins the iccDEV source archive separately in
 `ports/iccdev/portfile.cmake`. A source refresh at the same iccDEV version

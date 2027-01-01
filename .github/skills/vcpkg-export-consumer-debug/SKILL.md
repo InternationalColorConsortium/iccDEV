@@ -78,9 +78,9 @@ incremented. Do not add zlib directly to `examples/hello-iccdev/vcpkg.json`;
 that consumer receives it through the `iccdev` port.
 
 For a registry baseline update, synchronize the root and `Build/Cmake`
-manifests, `examples/hello-iccdev/vcpkg-configuration.json`, the checkout
-in `ci-vcpkg-ports.yml`, `VCPKG_BASELINE` in `vcpkg-packages.yml` and the
-baseline in `docs/build.md`. The overlay manifest has no registry baseline.
+manifests and `examples/hello-iccdev/vcpkg-configuration.json`.
+`ci-vcpkg-ports.yml` and `vcpkg-packages.yml` read `builtin-baseline` from
+the root manifest. The overlay manifest has no registry baseline.
 
 ## Staleness Check
 

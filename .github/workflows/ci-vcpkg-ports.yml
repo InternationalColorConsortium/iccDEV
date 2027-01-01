@@ -64,8 +64,12 @@ jobs:
           git config --global credential.helper ""
           if (Test-Path env:GITHUB_TOKEN) { Remove-Item env:GITHUB_TOKEN }
           # Pin vcpkg to builtin-baseline from vcpkg.json for reproducibility
+          $baseline = (Get-Content -LiteralPath 'vcpkg.json' -Raw | ConvertFrom-Json).'builtin-baseline'
+          if ($baseline -notmatch '^[0-9a-f]{40}$') { throw "Invalid builtin-baseline in vcpkg.json" }
           git clone https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP\vcpkg"
-          git -C "$env:RUNNER_TEMP\vcpkg" checkout d7d5eee2611cd25a114e65ac4d148738f206be81
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg clone failed with exit code $LASTEXITCODE" }
+          git -C "$env:RUNNER_TEMP\vcpkg" checkout --detach $baseline
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg baseline checkout failed with exit code $LASTEXITCODE" }
           & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
           Add-Content -Path $env:GITHUB_ENV -Value "VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg"
       # Install port via overlay
@@ -258,7 +262,7 @@ jobs:
               }
             ],
             "overrides": [
-              { "name": "iccdev", "version": "2.4.2.6#3" }
+              { "name": "iccdev", "version": "2.4.2.6#4" }
             ]
           }
           "@ | Set-Content "$testDir\vcpkg.json" -Encoding UTF8
