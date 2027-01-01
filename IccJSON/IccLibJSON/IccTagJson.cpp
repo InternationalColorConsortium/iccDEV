@@ -224,7 +224,7 @@ typedef std::map<icUInt32Number, icTagSignature> IccOffsetTagSigMap;
 
 // Forward declarations for helpers defined later in this file
 static IccJson dictLocalizedToJson(const CIccTagMultiLocalizedUnicode *pTag);
-static CIccTagMultiLocalizedUnicode *dictLocalizedFromJson(const IccJson &arr);
+static CIccTagMultiLocalizedUnicode *dictLocalizedFromJson(const IccJson &arr, std::string &parseStr);
 
 #ifdef USEICCDEVNAMESPACE
 namespace iccDEV {
@@ -1847,6 +1847,39 @@ template class CIccTagJsonFloatNum<icFloat32Number, CIccJsonArrayType<icFloat32N
 template class CIccTagJsonFloatNum<icFloat32Number, CIccJsonArrayType<icFloat32Number, icSigFloat32ArrayType>, icSigFloat32ArrayType>;
 template class CIccTagJsonFloatNum<icFloat64Number, CIccJsonArrayType<icFloat64Number, icSigFloat64ArrayType>, icSigFloat64ArrayType>;
 
+// A language or country code as its two characters, or as four hex digits when
+// they are not ASCII, which JSON text cannot hold as single bytes.
+static std::string icJsonLocaleCode(icUInt16Number nCode)
+{
+  const char text[2] = { (char)(nCode >> 8), (char)(nCode & 0xFF) };
+  if (!(nCode & 0x8080))
+    return std::string(text, 2);
+
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%04x", (unsigned int)nCode);
+  return buf;
+}
+
+// Reads what icJsonLocaleCode() writes. A missing or short code is filled with
+// spaces; a code of another length is refused.
+static bool icJsonParseLocaleCode(const IccJson &loc, const char *szKey, icUInt16Number &nCode, std::string &parseStr)
+{
+  std::string code;
+  jGetString(loc, szKey, code);
+
+  if (code.size() == 4 && code.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) {
+    nCode = (icUInt16Number)strtoul(code.c_str(), NULL, 16);
+    return true;
+  }
+  if (code.size() > 2) {
+    parseStr += std::string("Invalid ") + szKey + " code: use two characters or four hex digits\n";
+    return false;
+  }
+  code.resize(2, ' ');
+  nCode = (icUInt16Number)(((icUInt8Number)code[0] << 8) | (icUInt8Number)code[1]);
+  return true;
+}
+
 // ===========================================================================
 // CIccTagJsonMultiLocalizedUnicode
 // ===========================================================================
@@ -1858,15 +1891,10 @@ bool CIccTagJsonMultiLocalizedUnicode::ToJson(IccJson &j)
     CIccMultiLocalizedUnicode::iterator i;
     for (i = m_Strings->begin(); i != m_Strings->end(); i++) {
       IccJson loc;
-      char lang[3] = {0}, country[3] = {0};
-      lang[0]    = (char)(i->m_nLanguageCode >> 8);
-      lang[1]    = (char)(i->m_nLanguageCode & 0xFF);
-      country[0] = (char)(i->m_nCountryCode >> 8);
-      country[1] = (char)(i->m_nCountryCode & 0xFF);
       // ICC.1:2022 10.15 uses two-byte fields. A zero country in an Apple
       // dscm record must survive JSON as two escaped NULs (#3217).
-      loc["language"] = std::string(lang, 2);
-      loc["country"]  = std::string(country, 2);
+      loc["language"] = icJsonLocaleCode(i->m_nLanguageCode);
+      loc["country"]  = icJsonLocaleCode(i->m_nCountryCode);
       std::string text;
       if (i->GetBuf() && i->GetLength() > 0)
         icUtf16ToUtf8(text, i->GetBuf(), (int)i->GetLength());
@@ -1878,26 +1906,20 @@ bool CIccTagJsonMultiLocalizedUnicode::ToJson(IccJson &j)
   return true;
 }
 
-bool CIccTagJsonMultiLocalizedUnicode::ParseJson(const IccJson &j, std::string & /*parseStr*/)
+bool CIccTagJsonMultiLocalizedUnicode::ParseJson(const IccJson &j, std::string &parseStr)
 {
   if (!jsonExistsField(j, "localizedStrings") || !j["localizedStrings"].is_array())
     return false;
   for (const auto &loc : j["localizedStrings"]) {
-    std::string lang = "  ", country = "  ", text;
-    jGetString(loc, "language", lang);
-    jGetString(loc, "country",  country);
+    std::string text;
+    icUInt16Number nLanguage = 0, nCountry = 0;
+    if (!icJsonParseLocaleCode(loc, "language", nLanguage, parseStr) ||
+        !icJsonParseLocaleCode(loc, "country", nCountry, parseStr))
+      return false;
     if (!icJsonGetLocalizedText(loc, text))
       return false;
 
-    while (lang.size()    < 2) lang    += ' ';
-    while (country.size() < 2) country += ' ';
-
-    icLanguageCode  langCode = (icLanguageCode)(((icUInt32Number)(icUInt8Number)lang[0] << 8) |
-                                                 (icUInt8Number)lang[1]);
-    icCountryCode countryCode= (icCountryCode)(((icUInt32Number)(icUInt8Number)country[0] << 8) |
-                                                (icUInt8Number)country[1]);
-
-    if (!icJsonSetLocalizedUtf8(*this, text, langCode, countryCode))
+    if (!icJsonSetLocalizedUtf8(*this, text, (icLanguageCode)nLanguage, (icCountryCode)nCountry))
       return false;
   }
   return true;
@@ -2139,21 +2161,15 @@ bool CIccTagJsonProfileSequenceId::ParseJson(const IccJson &j, std::string &pars
 
     if (jsonExistsField(entry, "localizedStrings") && entry["localizedStrings"].is_array()) {
       for (const IccJson &loc : entry["localizedStrings"]) {
-        std::string lang = "  ", country = "  ", text;
-        jGetString(loc, "language", lang);
-        jGetString(loc, "country",  country);
+        std::string text;
+        icUInt16Number nLanguage = 0, nCountry = 0;
+        if (!icJsonParseLocaleCode(loc, "language", nLanguage, parseStr) ||
+            !icJsonParseLocaleCode(loc, "country", nCountry, parseStr))
+          return false;
         if (!icJsonGetLocalizedText(loc, text))
           return false;
 
-        while (lang.size()    < 2) lang    += ' ';
-        while (country.size() < 2) country += ' ';
-
-        icLanguageCode langCode = (icLanguageCode)(((icUInt32Number)(icUInt8Number)lang[0] << 8) |
-                                                   (icUInt8Number)lang[1]);
-        icCountryCode countryCode = (icCountryCode)(((icUInt32Number)(icUInt8Number)country[0] << 8) |
-                                                    (icUInt8Number)country[1]);
-
-        if (!icJsonSetLocalizedUtf8(desc.m_desc, text, langCode, countryCode))
+        if (!icJsonSetLocalizedUtf8(desc.m_desc, text, (icLanguageCode)nLanguage, (icCountryCode)nCountry))
           return false;
       }
     }
@@ -3195,17 +3211,12 @@ static IccJson dictLocalizedToJson(const CIccTagMultiLocalizedUnicode *pTag)
   if (!pTag || !pTag->m_Strings)
     return arr;
   for (auto i = pTag->m_Strings->begin(); i != pTag->m_Strings->end(); ++i) {
-    char lang[3] = {0}, country[3] = {0};
-    lang[0]    = (char)(i->m_nLanguageCode >> 8);
-    lang[1]    = (char)(i->m_nLanguageCode & 0xFF);
-    country[0] = (char)(i->m_nCountryCode  >> 8);
-    country[1] = (char)(i->m_nCountryCode  & 0xFF);
     std::string text;
     if (i->GetBuf() && i->GetLength() > 0)
       icUtf16ToUtf8(text, i->GetBuf(), (int)i->GetLength());
     IccJson loc;
-    loc["language"] = std::string(lang, 2);
-    loc["country"]  = std::string(country, 2);
+    loc["language"] = icJsonLocaleCode(i->m_nLanguageCode);
+    loc["country"]  = icJsonLocaleCode(i->m_nCountryCode);
     icJsonSetLocalizedText(loc, text);
     arr.push_back(loc);
   }
@@ -3214,29 +3225,22 @@ static IccJson dictLocalizedToJson(const CIccTagMultiLocalizedUnicode *pTag)
 
 // Helper: parse a JSON localized array into a new CIccTagMultiLocalizedUnicode.
 // Returns nullptr on empty input (caller should not attach the tag).
-static CIccTagMultiLocalizedUnicode *dictLocalizedFromJson(const IccJson &arr)
+static CIccTagMultiLocalizedUnicode *dictLocalizedFromJson(const IccJson &arr, std::string &parseStr)
 {
   if (!arr.is_array() || arr.empty())
     return nullptr;
   CIccTagMultiLocalizedUnicode *pTag = new(std::nothrow) CIccTagMultiLocalizedUnicode();
   if (!pTag) return nullptr;
   for (const auto &loc : arr) {
-    std::string lang = "  ";
-    std::string country = "  ";
     std::string text;
-    jGetString(loc, "language", lang);
-    jGetString(loc, "country", country);
-    if (!icJsonGetLocalizedText(loc, text)) {
+    icUInt16Number nLanguage = 0, nCountry = 0;
+    if (!icJsonParseLocaleCode(loc, "language", nLanguage, parseStr) ||
+        !icJsonParseLocaleCode(loc, "country", nCountry, parseStr) ||
+        !icJsonGetLocalizedText(loc, text)) {
       delete pTag;
       return nullptr;
     }
-    while (lang.size()    < 2) lang    += ' ';
-    while (country.size() < 2) country += ' ';
-    icLanguageCode langCode = (icLanguageCode)(((icUInt32Number)(icUInt8Number)lang[0] << 8) |
-                                               (icUInt8Number)lang[1]);
-    icCountryCode countryCode = (icCountryCode)(((icUInt32Number)(icUInt8Number)country[0] << 8) |
-                                                (icUInt8Number)country[1]);
-    if (!icJsonSetLocalizedUtf8(*pTag, text, langCode, countryCode)) {
+    if (!icJsonSetLocalizedUtf8(*pTag, text, (icLanguageCode)nLanguage, (icCountryCode)nCountry)) {
       delete pTag;
       return nullptr;
     }
@@ -3344,7 +3348,7 @@ bool CIccTagJsonDict::ParseJson(const IccJson &j, std::string &parseStr)
     // as absent.
     if (jsonExistsField(entry, "localizedNames")) {
       const IccJson &loc = entry["localizedNames"];
-      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(loc);
+      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(loc, parseStr);
       if (pTag)
         pDesc->SetNameLocalized(pTag);
       else if (!loc.is_array() || !loc.empty()) {
@@ -3356,7 +3360,7 @@ bool CIccTagJsonDict::ParseJson(const IccJson &j, std::string &parseStr)
 
     if (jsonExistsField(entry, "localizedValues")) {
       const IccJson &loc = entry["localizedValues"];
-      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(loc);
+      CIccTagMultiLocalizedUnicode *pTag = dictLocalizedFromJson(loc, parseStr);
       if (pTag)
         pDesc->SetValueLocalized(pTag);
       else if (!loc.is_array() || !loc.empty()) {

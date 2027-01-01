@@ -528,6 +528,12 @@
       }
     },
 
+    "LocaleCode": {
+      "type": "string",
+      "description": "Two-byte language or country code: two characters, or four hex digits when a byte is above 0x7F",
+      "pattern": "^([\\s\\S]{2}|[0-9a-fA-F]{4})$"
+    },
+
     "LocalizedString": {
       "type": "object",
       "description": "Language/country code pair with localized text, or hex-encoded text when the UTF-8 payload is not safe to emit as JSON text",
@@ -537,8 +543,8 @@
         { "required": ["textHex"], "not": { "required": ["text"] } }
       ],
       "properties": {
-        "language": { "type": "string", "minLength": 2, "maxLength": 2 },
-        "country":  { "type": "string", "minLength": 2, "maxLength": 2 },
+        "language": { "$ref": "#/$defs/LocaleCode" },
+        "country":  { "$ref": "#/$defs/LocaleCode" },
         "text":     { "type": "string" },
         "textHex":  { "$ref": "#/$defs/HexString" }
       }
@@ -768,8 +774,17 @@
         { "allOf": [{ "properties": { "type": { "const": "EmissionObserverElement"    } } }, { "$ref": "#/$defs/SpectralObserverElementContent"  }] },
         { "allOf": [{ "properties": { "type": { "const": "ReflectanceObserverElement" } } }, { "$ref": "#/$defs/SpectralObserverElementContent"  }] },
         { "allOf": [{ "properties": { "type": { "const": "SparseMatrixElement"        } } }, { "$ref": "#/$defs/MPEBaseContent"                  }] },
-        { "allOf": [{ "properties": { "type": { "const": "UnknownElement"             } } }, { "$ref": "#/$defs/MPEBaseContent"                  }] }
+        { "allOf": [{ "properties": { "type": { "const": "UnknownElement"             } } }, { "$ref": "#/$defs/UnknownElementContent"           }] }
       ]
+    },
+
+    "UnknownElementContent": {
+      "description": "Processing element of an unknown type, its data stored as raw hex",
+      "allOf": [{ "$ref": "#/$defs/MPEBaseContent" }],
+      "properties": {
+        "sig":         { "$ref": "#/$defs/Signature" },
+        "unknownData": { "$ref": "#/$defs/HexString" }
+      }
     },
 
     "MPEBaseContent": {

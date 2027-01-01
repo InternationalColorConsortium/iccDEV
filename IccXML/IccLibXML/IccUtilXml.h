@@ -84,6 +84,10 @@ icUInt32Number icXmlGetHexDataSize(const char *szText);
 // True when szText is hex digits in pairs, with whitespace only between pairs.
 bool icXmlValidHexData(const char *szText);
 
+// Joins the text of an element that holds hex digits. Comments do not end it.
+// False when it holds another element or digits that are not in pairs.
+bool icXmlGetHexText(const xmlNode *pNode, std::string &hex);
+
 size_t icXmlDumpHexData(std::string &xml, std::string blanks, void *pBuf, size_t nBufSize);
 
 bool icXmlValidateFileCount(size_t value, icUInt32Number &count, std::string &parseStr, const char *filename);
