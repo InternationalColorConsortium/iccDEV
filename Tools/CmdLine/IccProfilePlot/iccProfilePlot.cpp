@@ -62,6 +62,24 @@ static std::string jstr(const std::string& s) {
   return "\"" + icJsonEscape(s) + "\"";
 }
 
+// The bytes of s in hex if it is not UTF-8, otherwise empty.
+static std::string nonUtf8Hex(const char* s) {
+  static const char digits[] = "0123456789abcdef";
+  std::string hex;
+  bool valid = true;
+  for (const unsigned char* p = (const unsigned char*)s; *p; ++p) {
+    hex += digits[*p >> 4];
+    hex += digits[*p & 0xf];
+  }
+  for (const unsigned char* p = (const unsigned char*)s; *p && valid; ) {
+    unsigned int cp = 0;
+    const int len = *p < 0x80 ? 1 : icDecodeUtf8(p, &cp);
+    valid = len > 0;
+    p += len;
+  }
+  return valid ? std::string() : hex;
+}
+
 static std::string jnum(double v) {
   if (std::isnan(v) || std::isinf(v)) return "null";
   char buf[32];
@@ -166,9 +184,14 @@ static bool printRaster(const iccviz::Raster& r, const char* outFile) {
       ok = (nWritten == r.samples.size());
       // A failure flushing/closing the stream also invalidates the dump.
       if (std::fclose(f) != 0) ok = false;
-      if (ok)
+      if (ok) {
         std::printf(",\"samplesFile\":%s,\"sampleBytes\":%zu",
                     jstr(outFile).c_str(), r.samples.size());
+        // JSON text cannot hold a path that is not UTF-8, so give its bytes too.
+        const std::string hex = nonUtf8Hex(outFile);
+        if (!hex.empty())
+          std::printf(",\"samplesFileHex\":\"%s\"", hex.c_str());
+      }
       else
         std::printf(",\"error\":\"failed to write output file\"");
     } else {
@@ -193,6 +216,7 @@ static void usage() {
     "  graph  - JSON for one graph (2-D point series + axis hints)\n"
     "  raster - JSON geometry for one CLUT image; with out.raw, writes the\n"
     "           row-major, channel-interleaved ICC-normalized samples.\n"
+    "           samplesFileHex is added if that path is not UTF-8.\n"
     "iccProfilePlot built with IccProfLib version " ICCPROFLIBVER "\n");
 }
 
@@ -241,7 +265,7 @@ int main(int argc, char* argv[]) {
     // but a PDF generator would stroke each Series into a chart instead.
     auto res = iccviz::RenderGraph(pIcc, argv[3]);   // diagnostics auto-echo to stderr
     if (!res.ok) {
-      if (res.diagnostics.empty()) std::fprintf(stderr, "%s: %s\n", base.c_str(), res.error.c_str());
+      if (res.diagnostics.empty()) std::fprintf(stderr, "%s: %s\n", icSanitizeConsoleText(base.c_str()).c_str(), icSanitizeConsoleText(res.error.c_str()).c_str());
       rc = 3;
     } else printGraph(res.graph);
   } else if (cmd == "raster" && argc >= 4) {
@@ -250,7 +274,7 @@ int main(int argc, char* argv[]) {
     // a PDF generator would colour-manage and embed them as an image.
     auto res = iccviz::RenderRaster(pIcc, argv[3]);
     if (!res.ok) {
-      if (res.diagnostics.empty()) std::fprintf(stderr, "%s: %s\n", base.c_str(), res.error.c_str());
+      if (res.diagnostics.empty()) std::fprintf(stderr, "%s: %s\n", icSanitizeConsoleText(base.c_str()).c_str(), icSanitizeConsoleText(res.error.c_str()).c_str());
       rc = 3;
     } else if (!printRaster(res.raster, argc >= 5 ? argv[4] : nullptr)) {
       // Render succeeded but the requested raw dump could not be written;
