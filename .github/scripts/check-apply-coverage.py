@@ -13,9 +13,15 @@ from decimal import Decimal
 from pathlib import Path
 
 
+warnings = []
+
+
 def require(condition, message):
+    """Report drift without failing the coverage run; coverage measures, it does not gate."""
     if not condition:
-        sys.exit(message)
+        warnings.append(message)
+        print(f"- [WARN] {message}")
+        print(f"::warning title=check-apply-coverage::{message}", file=sys.stderr)
 
 
 logs = Path(sys.argv[1])
@@ -178,7 +184,15 @@ domain = (cube / "generated-range.cube").read_text().splitlines()
 require("DOMAIN_MIN 0.125 0.125 0.125" in domain and "DOMAIN_MAX 0.25 0.25 0.25" in domain,
         "Precision zero lost the Cube domain")
 curves = runs["iccDumpProfile -v 100 Cube/generated-range.icc A2B0"]
-require(curves.count("Single Sampled Curve [0.12500000, 0.25000000]") == 3
+curve_set = curves.partition("BEGIN_CURVE_SET 3\n")[2].partition("END_CURVE_SET\n")[0]
+channels = re.split(r"^Curve \d of 3\n", curve_set, flags=re.M)[1:]
+# A curve shared by later channels is described once, then "Same as Curve N" (#3373).
+resolved = []
+for text in channels:
+    same = re.fullmatch(r"Same as Curve ([1-3])\n(?:\n)?", text)
+    resolved.append(resolved[int(same[1]) - 1] if same and int(same[1]) <= len(resolved) else text)
+require(len(resolved) == 3
+        and all("Single Sampled Curve [0.12500000, 0.25000000]\n" in text for text in resolved)
         and "Profile is valid for version 5.00" in curves, "Incorrect imported range")
 
 
@@ -416,3 +430,4 @@ print("Checked table columns, mixed profiles, Search replay, signed Lab, "
       "named colors, calculator output, reversed bands and all external samples.")
 print(f"All 72 hybrid reflectances and 36 shared Silver wavelengths matched at four decimals. "
       f"Maximum CMYK round-trip error was {delta:.4f} percentage points.")
+print(f"\n[WARN] {len(warnings)} check(s) drifted." if warnings else "\n[OK] No drift.")

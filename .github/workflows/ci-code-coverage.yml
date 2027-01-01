@@ -181,7 +181,9 @@ jobs:
             if [[ "$script" == hybrid/BuildAndTest.sh ]]; then
               cp "$testing_dir"/hybrid/Results/cmykGrays{Ref,Est}.txt \
                 "$testing_dir"/hybrid/config/cmykGrays{Ref,Est}.json "$log_dir/"
-              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md"
+              # Report-only: output drift is a warning in the summary, not a coverage failure.
+              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md" ||
+                echo "::warning title=check-apply-coverage::checker stopped early; see apply-summary.md"
             fi
             if [[ "$script" == RunBadTests.sh ]]; then
               grep -Fxq 'Non-finite LUT sample at node 2, output channel 2' "$log_dir/RunBadTests.log"

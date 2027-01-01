@@ -123,6 +123,8 @@ The hybrid check compares 72 reflectances at four decimals and allows
 wavelengths on the 401-channel grid. Reversed device channels must omit
 the ascending wavelength label. Replay the checks from the repository root
 with `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
+The checker is report-only: drift prints `[WARN]` lines in `apply-summary.md`
+and workflow warning annotations, and does not fail the coverage run.
 
 Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 `scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated
