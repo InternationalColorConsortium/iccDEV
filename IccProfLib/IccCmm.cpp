@@ -497,6 +497,17 @@ static CIccTag *icFindNamedColorTag(CIccProfile *pProfile)
 }
 
 
+// ICC.1 has no AToB3Tag or BToA3Tag, so skip a lookup table in one before version 5.
+static CIccTag *icFindLutTag(CIccProfile *pProfile, icSignature sig)
+{
+  CIccTag *pTag = pProfile->FindTag(sig);
+  if (pTag && pProfile->m_Header.version < icVersionNumberV5 &&
+      (sig == icSigAToB3Tag || sig == icSigBToA3Tag) &&
+      pTag->GetType() != icSigMultiProcessElementType)
+    return NULL;
+  return pTag;
+}
+
 /**
  **************************************************************************
  * Name: CIccXform::Create
@@ -656,7 +667,7 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
         if (bUseColorimeticTags) {
           if (!pTag) {
-            pTag = pProfile->FindTag(icSigAToB0Tag + nTagIntent);
+            pTag = icFindLutTag(pProfile, icSigAToB0Tag + nTagIntent);
           }
 
           if (!pTag && nTagIntent == icAbsoluteColorimetric) {
@@ -665,7 +676,7 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
               nTagIntent = icRelativeColorimetric;
           }
           else if (!pTag && nTagIntent == icRelativeColorimetric) {
-            pTag = pProfile->FindTag(icSigAToB3Tag);
+            pTag = icFindLutTag(pProfile, icSigAToB3Tag);
             if (pTag) {
               nTagIntent = icAbsoluteColorimetric;
               bAbsToRel = true;
@@ -679,7 +690,7 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
             pTag = pProfile->FindTag(icSigAToB1Tag);
           }
           if (!pTag) {
-            pTag = pProfile->FindTag(icSigAToB3Tag);
+            pTag = icFindLutTag(pProfile, icSigAToB3Tag);
             if (pTag) {
               nTagIntent = icAbsoluteColorimetric;
               bAbsToRel = true;
@@ -799,7 +810,7 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
         if (bUseColorimeticTags) {
 
           if (!pTag) {
-            pTag = pProfile->FindTag(icSigBToA0Tag + nTagIntent);
+            pTag = icFindLutTag(pProfile, icSigBToA0Tag + nTagIntent);
           }
 
           if (!pTag && nTagIntent == icAbsoluteColorimetric) {
@@ -823,7 +834,7 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
             }
 
             if (!pTag) {
-              pTag = pProfile->FindTag(icSigBToA3Tag);
+              pTag = icFindLutTag(pProfile, icSigBToA3Tag);
               if (pTag) {
                 nTagIntent = icAbsoluteColorimetric;
                 bAbsToRel = true;
@@ -6797,6 +6808,22 @@ CIccXform3DLut::~CIccXform3DLut()
 {
 }
 
+// The intent CIccXform::Create() records for its tag is also absolute when it
+// falls back to AToB0Tag, so look at the tag itself.
+static bool icIsAbsoluteLut(const CIccProfile *pProfile, bool bInput, const CIccTag *pTag)
+{
+  const icTagSignature sig = bInput ? icSigAToB3Tag : icSigBToA3Tag;
+
+  if (pProfile->m_Header.version < icVersionNumberV5)
+    return false;
+
+  for (const IccTagEntry &entry : pProfile->m_Tags) {
+    if (entry.TagInfo.sig == (icSignature)sig)
+      return entry.pTag == pTag;
+  }
+  return false;
+}
+
 /**
  **************************************************************************
  * Name: CIccXform3DLut::Begin
@@ -6827,6 +6854,17 @@ CIccXform3DLut::~CIccXform3DLut()
   icUInt16Number csOutChannels = icGetSpaceSamples( m_pTag->GetCsOutput() );
   if (csOutChannels != m_pTag->OutputChannels())
     return icCmmStatInvalidLut;
+
+  // The tag's spaces come from the first signature that loaded it. A table shared
+  // by an AToB and a BToA tag can hold more channels than the caller's pixel.
+  if (GetNumSrcSamples() != m_pTag->InputChannels() ||
+      GetNumDstSamples() != m_pTag->OutputChannels())
+    return icCmmStatInvalidLut;
+
+  // AToB3Tag and BToA3Tag hold absolute values, which take no adjustment.
+  if (m_nIntent == icAbsoluteColorimetric && !m_bPreviewXform && !m_bGamutXform &&
+      icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag))
+    m_bAdjustPCS = false;
   
 
   m_ApplyCurvePtrA = NULL;
@@ -7248,6 +7286,17 @@ icStatusCMM CIccXform4DLut::Begin()
   if (csOutChannels != m_pTag->OutputChannels())
     return icCmmStatInvalidLut;
 
+  // The tag's spaces come from the first signature that loaded it. A table shared
+  // by an AToB and a BToA tag can hold more channels than the caller's pixel.
+  if (GetNumSrcSamples() != m_pTag->InputChannels() ||
+      GetNumDstSamples() != m_pTag->OutputChannels())
+    return icCmmStatInvalidLut;
+
+  // AToB3Tag and BToA3Tag hold absolute values, which take no adjustment.
+  if (m_nIntent == icAbsoluteColorimetric && !m_bPreviewXform && !m_bGamutXform &&
+      icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag))
+    m_bAdjustPCS = false;
+
   m_ApplyCurvePtrA = m_ApplyCurvePtrB = m_ApplyCurvePtrM = NULL;
 
   if (m_pTag->m_bInputMatrix) {
@@ -7602,6 +7651,16 @@ icStatusCMM CIccXformNDLut::Begin()
   icUInt16Number csOutChannels = icGetSpaceSamples( m_pTag->GetCsOutput() );
   if (csOutChannels != m_pTag->OutputChannels())
     return icCmmStatInvalidLut;
+
+  // The tag's spaces come from the first signature that loaded it. A table shared
+  // by an AToB and a BToA tag can hold more channels than the caller's pixel.
+  if (GetNumDstSamples() != m_pTag->OutputChannels())
+    return icCmmStatInvalidLut;
+
+  // AToB3Tag and BToA3Tag hold absolute values, which take no adjustment.
+  if (m_nIntent == icAbsoluteColorimetric && !m_bPreviewXform && !m_bGamutXform &&
+      icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag))
+    m_bAdjustPCS = false;
 
   // CWE-125: the input half of the same check. Apply() copies InputChannels()
   // floats out of SrcPixel, but that buffer is sized from the profile, not from

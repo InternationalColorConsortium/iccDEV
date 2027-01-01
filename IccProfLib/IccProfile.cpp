@@ -1730,6 +1730,7 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   case icSigAToB0Tag:
   case icSigAToB1Tag:
   case icSigAToB2Tag:
+  case icSigAToB3Tag:
     if (pTag->IsMBBType())
       ((CIccMBB*)pTag)->SetColorSpaces(m_Header.colorSpace, m_Header.pcs);
     break;
@@ -1737,6 +1738,7 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   case icSigBToA0Tag:
   case icSigBToA1Tag:
   case icSigBToA2Tag:
+  case icSigBToA3Tag:
     if (pTag->IsMBBType())
       ((CIccMBB*)pTag)->SetColorSpaces(m_Header.pcs, m_Header.colorSpace);
     break;
