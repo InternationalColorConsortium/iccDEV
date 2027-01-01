@@ -47,6 +47,7 @@ Copyright:  (c) see Software License
 #include "IccMpeSpectral.h"
 #include "IccJsonTypes.h"
 #include <map>
+#include <set>
 #include <list>
 #include <string>
 
@@ -310,13 +311,19 @@ protected:
   void clean();
   static bool validNameChar(char c, bool bFirst);
   static bool validName(const char *szName);
-  bool ValidMacroCalls(const char *szMacroText, std::string macroStack, std::string &parseStr) const;
+  // checked holds the macros already found good, so each is walked once.
+  bool ValidMacroCalls(const char *szMacroText, std::string macroStack, std::string &parseStr,
+                       std::set<std::string> &checked, icUInt32Number nDepth) const;
   bool ValidateMacroCalls(std::string &parseStr) const;
   // CWE-674: nDepth caps macro-call recursion as a defense-in-depth net.
   // ValidateMacroCalls catches direct cycles via macroStack; nDepth bounds
   // attacker-crafted long non-cyclic chains and any bypass of validation.
   // See codeql recursive-parse-no-depth-limit.ql.
   static const icUInt32Number kMaxFlattenDepth = 256;
+  // Macros that call others twice double the work at each level, whether or not
+  // they add an operation. Bound the macro text expanded for one outermost
+  // calculator and all those inside it.
+  static const size_t kMaxMacroText = 32 * 1024 * 1024;
   // Import files recurse without entering ParseJson's separate element guard.
   // Both limits match CIccMpeXmlCalculator (IccMpeXml.h, IccMpeXml.cpp).
   static const icUInt32Number kMaxImportDepth = 32;

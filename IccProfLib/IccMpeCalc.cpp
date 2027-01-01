@@ -60,6 +60,8 @@
 #include "IccIO.h"
 #include <map>
 #include <limits>
+#include <string>
+#include <vector>
 #include "IccUtil.h"
 
 //#define ICC_VERBOSE_CALC_APPLY 1
@@ -3151,8 +3153,16 @@ void CIccCalculatorFunc::InsertBlanks(std::string &sDescription, int nBlanks)
 }
 
 void CIccCalculatorFunc::DescribeSequence(std::string &sDescription,
-                                       icUInt32Number nOps, SIccCalcOp *op, int nBlanks)
+                                       icUInt32Number nOps, SIccCalcOp *op, int nBlanks, icUInt32Number nDepth)
 {
+  // BlockNestingWithinLimit refuses such a function when it is read. This bound is
+  // for one whose block sizes do not fit, which the two may divide differently.
+  if (nDepth > MAX_CALC_BLOCK_NESTING) {
+    InsertBlanks(sDescription, nBlanks);
+    sDescription += "{ ... }\n";
+    return;
+  }
+
   std::string opName;
   std::string funcDesc;
 
@@ -3183,7 +3193,7 @@ void CIccCalculatorFunc::DescribeSequence(std::string &sDescription,
         op++;
         i++;
         funcDesc += "\n";
-        DescribeSequence(funcDesc, nSubOps, &op[1], nBlanks+2);
+        DescribeSequence(funcDesc, nSubOps, &op[1], nBlanks+2, nDepth+1);
         op += nSubOps;
         i += nSubOps;
 
@@ -3193,7 +3203,7 @@ void CIccCalculatorFunc::DescribeSequence(std::string &sDescription,
         
         remaining = nOps - i - 1;
         nSubOps = (icUInt32Number)icIntMin(remaining, elseop->data.size);
-        DescribeSequence(funcDesc, nSubOps, &op[1], nBlanks+2);
+        DescribeSequence(funcDesc, nSubOps, &op[1], nBlanks+2, nDepth+1);
         op += nSubOps;
         i += nSubOps;
       }
@@ -3201,7 +3211,7 @@ void CIccCalculatorFunc::DescribeSequence(std::string &sDescription,
         icUInt32Number remaining = nOps - i - 1;
         icUInt32Number nSubOps = (icUInt32Number)icIntMin(remaining, ifop->data.size);
         funcDesc += "\n";
-        DescribeSequence(funcDesc, nSubOps, &op[1], nBlanks+2);
+        DescribeSequence(funcDesc, nSubOps, &op[1], nBlanks+2, nDepth+1);
         op += nSubOps;
         i += nSubOps;
       }
@@ -3219,7 +3229,7 @@ void CIccCalculatorFunc::DescribeSequence(std::string &sDescription,
       for (n=0; i+n<nOps; ) {
         if (op[n].sig==icSigCaseOp)
           n++;
-        else if (n>1 && op[n].sig==icSigDefaultOp) {
+        else if (n>0 && op[n].sig==icSigDefaultOp) {
           n++;
           break;
         }
@@ -3236,7 +3246,7 @@ void CIccCalculatorFunc::DescribeSequence(std::string &sDescription,
         else
           funcDesc += "dflt\n";
 
-        DescribeSequence(funcDesc, nSubOps, &op[p], nBlanks+2);
+        DescribeSequence(funcDesc, nSubOps, &op[p], nBlanks+2, nDepth+1);
         p += nSubOps;
       }
 
@@ -3300,8 +3310,14 @@ static void AppendOpList(CIccCalcOpList &toList, const CIccCalcOpList &fromList)
 * 
 * Return: 
 ******************************************************************************/
-const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpList &scanList, std::string &sReport)
+const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpList &scanList, std::string &sReport,
+                                             icUInt32Number nDepth)
 {
+  if (nDepth > MAX_CALC_BLOCK_NESTING) {
+    sReport += "Calculator function blocks nest more than " + std::to_string(MAX_CALC_BLOCK_NESTING) + " levels\n";
+    return NULL;
+  }
+
   SIccCalcOp op;
   op.extra = 0;
   op.def=NULL;
@@ -3319,6 +3335,12 @@ const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpLi
     return NULL;
 
   while(scan.GetNext()) {
+    // SetFunction refuses this many. Stop here, before each enclosing block copies them.
+    if (scanList.size() >= MAX_CALC_ELEMENTS) {
+      sReport += "Calculator function has " + std::to_string(MAX_CALC_ELEMENTS) + " or more operations\n";
+      return NULL;
+    }
+
     op.sig = scan.GetSig();
 
     if (op.sig == icSigEndBlockOp)
@@ -3335,7 +3357,7 @@ const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpLi
           CIccCalcOpList trueList, falseList;
           bool bHasElse;
 
-          szFuncDef = ParseFuncDef(scan.GetPos(), trueList, sReport);
+          szFuncDef = ParseFuncDef(scan.GetPos(), trueList, sReport, nDepth + 1);
           if (!szFuncDef)
             return NULL;
 
@@ -3343,7 +3365,7 @@ const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpLi
           bHasElse = false;
           if (scan.GetNext() && scan.GetSig()==icSigElseOp) {
             bHasElse = true;
-            szFuncDef = ParseFuncDef(scan.GetPos(), falseList, sReport);
+            szFuncDef = ParseFuncDef(scan.GetPos(), falseList, sReport, nDepth + 1);
 
             if (!szFuncDef)
               return NULL;
@@ -3382,7 +3404,7 @@ const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpLi
               selList.push_back(CIccCalcOpList());
               CIccCalcOpList &caseList = selList.back();
 
-              szFuncDef = ParseFuncDef(scan.GetPos(), caseList, sReport);
+              szFuncDef = ParseFuncDef(scan.GetPos(), caseList, sReport, nDepth + 1);
 
               if (!szFuncDef)
                 return NULL;
@@ -3396,7 +3418,7 @@ const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpLi
               selList.push_back(CIccCalcOpList());
               CIccCalcOpList &defaultList = selList.back();
 
-              szFuncDef = ParseFuncDef(scan.GetPos(), defaultList, sReport);
+              szFuncDef = ParseFuncDef(scan.GetPos(), defaultList, sReport, nDepth + 1);
 
               if (!szFuncDef)
                 return NULL;
@@ -3608,6 +3630,14 @@ icFuncParseStatus CIccCalculatorFunc::SetFunction(CIccCalcOpList &opList, std::s
 {
   free(m_Op);
   m_Op = NULL;
+  m_nOps = 0;
+
+  // Read refuses this many, and Begin sets up no operation past the limit, so
+  // applying such a function dereferenced NULL.
+  if (opList.size() >= MAX_CALC_ELEMENTS) {
+    sReport += "Calculator function has " + std::to_string(MAX_CALC_ELEMENTS) + " or more operations\n";
+    return icFuncParseInvalidOperation;
+  }
 
   m_nOps = (icUInt32Number)opList.size();
 
@@ -3701,6 +3731,58 @@ bool CIccCalculatorFunc::Read(icUInt32Number size, CIccIO *pIO)
       if (!pIO->Read32(&m_Op[i].data.num))
         return false;
     }
+  }
+
+  return BlockNestingWithinLimit();
+}
+
+/**
+******************************************************************************
+* Name: CIccCalculatorFunc::BlockNestingWithinLimit
+*
+* Purpose: Check how deep the if/else/select blocks nest, without recursing.
+*  Describe, Validate and Begin recurse once per level, so a small profile with
+*  tens of thousands of levels overflowed the stack.
+*
+* Return: false if they nest more than MAX_CALC_BLOCK_NESTING levels
+******************************************************************************/
+bool CIccCalculatorFunc::BlockNestingWithinLimit() const
+{
+  std::vector<icUInt64Number> ends;   // where each block that is open here ends
+  icUInt64Number i = 0;
+
+  while (i < m_nOps) {
+    while (!ends.empty() && ends.back() <= i)
+      ends.pop_back();
+
+    const icSigCalcOp sig = m_Op[i].sig;
+    icUInt64Number nBlockOps = 0;
+    icUInt64Number next = i + 1;
+
+    // The blocks of one operator follow its else, case and default entries. Side
+    // by side they add one level, whichever of them an operation is in.
+    if (sig == icSigIfOp) {
+      nBlockOps = m_Op[i].data.size;
+      if (next < m_nOps && m_Op[next].sig == icSigElseOp)
+        nBlockOps += m_Op[next++].data.size;
+    }
+    else if (sig == icSigSelectOp) {
+      while (next < m_nOps && m_Op[next].sig == icSigCaseOp)
+        nBlockOps += m_Op[next++].data.size;
+      if (next < m_nOps && m_Op[next].sig == icSigDefaultOp)
+        nBlockOps += m_Op[next++].data.size;
+    }
+
+    // An empty block is a level too, for Describe and for ParseFuncDef.
+    if ((sig == icSigIfOp || sig == icSigSelectOp) && ends.size() >= MAX_CALC_BLOCK_NESTING)
+      return false;
+    if (nBlockOps) {
+      icUInt64Number end = next + nBlockOps;
+      if (!ends.empty() && end > ends.back())
+        end = ends.back();
+      ends.push_back(end);
+    }
+    i = next;
   }
 
   return true;
@@ -5123,6 +5205,33 @@ static bool icGetWritePosition(int64_t base, int64_t start, int64_t end, icPosit
   return true;
 }
 
+static thread_local bool s_bCalcReadBudget = false;
+static thread_local icUInt64Number s_nCalcReadLeft = 0;
+
+CIccCalcReadBudget::CIccCalcReadBudget(icUInt32Number nSize) : m_bOutermost(!s_bCalcReadBudget)
+{
+  if (m_bOutermost) {
+    s_bCalcReadBudget = true;
+    s_nCalcReadLeft = (icUInt64Number)nSize * MAX_CALC_ELEMENT_NESTING + 4 * 1024 * 1024;
+  }
+}
+
+CIccCalcReadBudget::~CIccCalcReadBudget()
+{
+  if (m_bOutermost)
+    s_bCalcReadBudget = false;
+}
+
+bool CIccCalcReadBudget::Charge(icUInt64Number nBytes)
+{
+  if (!s_bCalcReadBudget)
+    return true;
+  if (nBytes > s_nCalcReadLeft)
+    return false;
+  s_nCalcReadLeft -= nBytes;
+  return true;
+}
+
 /**
  ******************************************************************************
  * Name: CIccMpeCalculator::Read
@@ -5135,6 +5244,22 @@ static bool icGetWritePosition(int64_t base, int64_t start, int64_t end, icPosit
  ******************************************************************************/
 bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
 {
+  // A sub-element can be a calculator, directly or inside another element, and
+  // each level recurses through here.
+  static thread_local int s_nReadDepth = 0;
+  struct DepthGuard {
+    DepthGuard() { ++s_nReadDepth; }
+    ~DepthGuard() { --s_nReadDepth; }
+  } depthGuard;
+  if (s_nReadDepth > MAX_CALC_ELEMENT_NESTING)
+    return false;
+
+  // The tag reader makes one for the whole tag. This is for a calculator read alone.
+  // Each calculator charges its own size, however the reader came to it.
+  CIccCalcReadBudget budget(size);
+  if (!CIccCalcReadBudget::Charge(size))
+    return false;
+
   icElemTypeSignature sig;
 
   size_t startPos = pIO->Tell();
@@ -5244,10 +5369,18 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
         free(posvals);
         return false;
       }
+
       
       pIO->Seek(startPos + pos->offset, icSeekSet);
 
       if (!pIO->Read32(&elemSig)) {
+        free(posvals);
+        return false;
+      }
+
+      // Only a calculator multiplies the work of the next level, and it charges for
+      // itself. Let the rest share data freely, up to 64 times as much.
+      if (elemSig != icSigCalculatorElemType && !CIccCalcReadBudget::Charge(pos->size / 64)) {
         free(posvals);
         return false;
       }

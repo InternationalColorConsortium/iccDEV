@@ -1077,6 +1077,9 @@ bool CIccTagMultiProcessElement::Read(icUInt32Number size, CIccIO *pIO)
 
   CIccLutOffsetMap loadedElements;
 
+  // One for all the calculators in the tag, which may share data with each other
+  CIccCalcReadBudget budget(size);
+
   icUInt32Number i;
   // CWE-400/CWE-834: m_nProcElements is rejected at >= MAX_CALC_ELEMENTS above and
   // m_position[] is sized to match, so this position-table read never exceeds the

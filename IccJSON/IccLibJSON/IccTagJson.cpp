@@ -2660,6 +2660,27 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
   CIccCLUT *pCLUT = new(std::nothrow) CIccCLUT((icUInt8Number)nIn, (icUInt16Number)nOut, nPrecision);
   if (!pCLUT) return nullptr;
 
+  // How many values the document can supply. Init refuses a grid that needs more,
+  // as in the XML reader, instead of allocating it first: four grid sizes of 255
+  // and no data asked for 16 GB.
+  static const size_t kMaxClutFileBytes = 64ULL * 1024 * 1024;
+  icUInt32Number nMaxVals = 0;
+  if (jsonExistsField(j, "file") && j["file"].is_string()) {
+    nMaxVals = (icUInt32Number)kMaxClutFileBytes;   // at least one byte each
+  }
+  else if (jsonExistsField(j, "data") && j["data"].is_array()) {
+    bool dataOverflow = false;
+    nMaxVals = icJsonSafeU32(j["data"].size(), &dataOverflow);
+    if (!nMaxVals || dataOverflow) {
+      parseStr += "Inline CLUT data count does not match CLUT size\n";
+      delete pCLUT; return nullptr;
+    }
+  }
+  else {
+    parseStr += "Missing 'data' or 'file' in CLUT\n";
+    delete pCLUT; return nullptr;
+  }
+
   // Initialize grid dimensions
   if (jsonExistsField(j, "gridPoints") && j["gridPoints"].is_array()) {
     const IccJson &gp = j["gridPoints"];
@@ -2673,8 +2694,8 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
       }
       pts[i] = (icUInt8Number)gridPoint;
     }
-    if (!pCLUT->Init(pts)) {
-      parseStr += "Failed to initialize CLUT from gridPoints array\n";
+    if (!pCLUT->Init(pts, nMaxVals, 1)) {
+      parseStr += "Failed to initialize CLUT from gridPoints array: invalid grid, or too few data values for it\n";
       delete pCLUT; return nullptr;
     }
   } else if (jsonExistsField(j, "gridPoints") && j["gridPoints"].is_number()) {
@@ -2684,8 +2705,8 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
       delete pCLUT; return nullptr;
     }
     icUInt8Number gran = (icUInt8Number)gridPoint;
-    if (!pCLUT->Init(gran)) {
-      parseStr += "Failed to initialize CLUT from gridPoints scalar\n";
+    if (!pCLUT->Init(gran, nMaxVals, 1)) {
+      parseStr += "Failed to initialize CLUT from gridPoints scalar: invalid grid, or too few data values for it\n";
       delete pCLUT; return nullptr;
     }
   } else {
@@ -2732,7 +2753,6 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
     }
 
     // Size cap so a multi-GB file doesn't OOM the library.
-    static const size_t kMaxClutFileBytes = 64ULL * 1024 * 1024;
     if (fileLen > kMaxClutFileBytes) {
       parseStr += "CLUT file '" + icSanitizeConsoleText(filename) + "' exceeds 64 MiB limit\n";
       delete file; delete pCLUT; return nullptr;
@@ -2840,10 +2860,6 @@ CIccCLUT *icCLUTFromJson(const IccJson &j, int nIn, int nOut,
   // -----------------------------------------------------------------------
   // Inline data array
   // -----------------------------------------------------------------------
-  if (!jsonExistsField(j, "data") || !j["data"].is_array()) {
-    parseStr += "Missing 'data' or 'file' in CLUT\n";
-    delete pCLUT; return nullptr;
-  }
   const IccJson &data = j["data"];
   bool dataOverflow = false;
   if (icJsonSafeU32(data.size(), &dataOverflow) != nTotal || dataOverflow) {

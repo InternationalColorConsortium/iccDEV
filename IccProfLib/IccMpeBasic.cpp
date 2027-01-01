@@ -3882,10 +3882,18 @@ bool CIccMpeCurveSet::Read(icUInt32Number size, CIccIO *pIO)
 
     icCurveOffsetMap map;
     icCurveElemSignature curveSig;
+    icUInt64Number nCurveBytes = 0;
     for (i=0; i<m_nInputChannels; i++) {
       if (!map[m_position[i].offset]) {
         int64_t pos;
         if (!m_position[i].offset || !m_position[i].size) {
+          return false;
+        }
+
+        // Curves that overlap read the same bytes again. Count what goes beyond the
+        // size of this element.
+        nCurveBytes += m_position[i].size;
+        if (nCurveBytes > size && !CIccCalcReadBudget::Charge(m_position[i].size)) {
           return false;
         }
 
