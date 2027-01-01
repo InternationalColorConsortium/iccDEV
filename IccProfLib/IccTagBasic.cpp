@@ -2678,6 +2678,10 @@ bool CIccTagTextDescription::Read(icUInt32Number size, CIccIO *pIO)
     pBuf16[0] = 0;
 
   ReleaseUnicode();
+  // Write() gives a size of 1 a count of 0. The empty buffer has 2 terminators,
+  // so an unedited tag came back 4 bytes longer.
+  if (!nSize && m_nUnicodeSize)
+    m_nUnicodeSize = 1;
 
   if (pIO->Tell()+3 > nEnd)
     return false;

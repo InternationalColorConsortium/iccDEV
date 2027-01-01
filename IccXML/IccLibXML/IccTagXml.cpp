@@ -295,13 +295,37 @@ static xmlAttr *icXmlFindLanguageCountryAttr(xmlNode *pNode)
   return pAttr;
 }
 
+// The text of an element. The line breaks and indentation around a CDATA section
+// are not part of it, and a comment or a second section does not end it.
+static bool icXmlGetElementText(const xmlNode *pNode, std::string &text)
+{
+  bool haveText = false;
+  bool haveCData = false;
+  text.clear();
+
+  for (const xmlNode *pText = pNode ? pNode->children : NULL; pText; pText = pText->next) {
+    if (pText->type == XML_CDATA_SECTION_NODE) {
+      if (!haveCData && text.find_first_not_of(" \t\r\n") == std::string::npos)
+        text.clear();
+      haveCData = haveText = true;
+      if (pText->content)
+        text += (const char*)pText->content;
+    }
+    else if (pText->type == XML_TEXT_NODE && pText->content && !(haveCData && xmlIsBlankNode(pText))) {
+      text += (const char*)pText->content;
+      haveText = true;
+    }
+  }
+
+  return haveText;
+}
+
 // Returns whether text was found.  A false return means the element carried
 // none, EXCEPT when pbMalformed is set: the callers below all treat "no text"
 // as an empty string, so a HexTextData payload the decoder refuses has to be
 // told apart from an absent one or it loads silently as "" (#2610).
 static bool icXmlParseLocalizedText(xmlNode *pNode, std::string &text, bool *pbMalformed = NULL)
 {
-  bool haveText = false;
   text.clear();
 
   if (pbMalformed)
@@ -330,13 +354,54 @@ static bool icXmlParseLocalizedText(xmlNode *pNode, std::string &text, bool *pbM
       text.assign((char*)strPtr, hexSize);
       return true;
     }
-    if (!haveText && (pText->type == XML_TEXT_NODE || pText->type == XML_CDATA_SECTION_NODE)) {
-      text = (const char*)pText->content;
-      haveText = true;
-    }
   }
 
-  return haveText;
+  return icXmlGetElementText(pNode, text);
+}
+
+// icGetSigStr() writes a code as four characters, or as eight hex digits and an
+// "h". Trailing spaces can be missing. icGetSigVal() cut a longer one short.
+static bool icXmlParseSigText(const icChar *szSig, icUInt32Number &nSig)
+{
+  std::string sig(szSig);
+  // Spaces within the four characters are part of the code.
+  while (sig.size() > 4 && isspace((unsigned char)sig.back()))
+    sig.pop_back();
+
+  if (sig.size() > 4) {
+    if (sig.size() != 8 && !(sig.size() == 9 && (sig[8] == 'h' || sig[8] == 'H')))
+      return false;
+    if (sig.find_first_not_of("0123456789abcdefABCDEF") < 8)
+      return false;
+  }
+  nSig = icGetSigVal(sig.c_str());
+  return true;
+}
+
+// ScriptCode is hex. ToXml wrote it in decimal from #53 until #3194, and five
+// decimal digits that are too large for hex can only be that.
+static bool icXmlParseScriptCode(const icChar *szCode, icUInt16Number &nScriptCode)
+{
+  std::string code(szCode);
+  code.erase(code.find_last_not_of(" \t\r\n") + 1);
+  code.erase(0, code.find_first_not_of(" \t\r\n"));
+  if (!code.empty() && code[0] == '+')
+    code.erase(0, 1);
+  if (code.empty() || !isxdigit((unsigned char)code[0]))
+    return false;
+
+  char *pEnd = NULL;
+  unsigned long nCode = strtoul(code.c_str(), &pEnd, 16);
+  if (*pEnd == 'h' || *pEnd == 'H')
+    pEnd++;
+  if (*pEnd)
+    return false;
+  if (nCode > 0xffff && code.size() == 5 && code.find_first_not_of("0123456789") == std::string::npos)
+    nCode = strtoul(code.c_str(), NULL, 10);
+  if (nCode > 0xffff)
+    return false;
+  nScriptCode = (icUInt16Number)nCode;
+  return true;
 }
 
 static bool icXmlSetLocalizedUtf8(CIccTagMultiLocalizedUnicode &tag,
@@ -475,12 +540,14 @@ static bool icXmlParseTextString(xmlNode *pNode, std::string &parseStr, std::str
           delete file;
         }
         // file does not exist
-        else if (pNode->children && pNode->children->content){
+        else {
+          std::string text;
+          icXmlGetElementText(pNode, text);
           if (bConvert)
-            icUtf8ToAnsi(buf, (const icChar*)pNode->children->content);      
+            icUtf8ToAnsi(buf, text.c_str());
           else
-            buf = (const icChar*)pNode->children->content;
-        }      
+            buf = text;
+        }
         str += buf;      
       } 
     }
@@ -608,7 +675,7 @@ bool CIccTagXmlTextDescription::ToXml(std::string &xml, std::string blanks/* = "
     icXmlDumpTextData(xml, blanks, m_szText);
 
     // Added support for <![CData[Insert Text here]]> for Unicode
-    if (m_uzUnicodeText[0]) {
+    if (m_uzUnicodeText[0] || m_nUnicodeLanguageCode) {
         if (m_nUnicodeLanguageCode == 0)
             buf = "<Unicode>";
         else {
@@ -621,7 +688,10 @@ bool CIccTagXmlTextDescription::ToXml(std::string &xml, std::string blanks/* = "
         // As icXmlDumpLocalizedText: CDATA holds the text unescaped (#3111),
         // and text CDATA cannot carry goes out as hex of its UTF-8 (#3112).
         icUtf16ToUtf8(datastr, m_uzUnicodeText);
-        if (isTextLegalCDATA(datastr.c_str())) {
+        if (m_nUnicodeSize <= 1) {
+          xml += "</Unicode>\n";
+        }
+        else if (isTextLegalCDATA(datastr.c_str())) {
           xml += "<![CDATA[" + datastr + "]]></Unicode>\n";
         }
         else {
@@ -631,7 +701,7 @@ bool CIccTagXmlTextDescription::ToXml(std::string &xml, std::string blanks/* = "
         }
     }
 
-    if (m_nScriptSize) {
+    if (m_nScriptSize || m_nScriptCode) {
         // ParseXml reads ScriptCode as hex, as this writer wrote it before #53
         // switched it to decimal; decimal shifted the code on each round trip (#3194).
         snprintf(data, dataSize, "%04x", m_nScriptCode);
@@ -655,6 +725,8 @@ bool CIccTagXmlTextDescription::ToXml(std::string &xml, std::string blanks/* = "
 
 bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
+  xmlNode *pFirstNode = pNode;
+
   // icXmlDumpTextData emits inline HexTextData for bytes XML cannot carry.
   // Only TextData supports the external File attribute.
   while (pNode && (pNode->type != XML_ELEMENT_NODE ||
@@ -664,6 +736,16 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
     return false;
 
   const icChar *filename = !icXmlStrCmp(pNode->name, "TextData") ? icXmlAttrValue(pNode, "File") : NULL;
+
+  // A profile description that repeats an element parses both into one tag, so
+  // drop what the first one left.
+  m_nUnicodeLanguageCode = 0;
+  m_nUnicodeSize = m_uzUnicodeText ? 1 : 0;
+  if (m_uzUnicodeText)
+    m_uzUnicodeText[0] = 0;
+  m_nScriptCode = 0;
+  m_nScriptSize = 0;
+  memset(m_szScriptText, 0, sizeof(m_szScriptText));
 
   // file exists
   if (filename && filename[0]) {
@@ -720,12 +802,11 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
       delete file;
       return false;
     }
-    if (nStrSize) {
-      memcpy(m_szText, ansiStr.c_str(), nStrSize);  
-      m_nASCIISize = nStrSize + 1;
-    }
-    else 
-      m_szText[0] = '\0';
+    // GetBuffer() keeps a longer text that is already there.
+    if (nStrSize)
+      memcpy(m_szText, ansiStr.c_str(), nStrSize);
+    m_szText[nStrSize] = '\0';
+    m_nASCIISize = nStrSize + 1;
 
     // set Unicode String
     CIccUTF16String wstr;
@@ -792,14 +873,12 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
       return false;
     }
 
-    if (nSize) {
+    if (nSize)
       memcpy(m_szText, str.c_str(), nSize);
 
-      // include the null termintor in the string size.
-      m_nASCIISize = nSize + 1;
-    }
-    else 
-      m_szText[0] = '\0';
+    // include the null termintor in the string size.
+    m_szText[nSize] = '\0';
+    m_nASCIISize = nSize + 1;
 
     Release();
 
@@ -807,10 +886,16 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
     // exist in the XML file.
     //bool unicodeExists = false;       // used in commented out code below
     //bool scriptcodeExists = false;
-    for (;pNode; pNode = pNode->next) {
+    // Unicode and MacScript can also come before the TextData.
+    for (pNode = pFirstNode; pNode; pNode = pNode->next) {
       if (pNode->type==XML_ELEMENT_NODE) {
         if (!icXmlStrCmp(pNode->name, "Unicode")) {
           const icChar *pRegion = icXmlAttrValue(pNode, "LanguageCode");
+          icUInt32Number nLanguage = 0;
+          if (pRegion && !icXmlParseSigText(pRegion, nLanguage)) {
+            parseStr += "Invalid LanguageCode in Unicode text.\n";
+            return false;
+          }
 
           // *pRegion may not have value.
           std::string text;
@@ -841,7 +926,7 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
               return false;
             }
             // ToXml writes the code with icGetSigStr, and no attribute for zero (#3194).
-            m_nUnicodeLanguageCode = icGetSigVal(pRegion);
+            m_nUnicodeLanguageCode = nLanguage;
 
             if (nSize) {
 
@@ -858,6 +943,11 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
 
               //unicodeExists = true;
             }
+            else if (!pNode->children) {
+              // ToXml writes no CDATA for a tag without Unicode characters.
+              m_uzUnicodeText[0] = 0;
+              m_nUnicodeSize = 1;
+            }
             else {
               // GetUnicodeBuffer() gives an empty text two terminators.
               m_uzUnicodeText[0] = 0;
@@ -870,22 +960,34 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
           const icChar *pScript = icXmlAttrValue(pNode, "ScriptCode");
 
           if (pScript && *pScript) {
-            icUInt32Number nCode=0;
-
-            sscanf(pScript, "%x", &nCode);
-            m_nScriptCode = (icUInt16Number)nCode;
-            if (pNode->children && pNode->children->content) {
-              if (!icXmlValidHexData((const char*)pNode->children->content)) {
+            if (!icXmlParseScriptCode(pScript, m_nScriptCode)) {
+              parseStr += "Invalid ScriptCode in MacScript\n";
+              return false;
+            }
+            m_nScriptSize = 0;
+            memset(m_szScriptText, 0, sizeof(m_szScriptText));
+            bool bOnlyText = true;
+            for (const xmlNode *pText = pNode->children; pText; pText = pText->next) {
+              if (pText->type != XML_TEXT_NODE && pText->type != XML_CDATA_SECTION_NODE &&
+                  pText->type != XML_COMMENT_NODE && pText->type != XML_PI_NODE)
+                bOnlyText = false;
+            }
+            std::string script;
+            const bool bHasText = icXmlGetElementText(pNode, script);
+            if (bHasText || !bOnlyText) {
+              if (!bOnlyText || !icXmlValidHexData(script.c_str())) {
                 parseStr += "Malformed hex in MacScript\n";
+                return false;
+              }
+              if (icXmlGetHexDataSize(script.c_str()) > sizeof(m_szScriptText)) {
+                parseStr += "MacScript text is longer than " + std::to_string(sizeof(m_szScriptText)) + " bytes\n";
                 return false;
               }
               // set m_nScriptSize as receiver the return value of icXmlGetHexData
               // no need to add 1 since the return value is already exact.
-              m_nScriptSize = (icUInt8Number) icXmlGetHexData(m_szScriptText, (const char*)pNode->children->content, sizeof(m_szScriptText));
+              m_nScriptSize = (icUInt8Number) icXmlGetHexData(m_szScriptText, script.c_str(), sizeof(m_szScriptText));
               //scriptcodeExists = true;
             }
-            else
-              m_szScriptText[0] = 0;
           }
         }
       }
@@ -2529,20 +2631,22 @@ bool CIccTagXmlMultiLocalizedUnicode::ParseXml(xmlNode *pNode, std::string &pars
     if ((langCode = icXmlFindLanguageCountryAttr(pNode))) {
       std::string text;
 
+      // An element without text keeps its codes, as one with an empty CDATA does.
       bool bMalformed = false;
-      if (icXmlParseLocalizedText(pNode, text, &bMalformed)) {
-        icUInt32Number lc = icGetSigVal(icXmlAttrValue(langCode));
+      icXmlParseLocalizedText(pNode, text, &bMalformed);
+      if (!bMalformed) {
+        icUInt32Number lc = 0;
+        if (!icXmlParseSigText(icXmlAttrValue(langCode), lc)) {
+          parseStr += "Invalid LanguageCountry in LocalizedText\n";
+          return false;
+        }
         if (!icXmlSetLocalizedUtf8(*this, text, (icLanguageCode)(lc>>16), (icCountryCode)(lc & 0xffff)))
           return false;
         n++;
       }
-      else if (bMalformed) {
+      else {
         parseStr += "Malformed hex in HexTextData\n";
         return false;
-      }
-      else {
-        SetText("");
-        n++;
       }
     }
   }  
