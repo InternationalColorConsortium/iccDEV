@@ -3026,10 +3026,42 @@ bool CIccMpeXmlCalculator::validName(const char *szName)
   return true;
 }
 
+// Import files open on this thread. A sub-element of an imported file can be a
+// calculator with imports of its own, so the limits on the two nestings multiplied
+// when each calculator counted its imports from zero.
+static thread_local icUInt32Number s_nImportDepth = 0;
+
+// Calculators being parsed on this thread, each a sub-element of the one before.
+static thread_local int s_xmlCalcDepth = 0;
+
+// Macro text expanded for the outermost of them so far.
+static thread_local size_t s_nMacroText = 0;
+
+// Import files read for one outermost calculator and all those inside it. Files that each import two more
+// double the work at every level, and small ones hardly count against a size limit.
+static thread_local icUInt32Number s_nImportFiles = 0;
+static const icUInt32Number kMaxImportFiles = 4096;
+
+// Bytes of those files, together at most what one file may have.
+static thread_local unsigned long long s_nImportBytes = 0;
+
+namespace {
+struct CIccImportDepth {
+  explicit CIccImportDepth(icUInt32Number nDepth) : m_nSaved(s_nImportDepth) { s_nImportDepth = nDepth; }
+  ~CIccImportDepth() { s_nImportDepth = m_nSaved; }
+  icUInt32Number m_nSaved;
+};
+}
+
 bool CIccMpeXmlCalculator::ParseImport(xmlNode *pNode, std::string importPath, std::string &parseStr, icUInt32Number nDepth)
 {
   xmlNode *pChild, *pNext;
   xmlAttr *attr;
+
+  if (!nDepth && s_xmlCalcDepth <= 1) {
+    s_nImportFiles = 0;
+    s_nImportBytes = 0;
+  }
 
   pChild = icXmlFindNode(pNode->children, "Imports");
   if (pChild) {
@@ -3066,6 +3098,22 @@ bool CIccMpeXmlCalculator::ParseImport(xmlNode *pNode, std::string importPath, s
                           std::to_string(kMaxImportDepth) + " levels\n";
               return false;
             }
+            if (++s_nImportFiles > kMaxImportFiles) {
+              parseStr += "Calculator imports more than " +
+                          std::to_string(kMaxImportFiles) + " files\n";
+              return false;
+            }
+
+            CIccFileIO io;
+            if (io.Open(file.c_str(), "r")) {
+              s_nImportBytes += io.GetLength();
+              io.Close();
+            }
+            if (s_nImportBytes > icXmlMaxTextFileBytes) {
+              parseStr += "Calculator import files hold more than " +
+                          std::to_string(icXmlMaxTextFileBytes) + " bytes\n";
+              return false;
+            }
 
             /* Parse the file and get the DOM. See IccProfileXml.cpp for the
              * rationale for still avoiding XML_PARSE_HUGE and XML_PARSE_NOENT,
@@ -3098,9 +3146,9 @@ bool CIccMpeXmlCalculator::ParseImport(xmlNode *pNode, std::string importPath, s
             // current path (importPath), not across siblings.  A file reached
             // through two sibling imports is parsed twice, and now that a nested
             // failure stops the load, its second set of declarations is refused
-            // as duplicates.  A fan-out of distinct files also multiplies the
-            // work at each level, which the depth cap does not bound.  A set of
-            // files already imported into this calculator would address both.
+            // as duplicates.  A set of files already imported into this calculator
+            // would address it.
+            CIccImportDepth importDepth(nDepth+1);
             if (!ParseImport(root_element, importPath+file+"*", parseStr, nDepth+1)) {
               xmlFreeDoc(doc);
               return false;
@@ -3401,19 +3449,24 @@ bool CIccMpeXmlCalculator::ParseImport(xmlNode *pNode, std::string importPath, s
 static
 const char *FindNextMacro(const char *macroText)
 {
-  const char *ptr = strstr(macroText, "call{");
-  const char *ptrHash = strchr(macroText, '#');
-  
-  // if only one is found, choose that one
-  // if both are found, choose the first one in the string
-  if (ptrHash && (!ptr || ptrHash < ptr))
-    ptr = ptrHash;
-
-  return ptr;
+  // One scan for both: looking for each in turn went over the rest of the text
+  // again for every call.
+  for (; *macroText; macroText++) {
+    if (*macroText == '#' || (*macroText == 'c' && !strncmp(macroText, "call{", 5)))
+      return macroText;
+  }
+  return NULL;
 }
 
-bool CIccMpeXmlCalculator::ValidMacroCalls(const char *szMacroText, std::string macroStack, std::string &parseStr) const
+bool CIccMpeXmlCalculator::ValidMacroCalls(const char *szMacroText, std::string macroStack, std::string &parseStr,
+                                           std::set<std::string> &checked, icUInt32Number nDepth) const
 {
+  // Same limit as Flatten, which a longer chain of calls could not pass either.
+  if (nDepth >= kMaxFlattenDepth) {
+    parseStr += "Macro calls nest more than " + std::to_string(kMaxFlattenDepth) + " levels\n";
+    return false;
+  }
+
   const char *ptr;
 
   for (ptr = FindNextMacro(szMacroText); ptr; ptr = FindNextMacro(ptr)) {
@@ -3422,7 +3475,11 @@ bool CIccMpeXmlCalculator::ValidMacroCalls(const char *szMacroText, std::string 
       isHash = true;
       ptr++;
     }
-    CIccFuncTokenizer parse(ptr, true); // tokenizer doesn't seem to recoginze # syntax
+    // Give the tokenizer the name alone. It reads on to the next space or comment,
+    // which in calls written without one is the end of the macro.
+    const size_t nSpace = strspn(ptr, " \t\r\n");
+    const std::string call(ptr, nSpace + strcspn(ptr + nSpace, isHash ? "{[(%;/ \t\r\n" : "}%;/ \t\r\n"));
+    CIccFuncTokenizer parse(call.c_str(), true);
     parse.GetNext();
     
     std::string name;
@@ -3442,8 +3499,10 @@ bool CIccMpeXmlCalculator::ValidMacroCalls(const char *szMacroText, std::string 
       parseStr += "Macro recursion detected in call to '" + name + "'\n";
       return false;
     }
-    if (!ValidMacroCalls(m->second.c_str(), macroStack + name + "*", parseStr)) {
-      return false;
+    if (checked.find(name) == checked.end()) {
+      if (!ValidMacroCalls(m->second.c_str(), macroStack + name + "*", parseStr, checked, nDepth + 1))
+        return false;
+      checked.insert(name);
     }
     ptr++;
   }
@@ -3454,10 +3513,12 @@ bool CIccMpeXmlCalculator::ValidateMacroCalls(std::string &parseStr) const
 {
   MacroMap::const_iterator m;
 
+  std::set<std::string> checked;
   for (m = m_macroMap.begin(); m != m_macroMap.end(); m++) {
-    if (!ValidMacroCalls(m->second.c_str(), std::string("*") + m->first + "*", parseStr)) {
+    if (!ValidMacroCalls(m->second.c_str(), std::string("*") + m->first + "*", parseStr, checked, 0)) {
       return false;
     }
+    checked.insert(m->first);
   }
   return true;
 }
@@ -3468,6 +3529,13 @@ bool CIccMpeXmlCalculator::Flatten(std::string &flatStr, std::string macroName, 
   if (nDepth >= kMaxFlattenDepth) {
     parseStr += "Macro recursion depth limit exceeded in '" + macroName + "'\n";
     return false;
+  }
+  if (nDepth) {
+    s_nMacroText += strlen(szFunc) + 1;
+    if (s_nMacroText > kMaxMacroText) {
+      parseStr += "Macro calls expand to more than " + std::to_string(kMaxMacroText) + " bytes\n";
+      return false;
+    }
   }
 
   CIccFuncTokenizer parse(szFunc, true);
@@ -3660,6 +3728,12 @@ bool CIccMpeXmlCalculator::Flatten(std::string &flatStr, std::string macroName, 
           return false;
         }
 
+        // The search below goes through them one by one, so it counts as work too.
+        s_nMacroText += locals->second.m_members.size() / 8;
+        if (s_nMacroText > kMaxMacroText) {
+          parseStr += "Macro calls expand to more than " + std::to_string(kMaxMacroText) + " bytes\n";
+          return false;
+        }
         unsigned long nLocalOffset = 0;
         unsigned long nLocalSize = 0;
         TempVarList::iterator m = locals->second.m_members.begin();
@@ -4007,7 +4081,6 @@ bool CIccMpeXmlCalculator::ParseXml(xmlNode *pNode, std::string &parseStr)
   // crafted XML with a few thousand nested CalculatorElements blows
   // through it. 32 levels is generous for any legitimate iccMAX
   // calculator.
-  static thread_local int s_xmlCalcDepth = 0;
   static const int kMaxXmlCalcDepth = 32;
 
   struct DepthGuard {
@@ -4015,6 +4088,8 @@ bool CIccMpeXmlCalculator::ParseXml(xmlNode *pNode, std::string &parseStr)
     DepthGuard(int *pp) : p(pp) { ++*p; }
     ~DepthGuard() { --*p; }
   } depthGuard(&s_xmlCalcDepth);
+  if (s_xmlCalcDepth == 1)
+    s_nMacroText = 0;
   if (s_xmlCalcDepth > kMaxXmlCalcDepth) {
     parseStr += "CalculatorElement nesting exceeds 32 levels\n";
     return false;
@@ -4062,7 +4137,7 @@ bool CIccMpeXmlCalculator::ParseXml(xmlNode *pNode, std::string &parseStr)
     m_bHasLimits = true;
   }
 
-  if (!ParseImport(pNode, "*", parseStr))
+  if (!ParseImport(pNode, "*", parseStr, s_nImportDepth))
     return false;
 
   if (!ValidateMacroCalls(parseStr)) {

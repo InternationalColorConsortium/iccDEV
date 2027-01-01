@@ -90,6 +90,36 @@ class IIccOpDef;
 // the calc variable-addressing checks, which happens to share the same number.
 #define MAX_CALC_ELEMENTS 65536
 
+// Most levels of if/else/select blocks a calculator function may nest when it is
+// read or parsed. Reading, describing and checking a function recurse once per
+// level. ApplySequence has its own, lower limit, so no function that can be
+// applied in full is refused here.
+#define MAX_CALC_BLOCK_NESTING 256
+
+// Most calculator elements that may nest as sub-elements. The XML and JSON
+// readers stop at the same depth.
+#define MAX_CALC_ELEMENT_NESTING 32
+
+// Bounds the sub-element data calculators read while one of these exists on the
+// thread. Positions may share data, so two that name the same calculator at each
+// level double the work. Without sharing, each level of nesting reads at most the
+// size of the outermost data. One made inside another has no effect.
+class CIccCalcReadBudget
+{
+public:
+  explicit CIccCalcReadBudget(icUInt32Number nSize);
+  ~CIccCalcReadBudget();
+
+  // false when the data read so far is over the limit; without a budget there is none
+  static bool Charge(icUInt64Number nBytes);
+
+private:
+  CIccCalcReadBudget(const CIccCalcReadBudget &);
+  CIccCalcReadBudget &operator=(const CIccCalcReadBudget &);
+
+  bool m_bOutermost;
+};
+
 
 
 /************************************************************************
@@ -426,10 +456,12 @@ protected:
 
   void InsertBlanks(std::string &sDescription, int nBlanks);
   void DescribeSequence(std::string &sDescription,
-                        icUInt32Number nOps, SIccCalcOp *op, int nBlanks);
+                        icUInt32Number nOps, SIccCalcOp *op, int nBlanks, icUInt32Number nDepth = 0);
   bool ApplySequence(CIccApplyMpeCalculator *pApply, icUInt32Number nOps, SIccCalcOp *op, int nDepth = 0) const;
 
-  const char *ParseFuncDef(const char *szFuncDef, CIccCalcOpList &m_list, std::string &sReport);
+  const char *ParseFuncDef(const char *szFuncDef, CIccCalcOpList &m_list, std::string &sReport,
+                           icUInt32Number nDepth = 0);
+  bool BlockNestingWithinLimit() const;
 
   CIccMpeCalculator *m_pCalc;
 

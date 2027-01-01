@@ -1775,20 +1775,35 @@ bool CIccMpeJsonCalculator::ParseChanMap(ChanVarMap &chanMap, const char *szName
 
 bool CIccMpeJsonCalculator::ValidMacroCalls(const char *szMacroText,
                                              std::string macroStack,
-                                             std::string &parseStr) const
+                                             std::string &parseStr,
+                                             std::set<std::string> &checked,
+                                             icUInt32Number nDepth) const
 {
+  // Same limit as Flatten, which a longer chain of calls could not pass either.
+  if (nDepth >= kMaxFlattenDepth) {
+    parseStr += "Macro calls nest more than " + std::to_string(kMaxFlattenDepth) + " levels\n";
+    return false;
+  }
+
   // Macros can be called as call{name} or #name
+  // One scan for both: looking for each in turn went over the rest of the text
+  // again for every call.
   auto FindNextMacro = [](const char *text) -> const char* {
-    const char *a = strstr(text, "call{");
-    const char *b = strchr(text, '#');
-    if (b && (!a || b < a)) return b;
-    return a;
+    for (; *text; text++) {
+      if (*text == '#' || (*text == 'c' && !strncmp(text, "call{", 5)))
+        return text;
+    }
+    return nullptr;
   };
 
   for (const char *ptr = FindNextMacro(szMacroText); ptr; ptr = FindNextMacro(ptr)) {
     bool isHash = (ptr[0] == '#');
     if (isHash) ptr++;
-    CIccFuncTokenizer parse(ptr, true);
+    // Give the tokenizer the name alone. It reads on to the next space or comment,
+    // which in calls written without one is the end of the macro.
+    const size_t nSpace = strspn(ptr, " \t\r\n");
+    const std::string call(ptr, nSpace + strcspn(ptr + nSpace, isHash ? "{[(%;/ \t\r\n" : "}%;/ \t\r\n"));
+    CIccFuncTokenizer parse(call.c_str(), true);
     parse.GetNext();
     std::string name = isHash ? parse.GetName() : parse.GetReference();
 
@@ -1802,8 +1817,11 @@ bool CIccMpeJsonCalculator::ValidMacroCalls(const char *szMacroText,
       parseStr += "Macro recursion detected in call to '" + name + "'\n";
       return false;
     }
-    if (!ValidMacroCalls(m->second.c_str(), macroStack + name + "*", parseStr))
-      return false;
+    if (checked.find(name) == checked.end()) {
+      if (!ValidMacroCalls(m->second.c_str(), macroStack + name + "*", parseStr, checked, nDepth + 1))
+        return false;
+      checked.insert(name);
+    }
     ptr++;
   }
   return true;
@@ -1811,12 +1829,18 @@ bool CIccMpeJsonCalculator::ValidMacroCalls(const char *szMacroText,
 
 bool CIccMpeJsonCalculator::ValidateMacroCalls(std::string &parseStr) const
 {
+  std::set<std::string> checked;
   for (auto &kv : m_macroMap) {
-    if (!ValidMacroCalls(kv.second.c_str(), std::string("*") + kv.first + "*", parseStr))
+    if (!ValidMacroCalls(kv.second.c_str(), std::string("*") + kv.first + "*", parseStr, checked, 0))
       return false;
+    checked.insert(kv.first);
   }
   return true;
 }
+
+// Macro text expanded so far for the outermost calculator being parsed on this
+// thread and all those inside it.
+static thread_local size_t s_nMacroText = 0;
 
 bool CIccMpeJsonCalculator::Flatten(std::string &flatStr, std::string macroName,
                                      const char *szFunc, std::string &parseStr,
@@ -1829,6 +1853,13 @@ bool CIccMpeJsonCalculator::Flatten(std::string &flatStr, std::string macroName,
   if (nDepth >= kMaxFlattenDepth) {
     parseStr += "Macro recursion depth limit exceeded in '" + macroName + "'\n";
     return false;
+  }
+  if (nDepth) {
+    s_nMacroText += strlen(szFunc) + 1;
+    if (s_nMacroText > kMaxMacroText) {
+      parseStr += "Macro calls expand to more than " + std::to_string(kMaxMacroText) + " bytes\n";
+      return false;
+    }
   }
 
   CIccFuncTokenizer parse(szFunc, true);
@@ -1945,6 +1976,12 @@ bool CIccMpeJsonCalculator::Flatten(std::string &flatStr, std::string macroName,
         TempDeclVarMap::iterator locals = m_macroLocalMap.find(macroName);
         if (locals == m_macroLocalMap.end()) {
           parseStr += "Reference to undeclared local '" + localName + "' in macro '" + macroName + "'\n";
+          return false;
+        }
+        // The search below goes through them one by one, so it counts as work too.
+        s_nMacroText += locals->second.m_members.size() / 8;
+        if (s_nMacroText > kMaxMacroText) {
+          parseStr += "Macro calls expand to more than " + std::to_string(kMaxMacroText) + " bytes\n";
           return false;
         }
         bool localFound = false;
@@ -2172,6 +2209,27 @@ static bool ReadCalculatorImport(const std::string &file, std::string &text,
   return false;
 }
 
+// Import files open on this thread. A sub-element of an imported file can be a
+// calculator with imports of its own, so the limits on the two nestings multiplied
+// when each calculator counted its imports from zero.
+static thread_local icUInt32Number s_nImportDepth = 0;
+
+// Calculators being parsed on this thread, each a sub-element of the one before.
+static thread_local int s_jsonCalcDepth = 0;
+
+// Import files read for one outermost calculator and all those inside it. Files that each import two more
+// double the work at every level, and small ones hardly count against a size limit.
+static thread_local icUInt32Number s_nImportFiles = 0;
+static const icUInt32Number kMaxImportFiles = 4096;
+
+namespace {
+struct CIccImportDepth {
+  explicit CIccImportDepth(icUInt32Number nDepth) : m_nSaved(s_nImportDepth) { s_nImportDepth = nDepth; }
+  ~CIccImportDepth() { s_nImportDepth = m_nSaved; }
+  icUInt32Number m_nSaved;
+};
+}
+
 // ---------------------------------------------------------------------------
 // ParseImport -- recursively load variables, macros, and sub-elements from
 // either the top-level JSON (importPath=="*") or an imported JSON file.
@@ -2179,9 +2237,14 @@ static bool ReadCalculatorImport(const std::string &file, std::string &text,
 bool CIccMpeJsonCalculator::ParseImport(const IccJson &j, std::string importPath,
                                          std::string &parseStr, icUInt32Number nDepth)
 {
-  // Share one budget across the whole import tree, including sibling reads.
-  // Keep it local to this parse so a subsequent parse starts with a full budget.
-  size_t remainingImportBytes = IccJsonMaxImportBytes();
+  // Share one budget across the whole import tree, including sibling reads and the
+  // imports of the calculators inside this one, which otherwise each began again
+  // with a full one. The next outermost calculator starts afresh.
+  static thread_local size_t remainingImportBytes = 0;
+  if (!s_nImportDepth && s_jsonCalcDepth <= 1) {
+    remainingImportBytes = IccJsonMaxImportBytes();
+    s_nImportFiles = 0;
+  }
   return ParseImportWithBudget(j, importPath, parseStr, nDepth, remainingImportBytes);
 }
 
@@ -2211,6 +2274,11 @@ bool CIccMpeJsonCalculator::ParseImportWithBudget(const IccJson &j, std::string 
                     std::to_string(kMaxImportDepth) + " levels\n";
         return false;
       }
+      if (++s_nImportFiles > kMaxImportFiles) {
+        parseStr += "Calculator imports more than " +
+                    std::to_string(kMaxImportFiles) + " files\n";
+        return false;
+      }
 
       std::string text;
       if (!ReadCalculatorImport(file, text, parseStr, remainingImportBytes))
@@ -2231,6 +2299,7 @@ bool CIccMpeJsonCalculator::ParseImportWithBudget(const IccJson &j, std::string 
         return false;
       }
 
+      CIccImportDepth importDepth(nDepth + 1);
       if (!ParseImportWithBudget(jImport, importPath + file + "*", parseStr,
                                  nDepth + 1, remainingImportBytes))
         return false;
@@ -2534,12 +2603,13 @@ bool CIccMpeJsonCalculator::ParseJson(const IccJson &j, std::string &parseStr)
   // file whose sub-element calculator imports that file again, because each
   // calculator starts its own import path (#3202).  The XML reader stops at
   // the same depth.
-  static thread_local int s_jsonCalcDepth = 0;
   struct DepthGuard {
     int *p;
     explicit DepthGuard(int *pp) : p(pp) { ++*p; }
     ~DepthGuard() { --*p; }
   } depthGuard(&s_jsonCalcDepth);
+  if (s_jsonCalcDepth == 1)
+    s_nMacroText = 0;
   if (s_jsonCalcDepth > kMaxCalcDepth) {
     parseStr += "CalculatorElement nesting exceeds " +
                 std::to_string(kMaxCalcDepth) + " levels\n";
@@ -2596,7 +2666,7 @@ bool CIccMpeJsonCalculator::ParseJson(const IccJson &j, std::string &parseStr)
   }
 
   // Load variables, macros, and sub-elements (including any imports)
-  if (!ParseImport(j, "*", parseStr))
+  if (!ParseImport(j, "*", parseStr, s_nImportDepth))
     return false;
 
   if (!ValidateMacroCalls(parseStr))
