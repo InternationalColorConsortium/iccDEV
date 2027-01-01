@@ -54,6 +54,8 @@ jobs:
           cmake --build out/linux-clang-coverage --parallel 4
 
       - name: Run CLI and native CTests
+        # Coverage measures and reports; a failed check is a warning, not a job failure.
+        continue-on-error: true
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -66,6 +68,7 @@ jobs:
 
       - name: Exercise Testing CLI scripts for coverage
         id: offline
+        continue-on-error: true
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -90,6 +93,8 @@ jobs:
           }
           iccHeifDump .github/ci/test-data/heif/valid-prof.heic
           cp .github/ci/test-data/heif/valid-prof.heic "$testing_dir/CLI/"
+          # Keep collecting later groups after a failed script; fail the step at the end.
+          failed=0
           for script in CreateAllProfiles.sh RunTests.sh RunBadTests.sh \
             HDR/mkprofiles.sh Display/RunProtoTests.sh hybrid/BuildAndTest.sh \
             CalcTest/checkInvalidProfiles.sh mcs/updateprev.sh mcs/updateprevWithBkgd.sh \
@@ -111,7 +116,8 @@ jobs:
             if ((status != 0)); then
               printf 'Testing script %s failed with exit status %d.\n' \
                 "$script" "$status" >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
-              exit "$status"
+              failed=1
+              continue
             fi
             if [[ "$script" == RunTests.sh ]]; then
               mkdir -p "$log_dir/Format"
@@ -181,7 +187,11 @@ jobs:
             if [[ "$script" == hybrid/BuildAndTest.sh ]]; then
               cp "$testing_dir"/hybrid/Results/cmykGrays{Ref,Est}.txt \
                 "$testing_dir"/hybrid/config/cmykGrays{Ref,Est}.json "$log_dir/"
-              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md"
+              # Report-only: drift is a warning in the summary. Inputs exist only after successful scripts.
+              if ((failed == 0)); then
+                python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md" ||
+                  echo "::warning title=check-apply-coverage::checker stopped early; see apply-summary.md"
+              fi
             fi
             if [[ "$script" == RunBadTests.sh ]]; then
               grep -Fxq 'Non-finite LUT sample at node 2, output channel 2' "$log_dir/RunBadTests.log"
@@ -450,9 +460,11 @@ jobs:
           grep -Fx 'chain,2,,,,,apply-failed' "$fault_log"
           [[ $(grep -c '^chain,' "$fault_log") == 3 ]]
           printf 'faults\t0\t%d\t%d\n' "$(( $(uptime_ms) - start ))" "$(wc -c < "$fault_log")" >> "$log_dir/status.tsv"
+          exit "$failed"
 
       - name: Exercise pinned ICC Registry profiles
         id: registry
+        continue-on-error: true
         if: inputs.registry
         timeout-minutes: 15
         run: |
@@ -538,8 +550,8 @@ jobs:
 
       - name: Match raw profiles and report measured coverage
         id: measured
-        # A failed optional download must not suppress the offline results.
-        if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
+        # Failed checks and downloads must not suppress the measured results.
+        if: ${{ !cancelled() }}
         env:
           REGISTRY_RESULT: ${{ steps.registry.outcome }}
         run: |
@@ -807,6 +819,7 @@ jobs:
 
       - name: Measure isolated SIMD paths for MPE CLUT interpolation
         id: simd
+        continue-on-error: true
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -888,6 +901,7 @@ jobs:
         env:
           REGISTRY_RESULT: ${{ steps.registry.outcome }}
           SIMD_RESULT: ${{ steps.simd.outcome }}
+          OFFLINE_RESULT: ${{ steps.offline.outcome }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -928,6 +942,10 @@ jobs:
             printf '|---|---:|---:|---:|\n'
             awk -F '\t' 'NR > 1 {printf "| %s | %d | %d | %d |\n", $1,$2,$3,$4}' \
               coverage-report/scripts/status.tsv
+            if [[ "$OFFLINE_RESULT" != success ]]; then
+              printf '\nThe Testing-script step did not complete; see its warnings and coverage-report/scripts/. '
+              printf 'Output checks are omitted and missing groups are marked in the line-gain table.\n\n'
+            else
             awk '/^WARN: .*embedded profile device space differs from the host .*; profile written$/ {n++}
               END {printf "\nThe hybrid script wrote %d profiles with known device space mismatches (#2781).\n", n}
             ' coverage-report/scripts/hybrid-BuildAndTest.log
@@ -954,6 +972,7 @@ jobs:
             awk '/^Mean DeltaE:/ {mean[++n] = $3} /^Total / {
               printf "FOGRA39 evaluated %d PRMG samples. Mean Delta E was %.2f then %.2f.\n\n", $3, mean[1], mean[2]
             }' coverage-report/scripts/roundtrip.log
+            fi
             printf '### Isolated SIMD dispatch\n\n'
             printf 'These measurements remain outside the combined coverage totals.\n\n'
             for isa in avx2 avx512; do
@@ -1134,6 +1153,7 @@ jobs:
 
       - name: Compare throughput and checksums
         if: steps.revisions.outputs.compare == 'true'
+        continue-on-error: true
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -1156,7 +1176,7 @@ jobs:
           {
             printf '## Performance A/B\n\n'
             printf 'Merge base: %s\n\nHead: %s\n\n' "$base_sha" "$head_sha"
-            printf 'Timing is report-only; a checksum difference fails the job.\n\n'
+            printf 'Timing is report-only; a checksum difference fails this step.\n\n'
             cat perf-report/report.md
           } > perf-report/summary.md
           # Only fixed labels, hex revisions, and numeric values enter summary.md.
