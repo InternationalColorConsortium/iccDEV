@@ -90,6 +90,45 @@ struct IccTagEntry
  */
 typedef std::list<IccTagEntry> TagEntryList;
 
+// What a profile has read for the tags it holds, see CIccTagReadBudget
+struct IccTagReadCount
+{
+  icUInt64Number nRead = 0;  // size of the tags it holds
+  icUInt64Number nExtra = 0; // counted toward the limit
+};
+
+/**
+ * Bounds the data read through the tables of profiles, tagStructType, tagArrayType and
+ * multiProcessElementsType and its elements when entries overlap. Entries with different
+ * offsets are read apart, so many that cover the same bytes multiply the memory. Only
+ * what goes beyond the size of the profile or tag that holds the table counts, which
+ * without overlap is nothing. One made while another exists on the thread shares its
+ * limit. A profile may load its tags one at a time, so it keeps its count in pCount.
+ */
+class CIccTagReadBudget
+{
+public:
+  explicit CIccTagReadBudget(icUInt64Number nSize, IccTagReadCount *pCount=NULL);
+  ~CIccTagReadBudget();
+
+  // Counts one entry to read, false when that is over the limit
+  bool Add(icUInt32Number nBytes);
+
+  // Counts data in a tag that is read again because it overlaps, false when that is
+  // over the limit; without a budget there is none
+  static bool Charge(icUInt32Number nBytes);
+
+private:
+  CIccTagReadBudget(const CIccTagReadBudget &);
+  CIccTagReadBudget &operator=(const CIccTagReadBudget &);
+
+  icUInt64Number m_nSize;
+  icUInt64Number m_nRead;
+  icUInt64Number m_nLeft; // when this was made
+  IccTagReadCount *m_pCount;
+  bool m_bOutermost;
+};
+
 /**
  * Finds the entries of a tag directory that have the same offset, which share one
  * tag. The entries must stay in the list while this exists.
@@ -303,6 +342,7 @@ protected:
 
   CIccIO *m_pAttachIO;
   bool m_bSharedIO = false;
+  IccTagReadCount m_tagReads;
 
   TagPtrList m_TagVals;
 

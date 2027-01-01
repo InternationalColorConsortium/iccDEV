@@ -60,6 +60,7 @@
 #include <set>
 #include <new>
 #include "IccUtil.h"
+#include "IccProfile.h"
 
 #ifdef USEICCDEVNAMESPACE
 namespace iccDEV {
@@ -1100,6 +1101,7 @@ bool CIccTagMultiProcessElement::Read(icUInt32Number size, CIccIO *pIO)
 
   // One for all the calculators in the tag, which may share data with each other
   CIccCalcReadBudget budget(size);
+  icUInt64Number nElemBytes = 0;
 
   icUInt32Number i;
   // CWE-400/CWE-834: m_nProcElements is rejected at >= MAX_CALC_ELEMENTS above and
@@ -1137,6 +1139,17 @@ bool CIccTagMultiProcessElement::Read(icUInt32Number size, CIccIO *pIO)
       }
       
       if (pIO->Seek(pos, icSeekSet)!= pos) {
+        return false;
+      }
+
+      // Elements only add up to more than the tag when they overlap. They are read
+      // apart, so count what goes beyond the tag, also toward the limit of the
+      // profile. A calculator counts itself for the first.
+      nElemBytes += m_position[i].size;
+      if (nElemBytes > size &&
+          (!CIccTagReadBudget::Charge(m_position[i].size) ||
+           (sigElem != icSigCalculatorElemType &&
+            !CIccCalcReadBudget::Charge(m_position[i].size)))) {
         return false;
       }
 
