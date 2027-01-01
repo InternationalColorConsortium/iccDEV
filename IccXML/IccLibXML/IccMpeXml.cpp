@@ -758,43 +758,44 @@ class CIccSampledCalculatorCurveXml : public CIccSampledCalculatorCurve
 {
 public:
   CIccSampledCalculatorCurveXml(icFloatNumber first=0, icFloatNumber last=0) : CIccSampledCalculatorCurve(first, last) {}
-  CIccSampledCalculatorCurveXml( const CIccSampledCalculatorCurve &parent ) : CIccSampledCalculatorCurve(parent) {}
-  CIccSampledCalculatorCurveXml( const CIccSampledCalculatorCurve *parent ) : CIccSampledCalculatorCurve(*parent) {}
 
-  bool ToXml(std::string &xml, std::string blanks/* = ""*/);
+  // Takes the curve itself: in a copy, the elements the calculator holds have lost
+  // their XML class and cannot be written.
+  static bool ToXml(std::string &xml, std::string blanks, CIccSampledCalculatorCurve *pCurve);
   bool ParseXml(xmlNode *pNode, std::string &parseStr);
 };
 
-bool CIccSampledCalculatorCurveXml::ToXml(std::string &xml, std::string blanks)
+bool CIccSampledCalculatorCurveXml::ToXml(std::string &xml, std::string blanks, CIccSampledCalculatorCurve *pCurve)
 {
   const size_t lineSize = 256;
   char line[lineSize];
 
   xml += blanks;
-  snprintf(line, lineSize, "<SampledCalculatorCurve FirstEntry=\"" icXmlFloatFmt "\"", m_firstEntry);
+  snprintf(line, lineSize, "<SampledCalculatorCurve FirstEntry=\"" icXmlFloatFmt "\"", pCurve->GetFirstEntry());
   xml += line;
 
-  snprintf(line, lineSize, " LastEntry=\"" icXmlFloatFmt "\"", m_lastEntry);
+  snprintf(line, lineSize, " LastEntry=\"" icXmlFloatFmt "\"", pCurve->GetLastEntry());
   xml += line;
 
-  snprintf(line, lineSize, " ExtensionType=\"%u\"", m_extensionType);
+  snprintf(line, lineSize, " ExtensionType=\"%u\"", pCurve->GetExtensionType());
   xml += line;
 
-  snprintf(line, lineSize, " DesiredSize=\"%u\"", (unsigned int) m_nDesiredSize);
+  snprintf(line, lineSize, " DesiredSize=\"%u\"", (unsigned int) pCurve->GetRecommendedSize());
   xml += line;
 
-  if (m_nReserved) {
-    snprintf(line, lineSize, " Reserved=\"%u\"", (unsigned int) m_nReserved);
+  if (pCurve->GetReserved()) {
+    snprintf(line, lineSize, " Reserved=\"%u\"", (unsigned int) pCurve->GetReserved());
     xml += line;
   }
-  if (m_nReserved2) {
-    snprintf(line, lineSize, " Reserved2=\"%u\"", m_nReserved2);
+  if (pCurve->GetReserved2()) {
+    snprintf(line, lineSize, " Reserved2=\"%u\"", pCurve->GetReserved2());
     xml += line;
   }
   xml += ">\n";
 
-  if (m_pCalc && !strcmp(m_pCalc->GetClassName(), "CIccMpeXmlCalculator")) {
-    CIccMpeXmlCalculator *pXmlCalc = (CIccMpeXmlCalculator*)m_pCalc;
+  CIccMpeCalculator *pCalc = pCurve->GetCalculator();
+  if (pCalc && !strcmp(pCalc->GetClassName(), "CIccMpeXmlCalculator")) {
+    CIccMpeXmlCalculator *pXmlCalc = (CIccMpeXmlCalculator*)pCalc;
     if (!pXmlCalc->ToXml(xml, blanks + "  "))
       return false;
   }
@@ -1502,8 +1503,7 @@ static bool ToXmlCurve(std::string& xml, std::string blanks, icCurveSetCurvePtr 
   }
   else if (pCurve->GetType() == icSigSampledCalculatorCurve) {
     CIccSampledCalculatorCurve *scc = static_cast<CIccSampledCalculatorCurve *>(pCurve);
-    CIccSampledCalculatorCurveXml sccXml( scc );
-    if (!sccXml.ToXml(xml, blanks + "  "))
+    if (!CIccSampledCalculatorCurveXml::ToXml(xml, blanks + "  ", scc))
       return false;
   }
   else
@@ -4010,10 +4010,8 @@ void CIccMpeXmlCalculator::clean()
 
 // Without this override a copy came from CIccMpeCalculator::NewCopy() and lost
 // the XML class.  CIccSampledCalculatorCurve's copy constructor copies its
-// calculator through NewCopy(), and ToXmlCurve() writes a sampled calculator
-// curve from exactly such a copy, so CIccSampledCalculatorCurveXml::ToXml()
-// found a plain CIccMpeCalculator, refused it after writing its opening
-// element, and iccToXml emitted an unclosed <SampledCalculatorCurve>.
+// calculator through NewCopy().  The other elements have no such override, so a
+// copy of a calculator that holds any of them still cannot be written.
 CIccMpeCalculator *CIccMpeXmlCalculator::NewCopy() const
 {
   return new CIccMpeXmlCalculator(static_cast<const CIccMpeCalculator&>(*this));

@@ -345,6 +345,11 @@ public:
   bool SetCalculator(CIccMpeCalculator *pCalc);
   CIccMpeCalculator *GetCalculator() const { return m_pCalc; }
 
+  icFloatNumber GetFirstEntry() const { return m_firstEntry; }
+  icFloatNumber GetLastEntry() const { return m_lastEntry; }
+  icUInt32Number GetReserved() const { return m_nReserved; }
+  icUInt16Number GetReserved2() const { return m_nReserved2; }
+
   virtual bool SetRecommendedSize(icUInt32Number nSize); //nSize must be >= 2
   virtual icUInt32Number GetRecommendedSize() { return m_nDesiredSize; }
 
