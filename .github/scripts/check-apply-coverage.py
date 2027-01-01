@@ -17,11 +17,10 @@ warnings = []
 
 
 def require(condition, message):
-    """Report drift without failing the coverage run; coverage measures, it does not gate."""
+    """Report drift in the summary; coverage measures, it does not gate."""
     if not condition:
         warnings.append(message)
         print(f"- [WARN] {message}")
-        print(f"::warning title=check-apply-coverage::{message}", file=sys.stderr)
 
 
 logs = Path(sys.argv[1])

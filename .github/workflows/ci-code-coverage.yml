@@ -54,11 +54,12 @@ jobs:
           cmake --build out/linux-clang-coverage --parallel 4
 
       - name: Run CLI and native CTests
+        # Coverage measures and reports; a failed check is a warning, not a job failure.
+        continue-on-error: true
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
-          source .github/scripts/coverage-report-only.sh
           mkdir -p coverage-report
           # Keep the final validation and PAWG verdicts in passing tests' JUnit output.
           ctest --test-dir out/linux-clang-coverage --no-tests=error -V \
@@ -67,14 +68,14 @@ jobs:
 
       - name: Exercise Testing CLI scripts for coverage
         id: offline
+        continue-on-error: true
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           source .github/scripts/sanitize-sed.sh
-          source .github/scripts/coverage-report-only.sh
           cmake --install out/linux-clang-coverage \
-            --prefix "$GITHUB_WORKSPACE/out/coverage-install" || coverage_fatal "cmake --install failed"
+            --prefix "$GITHUB_WORKSPACE/out/coverage-install"
           testing_dir=$(mktemp -d "$GITHUB_WORKSPACE/out/coverage-testing.XXXXXXXX")
           cp -a Testing/. "$testing_dir/"
           mkdir -p out/linux-clang-coverage/coverage-raw/scripts \
@@ -113,7 +114,7 @@ jobs:
             if ((status != 0)); then
               printf 'Testing script %s failed with exit status %d.\n' \
                 "$script" "$status" >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
-              coverage_warn "Testing script $script exited with status $status"
+              exit "$status"
             fi
             if [[ "$script" == RunTests.sh ]]; then
               mkdir -p "$log_dir/Format"
@@ -155,8 +156,10 @@ jobs:
                 "$log_dir/RunTests.log")" -eq 2
               grep -Fxq '    0 through 20 - digits after the decimal point for .cube LUT samples' \
                 "$log_dir/RunTests.log"
-              grep -Ex ' +[1-9][0-9]* thread sweep[(]s[)] passed, 0 case[(]s[)] skipped[.]' "$log" ||
-                coverage_warn "Missing or incomplete iccBenchApply suite"
+              grep -Ex ' +[1-9][0-9]* thread sweep[(]s[)] passed, 0 case[(]s[)] skipped[.]' "$log" || {
+                echo "Missing or incomplete iccBenchApply suite" >&2
+                exit 1
+              }
               mkdir -p "$log_dir/CLUT" "$log_dir/JsonCli"
               cp "$testing_dir/JsonCli/cli-16bit.txt" "$log_dir/JsonCli/"
               cp "$testing_dir/sRGB_v4_ICC_preference.icc" "$log_dir/"
@@ -181,7 +184,9 @@ jobs:
             if [[ "$script" == hybrid/BuildAndTest.sh ]]; then
               cp "$testing_dir"/hybrid/Results/cmykGrays{Ref,Est}.txt \
                 "$testing_dir"/hybrid/config/cmykGrays{Ref,Est}.json "$log_dir/"
-              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md"
+              # Report-only: output drift is a warning in the summary, not a coverage failure.
+              python3 .github/scripts/check-apply-coverage.py "$log_dir" | tee "$log_dir/apply-summary.md" ||
+                echo "::warning title=check-apply-coverage::checker stopped early; see apply-summary.md"
             fi
             if [[ "$script" == RunBadTests.sh ]]; then
               grep -Fxq 'Non-finite LUT sample at node 2, output channel 2' "$log_dir/RunBadTests.log"
@@ -223,8 +228,10 @@ jobs:
               grep -Fq "Unknown Intent '4076863488': Unknown rendering intent!" "$log"
               grep -Fxq 'Warning! - Vendor-specific profile flags (bits 16-31) are non-zero.' "$log"
               # A missing input also exits 1. Require the profile read failure.
-              grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" ||
-                coverage_warn "Missing named-color profile read diagnostic"
+              grep -Fxq "Unable to read 'BadTests/namedcolor2-count21.icc'" "$log_dir/RunBadTests.log" || {
+                echo "Missing named-color profile read diagnostic" >&2
+                exit 1
+              }
             fi
           done
 
@@ -279,8 +286,10 @@ jobs:
                       2:Cube/generated-sRGB-v{4,5}-link.icc \
                       3:Format/generated-format-feature-xml.icc; do
             intent=$(od -An -tx1 -j64 -N4 "${pair#*:}" | tr -d ' ')
-            [[ "$intent" == "0000000${pair%%:*}" ]] ||
-              coverage_warn "Unexpected rendering intent $intent in ${pair#*:}"
+            [[ "$intent" == "0000000${pair%%:*}" ]] || {
+              printf 'Unexpected rendering intent %s in %s\n' "$intent" "${pair#*:}" >&2
+              exit 1
+            }
           done
           cp Cube/generated-{rgb,wide,env-pcc}.cube Format/generated-{link,cube,wide}.xml "$log_dir/Cube/"
           python3 - <<'PY' | tee "$log_dir/Cube/precision.md"
@@ -394,8 +403,10 @@ jobs:
           awk 'NF == 8 && $5 == ";" && $6 == 1 && $7 == 0 && $8 == 0 {
               red++; delta = $3 - 0.7730560303
             }
-            END {exit !(red == 1 && delta >= -1e-6 && delta <= 1e-6)}' "$log_dir/apply.log" ||
-            coverage_warn "Destination BPC: expected one red sample with yellow 0.7730560303 +/- 1e-6"
+            END {exit !(red == 1 && delta >= -1e-6 && delta <= 1e-6)}' "$log_dir/apply.log" || {
+            echo "Destination BPC: expected one red sample with yellow 0.7730560303 +/- 1e-6" >&2
+            exit 1
+          }
           for pdf in plots/named_luts.pdf plots/plot_luts.pdf; do
             pdfinfo "$pdf" | grep -E '^Pages: +3$'
           done
@@ -447,6 +458,7 @@ jobs:
 
       - name: Exercise pinned ICC Registry profiles
         id: registry
+        continue-on-error: true
         if: inputs.registry
         timeout-minutes: 15
         run: |
@@ -454,7 +466,6 @@ jobs:
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           source .github/scripts/sanitize-sed.sh
-          source .github/scripts/coverage-report-only.sh
           export PATH="$GITHUB_WORKSPACE/out/coverage-install/bin:$PATH"
           # Keep the network-dependent measurements outside the combined totals.
           raw="$GITHUB_WORKSPACE/out/linux-clang-coverage/coverage-raw/registry"
@@ -471,27 +482,21 @@ jobs:
           printf 'profile\tdump_verdict\tpawg_exit\tpawg_warn\tpawg_fail\tapply_rows\n' > "$log/results.tsv"
           while read -r hash profile; do
             printf 'Checking %s\n' "$profile"
-            [[ "$hash" =~ ^[0-9a-f]{64}$ && "$profile" =~ ^[A-Za-z0-9_-]+\.icc$ ]] ||
-              coverage_fatal "Invalid registry manifest entry"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ && "$profile" =~ ^[A-Za-z0-9_-]+\.icc$ ]]
             if [[ "$profile" == Coated_Fogra39L_VIGC_300.icc ]]; then
               cp "$GITHUB_WORKSPACE/Testing/Issues/987/$profile" .
             else
               wget --no-hsts --https-only --timeout=30 --tries=2 -q -O "$profile" \
                 "https://registry.color.org/profile-registry/profiles/$profile"
             fi
-            # Never run the tools on an unpinned download.
-            printf '%s  %s\n' "$hash" "$profile" | sha256sum -c - || {
-              coverage_warn "Skipped $profile: download missing or hash mismatch"
-              rm -f "$profile"
-              continue
-            }
+            printf '%s  %s\n' "$hash" "$profile" | sha256sum -c -
             dump_status=0
             iccDumpProfile -v 25 "$profile" desc > "$log/$profile.dump" || dump_status=$?
             verdict=$(grep -E '^Profile (is valid|has warning|violates ICC specification)' "$log/$profile.dump")
             case "$dump_status:$verdict" in
               0:"Profile is valid for version "*|0:"Profile has warning(s) for version "*) ;;
               1:"Profile violates ICC specification for version "*) ;;
-              *) coverage_warn "Unexpected iccDumpProfile exit $dump_status for $profile ($verdict)" ;;
+              *) echo "Unexpected iccDumpProfile exit $dump_status for $profile ($verdict)" >&2; exit 1 ;;
             esac
             status=0
             iccPawgReport --json "$profile" > "$log/$profile.json" || status=$?
@@ -521,9 +526,7 @@ jobs:
           done < "$manifest"
           # V2.4 leaves the three padding bytes after desc undefined (#3254).
           grep -Fx 'Profile has warning(s) for version 2.40' "$log/SC_paper_eci.icc.dump"
-          if grep -iF 'padding bytes' "$log/SC_paper_eci.icc.dump"; then
-            coverage_warn "SC_paper_eci.icc reported V2.4 desc padding bytes (#3254)"
-          fi
+          if grep -iF 'padding bytes' "$log/SC_paper_eci.icc.dump"; then exit 1; fi
           # V2 permits an unpadded final tag; its declared size still matches EOF.
           jq -e 'INDEX(.items[]; .id) |
             .S6.verdict == "OK" and .S7.verdict == "OK" and
@@ -536,13 +539,13 @@ jobs:
           # Require raw measurements before marking the optional sweep complete.
           shopt -s nullglob
           measured=("$raw"/*.profraw)
-          (( ${#measured[@]} > 0 )) || coverage_fatal "No registry raw coverage profiles"
+          (( ${#measured[@]} > 0 ))
           printf '%d\n' "$(( $(cut -d. -f1 /proc/uptime) - started ))" > "$log/elapsed-seconds.txt"
 
       - name: Match raw profiles and report measured coverage
         id: measured
-        # A failed optional download must not suppress the offline results.
-        if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
+        # Failed checks and downloads must not suppress the measured results.
+        if: ${{ !cancelled() }}
         env:
           REGISTRY_RESULT: ${{ steps.registry.outcome }}
         run: |
@@ -810,13 +813,13 @@ jobs:
 
       - name: Measure isolated SIMD paths for MPE CLUT interpolation
         id: simd
+        continue-on-error: true
         if: ${{ !cancelled() && steps.measured.outcome == 'success' }}
         run: |
           set -euo pipefail
           git config --global credential.helper ""
           unset GITHUB_TOKEN || true
           source .github/scripts/sanitize-sed.sh
-          source .github/scripts/coverage-report-only.sh
           log_dir="$GITHUB_WORKSPACE/coverage-report/scripts"
           for isa in avx2 avx512; do
             build="$GITHUB_WORKSPACE/out/3225-$isa"
@@ -827,8 +830,8 @@ jobs:
             cmake --preset linux-clang-coverage -S Build/Cmake -B "$build" \
               -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22 \
               -DICCDEV_ENABLE_CTEST=OFF -DICCDEV_ENABLE_TELEMETRY=ON \
-              -DICCDEV_ENABLE_AVX2=ON -DICCDEV_ENABLE_AVX512="$wide" || coverage_fatal "cmake configure failed: $isa"
-            cmake --build "$build" --parallel 4 --target iccApplyNamedCmm || coverage_fatal "cmake build failed: $isa"
+              -DICCDEV_ENABLE_AVX2=ON -DICCDEV_ENABLE_AVX512="$wide"
+            cmake --build "$build" --parallel 4 --target iccApplyNamedCmm
 
             # Compare all 15 channels against the baseline. Only linear uses SIMD.
             linear=sse2
@@ -851,7 +854,7 @@ jobs:
                 for counter in total outputs_15 "3d_$kind" "$kernel"; do
                   grep -Fx "clut_all_calls_$counter=6" "$ICC_PERF_STATS_FILE" || {
                     cat "$ICC_PERF_STATS_FILE" >&2
-                    coverage_warn "clut_all_calls_$counter is not 6 for $isa mode $mode"
+                    exit 1
                   }
                 done
                 for other in scalar sse2 avx2 avx512; do
@@ -945,7 +948,6 @@ jobs:
             awk '/thread sweep\(s\) passed, 0 case\(s\) skipped[.]$/ {
               printf "%d benchmark thread sweeps passed with no skips. ", $1
             }' coverage-report/scripts/RunTests.log
-            printf 'The checks below are report-only; a mismatch appears as a workflow warning. '
             printf 'The 257-pixel checksums matched across one and two threads. '
             printf 'Checked seven byte-identical ICC round trips, header intents 0–3, '
             printf 'measurement geometries 0–2, JSON, PDF pages and embedded profiles. '
@@ -1139,6 +1141,7 @@ jobs:
 
       - name: Compare throughput and checksums
         if: steps.revisions.outputs.compare == 'true'
+        continue-on-error: true
         run: |
           set -euo pipefail
           git config --global credential.helper ""
@@ -1161,14 +1164,12 @@ jobs:
           {
             printf '## Performance A/B\n\n'
             printf 'Merge base: %s\n\nHead: %s\n\n' "$base_sha" "$head_sha"
-            printf 'Timing and checksum differences are report-only.\n\n'
+            printf 'Timing is report-only; a checksum difference fails this step.\n\n'
             cat perf-report/report.md
           } > perf-report/summary.md
           # Only fixed labels, hex revisions, and numeric values enter summary.md.
           cat perf-report/summary.md >> "$GITHUB_STEP_SUMMARY" # elements-sanitized
-          if ((status)); then
-            echo "::warning title=ci-code-coverage report-only::perf-ab-compare.py exited with status $status"
-          fi
+          exit "$status"
 
       - name: Upload performance report
         if: always()
