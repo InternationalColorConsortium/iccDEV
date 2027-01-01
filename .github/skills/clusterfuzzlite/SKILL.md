@@ -30,6 +30,10 @@ Use this skill for `.clusterfuzzlite/**`,
   OSS-Fuzz build environment. Do not combine hard-coded ASan flags with MSan.
 - Require matching Clang 21 or Clang 22 compilers. The pinned OSS-Fuzz builder
   supplies Clang 22; do not allow an older fallback.
+- Keep the builder, `base_os_version` in `.clusterfuzzlite/project.yaml`, and
+  both ClusterFuzzLite action image digests on the Ubuntu 24.04 line. Plain
+  `base-runner:ubuntu-24-04` lacks `libxml2.so.2`, so run non-MSan
+  `icc_xmlparse_fuzzer` in the pinned `clusterfuzzlite-run-fuzzers` image.
 - Keep tools and zlib disabled. Enable XML/JSON only for targets that consume
   those libraries. The XML memory build must use the pinned instrumented
   libxml2 produced by the repository bootstrap.

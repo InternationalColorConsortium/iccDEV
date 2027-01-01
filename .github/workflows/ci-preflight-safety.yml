@@ -119,7 +119,7 @@ jobs:
           python3 -m venv /tmp/iccdev-preflight
           /tmp/iccdev-preflight/bin/python -m pip install --upgrade pip --quiet
           /tmp/iccdev-preflight/bin/python -m pip install \
-            'cibuildwheel>=3.4,<4' \
+            'cibuildwheel>=4.4,<5' \
             'cryptography>=50.0.2,<52' \
             'pytest>=9.0.3,<10' \
             'PyYAML>=6,<7' \

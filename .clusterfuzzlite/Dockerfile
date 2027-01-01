@@ -5,15 +5,15 @@
 # This source file is licensed under the BSD 3-Clause "New" or "Revised"
 # License used by ICC software projects.
 
-# Keep the tag with the digest so Dependabot can refresh it. base-builder:latest
-# is Ubuntu 24.04; the apt pins below and the ClusterFuzzLite action images
-# pinned in ci-clusterfuzzlite.yml are from the 20.04 line.
-FROM gcr.io/oss-fuzz-base/base-builder:ubuntu-20-04@sha256:2de9ffe0357a6f5b533bb809e98193d148bc55e7e46c40bcbd1d44c5c07c4682
+# Keep the tag with the digest so Dependabot can refresh it. The apt pins
+# below, base_os_version in project.yaml, and the ClusterFuzzLite action images
+# pinned in ci-clusterfuzzlite.yml must stay on the same Ubuntu 24.04 line.
+FROM gcr.io/oss-fuzz-base/base-builder:ubuntu-24-04@sha256:a8afac76d8d4c0a9df880108400a35421ba02a94fe6fe8bd6a11ce17bad5600f
 
 RUN apt-get update -qq && \
     apt-get install -y --no-install-recommends \
-      libxml2-dev=2.9.10+dfsg-5ubuntu0.20.04.10 \
-      nlohmann-json3-dev=3.7.3-1 && \
+      libxml2-dev=2.9.14+dfsg-1.3ubuntu3.10 \
+      nlohmann-json3-dev=3.11.3-1 && \
     rm -rf /var/lib/apt/lists/*
 
 COPY . $SRC/iccDEV

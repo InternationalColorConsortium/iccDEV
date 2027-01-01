@@ -128,16 +128,16 @@ static void winTiffUnmap(thandle_t, void *, toff_t) {}
 // The packaged module owns its single-threaded MEMFS. No other caller can
 // create the destination between lookup and rename in this synchronous call.
 // Mounted filesystems and filesystem callbacks do not have that guarantee.
-EM_JS_DEPS(specSepPublish, "$FS,$UTF8ToString");
+EM_JS_DEPS(specSepPublish, "$FS,$MEMFS,$UTF8ToString");
 EM_JS(int, icSpecSepPublishMemfs, (const char *from, const char *to, int exists, int unsupported, int ioError), {
   try {
-    if (!FS.root || !FS.filesystems || !FS.filesystems.MEMFS || FS.trackingDelegate)
+    if (!FS.root || FS.trackingDelegate)
       return unsupported;
     const src = UTF8ToString(from);
     const dst = UTF8ToString(to);
     const parent = FS.lookupPath(src, {parent: true}).node;
     if (!parent.mount || parent.mount !== FS.root.mount ||
-        parent.mount.type !== FS.filesystems.MEMFS ||
+        parent.mount.type !== MEMFS ||
         parent !== FS.lookupPath(dst, {parent: true}).node)
       return unsupported;
     if (FS.lookupPath(dst, {follow: false, follow_mount: false, noent_okay: true}).node)

@@ -33,7 +33,7 @@ classifiers = [
 numpy = ["numpy>=1.23,<3"]
 dev = [
     "build>=1.2,<1.7",
-    "cibuildwheel>=3.4,<5",
+    "cibuildwheel>=4.4,<5",
     "cython>=3.0,<3.4",
     "numpy>=1.23,<3",
     "pytest>=9.0.3,<10",
@@ -84,3 +84,6 @@ before-build = "pip install \"cython>=3.0,<3.4\""
 [tool.cibuildwheel.windows]
 archs = ["AMD64", "ARM64"]
 before-build = "pip install \"cython>=3.0,<3.4\""
+# cibuildwheel 4 runs delvewheel on Windows by default. Keep the wheel
+# contents unchanged until bundling the C++ runtime is validated on Windows.
+repair-wheel-command = ""

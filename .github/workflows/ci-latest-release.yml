@@ -1414,8 +1414,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EMSDK_VERSION: 4.0.21
-      EMSDK_REF: b2436aafa7351ee1b581f15841f1b45ed716a279
+      EMSDK_VERSION: 7.0.5
+      EMSDK_REF: 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
       ZLIB_REF: da607da739fa6047df13e66a2af6b8bec7c2a498
       LIBTIFF_REF: 5fe20d0e9aba49a6a350ed533459d1505203838f
       LIBXML2_REF: b7fa62cbe8ef0df5869e000d5b690bdedd07f33e

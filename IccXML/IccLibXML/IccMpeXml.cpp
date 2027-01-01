@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <new>     /* std::nothrow */
 #include <cstring> /* C strings strcpy, memcpy ... */
+#include <cstdlib> /* malloc, free, atoi */
 #include <cmath>
 #include <limits>
 #include <map>
