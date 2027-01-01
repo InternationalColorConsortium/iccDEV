@@ -19,8 +19,15 @@ warnings = []
 def require(condition, message):
     """Report drift in the summary; coverage measures, it does not gate."""
     if not condition:
+        # Keep raw tool text on one log line so it cannot start a workflow command.
+        message = message.replace("\r", " ").replace("\n", " ")
         warnings.append(message)
         print(f"- [WARN] {message}")
+
+
+def claim(start, text):
+    """Print a success statement only if the checks since warnings[start] matched."""
+    print(text if len(warnings) == start else f"- [WARN] Not confirmed: {text.removeprefix('- ')}")
 
 
 logs = Path(sys.argv[1])
@@ -114,6 +121,7 @@ edges = read_rgb("rgbFloat.txt")
 corners = {p for p in edges if len(p) == 3 and all(v in (0, 1) for v in p)}
 require(len(corners) == 8 and (0.5, 0.5, 0.5) in edges, "Missing corners or mid-gray tie")
 
+start = len(warnings)
 clut_channels = range(1, 16)
 with (logs / "nonlinear15.tsv").open("w") as report:
     print("profile\tmode\torder\tR\tG\tB\texpected\tactual", file=report)
@@ -158,7 +166,7 @@ with (logs / "nonlinear15.tsv").open("w") as report:
                 require(tuple(map(float, src)) == rgb and tuple(map(float, dst)) == expected,
                         f"{cmd}: expected {expected} for {rgb}, got {src} -> {dst}")
 
-print(f"- All {6*(len(points)+len(edges))} pairwise results matched exactly across both modes.")
+claim(start, f"- All {6*(len(points)+len(edges))} pairwise results matched exactly across both modes.")
 
 
 def cube_rows(stem, size):
@@ -171,12 +179,14 @@ def cube_rows(stem, size):
     return [tuple(map(float, row)) for row in grid]
 
 
+start = len(warnings)
 for mode in ("linear", "tetra"):
     for i, actual in enumerate(cube_rows(mode, 5)):
         r, g, b = (i % 5) / 4, (i // 5 % 5) / 4, (i // 25) / 4
         expected = (r*g, g*b, b*r) if mode == "linear" else (min(r, g), min(g, b), min(b, r))
         require(actual == expected, f"{mode} node {i+1}: expected {expected}, got {actual}")
-print("- iccApplyToLink matched all 125 pairwise nodes in each interpolation mode.")
+claim(start, "- iccApplyToLink matched all 125 pairwise nodes in each interpolation mode.")
+start = len(warnings)
 
 cube = logs / "Cube"
 domain = (cube / "generated-range.cube").read_text().splitlines()
@@ -252,7 +262,8 @@ for tag in ("colorantTableTag", "colorantTableOutTag"):
     actual_lab = [(int(position), label, float(lum), float(a), float(lab_b))
                   for position, label, lum, a, lab_b in (row.split() for row in values.strip().splitlines())]
     require(actual_lab == expected_lab, f"Wrong XYZ to Lab conversion in {tag}: {actual_lab}")
-print("- Precision zero preserved [0.125, 0.25] on all three axes. V4 and V5 xCLR links validated.")
+claim(start, "- Precision zero preserved [0.125, 0.25] on all three axes. V4 and V5 xCLR links validated.")
+start = len(warnings)
 
 require((cube / "argbCalc.icc").read_bytes() == (cube / "argbCalc-json.icc").read_bytes(),
         "aRGB JSON round trip changed the profile")
@@ -263,7 +274,8 @@ require(samples[1] == (0.537404, 0.0, 0.054743) and samples[16] == (1.0, 0.0, 0.
         "Incorrect aRGB inverse gamma or clipping")
 require("Profile is valid for version 5.00" in runs["iccDumpProfile -v Cube/generated-argbCalc.icc"],
         "aRGB Cube import did not validate")
-print("- #3231 matched all 4,913 aRGB nodes after the JSON round trip and validated the imported link.")
+claim(start, "- #3231 matched all 4,913 aRGB nodes after the JSON round trip and validated the imported link.")
+apply_start = len(warnings)
 
 display = "Display/sRGB_D65_MAT.icc"
 lab = rows(f"iccApplyNamedCmm ApplyDataFiles/labValue.txt 3:2:1 0 {display} 1", "RGB", 3, 2, "Lab")
@@ -276,12 +288,14 @@ print("| Interpolation | L | a | b |\n|---|---:|---:|---:|")
 for mode, name, expected in ((0, "linear", ["35675", "32896", "32897"]),
                              (1, "tetrahedral", ["35675", "32897", "32896"])):
     cmd = f"iccApplyNamedCmm --table JsonCli/cli-16bit.txt 5:0:0 {mode} {srgb} 1"
+    start = len(warnings)
     require(cmd in runs, f"Missing 16-bit sRGB run: {cmd}")
     check_table(cmd, [(["32768"] * 3, expected)], "Lab",
                 [f"Profile 1  {srgb}", "Requested intent: relative",
                  f"Requested interpolation: {name} ({mode})"], "'Lab '",
                 src_encoding="16Bit", dst_encoding="16Bit", width=5)
-    print(f"| {name} ({mode}) | {' | '.join(expected)} |")
+    cells = expected if len(warnings) == start else ["[WARN] not matched"] * 3
+    print(f"| {name} ({mode}) | {' | '.join(cells)} |")
 
 debug = runs["iccApplyNamedCmm --table -debugcalc JsonCli/cli-16bit.txt 3 0 Calc/argbCalc.icc 1 "
              "PCC/Lab_float-D93_2deg-MAT.icc 3"]
@@ -427,6 +441,6 @@ require(delta <= Decimal("0.01"), f"CMYK round-trip error of {delta} percentage 
 print("\n#### Apply output (#3227)\n")
 print("Checked table columns, mixed profiles, Search replay, signed Lab, "
       "named colors, calculator output, reversed bands and all external samples.")
-print(f"All 72 hybrid reflectances and 36 shared Silver wavelengths matched at four decimals. "
-      f"Maximum CMYK round-trip error was {delta:.4f} percentage points.")
+claim(apply_start, "All 72 hybrid reflectances and 36 shared Silver wavelengths matched at four decimals.")
+print(f"Maximum CMYK round-trip error was {delta:.4f} percentage points.")
 print(f"\n[WARN] {len(warnings)} check(s) drifted." if warnings else "\n[OK] No drift.")

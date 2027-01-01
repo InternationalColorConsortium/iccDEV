@@ -51,11 +51,14 @@ Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
 
 `RunTests.sh` also exercises `iccApplyToLink` and `iccFromCube` after profile
-creation. Each Testing script, including both MCS preview scripts, must
-succeed. The CTest, Testing-script, Registry, SIMD and perf comparison steps
+creation. Each Testing script, including both MCS preview scripts, is
+expected to succeed. The CTest, Testing-script, Registry, SIMD and perf comparison steps
 use `continue-on-error`: a failure marks the step with a warning, the job still
 measures and publishes coverage, and the evidence artifact retains the log
 and the failing script's exit status in `coverage-report/scripts/status.tsv`.
+After a failed script the loop continues with the remaining scripts and skips
+the Apply checker. A group without raw profiles is shown as `not collected` in
+the line-gain table, and the summary omits the fixed output claims.
 The same table records elapsed milliseconds (10 ms resolution) and log bytes.
 Status 0 includes expected rejections. The hybrid script also writes profiles
 with known device space mismatches (#2781). The `faults` group succeeds when
@@ -125,7 +128,8 @@ The hybrid check compares 72 reflectances at four decimals and allows
 wavelengths on the 401-channel grid. Reversed device channels must omit
 the ascending wavelength label. Replay the checks from the repository root
 with `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
-The checker is report-only: drift prints `[WARN]` lines in `apply-summary.md`.
+The checker is report-only: drift prints `[WARN]` lines in `apply-summary.md`,
+and a success statement whose checks drifted prints as `Not confirmed`.
 
 Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 `scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated

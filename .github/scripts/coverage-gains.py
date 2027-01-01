@@ -74,8 +74,10 @@ if include_registry:
         profiles[build_id]["registry"].append(path)
 
 seen = {key for mapping in profiles.values() for key in mapping}
-if seen != set(groups):
-    raise SystemExit(f"Missing or unexpected profile groups: {seen ^ set(groups)}")
+if seen - set(groups):
+    raise SystemExit(f"Unexpected profile groups: {seen - set(groups)}")
+# A failed Testing script leaves later groups without profiles; report them, do not abort.
+missing = [group for group in groups if group not in seen]
 
 objects = {}
 totals = [0, 0]
@@ -136,6 +138,8 @@ with (combined / "line-gains.md").open("w") as f:
         lib_lines += library
         cli_lines += cli
         label = "registry (combined + registry)" if group == "registry" else group
+        if group in missing:
+            label += " (not collected)"
         print(f"| {label} | {library} | {lib_lines}/{totals[0]} ({lib_lines / totals[0]:.2%}) | "
               f"{cli} | {cli_lines}/{totals[1]} ({cli_lines / totals[1]:.2%}) |", file=f)
     print(file=f)
