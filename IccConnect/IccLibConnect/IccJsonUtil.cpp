@@ -507,8 +507,8 @@ bool loadJsonFrom(json& j, const char* szFname)
     std::string buf(flen, '\0');
 
     if (fread(&buf[0], 1, buf.size(), f) == buf.size()) {
-      // The config readers take a json by value, and that copy recurses once
-      // per nesting level, so a deeper document overflowed the stack (#3305).
+      // Copying a json recurses once per nesting level, so a deeper document
+      // can overflow the stack (#3305).
       if (!icJsonDepthWithinLimit(buf)) {
         fprintf(stderr, "JSON nesting in '%s' exceeds %d levels\n",
                 icSanitizeConsoleText(szFname).c_str(), kIccJsonMaxDepth);
@@ -520,10 +520,12 @@ bool loadJsonFrom(json& j, const char* szFname)
         rv = true;
       }
       catch (const std::exception& e) {
-        fprintf(stderr, "JSON parse error in '%s': %s\n", szFname, e.what());
+        fprintf(stderr, "JSON parse error in '%s': %s\n",
+                icSanitizeConsoleText(szFname).c_str(), icSanitizeConsoleText(e.what()).c_str());
       }
       catch (...) {
-        fprintf(stderr, "JSON parse error in '%s': unknown exception\n", szFname);
+        fprintf(stderr, "JSON parse error in '%s': unknown exception\n",
+                icSanitizeConsoleText(szFname).c_str());
       }
     }
     fclose(f);

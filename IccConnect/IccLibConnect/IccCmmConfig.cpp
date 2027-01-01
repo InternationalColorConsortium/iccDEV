@@ -49,6 +49,7 @@
 #include "IccCmmThread.h"
 #include "IccTagMPE.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <errno.h>
@@ -56,8 +57,11 @@
 #include <cstdio>
 #include <fstream>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <new>
+#include <set>
+#include <utility>
 #include "IccFileUtil.h"
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -369,7 +373,7 @@ int CIccCfgDataApply::fromArgs(const char** args, int nArg, bool bReset)
   return 2;
 }
 
-bool CIccCfgDataApply::fromJson(json j, bool bReset)
+bool CIccCfgDataApply::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;
@@ -561,7 +565,7 @@ static void setDstBool(json &j, const char *szName, icDstBool v)
     j[szName] = nullptr; //  handle unexpected values
 }
 
-bool CIccCfgImageApply::fromJson(json j, bool bReset)
+bool CIccCfgImageApply::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;
@@ -679,7 +683,7 @@ void CIccCfgConnectOptions::reset()
   m_bUseSearch = false;
 }
 
-bool CIccCfgConnectOptions::fromJson(json j, bool bReset)
+bool CIccCfgConnectOptions::fromJson(const json& j, bool bReset)
 {
   if (j.is_null())
     return true;
@@ -782,7 +786,16 @@ int CIccCfgCreateLink::fromArgs(const char** args, int nArg, bool bReset)
   return 8;
 }
 
-bool CIccCfgCreateLink::fromJson(json j, bool bReset)
+// The value of a key, or null when the object has no such key. Reading an absent
+// key of a const object with operator[] is undefined.
+static const json& jsonMember(const json& j, const char* szKey)
+{
+  static const json null;
+  const auto member = j.find(szKey);
+  return member != j.end() ? *member : null;
+}
+
+bool CIccCfgCreateLink::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;
@@ -790,10 +803,10 @@ bool CIccCfgCreateLink::fromJson(json j, bool bReset)
   if (bReset)
     reset();
 
-  jsonToValue(j["linkFile"], m_linkFile);
+  jsonToValue(jsonMember(j, "linkFile"), m_linkFile);
 
   std::string linkType;
-  jsonToValue(j["linkType"], linkType);
+  jsonToValue(jsonMember(j, "linkType"), linkType);
   if (!stricmp(linkType.c_str(), "cubeFile"))
     m_linkType = icCfgCreateTextCube;
   else if (!stricmp(linkType.c_str(), "iccDeviceLinkV5"))
@@ -801,12 +814,12 @@ bool CIccCfgCreateLink::fromJson(json j, bool bReset)
   else /*!stricmp(linkType.c_str(), "iccDeviceLinkV4")*/
     m_linkType = icCfgCreateIccLinkV4;
 
-  jsonToValue(j["linkGridSize"], m_linkGridSize);
-  jsonToValue(j["linkPrecision"], m_linkPrecision);
-  jsonToValue(j["linkTitle"], m_linkTitle);
-  jsonToValue(j["linkMinRange"], m_linkMinRange);
-  jsonToValue(j["linkMaxRange"], m_linkMaxRange);
-  jsonToValue(j["useSourceTransform"], m_useSourceTransform);
+  jsonToValue(jsonMember(j, "linkGridSize"), m_linkGridSize);
+  jsonToValue(jsonMember(j, "linkPrecision"), m_linkPrecision);
+  jsonToValue(jsonMember(j, "linkTitle"), m_linkTitle);
+  jsonToValue(jsonMember(j, "linkMinRange"), m_linkMinRange);
+  jsonToValue(jsonMember(j, "linkMaxRange"), m_linkMaxRange);
+  jsonToValue(jsonMember(j, "useSourceTransform"), m_useSourceTransform);
 
   return true;
 }
@@ -997,7 +1010,7 @@ bool jsonToValue(const json& j, icCmmEnvSigMap& v)
   return true;
 }
 
-bool CIccCfgProfile::fromJson(json j, bool bReset)
+bool CIccCfgProfile::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;
@@ -1321,7 +1334,7 @@ int CIccCfgProfileSequence::fromArgs(const char** args, int nArg, bool bReset)
   return m_profiles.size()>0 ? nUsed : 0;
 }
 
-bool CIccCfgProfileSequence::fromJson(json j, bool bReset)
+bool CIccCfgProfileSequence::fromJson(const json& j, bool bReset)
 {
   if (!j.is_array())
     return false;
@@ -1392,7 +1405,7 @@ int CIccCfgPccWeight::fromArgs(const char** args, int nArg, bool bReset)
   return nUsed;
 }
 
-bool CIccCfgPccWeight::fromJson(json j, bool bReset)
+bool CIccCfgPccWeight::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;
@@ -1734,7 +1747,7 @@ int CIccCfgSearchApply::fromArgs(const char** args, int nArg, bool bReset)
   return m_profiles.size() > 0 ? nUsed : 0;
 }
 
-bool CIccCfgSearchApply::fromJsonProfiles(json j)
+bool CIccCfgSearchApply::fromJsonProfiles(const json& j)
 {
   if (!j.is_array())
     return false;
@@ -1763,7 +1776,7 @@ void CIccCfgSearchApply::toJsonProfiles(json& obj) const
   }
 }
 
-bool CIccCfgSearchApply::fromJsonPccWeights(json j)
+bool CIccCfgSearchApply::fromJsonPccWeights(const json& j)
 {
   if (j.is_null())
     return true;
@@ -1819,7 +1832,7 @@ void CIccCfgSearchApply::toJsonInit(json &j) const
 
 }
 
-bool CIccCfgSearchApply::fromJsonInit(json j)
+bool CIccCfgSearchApply::fromJsonInit(const json& j)
 {
   // An absent "initial" key yields a null value here.  The initial-destination
   // block is optional: CIccConnectCmm::CreateSearch guards every use of it
@@ -1889,7 +1902,7 @@ void CIccCfgSearchApply::toJson(json& j) const
     toJsonPccWeights(j["pccWeights"]);
 }
 
-bool CIccCfgSearchApply::fromJson(json j, bool bReset)
+bool CIccCfgSearchApply::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;
@@ -1897,9 +1910,9 @@ bool CIccCfgSearchApply::fromJson(json j, bool bReset)
   if (bReset)
     reset();
 
-  return fromJsonProfiles(j["profileSequence"]) && 
-         fromJsonInit(j["initial"]) &&
-         fromJsonPccWeights(j["pccWeights"]);
+  return fromJsonProfiles(jsonMember(j, "profileSequence")) && 
+         fromJsonInit(jsonMember(j, "initial")) &&
+         fromJsonPccWeights(jsonMember(j, "pccWeights"));
 }
 
 
@@ -2157,6 +2170,7 @@ static std::string EncodeCfgName(const std::string& name)
 //   C0, DEL, C1  as in EncodeCfgName(), C1 as its two UTF-8 bytes.
 //   \            only where the name itself spells \xNN, so that decoding is exact.
 //   END_DATA     its first letter, because a row that starts with it ends the table.
+//   ""           its first quote, because toIt8() writes an empty name as "".
 static bool IsIt8Escape(const std::string& text, size_t pos)
 {
   return text.size() - pos >= 4 && text[pos] == '\\' && text[pos + 1] == 'x' &&
@@ -2166,14 +2180,14 @@ static bool IsIt8Escape(const std::string& text, size_t pos)
 static std::string EncodeIt8Field(const std::string& text)
 {
   static const icChar hex[] = "0123456789ABCDEF";
-  const bool bEndsTable = text == "END_DATA";
+  const bool bEscapeFirst = text == "END_DATA" || text == "\"\"";
   std::string out;
 
   for (size_t i = 0; i < text.size(); i++) {
     const unsigned char ch = (unsigned char)text[i];
     size_t nEscape = 0;
 
-    if (ch < 0x20 || ch == 0x7f || IsIt8Escape(text, i) || (bEndsTable && i == 0)) {
+    if (ch < 0x20 || ch == 0x7f || IsIt8Escape(text, i) || (bEscapeFirst && i == 0)) {
       nEscape = 1;
     }
     else if (ch == 0xc2 && i + 1 < text.size()) {
@@ -2213,6 +2227,9 @@ static std::string DecodeIt8Field(const std::string& text)
 {
   std::string out;
 
+  if (text == "\"\"")
+    return out;
+
   for (size_t i = 0; i < text.size(); i++) {
     if (IsWrittenIt8Escape(text, i)) {
       const int byte = (HexDigit(text[i + 2]) << 4) | HexDigit(text[i + 3]);
@@ -2228,8 +2245,9 @@ static std::string DecodeIt8Field(const std::string& text)
         i += 3;
         continue;
       }
-      if (byte == 'E' && i == 0 && !text.compare(4, std::string::npos, "ND_DATA")) {
-        out += 'E';
+      if (i == 0 && ((byte == 'E' && !text.compare(4, std::string::npos, "ND_DATA")) ||
+                     (byte == '"' && !text.compare(4, std::string::npos, "\"")))) {
+        out += (icChar)byte;
         i += 3;
         continue;
       }
@@ -2459,18 +2477,6 @@ public:
 typedef std::pair<int, std::string> icIndexName;
 typedef std::vector<CIccIndexValue> icValueVector;
 
-static void setSampleIndex(std::vector<icValueVector>& samples, int index, const char* szFmt, const char** szChannels)
-{
-  if (samples.size() < 1)
-    return;
-  size_t nPos = samples.size() - 1;
-  for (size_t i = 0; i < samples[nPos].size(); i++) {
-    if (!strcmp(szFmt, szChannels[i])) {
-      samples[nPos][i].nIndex = index;
-    }
-  }
-}
-
 bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
 {
   if (bReset)
@@ -2499,17 +2505,60 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
     return false;
 
   std::string lastSpace;
+  size_t nColorChannels = 0;
+  // The last group of each colour, and the channel last added to it.
+  std::map<std::string, std::pair<size_t, size_t>> lastGroups;
   std::vector<icValueVector> samples;
   std::vector<std::string> spaces;
   std::vector<icIndexName> names;
 
   int nId = -1;
   int nLabel = -1;
+  int nSampleId = -1;
+
+  // A column that comes twice means that the file holds the same colour twice.
+  const bool bRepeated = std::set<std::string>(line.begin(), line.end()).size() != line.size();
+
+  // Adds a column to the group of its colour. Columns such as LAB_DE are not a
+  // channel. Other columns can come between the channels of one colour.
+  const auto addColumn = [&](const std::string& space, icColorSpaceSignature sig, size_t nChannels,
+                             size_t nChannel, int nIndex, bool bRepeatStartsGroup) {
+    if (nChannel >= nChannels)
+      return true;
+    const auto last = lastGroups.find(space);
+    bool bNew = last == lastGroups.end();
+    if (!bNew) {
+      const bool bUsed = samples[last->second.first][nChannel].nIndex >= 0;
+      // The second colour also starts where the first one has no channel 1.
+      bNew = bRepeatStartsGroup ? bUsed || (bRepeated && nChannel < last->second.second)
+                                : bUsed && space != lastSpace;
+    }
+    if (bNew) {
+      // One column can start a group of 65535 channels, so a short format line
+      // could ask for gigabytes.
+      nColorChannels += nChannels;
+      if (nColorChannels > 16 * 0xffff)
+        return false;
+      icValueVector val(nChannels);
+      val[0].space = sig;
+      lastGroups[space].first = samples.size();
+      samples.push_back(val);
+      spaces.push_back(space);
+    }
+    lastSpace = space;
+    auto& current = lastGroups[space];
+    current.second = nChannel;
+    samples[current.first][nChannel].nIndex = nIndex;
+    return true;
+  };
 
   int index = 0;
   for (auto fmt = line.begin(); fmt != line.end(); fmt++, index++) {
-    if (*fmt == "SAMPLE_ID") {
+    if (*fmt == "INDEX") {
       nId = index;
+    }
+    else if (*fmt == "SAMPLE_ID") {
+      nSampleId = index;
     }
     else if (*fmt == "SAMPLE_NAME") {
       nLabel = index;
@@ -2536,93 +2585,101 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
           lastSpace = "";
         }
       }
-      else if (!strncmp(szFmt, "RGB_", 4)) {
-        space += "RGB";
-        szFmt += 4;
-        if (space != lastSpace) {
-          lastSpace = space;
-          icValueVector val(3);
-          val[0].space = icSigRgbData;
-          samples.push_back(val);
-          spaces.push_back(space);
-        }
-        const char* szChannels[] = { "R", "G", "B" };
-        setSampleIndex(samples, index, szFmt, &szChannels[0]);
-      }
-      else if (!strncmp(szFmt, "CMYK_", 5)) {
-        space += "CMYK";
-        szFmt += 5;
-        if (space != lastSpace) {
-          lastSpace = space;
-          icValueVector val(4);
-          val[0].space = icSigCmykData;
-          samples.push_back(val);
-          spaces.push_back(space);
-        }
-        const char* szChannels[] = { "C", "M", "Y", "K" };
-        setSampleIndex(samples, index, szFmt, &szChannels[0]);
-      }
-      else if (!strncmp(szFmt, "LAB_", 4)) {
-      space += "LAB";
-      szFmt += 4;
-      if (space != lastSpace) {
-        lastSpace = space;
-        icValueVector val(3);
-        val[0].space = icSigLabData;
-        samples.push_back(val);
-        spaces.push_back(space);
-      }
-      const char* szChannels[] = { "L", "A", "B" };
-      setSampleIndex(samples, index, szFmt, &szChannels[0]);
-      }
-      else if (!strncmp(szFmt, "XYZ_", 4)) {
-      space += "XYZ";
-      szFmt += 4;
-      if (space != lastSpace) {
-        lastSpace = space;
-        icValueVector val(3);
-        val[0].space = icSigXYZData;
-        samples.push_back(val);
-        spaces.push_back(space);
-      }
-      const char* szChannels[] = { "X", "Y", "Z" };
-      setSampleIndex(samples, index, szFmt, &szChannels[0]);
-      }
       else {
-      int nColor = -1;
-      if ( (sscanf(szFmt, "%dCOLOR_", &nColor) == 1) && nColor >= 1) {  // sscanf can also return EOF(-1)
-        // The channel count becomes the low 16 bits of the colour-space
-        // signature below, and sizes the sample group.
-        if (nColor > 0xffff)
-          return false;
-        const size_t bufSize = 30;
-        char buf[bufSize];
-        snprintf(buf, bufSize, "%dCOLOR", nColor);
-        space += buf;
-
-        if (space != lastSpace) {
-          lastSpace = space;
-          icValueVector val(nColor);
-          val[0].space = (icColorSpaceSignature)(icSigNChannelData + (nColor & 0xffff));
-          samples.push_back(val);
-          spaces.push_back(space);
+        static const struct { const char* prefix; const char* channels; icColorSpaceSignature sig; } colors[] = {
+          { "RGB_", "RGB", icSigRgbData }, { "CMY_", "CMY", icSigCmyData }, { "CMYK_", "CMYK", icSigCmykData },
+          { "LAB_", "LAB", icSigLabData }, { "XYZ_", "XYZ", icSigXYZData },
+        };
+        bool bFound = false;
+        for (const auto& color : colors) {
+          const size_t nPrefix = strlen(color.prefix);
+          if (strncmp(szFmt, color.prefix, nPrefix))
+            continue;
+          bFound = true;
+          space.append(color.prefix, nPrefix - 1);
+          szFmt += nPrefix;
+          const size_t nChannels = strlen(color.channels);
+          const char* szChannel = szFmt[0] && !szFmt[1] ? strchr(color.channels, szFmt[0]) : NULL;
+          if (!addColumn(space, color.sig, nChannels, szChannel ? (size_t)(szChannel - color.channels) : nChannels,
+                         index, false))
+            return false;
+          break;
         }
 
-        szFmt = strchr(szFmt, '_');
-        if (szFmt) {
-          szFmt++;
-          size_t nChannel = (size_t)atoi(szFmt);
-          if (!samples.empty()) {
-            size_t last = samples.size() - 1;
-            if (nChannel > 0 && samples[last].size() >= nChannel) {
-              samples[samples.size() - 1][nChannel - 1].nIndex = index;
-            }
-          }
+        // Other columns can start with a number too, such as a wavelength.
+        char* szName = NULL;
+        const long nColor = !bFound && isdigit((unsigned char)*szFmt) ? strtol(szFmt, &szName, 10) : 0;
+        if (nColor >= 1 && (!strncmp(szName, "COLOR_", 6) || !strncmp(szName, "CLR_", 4))) {
+          // The channel count becomes the low 16 bits of the colour-space
+          // signature below, and sizes the sample group.
+          if (nColor > 0xffff)
+            return false;
+          space += std::to_string(nColor) + "COLOR";
+          const int nChannel = atoi(strchr(szName, '_') + 1);
+          // toIt8() used to write the source columns without SRC_, so a channel
+          // that comes a second time starts the source group.
+          if (!addColumn(space, (icColorSpaceSignature)(icSigNChannelData + (nColor & 0xffff)), (size_t)nColor,
+                         nChannel > 0 ? (size_t)(nChannel - 1) : (size_t)nColor, index, true))
+            return false;
         }
-      }
       }
     }
   }
+
+  // A missing channel moved the values after it to the wrong channels.
+  std::vector<bool> complete;
+  for (const auto& group : samples)
+    complete.push_back(std::all_of(group.begin(), group.end(), [](const CIccIndexValue& v) { return v.nIndex >= 0; }));
+
+  // The first complete group, except nSkip. nSrc: 1 only SRC_ groups, 0 only others.
+  // By name, so that 6CLR also finds the 6COLOR columns.
+  const size_t nNone = samples.size();
+  const auto findGroup = [&](int nSrc, icColorSpaceSignature space, size_t nSkip, bool bComplete = true) {
+    for (size_t i = 0; i < nNone; i++) {
+      if (i != nSkip && complete[i] == bComplete &&
+          (nSrc < 0 || (nSrc == 1) == !strncmp(spaces[i].c_str(), "SRC_", 4)) &&
+          (space == icSigUnknownData || spaceName(samples[i][0].space) == spaceName(space)))
+        return i;
+    }
+    return nNone;
+  };
+
+  // The columns of the input. dataFiles.srcSpace can name them.
+  size_t nValueIdx = nNone;
+  bool bIncomplete = false;
+  if (m_space == icSigUnknownData && m_srcSpace != icSigUnknownData) {
+    nValueIdx = findGroup(0, m_srcSpace, nNone);
+    bIncomplete = nValueIdx == nNone && findGroup(0, m_srcSpace, nNone, false) < nNone;
+  }
+  if (nValueIdx == nNone && m_space != icSigUnknownData)
+    nValueIdx = findGroup(0, m_space, nNone);
+  if (nValueIdx == nNone)
+    nValueIdx = findGroup(0, icSigUnknownData, nNone);
+  // A file with only SRC_ groups has no destination group.  Its data is the
+  // input, as it was before the groups were kept apart; otherwise the tools
+  // would apply the transform to an empty input.
+  if (nValueIdx == nNone && findGroup(0, icSigUnknownData, nNone, false) == nNone) {
+    if (m_space != icSigUnknownData)
+      nValueIdx = findGroup(1, m_space, nNone);
+    if (nValueIdx == nNone)
+      nValueIdx = findGroup(1, icSigUnknownData, nNone);
+  }
+  if (bIncomplete || (nValueIdx == nNone && nNone))
+    return false;
+
+  // The columns of the source that the input was calculated from.
+  size_t nSrcIndex = nNone;
+  for (const int nSrc : { 1, -1 }) {
+    if (nSrcIndex == nNone && m_srcSpace != icSigUnknownData)
+      nSrcIndex = findGroup(nSrc, m_srcSpace, nValueIdx);
+    if (nSrcIndex == nNone)
+      nSrcIndex = findGroup(nSrc, icSigUnknownData, nValueIdx);
+  }
+
+  if (nValueIdx < nNone)
+    m_space = samples[nValueIdx][0].space;
+  if (nSrcIndex < nNone)
+    m_srcSpace = samples[nSrcIndex][0].space;
 
   if (!f.findTokenLine(line, "END_DATA_FORMAT"))
     return false;
@@ -2637,6 +2694,10 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
 
   if (!f.findTokenLine(line, "BEGIN_DATA"))
     return false;
+
+  // Rows whose SAMPLE_ID is a number, and whether another row has a text there.
+  std::vector<std::pair<CIccCfgDataEntry*, std::string>> numberIds;
+  bool bTextId = false;
 
   do {
     if (!f.parseNextLine(line) || line[0] == "END_DATA")
@@ -2657,7 +2718,20 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
     if (nId >= 0 && (size_t)nId < line.size()) {
       pData->m_index = atoi(line[nId].c_str());
     }
-    else if (nLabel >= 0 && (size_t)nLabel < line.size()) {
+    // SAMPLE_ID can hold a number or text. toIt8() used to write the label there,
+    // next to INDEX.
+    if (nSampleId >= 0 && (size_t)nSampleId < line.size()) {
+      const std::string& id = line[nSampleId];
+      if (nId < 0 && !id.empty() && id.find_first_not_of("0123456789") == std::string::npos) {
+        pData->m_index = atoi(id.c_str());
+        numberIds.emplace_back(pData.get(), id);
+      }
+      else {
+        pData->m_label = DecodeIt8Field(id);
+        bTextId = bTextId || !pData->m_label.empty();
+      }
+    }
+    if (nLabel >= 0 && (size_t)nLabel < line.size()) {
       pData->m_label = DecodeIt8Field(line[nLabel]);
     }
 
@@ -2680,98 +2754,42 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
       }
     }
 
-    // The metadata vectors must stay aligned: each group in spaces describes
-    // the sample at the same index, including TINT groups.
-    size_t nValueIdx = samples.size();
-    for (size_t i = 0; i < samples.size() && i < spaces.size(); i++) {
-      if (samples[i][0].space == m_space && strncmp(spaces[i].c_str(), "SRC_", 4)) {
-        nValueIdx = i;
-        break;
-      }
+    if (nValueIdx < nNone) {
+      for (const auto &sample : samples[nValueIdx])
+        pData->m_values.push_back((icFloatNumber)atof(line[sample.nIndex].c_str()));
     }
-    if (nValueIdx == samples.size()) {
-      for (size_t i = 0; i < spaces.size() && i < samples.size(); i++) {
-        if (strncmp(spaces[i].c_str(), "SRC_", 4)) {
-          nValueIdx = i;
-          m_space = samples[i][0].space;
-          break;
-        }
-      }
-    }
-    // A file with only SRC_ groups has no destination group.  Its data is the
-    // input, as it was before the groups were kept apart; otherwise the tools
-    // would apply the transform to an empty input.
-    if (nValueIdx == samples.size() && !samples.empty()) {
-      nValueIdx = 0;
-      for (size_t i = 0; i < samples.size(); i++) {
-        if (samples[i][0].space == m_space) {
-          nValueIdx = i;
-          break;
-        }
-      }
-      m_space = samples[nValueIdx][0].space;
-    }
-    if (nValueIdx < samples.size()) {
-      for (const auto &sample : samples[nValueIdx]) {
-        if (sample.nIndex >= 0 && (size_t)sample.nIndex < line.size())
-          pData->m_values.push_back((icFloatNumber)atof(line[sample.nIndex].c_str()));
-      }
-    }
-
-    size_t nSrcIndex = samples.size();
-    for (size_t i = 0; i < samples.size() && i < spaces.size(); i++) {
-      if (i != nValueIdx && samples[i][0].space == m_srcSpace &&
-          !strncmp(spaces[i].c_str(), "SRC_", 4)) {
-        nSrcIndex = i;
-        break;
-      }
-    }
-    if (nSrcIndex == samples.size()) {
-      for (size_t i = 0; i < spaces.size() && i < samples.size(); i++) {
-        if (i != nValueIdx && !strncmp(spaces[i].c_str(), "SRC_", 4)) {
-          nSrcIndex = i;
-          break;
-        }
-      }
-    }
-    if (nSrcIndex == samples.size()) {
-      for (size_t i = 0; i < samples.size(); i++) {
-        if (i != nValueIdx && samples[i][0].space == m_srcSpace) {
-          nSrcIndex = i;
-          break;
-        }
-      }
-    }
-    if (nSrcIndex == samples.size()) {
-      for (size_t i = 0; i < samples.size(); i++) {
-        if (i != nValueIdx) {
-          nSrcIndex = i;
-          break;
-        }
-      }
-    }
-    if (nSrcIndex < samples.size()) {
-      m_srcSpace = samples[nSrcIndex][0].space;
-      for (const auto &sample : samples[nSrcIndex]) {
-        if (sample.nIndex >= 0 && (size_t)sample.nIndex < line.size())
-          pData->m_srcValues.push_back((icFloatNumber)atof(line[sample.nIndex].c_str()));
-      }
+    if (nSrcIndex < nNone) {
+      for (const auto &sample : samples[nSrcIndex])
+        pData->m_srcValues.push_back((icFloatNumber)atof(line[sample.nIndex].c_str()));
     }
 
     if (   pData->m_values.size() != size_t(0)
         || pData->m_srcValues.size() != size_t(0)
         || pData->m_name.size() != size_t(0)
-        || pData->m_srcName.size() != size_t(0))
+        || pData->m_srcName.size() != size_t(0)
+        || !names.empty())  // a name can be empty
       m_data.push_back(pData);
-    else
+    else {
+      if (!numberIds.empty() && numberIds.back().first == pData.get())
+        numberIds.pop_back();
       pData.reset();
+    }
 
   } while (!f.isEOF());
+
+  // With a text in any row the whole column is labels.
+  if (bTextId) {
+    for (auto &entry : numberIds) {
+      entry.first->m_index = -1;
+      if (entry.first->m_label.empty())
+        entry.first->m_label = entry.second;
+    }
+  }
 
   return m_data.size() == nSets;
 }
 
-bool CIccCfgColorData::fromJson(json j, bool bReset)
+bool CIccCfgColorData::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;
@@ -3273,7 +3291,7 @@ void CIccCfgColorData::addFields(std::string& dataFormat, int& nFields, int& nSa
         snprintf(buf, bufSize, "%dCOLOR_%d", nSamples, i + 1);
         if (i)
           dataFormat += tabStr;
-        dataFormat += buf;
+        dataFormat += prefix + buf;
       }
       nFields += nSamples;
       return;
@@ -3289,8 +3307,16 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
   if (nDigits > 20) nDigits = 20;
   if (nPrecision > 20) nPrecision = 20;
 
-  auto first = m_data.begin();
-  CIccCfgDataEntry* pEntry = first->get();
+  // The first row can have an empty name or label where a later one does not.
+  bool bHasIndex = false, bHasLabel = false, bHasName = false, bHasSrcName = false;
+  for (const auto& entry : m_data) {
+    if (!entry)
+      continue;
+    bHasIndex = bHasIndex || entry->m_index >= 0;
+    bHasLabel = bHasLabel || !entry->m_label.empty();
+    bHasName = bHasName || !entry->m_name.empty();
+    bHasSrcName = bHasSrcName || !entry->m_srcName.empty();
+  }
 
   std::string dataFormat;
   int nFields = 0;
@@ -3303,22 +3329,22 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
   
   int nSrcSamples = 0, nDstSamples = 0;
 
-  if (pEntry->m_index >= 0) {
+  if (bHasIndex) {
     dataFormat = "INDEX";
     nFields = 1;
     bShowIndex = true;
   }
 
-  if (pEntry->m_label.size() != size_t(0)) {
+  if (bHasLabel) {
     if (nFields) dataFormat+="\t";
-    dataFormat += "SAMPLE_ID";
+    dataFormat += "SAMPLE_NAME";
     nFields++;
     bShowLabel = true;
   }
 
   bool bSameSpace = spaceName(m_space) == spaceName(m_srcSpace);
 
-  if (pEntry->m_name.size() != size_t(0)) {
+  if (bHasName) {
     if (nFields) dataFormat += "\t";
     dataFormat += "NAME";
     nFields++;
@@ -3331,7 +3357,7 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
       bShowValues = true;
   }
 
-  if (pEntry->m_srcName.size() != size_t(0)) {
+  if (bHasSrcName) {
     if (nFields) dataFormat += "\t";
     if (bSameSpace)
       dataFormat += "SRC_";
@@ -3371,6 +3397,10 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
   fprintf(f, "END_DATA_FORMAT\n");
   fprintf(f, "NUMBER_OF_SETS\t%zu\n", m_data.size());
 
+  // A named colour without a tint is applied at full tint.
+  const icFloatNumber missingValue = m_space == icSigNamedData ? 1.0f : 0.0f;
+  const icFloatNumber missingSrcValue = m_srcSpace == icSigNamedData ? 1.0f : 0.0f;
+
   CIccCfgDataEntry blank;
   const size_t bufSize = 256;
   char buf[bufSize];
@@ -3407,7 +3437,7 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
     if (bShowValues) {
       if (line.size() != size_t(0)) line += "\t";
       for (size_t i = 0; i < (size_t)nDstSamples; i++) {
-        icFloatNumber v = (i >= pCurEntry->m_values.size()) ? 0 : pCurEntry->m_values[i];
+        icFloatNumber v = (i >= pCurEntry->m_values.size()) ? missingValue : pCurEntry->m_values[i];
         if (!icFormatFloatValue(buf, bufSize, nDigits, nPrecision, v)) {
           return false;
         }
@@ -3428,7 +3458,7 @@ bool CIccCfgColorData::toIt8(const char* filename, icUInt8Number nDigits, icUInt
     if (bShowSrcValues) {
       if (line.size() != size_t(0)) line += "\t";
       for (size_t i = 0; i < (size_t)nSrcSamples; i++) {
-        icFloatNumber v = (i >= pCurEntry->m_srcValues.size()) ? 0 : pCurEntry->m_srcValues[i];
+        icFloatNumber v = (i >= pCurEntry->m_srcValues.size()) ? missingSrcValue : pCurEntry->m_srcValues[i];
         if (!icFormatFloatValue(buf, bufSize, nDigits, nPrecision, v)) {
           return false;
         }
@@ -3489,7 +3519,7 @@ void CIccCfgDataEntry::reset()
   m_debugInfo.clear();
 }
 
-bool CIccCfgDataEntry::fromJson(json j, bool bReset)
+bool CIccCfgDataEntry::fromJson(const json& j, bool bReset)
 {
   if (!j.is_object())
     return false;

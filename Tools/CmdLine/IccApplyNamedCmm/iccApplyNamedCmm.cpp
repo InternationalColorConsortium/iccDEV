@@ -753,6 +753,11 @@ int main(int argc, const char* argv[])
     fprintf(stderr, "Invalid colorData sample for the source color space\n");
     return EXIT_FAILURE;
   }
+  // A file without a usable colour would be read as zeros.
+  if (cfgApply.m_srcType == icCfgIt8 && SrcspaceSig != icSigNamedData && !cfgData.hasInputSamples(SrcspaceSig)) {
+    fprintf(stderr, "IT8 data has no columns for the source color space\n");
+    return EXIT_FAILURE;
+  }
 
   bool bClip = true;
   //We don't want to interpret device data as pcs encoded data

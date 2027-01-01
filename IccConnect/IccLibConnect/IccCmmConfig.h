@@ -56,7 +56,7 @@ public:
 	
 	void reset();
 	int fromArgs(const char **args, int nArg, bool bReset=false); //returns args used
-	bool fromJson(json obj, bool bReset=false);
+	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json &obj) const;
 
@@ -96,7 +96,7 @@ public:
 	
 	void reset();
 	int fromArgs(const char **args, int nArg, bool bReset=false); //returns args used
-	bool fromJson(json obj, bool bReset=false);
+	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj) const;
 
@@ -125,7 +125,7 @@ public:
 	virtual ~CIccCfgConnectOptions() {}
 
 	void reset();
-	bool fromJson(json obj, bool bReset=false);
+	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj) const;
 
@@ -153,7 +153,7 @@ public:
 
   void reset();
   int fromArgs(const char** args, int nArg, bool bReset = false); //returns args used
-  bool fromJson(json obj, bool bReset = false);
+  bool fromJson(const json& obj, bool bReset = false);
   bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   void toJson(json& obj) const;
 
@@ -174,7 +174,7 @@ public:
 	virtual ~CIccCfgProfile() {}
 	
 	void reset();
-	bool fromJson(json obj, bool bReset=false);
+	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj) const;
 
@@ -208,7 +208,7 @@ public:
 	
 	void reset();
 	int fromArgs(const char **args, int nArg, bool bReset=false); //return args used
-	bool fromJson(json obj, bool bReset=false);
+	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json &obj) const;
 
@@ -223,7 +223,7 @@ public:
 
 	void reset();
   int fromArgs(const char** args, int nArg, bool bReset = false); //return args used
-  bool fromJson(json obj, bool bReset = false);
+  bool fromJson(const json& obj, bool bReset = false);
   bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   void toJson(json& obj) const;
 
@@ -242,7 +242,7 @@ public:
 
   void reset();
   int fromArgs(const char** args, int nArg, bool bReset = false); //return args used
-  bool fromJson(json obj, bool bReset = false);
+  bool fromJson(const json& obj, bool bReset = false);
   bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   void toJson(json& obj) const;
 
@@ -262,12 +262,12 @@ protected:
 	bool m_bInitialized = false;
 
 	void toJsonInit(json& obj) const;
-	bool fromJsonInit(json obj);
+	bool fromJsonInit(const json& obj);
 
 	void toJsonPccWeights(json& obj) const;
-	bool fromJsonPccWeights(json obj);
+	bool fromJsonPccWeights(const json& obj);
 	
-	bool fromJsonProfiles(json j);
+	bool fromJsonProfiles(const json& j);
 	void toJsonProfiles(json& obj) const;
 };
 
@@ -279,7 +279,7 @@ public:
 	virtual ~CIccCfgDataEntry() {}
 
 	void reset();
-	bool fromJson(json obj, bool bReset=false);
+	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
 	void toJson(json& obj);
 
@@ -304,7 +304,7 @@ public:
 	void reset();
 	bool fromLegacy(const char *filename, bool bReset=false);
 	bool fromIt8(const char* filename, bool bReset=false);
-	bool fromJson(json obj, bool bReset=false);
+	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   // JSON and IT8 can include an earlier source alongside the current values.
   icColorSpaceSignature inputSpace() const { return m_space == icSigUnknownData ? m_srcSpace : m_space; }
