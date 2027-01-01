@@ -5212,11 +5212,19 @@ void CIccMpeToneMap::Describe(std::string& sDescription, int nVerboseness)
   }
 
   if (m_pToneFuncs) {
+    std::map<const CIccToneMapFunc*, int> first;
     for (int i = 0; i < m_nOutputChannels; i++) {
       snprintf(buf, bufSize, "TONE_FUNCTION_%d:\n", i);
       sDescription += buf;
-      if (m_pToneFuncs[i])
-        m_pToneFuncs[i]->Describe(sDescription, nVerboseness);
+      if (m_pToneFuncs[i]) {
+        const int nFirst = first.emplace(m_pToneFuncs[i], i).first->second;
+        if (nFirst < i) {
+          snprintf(buf, bufSize, "Same as TONE_FUNCTION_%d\n", nFirst);
+          sDescription += buf;
+        }
+        else
+          m_pToneFuncs[i]->Describe(sDescription, nVerboseness);
+      }
     }
   }
 
@@ -5287,6 +5295,14 @@ bool CIccMpeToneMap::Read(icUInt32Number size, CIccIO* pIO)
 
   size_t curPos = pIO->Tell();
 
+  headerSize += nOutputChannels * sizeof(icUInt32Number)*2;
+
+  if (headerSize + sizeof(icTagTypeSignature) > size)
+    return false;
+
+  if (!icValidTagPos(lumPos, headerSize, size))
+    return false;
+
   //We need signature of curve type to construct and read it
   icCurveElemSignature curveSig;
   if (lumPos.size < sizeof(curveSig))
@@ -5312,14 +5328,6 @@ bool CIccMpeToneMap::Read(icUInt32Number size, CIccIO* pIO)
 
   //setup positions to get the output channel mapping functions
   pIO->Seek(curPos, icSeekSet);
-
-  headerSize += nOutputChannels * sizeof(icUInt32Number)*2;
-
-  if (headerSize + sizeof(icTagTypeSignature) > size)
-    return false;
-
-  if (!icValidTagPos(lumPos, headerSize, size))
-    return false;
 
   icPositionNumber* funcPos = new (std::nothrow) icPositionNumber[m_nOutputChannels];
   if (!funcPos)
@@ -5619,6 +5627,7 @@ icValidateStatus CIccMpeToneMap::Validate(std::string sigPath, std::string& sRep
     return icValidateCriticalError;
   }
   else {
+    std::set<const CIccToneMapFunc*> checked;  // a shared function needs one check
     for (int i = 0; i < m_nOutputChannels; i++) {
       std::string funcReport;
       const size_t bufSize = 20;
@@ -5634,6 +5643,9 @@ icValidateStatus CIccMpeToneMap::Validate(std::string sigPath, std::string& sRep
 
         return icValidateCriticalError;
       }
+
+      if (!checked.insert(m_pToneFuncs[i]).second)
+        continue;
 
       icValidateStatus crv = m_pToneFuncs[i]->Validate(funcReport);
       if (crv != icValidateOK) {
