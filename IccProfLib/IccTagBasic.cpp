@@ -57,6 +57,7 @@
 #include <memory>
 #include <new>
 #include <climits>
+#include <cctype>
 #include "IccTag.h"
 #include "IccUtil.h"
 #include "IccProfile.h"
@@ -1391,10 +1392,11 @@ icValidateStatus CIccTagUtf8Text::Validate(std::string sigPath, std::string &sRe
     rv = icMaxStatus(rv, icValidateWarning);
   }
 
-  // ICC.2:2023 10.2.32 and Table 80 encode the text as UTF-8 (#3123).
-  if (m_szText && *m_szText) {
-    size_t nLen = strlen((const icChar*)m_szText);
-    if (nLen > INT_MAX || !isLegalUTF8String((const UTF8*)m_szText, (int)nLen)) {
+  // ICC.2:2023 10.2.32 and Table 80 encode the text as UTF-8 (#3123). That is
+  // every byte of the tag data, so the text after a NUL is checked too.
+  if ((m_szText && *m_szText) || !m_sAfterNul.empty()) {
+    const std::string text = GetTextData();
+    if (text.size() > INT_MAX || !isLegalUTF8String((const UTF8*)text.data(), (int)text.size())) {
       sReport += icMsgValidateNonCompliant;
       sReport += sSigPathName;
       sReport += " - Text is not valid UTF-8.\n";
@@ -1891,6 +1893,35 @@ icUChar *CIccTagZipUtf8Text::AllocBuffer(icUInt32Number nSize)
 }
 
 
+#ifdef ICC_USE_ZLIB
+// Whether XML text has to be UTF-8. XML 1.0 section 4.3.3: it does, unless it is
+// UTF-16 or its declaration names another encoding.
+static bool icXmlTextIsUtf8(const std::string &text)
+{
+  // UTF-16 and UTF-32 start with a byte order mark, or with a NUL in the first '<'.
+  if (!text.compare(0, 2, "\xFE\xFF") || !text.compare(0, 2, "\xFF\xFE") ||
+      (text.size() > 1 && (!text[0] || !text[1])))
+    return false;
+
+  size_t pos = text.compare(0, 3, "\xEF\xBB\xBF") ? 0 : 3;
+  if (text.compare(pos, 5, "<?xml"))
+    return true;
+
+  const std::string decl = text.substr(pos, text.find("?>", pos) - pos);
+  pos = decl.find("encoding");
+  if (pos == std::string::npos)
+    return true;
+  pos = decl.find_first_of("\"'", pos);
+  if (pos == std::string::npos)
+    return true;
+
+  std::string name = decl.substr(pos + 1, decl.find(decl[pos], pos + 1) - pos - 1);
+  for (char &c : name)
+    c = (char)toupper((unsigned char)c);
+  return name == "UTF-8";
+}
+#endif
+
 /**
 ******************************************************************************
 * Name: CIccTagZipUtf8Text::Validate
@@ -1938,8 +1969,9 @@ icValidateStatus CIccTagZipUtf8Text::Validate(std::string sigPath, std::string &
       }
 
       // ICC.2:2023 10.2.33: the compressed data is a UTF-8 string, the same
-      // check as utf8Type (#3123, #3208).
-      if (!sText.empty() &&
+      // check as utf8Type (#3123, #3208). zipXmlType shares this code, but 10.2.35
+      // asks for XML, which is UTF-8 only if it does not say otherwise.
+      if ((GetType() != icSigZipXmlType || icXmlTextIsUtf8(sText)) && !sText.empty() &&
           (sText.size() > INT_MAX ||
            !isLegalUTF8String((const UTF8*)sText.data(), (int)sText.size()))) {
         sReport += icMsgValidateNonCompliant;
@@ -2053,15 +2085,12 @@ CIccTagUtf16Text::~CIccTagUtf16Text()
 icUInt32Number CIccTagUtf16Text::GetLength() const
 {
   icUInt32Number n;
-  const icUInt32Number kMaxUtf16LengthUnits = 16777215;
   if (!m_szText || !m_nBufSize)
     return 0;
 
-  icUInt32Number nLimit = m_nBufSize;
-  if (m_nBufSize > kMaxUtf16LengthUnits)
-    nLimit = kMaxUtf16LengthUnits;
-
-  for (n=0; n<nLimit && m_szText[n]; n++);
+  // Bounded by the buffer alone. A lower bound made Release cut longer text and
+  // drop its terminator, and copying the tag then read past the buffer.
+  for (n=0; n<m_nBufSize && m_szText[n]; n++);
 
   return n;
 }
@@ -2635,8 +2664,7 @@ bool CIccTagTextDescription::Read(icUInt32Number size, CIccIO *pIO)
     return false;
 
   // Prevent excessive allocation - limit to 64MB (33M icUInt16Number)
-  const icUInt32Number MAX_UNICODE_SIZE = 33554432;
-  if (nSize > MAX_UNICODE_SIZE)
+  if (nSize > kMaxUnicodeSize)
     return false;
 
   icUInt16Number *pBuf16 = GetUnicodeBuffer(nSize);
@@ -2710,8 +2738,13 @@ bool CIccTagTextDescription::Write(CIccIO *pIO)
     return false;
 
   if (m_nUnicodeSize > 1) {
-    if (!pIO->Write32(&m_nUnicodeSize) ||
-        pIO->Write16(m_uzUnicodeText, m_nUnicodeSize) != m_nUnicodeSize)
+    // The buffer can hold two NULs beyond the count that was read. Do not write a
+    // count that Read refuses; the text and its terminator fit below the limit.
+    icUInt32Number nUnicodeSize = m_nUnicodeSize;
+    if (nUnicodeSize > kMaxUnicodeSize)
+      nUnicodeSize = kMaxUnicodeSize;
+    if (!pIO->Write32(&nUnicodeSize) ||
+        pIO->Write16(m_uzUnicodeText, nUnicodeSize) != nUnicodeSize)
       return false;
   }
   else {
@@ -2908,10 +2941,10 @@ icUInt16Number *CIccTagTextDescription::GetUnicodeBuffer(icUInt32Number nSize)
 void CIccTagTextDescription::ReleaseUnicode()
 {
   icUInt32Number i;
-  const icUInt32Number kMaxUnicodeReleaseUnits = 16777215;
+  // Bounded by what Read accepts. A lower bound here cut longer text in two.
   icUInt32Number nLimit = m_nUnicodeSize;
-  if (m_nUnicodeSize > kMaxUnicodeReleaseUnits)
-    nLimit = kMaxUnicodeReleaseUnits;
+  if (m_nUnicodeSize > kMaxUnicodeSize)
+    nLimit = kMaxUnicodeSize;
 
   // even if the string is not NULL terminated, don't read over the end!
   for (i=0; i < nLimit && m_uzUnicodeText[i]; i++);
