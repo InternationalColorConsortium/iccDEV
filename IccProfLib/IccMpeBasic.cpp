@@ -54,6 +54,7 @@
 #include <cfloat>
 #include <cstring>
 #include <cstdlib>
+#include <functional>
 #include <new>
 #include <vector>
 #include <memory>
@@ -4979,6 +4980,9 @@ CIccMpeToneMap& CIccMpeToneMap::operator=(const CIccMpeToneMap& toneMap)
   if (&toneMap == this)
     return *this;
 
+  // Before the channel count changes, which is the size of the old list.
+  ClearToneFuncs();
+
   m_nReserved = toneMap.m_nReserved;
 
   m_nInputChannels = toneMap.m_nInputChannels;
@@ -4990,8 +4994,6 @@ CIccMpeToneMap& CIccMpeToneMap::operator=(const CIccMpeToneMap& toneMap)
     m_pLumCurve = toneMap.m_pLumCurve->NewCopy();
   else
     m_pLumCurve = NULL;
-
-  ClearToneFuncs();
 
   m_nFunc = toneMap.m_nFunc;
   if (toneMap.m_pToneFuncs)
@@ -5021,6 +5023,34 @@ CIccMpeToneMap::~CIccMpeToneMap()
 
 /**
  ******************************************************************************
+ * Name: CIccMpeToneMap::GetFirstToneFuncs
+ *
+ * Purpose: Find the channels that share a tone function.
+ *
+ * Args:
+ *  first - gets, for each output channel, the first one with the same function,
+ *   which is the channel itself when no earlier one has it. Empty without
+ *   functions.
+ *
+ * Return: false if memory runs out
+ ******************************************************************************/
+bool CIccMpeToneMap::GetFirstToneFuncs(std::vector<int> &first) const
+{
+  try {
+    std::map<const CIccToneMapFunc*, int> firstAt;
+
+    first.assign(m_pToneFuncs ? m_nOutputChannels : 0, 0);
+    for (int i = 0; i < (int)first.size(); i++)
+      first[i] = firstAt.emplace(m_pToneFuncs[i], i).first->second;
+  }
+  catch (const std::bad_alloc &) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ ******************************************************************************
  * Name: CIccMpeToneMap::CopyToneFuncs
  *
  * Purpose:
@@ -5034,19 +5064,17 @@ CIccToneMapFunc** CIccMpeToneMap::CopyToneFuncs() const
   if (!m_pToneFuncs || m_nOutputChannels==0)
     return NULL;
 
+  std::vector<int> first;
+  if (!GetFirstToneFuncs(first))
+    return NULL;
+
   CIccToneMapFunc** rv = (CIccToneMapFunc**)calloc(m_nOutputChannels, sizeof(CIccToneMapFunc*));
   if (!rv)
     return NULL;
 
-  rv[0] = m_pToneFuncs[0] ? m_pToneFuncs[0]->NewCopy() : NULL;
-
-  int j;
-  for (int i = 1; i < m_nOutputChannels; i++) {
-    for (j = 0; j < i; j++)
-      if (m_pToneFuncs[j] == m_pToneFuncs[i])
-        break;
-    if (j < i)
-      rv[i] = rv[j];
+  for (int i = 0; i < m_nOutputChannels; i++) {
+    if (first[i] < i)
+      rv[i] = rv[first[i]];
     else
       rv[i] = m_pToneFuncs[i] ? m_pToneFuncs[i]->NewCopy() : NULL;
   }
@@ -5069,17 +5097,11 @@ void CIccMpeToneMap::ClearToneFuncs()
 {
   if (m_pToneFuncs) {
 
-    if (m_nOutputChannels) {
-      delete m_pToneFuncs[0];
-
-      int j;
-      for (int i = 1; i < m_nOutputChannels; i++) {
-        for (j = 0; j < i; j++)
-          if (m_pToneFuncs[j] == m_pToneFuncs[i])
-            break;
-        if (j == i)
-          delete m_pToneFuncs[i];
-      }
+    // Channels can share a function. Sorted, its pointers are next to each other.
+    std::sort(m_pToneFuncs, m_pToneFuncs + m_nOutputChannels, std::less<CIccToneMapFunc*>());
+    for (int i = 0; i < m_nOutputChannels; i++) {
+      if (!i || m_pToneFuncs[i] != m_pToneFuncs[i-1])
+        delete m_pToneFuncs[i];
     }
 
     free(m_pToneFuncs);
@@ -5435,21 +5457,13 @@ bool CIccMpeToneMap::Write(CIccIO* pIO)
   if (!funcPos)
     return false;
 
-  //write out first tone function
-  funcPos[0].offset = (icUInt32Number)(pIO->Tell() - nTagStartPos);
-  if (!m_pToneFuncs[0] || !m_pToneFuncs[0]->Write(pIO)) {
+  //write out each tone function once
+  std::vector<int> first;
+  if (!GetFirstToneFuncs(first))
     return false;
-  }
-  funcPos[0].size = (icUInt32Number)(pIO->Tell() - (funcPos[0].offset + nTagStartPos));
-
-  //write out additional non-copied tone functions
-  for (int i = 1; i < outputChannels; i++) {
-    int j;
-    for (j = 0; j < i; j++)
-      if (m_pToneFuncs[j] == m_pToneFuncs[i])
-        break;
-    if (j < i) {
-      funcPos[i] = funcPos[j];
+  for (int i = 0; i < outputChannels; i++) {
+    if (first[i] < i) {
+      funcPos[i] = funcPos[first[i]];
     }
     else {
       funcPos[i].offset = (icUInt32Number)(pIO->Tell() - nTagStartPos);
@@ -5504,15 +5518,11 @@ bool CIccMpeToneMap::Begin(icElemInterp nInterp, CIccTagMultiProcessElement* pMP
   if (!m_pLumCurve->Begin(nInterp, pMPE))
     return false;
 
-  if (!m_pToneFuncs[0] || !m_pToneFuncs[0]->Begin())
+  std::vector<int> first;
+  if (!GetFirstToneFuncs(first))
     return false;
-
-  int j;
-  for (int i=1; i<m_nOutputChannels; i++) {
-    for (j = 0; j < i; j++)
-      if (m_pToneFuncs[j] == m_pToneFuncs[i])
-        break;
-    if (j==i && (!m_pToneFuncs[i] || !m_pToneFuncs[i]->Begin()))
+  for (int i=0; i<m_nOutputChannels; i++) {
+    if (first[i]==i && (!m_pToneFuncs[i] || !m_pToneFuncs[i]->Begin()))
       return false;
   }
   return true;

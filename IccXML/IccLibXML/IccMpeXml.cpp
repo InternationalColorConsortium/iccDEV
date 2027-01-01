@@ -2327,20 +2327,16 @@ bool CIccMpeXmlToneMap::ToXml(std::string& xml, std::string blanks/* = ""*/)
 
   if (m_pToneFuncs) {
     xml += blanks + "  <ToneMapFunctions>\n";
-    int i, j;
-    for (i = 0; i < NumOutputChannels(); i++) {
+    std::vector<int> first;
+    if (!GetFirstToneFuncs(first))
+      return false;
+    for (int i = 0; i < NumOutputChannels(); i++) {
       if (m_pToneFuncs[i] && !strcmp(m_pToneFuncs[i]->GetClassName(), "CIccXmlToneMapFunc")) {
         CIccXmlToneMapFunc* pFunc = (CIccXmlToneMapFunc*)m_pToneFuncs[i];
 
-        //check for duplicate curves
-        for (j = 0; j < i; j++) {
-          if (m_pToneFuncs[i] == m_pToneFuncs[j])
-            break;
-        }
-
         //handle case of duplicate curve
-        if (j < i) {
-          snprintf(line, bufSize, "<DuplicateFunction Index=\"%d\"/>\n", j);
+        if (first[i] < i) {
+          snprintf(line, bufSize, "<DuplicateFunction Index=\"%d\"/>\n", first[i]);
           xml += blanks + "    ";
           xml += line;
         }

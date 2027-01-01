@@ -4355,22 +4355,69 @@ icUInt32Number CIccCalculatorFunc::GetNumTempChannels() const
 ******************************************************************************/
 bool CIccCalculatorFunc::NeedTempReset(icUInt8Number *tempUsage, icUInt32Number nMaxTemp)
 {
-  return SequenceNeedTempReset(m_Op, m_nOps, tempUsage, nMaxTemp);
+  try {
+    std::vector<icUInt64Number> written((size_t)nMaxTemp/64 + 1);
+
+    // Begin() passes an empty map. Many calculators can use few of many channels,
+    // so neither loop visits each channel of an empty one.
+    if (nMaxTemp && (tempUsage[0] || memcmp(tempUsage, tempUsage+1, nMaxTemp-1))) {
+      for (icUInt32Number i=0; i<nMaxTemp; i++) {
+        if (tempUsage[i])
+          written[i/64] |= (icUInt64Number)1 << (i%64);
+      }
+    }
+    if (SequenceNeedTempReset(m_Op, m_nOps, written, nMaxTemp))
+      return true;
+
+    for (size_t n=0; n<written.size(); n++) {
+      for (icUInt32Number bit=0; bit<64 && written[n] >> bit; bit++) {
+        if ((written[n] >> bit) & 1)
+          tempUsage[n*64 + bit] = 1;
+      }
+    }
+    return false;
+  }
+  catch (const std::bad_alloc &) {
+    // A reset is always correct.
+    return true;
+  }
+}
+
+// Mark the n temporary channels from p as written, 64 at a time. With bCheck, only
+// return whether all of them are marked.
+static bool icMarkTemps(std::vector<icUInt64Number> &written, icUInt32Number p, icUInt32Number n, bool bCheck)
+{
+  icUInt64Number *pWord = written.data() + p/64;
+
+  for (icUInt32Number bit=p%64; n; pWord++, bit=0) {
+    const icUInt32Number nBits = n < 64-bit ? n : 64-bit;
+    const icUInt64Number mask = (~(icUInt64Number)0 >> (64-nBits)) << bit;
+    if (!bCheck)
+      *pWord |= mask;
+    else if ((*pWord & mask) != mask)
+      return false;
+    n -= nBits;
+  }
+  return true;
 }
 
 /**
 ******************************************************************************
 * Name: CIccCalculatorFunc::SequenceNeedTempReset
 * 
-* Purpose: 
+* Purpose: Find whether a sequence may read a temporary channel before it has
+*  been written.
 * 
 * Args: 
+*  written - a bit for each channel written so far; the sequence adds its own.
+*   Every branch copies it, so it does not use a byte for each channel.
 * 
 * Return: 
 ******************************************************************************/
-bool CIccCalculatorFunc::SequenceNeedTempReset(SIccCalcOp *op, icUInt32Number nOps, icUInt8Number *tempUsage, icUInt32Number nMaxTemp)
+bool CIccCalculatorFunc::SequenceNeedTempReset(SIccCalcOp *op, icUInt32Number nOps, std::vector<icUInt64Number> &written,
+                                               icUInt32Number nMaxTemp)
 {
-  icUInt32Number pc = 0, j;
+  icUInt32Number pc = 0;
 
   while (pc < nOps) {
     icUInt32Number i = pc;
@@ -4380,25 +4427,22 @@ bool CIccCalculatorFunc::SequenceNeedTempReset(SIccCalcOp *op, icUInt32Number nO
       icUInt32Number n = 0;
       if (!icCalcTempSpan(p, op[i].data.select.v2, nMaxTemp, n))
         return true;
-      for (j=0; j<n; j++) {
-        if (!tempUsage[p+j]) {
-          return true;
-        }
-      }
+      if (!icMarkTemps(written, p, n, true))
+        return true;
     }
     else if (sig==icSigTempPutChanOp) {
       icUInt32Number p = op[i].data.select.v1;
       icUInt32Number n = 0;
       if (!icCalcTempSpan(p, op[i].data.select.v2, nMaxTemp, n))
         return true;
-      memset(tempUsage+p, 1, n);
+      icMarkTemps(written, p, n, false);
     }
     else if (sig==icSigTempSaveChanOp) {
       icUInt32Number p = op[i].data.select.v1;
       icUInt32Number n = 0;
       if (!icCalcTempSpan(p, op[i].data.select.v2, nMaxTemp, n))
         return true;
-      memset(tempUsage+p, 1, n);
+      icMarkTemps(written, p, n, false);
     }
     else if (sig==icSigSelectOp) {
       // A select runs one of its case or default bodies, or none.  Walked in a
@@ -4410,14 +4454,7 @@ bool CIccCalculatorFunc::SequenceNeedTempReset(SIccCalcOp *op, icUInt32Number nO
       return true;
     }
     else if (sig==icSigIfOp) {
-      bool rv = false;
-      icUInt8Number *ifTemps = (icUInt8Number *)malloc(nMaxTemp);
       icUInt32Number p;
-      if (!ifTemps)
-        return true;
-
-      memcpy(ifTemps, tempUsage, nMaxTemp);
-
       icUInt32Number elseIndex = 0;
       bool hasElse = icCalcAddUInt32(i, 1, elseIndex) &&
                      elseIndex < nOps &&
@@ -4428,77 +4465,35 @@ bool CIccCalculatorFunc::SequenceNeedTempReset(SIccCalcOp *op, icUInt32Number nO
       // ApplySequence runs.  Starting it at i+2 without an else skipped the
       // branch's first op, so a tget there was never seen and the temporaries
       // were not reset between invocations (#2707).
-      if (!icCalcAddUInt32(i, hasElse ? 2 : 1, p)) {
-        free(ifTemps);
+      if (!icCalcAddUInt32(i, hasElse ? 2 : 1, p) || p > nOps ||
+          !icCalcSubSequenceFits(p, op[i].data.size, nOps))
         return true;
-      }
-      if (p > nOps) {
-        free(ifTemps);
+
+      // Each branch starts from the channels written before the if.
+      std::vector<icUInt64Number> ifTemps(written);
+      if (SequenceNeedTempReset(&op[p], op[i].data.size, ifTemps, nMaxTemp))
         return true;
-      }
-      if (!icCalcSubSequenceFits(p, op[i].data.size, nOps)) {
-        free(ifTemps);
-        return true;
-      }
-      rv = rv || SequenceNeedTempReset(&op[p], op[i].data.size, ifTemps, nMaxTemp);
 
       if (hasElse) {
-        icUInt8Number *elseTemps = (icUInt8Number *)malloc(nMaxTemp);
-        if (!elseTemps) {
-          free(ifTemps);
+        if (!icCalcAddUInt32(p, op[i].data.size, p) || p > nOps ||
+            !icCalcSubSequenceFits(p, op[elseIndex].data.size, nOps))
           return true;
-        }
-
-        memcpy(elseTemps, tempUsage, nMaxTemp);
-
-        if (!icCalcAddUInt32(i, 2, p) ||
-            !icCalcAddUInt32(p, op[i].data.size, p)) {
-          free(ifTemps);
-          free(elseTemps);
+        if (SequenceNeedTempReset(&op[p], op[elseIndex].data.size, written, nMaxTemp))
           return true;
-        }
-        if (p > nOps) {
-          free(ifTemps);
-          free(elseTemps);
-          return true;
-        }
-        if (!icCalcSubSequenceFits(p, op[elseIndex].data.size, nOps)) {
-          free(ifTemps);
-          free(elseTemps);
-          return true;
-        }
-        rv = rv || SequenceNeedTempReset(&op[p], op[elseIndex].data.size, elseTemps, nMaxTemp);
 
-        if (!rv) {
-          for (j=0; j<nMaxTemp; j++) {
-            tempUsage[j] |= (ifTemps[j] && elseTemps[j]);
-          }
-        }
+        // Only what both branches write is sure to be written after them.
+        const icUInt64Number *pIf = ifTemps.data();
+        icUInt64Number *pElse = written.data();
+        for (size_t n = written.size(); n; n--)
+          *pElse++ &= *pIf++;
 
-        free(elseTemps);
-
-        icUInt32Number nextI = 0;
         icUInt32Number advance = 0;
         if (!icCalcAddUInt32(1, op[i].data.size, advance) ||
             !icCalcAddUInt32(advance, op[elseIndex].data.size, advance) ||
-            !icCalcAddUInt32(i, advance, nextI)) {
-          free(ifTemps);
+            !icCalcAddUInt32(i, advance, pc))
           return true;
-        }
-        pc = nextI;
       }
-      else {
-        icUInt32Number nextI = 0;
-        if (!icCalcAddUInt32(i, op[i].data.size, nextI)) {
-          free(ifTemps);
-          return true;
-        }
-        pc = nextI;
-      }
-
-      free(ifTemps);
-
-      if (rv)
+      else if (!icCalcAddUInt32(i, op[i].data.size, pc))
         return true;
     }
 

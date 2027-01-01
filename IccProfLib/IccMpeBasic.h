@@ -53,6 +53,7 @@ Copyright:  (c) see Software License
 #define _ICCMPEBASIC_H
 
 #include "IccTagMPE.h"
+#include <vector>
 
 
 //CIccFloatTag support
@@ -562,6 +563,7 @@ public:
 
 protected:
   CIccToneMapFunc** CopyToneFuncs() const;
+  bool GetFirstToneFuncs(std::vector<int> &first) const;
   void ClearToneFuncs();
 
   CIccCurveSetCurve* m_pLumCurve;
