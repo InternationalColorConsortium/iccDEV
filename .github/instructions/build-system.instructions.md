@@ -133,10 +133,9 @@ cmake -S Build/Cmake -B out/linux-clang-coverage -G Ninja -DCMAKE_C_COMPILER=cla
 cmake -S Build/Cmake -B out/linux-clang-profiling -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DENABLE_TOOLS=ON -DENABLE_PROFILING=ON
 ```
 
-Use `docs/code-coverage.md` for pooled profraw naming, deterministic
-module-matched merging, and local build-configuration timing. Never pass an
-unbounded profile glob or an `xargs` batch to one fixed `llvm-profdata -o`
-output.
+Use `docs/code-coverage.md` for raw profile naming and per-binary merging.
+Never pass an unbounded profile glob or an `xargs` batch to one fixed
+`llvm-profdata -o` output.
 
 For the configure-only coverage and profiling commands above, build with:
 
