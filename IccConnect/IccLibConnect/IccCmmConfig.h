@@ -48,6 +48,9 @@ typedef enum {
 	icCfgIt8
 } icCfgDataType;
 
+// The name of an encoding in a config file.
+const char* icGetJsonColorEncoding(icFloatColorEncoding v);
+
 class CIccCfgDataApply
 {
 public:
@@ -63,6 +66,7 @@ public:
 	bool m_debugCalc;
 	icCfgDataType m_srcType;
   icColorSpaceSignature m_srcSpace; //Defines space to use for it8
+	icFloatColorEncoding m_srcEncoding; //Encoding of an it8 source, icEncodeUnknown if not given
 
 	std::string m_srcFile; //if empty use colorData section
 
@@ -303,7 +307,10 @@ public:
 
 	void reset();
 	bool fromLegacy(const char *filename, bool bReset=false);
-	bool fromIt8(const char* filename, bool bReset=false);
+  // IT8 files do not say how device values are scaled. With m_encoding set to
+  // icEncodeUnknown before the call, the largest value selects it. pError gets
+  // the reason for a failure that is not a malformed file.
+	bool fromIt8(const char* filename, bool bReset=false, std::string* pError=nullptr);
 	bool fromJson(const json& obj, bool bReset=false);
 	bool fromJson(const char* szJson, bool bReset=false) { json j; return parseJsonText(j, szJson) && fromJson(j, bReset); }
   // JSON and IT8 can include an earlier source alongside the current values.

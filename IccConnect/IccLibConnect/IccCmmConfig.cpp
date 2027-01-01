@@ -273,6 +273,7 @@ void CIccCfgDataApply::reset()
   m_debugCalc = false;
   m_srcType = icCfgColorData;
   m_srcSpace = icSigUnknownData;
+  m_srcEncoding = icEncodeUnknown;
   m_srcFile.clear();
   m_dstType = icCfgColorData;
   m_dstFile.clear();
@@ -389,6 +390,11 @@ bool CIccCfgDataApply::fromJson(const json& j, bool bReset)
     return false;
   if (j.contains("srcSpace") && !jsonToColorSpace(j["srcSpace"], parsed.m_srcSpace))
     return false;
+  if (j.contains("srcEncoding") && !jsonToValue(j["srcEncoding"], parsed.m_srcEncoding))
+    return false;
+  // The other formats hold their own encoding.
+  if (parsed.m_srcEncoding != icEncodeUnknown && parsed.m_srcType != icCfgIt8)
+    return false;
   // A null srcFile selects the inline colorData section; -exportcfganddata writes it.
   if (j.contains("srcFile") && !j["srcFile"].is_null() && !jsonToValue(j["srcFile"], parsed.m_srcFile))
     return false;
@@ -419,6 +425,8 @@ void CIccCfgDataApply::toJson(json& j) const
     char buf[30];
     j["srcSpace"] = icGetColorSigStr(buf, 30, m_srcSpace);
   }
+  if (m_srcEncoding != icEncodeUnknown)
+    j["srcEncoding"] = icGetJsonColorEncoding(m_srcEncoding);
 
   if (m_srcFile.size() != size_t(0))
     j["srcFile"] = m_srcFile;
@@ -2477,7 +2485,37 @@ public:
 typedef std::pair<int, std::string> icIndexName;
 typedef std::vector<CIccIndexValue> icValueVector;
 
-bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
+// The encoding of the values in an IT8 file, found as iccPawgReport does: CGATS
+// files hold RGB as 0 to 255 and CMYK as 0 to 100, and toIt8() writes the encoding
+// the caller chose. Lab and XYZ have their own units. Columns such as 36COLOR_1 can
+// hold spectral values above 1, so they are not scaled either.
+static icFloatColorEncoding icFindIt8Encoding(icColorSpaceSignature space, const CIccCfgDataEntryList& data)
+{
+  const std::vector<icFloatNumber> zero(icGetSpaceSamples(space), 0.0f);
+  std::vector<icFloatNumber> pixel(zero.size());
+  if (space == icSigNamedData || zero.empty() ||
+      CIccCmm::ToInternalEncoding(space, icEncodeValue, pixel.data(), zero.data()) == icCmmStatOk)
+    return icEncodeValue;
+
+  double maxValue = 0.0;
+  for (const auto& entry : data) {
+    for (const icFloatNumber value : entry->m_values)
+      maxValue = std::max(maxValue, std::fabs((double)value));
+  }
+
+  const double margin = 1e-6;
+  if (maxValue <= 1.0 + margin)
+    return icEncodeFloat;
+  if (maxValue <= 100.0 + margin)
+    return icEncodePercent;
+  if (maxValue <= 255.0 + margin)
+    return icEncode8Bit;
+  if (maxValue <= 65535.0 + margin)
+    return icEncode16Bit;
+  return icEncodeUnknown;
+}
+
+bool CIccCfgColorData::fromIt8(const char* filename, bool bReset, std::string* pError)
 {
   if (bReset)
     reset();
@@ -2516,13 +2554,18 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
   int nLabel = -1;
   int nSampleId = -1;
 
-  // A column that comes twice means that the file holds the same colour twice.
-  const bool bRepeated = std::set<std::string>(line.begin(), line.end()).size() != line.size();
+  // A column that comes twice, such as 6COLOR_1, means that the file holds that
+  // colour twice. Keeps the part before the channel number.
+  std::set<std::string> columns, repeated;
+  for (const std::string& column : line) {
+    if (!columns.insert(column).second)
+      repeated.insert(column.substr(0, column.rfind('_')));
+  }
 
   // Adds a column to the group of its colour. Columns such as LAB_DE are not a
   // channel. Other columns can come between the channels of one colour.
   const auto addColumn = [&](const std::string& space, icColorSpaceSignature sig, size_t nChannels,
-                             size_t nChannel, int nIndex, bool bRepeatStartsGroup) {
+                             size_t nChannel, int nIndex, bool bRepeatStartsGroup, bool bRepeated = false) {
     if (nChannel >= nChannels)
       return true;
     const auto last = lastGroups.find(space);
@@ -2619,7 +2662,8 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
           // toIt8() used to write the source columns without SRC_, so a channel
           // that comes a second time starts the source group.
           if (!addColumn(space, (icColorSpaceSignature)(icSigNChannelData + (nColor & 0xffff)), (size_t)nColor,
-                         nChannel > 0 ? (size_t)(nChannel - 1) : (size_t)nColor, index, true))
+                         nChannel > 0 ? (size_t)(nChannel - 1) : (size_t)nColor, index, true,
+                         repeated.count(fmt->substr(0, fmt->rfind('_'))) > 0))
             return false;
         }
       }
@@ -2646,25 +2690,35 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
 
   // The columns of the input. dataFiles.srcSpace can name them.
   size_t nValueIdx = nNone;
-  bool bIncomplete = false;
+  bool bNamesOnly = false;
   if (m_space == icSigUnknownData && m_srcSpace != icSigUnknownData) {
     nValueIdx = findGroup(0, m_srcSpace, nNone);
-    bIncomplete = nValueIdx == nNone && findGroup(0, m_srcSpace, nNone, false) < nNone;
+    // See below for a file with only SRC_ groups.
+    if (nValueIdx == nNone && findGroup(0, icSigUnknownData, nNone) == nNone &&
+        findGroup(0, icSigUnknownData, nNone, false) == nNone)
+      nValueIdx = findGroup(1, m_srcSpace, nNone);
+    // Names need no column with a tint.
+    bNamesOnly = nValueIdx == nNone && m_srcSpace == icSigNamedData && !names.empty();
+    if (nValueIdx == nNone && !bNamesOnly) {
+      if (pError)
+        *pError = "the file has no complete set of " + spaceName(m_srcSpace) + " columns for srcSpace";
+      return false;
+    }
   }
   if (nValueIdx == nNone && m_space != icSigUnknownData)
     nValueIdx = findGroup(0, m_space, nNone);
-  if (nValueIdx == nNone)
+  if (nValueIdx == nNone && !bNamesOnly)
     nValueIdx = findGroup(0, icSigUnknownData, nNone);
   // A file with only SRC_ groups has no destination group.  Its data is the
   // input, as it was before the groups were kept apart; otherwise the tools
   // would apply the transform to an empty input.
-  if (nValueIdx == nNone && findGroup(0, icSigUnknownData, nNone, false) == nNone) {
+  if (nValueIdx == nNone && !bNamesOnly && findGroup(0, icSigUnknownData, nNone, false) == nNone) {
     if (m_space != icSigUnknownData)
       nValueIdx = findGroup(1, m_space, nNone);
     if (nValueIdx == nNone)
       nValueIdx = findGroup(1, icSigUnknownData, nNone);
   }
-  if (bIncomplete || (nValueIdx == nNone && nNone))
+  if (nValueIdx == nNone && nNone && !bNamesOnly)
     return false;
 
   // The columns of the source that the input was calculated from.
@@ -2678,8 +2732,17 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
 
   if (nValueIdx < nNone)
     m_space = samples[nValueIdx][0].space;
+  else if (bNamesOnly)
+    m_space = icSigNamedData;
   if (nSrcIndex < nNone)
     m_srcSpace = samples[nSrcIndex][0].space;
+
+  // toIt8() adds SRC_ to the source name only when both sides have the same space.
+  // Otherwise a single NAME belongs to the side with the tint if that follows it.
+  if (names.size() == 1 && nValueIdx < nNone && m_space != icSigNamedData &&
+      nSrcIndex < nNone && m_srcSpace == icSigNamedData &&
+      samples[nSrcIndex][0].nIndex == names[0].first + 1)
+    names[0].second = "SRC_NAME";
 
   if (!f.findTokenLine(line, "END_DATA_FORMAT"))
     return false;
@@ -2786,7 +2849,25 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
     }
   }
 
-  return m_data.size() == nSets;
+  if (m_data.size() != nSets)
+    return false;
+
+  // A tint has one scale, and the tools would not use another.
+  if (inputSpace() == icSigNamedData && m_encoding != icEncodeUnknown && m_encoding != icEncodeValue) {
+    if (pError)
+      *pError = "srcEncoding does not apply to named colours";
+    return false;
+  }
+
+  if (m_encoding == icEncodeUnknown) {
+    m_encoding = icFindIt8Encoding(inputSpace(), m_data);
+    if (m_encoding == icEncodeUnknown) {
+      if (pError)
+        *pError = "the values are too large to find their encoding, set srcEncoding";
+      return false;
+    }
+  }
+  return true;
 }
 
 bool CIccCfgColorData::fromJson(const json& j, bool bReset)
@@ -3173,7 +3254,9 @@ bool CIccCfgColorData::toLegacy(const char* filename, const CIccCfgProfileArray&
       fprintf(f, "\t;");
     }
 
-    if (pData->m_srcName.size() != size_t(0)) {
+    // A colour that is not named can have a name too. Its values are the input.
+    if (pData->m_srcName.size() != size_t(0) &&
+        (m_srcSpace == icSigNamedData || pData->m_srcValues.empty())) {
       fprintf(f,"{ \"%s\" }", nameToken(pData->m_srcName).c_str());
       // Echo the tint the caller supplied (m_srcValues[0]).  We used to
       // suppress this when the tint was exactly 1.0, but that hid a
