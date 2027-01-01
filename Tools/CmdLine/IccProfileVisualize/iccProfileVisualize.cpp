@@ -1691,6 +1691,10 @@ CIccPcsXform::pushBiRef2Xyz
           break;
       }
 
+      // A multiLocalizedUnicode name can carry its terminator, and the tint added
+      // below would follow that NUL.
+      nameString.erase(nameString.find_last_not_of('\0') + 1);
+
       if (nameString.size() > 0) {
         for (auto &color: tempColorValues)
           color.name = nameString;

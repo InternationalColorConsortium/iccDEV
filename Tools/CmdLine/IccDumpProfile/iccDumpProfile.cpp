@@ -617,6 +617,7 @@ int main(int argc, char* argv[])
   // -v is taken wherever it stands, with the integer that may follow it (#3055).
   // Only the first argument may spell it with a suffix, as it always could.
   bool bVerbositySet = false;
+  int nFirstV = 0;
   k = 1;
   while (k < argc) {
     const bool bSuffixed = k == 1 && !bDumpValidation && argv[k][0] == '-' && (argv[k][1] == 'v' || argv[k][1] == 'V');
@@ -625,6 +626,8 @@ int main(int argc, char* argv[])
       continue;
     }
     bDumpValidation = true;
+    if (!nFirstV)
+      nFirstV = k;
     int nUsed = 1;
     if (k + 1 < argc && ParseVerbosity(argv[k + 1], verbosity)) {
       bVerbositySet = true;
@@ -635,8 +638,19 @@ int main(int argc, char* argv[])
     argc -= nUsed;
   }
 
-  if (!bVerbositySet && argc > nArg && ParseVerbosity(argv[nArg], verbosity))
-    nArg++;
+  // An integer may also stand first, before the profile. One that stood before -v
+  // is still that integer when -v has its own, and the one after -v applies:
+  // "50 profile.icc -v 20". After "-v 20", a 50 is the name of the profile.
+  int nLeading = verbosity;
+  if (argc > nArg && ParseVerbosity(argv[nArg], nLeading)) {
+    if (!bVerbositySet) {
+      verbosity = nLeading;
+      nArg++;
+    }
+    else if (nFirstV > nArg && argc > nArg + 1) {
+      nArg++;
+    }
+  }
   if (argc <= nArg) {
     printUsage();
     return -1;

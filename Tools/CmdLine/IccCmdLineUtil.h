@@ -218,15 +218,17 @@ inline size_t icUtf8SequenceLength(const unsigned char* p)
 //
 // DEL (0x7F) is escaped too, so that this sink and icSanitizeConsoleText()
 // agree on the whole control set rather than only on the parts above 0x80.
-inline std::string icJsonEscape(const char* szText)
+//
+// A NUL is one more control character and is written as \u0000. Stopping at it
+// lost the rest of a name that holds one.
+inline std::string icJsonEscape(const std::string& text)
 {
   static const char hex[] = "0123456789abcdef";
   std::string result;
 
-  if (!szText)
-    return result;
-
-  for (const unsigned char *p = (const unsigned char*)szText; *p; ) {
+  const unsigned char *p = (const unsigned char*)text.c_str();
+  const unsigned char *end = p + text.size();
+  while (p < end) {
     unsigned char ch = *p;
 
     switch (ch) {
@@ -341,9 +343,9 @@ inline std::string icJsonEscape(const char* szText)
   return result;
 }
 
-inline std::string icJsonEscape(const std::string& text)
+inline std::string icJsonEscape(const char* szText)
 {
-  return icJsonEscape(text.c_str());
+  return szText ? icJsonEscape(std::string(szText)) : std::string();
 }
 
 // Text for a PDF literal string, written between ( and ).  A parenthesis or a
