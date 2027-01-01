@@ -50,6 +50,7 @@
 #include <cstring> /* C strings strcpy, memcpy ... */
 #include <cmath>
 #include <limits>
+#include <map>
 #include "IccFileUtil.h"
 
 #ifdef WIN32
@@ -1523,14 +1524,12 @@ bool CIccMpeXmlCurveSet::ToXml(std::string &xml, std::string blanks/* = ""*/)
   xml += ">\n";
 
   int i, j;
+  std::map<const CIccCurveSetCurve*, int> first;
 
   for (i=0; i<NumInputChannels(); i++) {
 
     //check for duplicate curves
-    for (j = 0; j < i; j++) {
-      if (m_curve[i] == m_curve[j])
-        break;
-    }
+    j = first.emplace(m_curve[i], i).first->second;
 
     //handle case of duplicate curve
     if (j < i) {

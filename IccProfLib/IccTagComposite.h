@@ -179,7 +179,7 @@ protected:
   IccTagEntry* GetElem(icSignature sig) const;
   IccTagEntry* GetElem(CIccTag *pTag) const;
 
-  bool LoadElem(IccTagEntry *pTagEntry, CIccIO *pIO);
+  bool LoadElem(IccTagEntry *pTagEntry, CIccIO *pIO, CIccTagOffsets &offsets);
   bool DetachElem(CIccTag *pTag);
   
   icStructSignature m_sigStructType;

@@ -48,12 +48,15 @@
 #pragma warning( disable: 4786) //disable warning in <list.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <new>
+#include <functional>
 #include <map>
+#include <set>
 #include "IccTagComposite.h"
 #include "IccStructBasic.h"
 #include "IccUtil.h"
@@ -437,8 +440,9 @@ bool CIccTagStruct::Read(icUInt32Number size, CIccIO *pIO)
     m_ElemEntries->push_back(TagEntry);
   }
 
-  for (auto entry : *m_ElemEntries ) {
-    if (!LoadElem(&entry, pIO)) {
+  CIccTagOffsets offsets(*m_ElemEntries);
+  for (auto &entry : *m_ElemEntries) {
+    if (!LoadElem(&entry, pIO, offsets)) {
       Cleanup();
       return false;
     }
@@ -475,7 +479,7 @@ bool CIccTagStruct::Write(CIccIO *pIO)
   if (!pIO->Write32(&m_sigStructType))
     return false;
 
-  TagEntryList::iterator i, j;
+  TagEntryList::iterator i;
   icUInt32Number count;
 
   for (count=0, i=m_ElemEntries->begin(); i!= m_ElemEntries->end(); i++) {
@@ -499,15 +503,15 @@ bool CIccTagStruct::Write(CIccIO *pIO)
     }
   }
 
+  // The first entry that holds each tag, which the others share
+  std::map<const CIccTag*, const IccTagEntry*> first;
+
   //Write Tags
   for (i=m_ElemEntries->begin(); i!= m_ElemEntries->end(); i++) {
     if (i->pTag) {
-      for (j=m_ElemEntries->begin(); j!=i; j++) {
-        if (i->pTag == j->pTag)
-          break;
-      }
+      const IccTagEntry *pFirst = first.emplace(i->pTag, &*i).first->second;
 
-      if (i==j) {
+      if (pFirst == &*i) {
         i->TagInfo.offset = (icUInt32Number) pIO->GetLength();
         i->pTag->Write(pIO);
         i->TagInfo.size = (icUInt32Number)( pIO->GetLength() - i->TagInfo.offset);
@@ -516,8 +520,8 @@ bool CIccTagStruct::Write(CIccIO *pIO)
         pIO->Align32();
       }
       else {
-        i->TagInfo.offset = j->TagInfo.offset;
-        i->TagInfo.size = j->TagInfo.size;
+        i->TagInfo.offset = pFirst->TagInfo.offset;
+        i->TagInfo.size = pFirst->TagInfo.size;
       }
     }
   }
@@ -661,14 +665,11 @@ IccTagEntry* CIccTagStruct::GetElem(icSignature sig) const
  */
 bool CIccTagStruct::AreElemsUnique() const
 {
-  TagEntryList::const_iterator i, j;
+  std::set<icTagSignature> sigs;
 
-  for (i=m_ElemEntries->begin(); i!=m_ElemEntries->end(); i++) {
-    j=i;
-    for (j++; j!= m_ElemEntries->end(); j++) {
-      if (i->TagInfo.sig == j->TagInfo.sig)
-        return false;
-    }
+  for (const auto &entry : *m_ElemEntries) {
+    if (!sigs.insert(entry.TagInfo.sig).second)
+      return false;
   }
 
   return true;
@@ -885,14 +886,15 @@ bool CIccTagStruct::DeleteElem(icSignature sig)
  * 
  * Args: 
  *  pTagEntry - pointer to tag directory entry,
- *  pIO - pointer to IO object to read tag object data from
+ *  pIO - pointer to IO object to read tag object data from,
+ *  offsets - finds the entries with the offset of pTagEntry, which share its tag
  * 
  * Return: 
  *  true - tag directory object associated with tag directory entry,
  *  false - failure
  *******************************************************************************
  */
-bool CIccTagStruct::LoadElem(IccTagEntry *pTagEntry, CIccIO *pIO)
+bool CIccTagStruct::LoadElem(IccTagEntry *pTagEntry, CIccIO *pIO, CIccTagOffsets &offsets)
 {
   if (!pTagEntry)
     return false;
@@ -950,14 +952,8 @@ bool CIccTagStruct::LoadElem(IccTagEntry *pTagEntry, CIccIO *pIO)
   m_ElemVals->push_back(TagPtr);
   pTag->SetParentObject(this);
 
-  TagEntryList::iterator i;
+  offsets.SetTag(pTagEntry->TagInfo.offset, pTag);
 
-  for (i=m_ElemEntries->begin(); i!= m_ElemEntries->end(); i++) {
-    if (i->TagInfo.offset == pTagEntry->TagInfo.offset &&
-        i->pTag != pTag)
-      i->pTag = pTag; 
-  }
-  
   return true;
 }
 
@@ -1360,6 +1356,9 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
       }
     }
 
+    // The first entry at each offset, which the others share
+    std::map<icUInt32Number, icUInt32Number> first;
+
     for (i=0; i<count; i++) {
       // Write() represents an empty slot with two zeroes. A partial
       // position must not be silently converted into an empty slot.
@@ -1372,10 +1371,7 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
         return false;
       }
 
-      for (j=0; j<i; j++) {
-        if (tagPos[i].offset == tagPos[j].offset)
-          break;
-      }
+      j = first.emplace(tagPos[i].offset, i).first->second;
 
       if (j<i) {
         m_TagVals[i].ptr = m_TagVals[j].ptr;
@@ -1462,13 +1458,13 @@ bool CIccTagArray::Write(CIccIO *pIO)
     if (!tagPos)
       return false;
 
+    // The first entry that holds each tag, which the others share
+    std::map<const CIccTag*, icUInt32Number> first;
+
     //Write Tags
     for (i=0; i<m_nSize; i++) {
       if (m_TagVals[i].ptr) {
-        for (j=0; j<i; j++) {
-          if (m_TagVals[i].ptr==m_TagVals[j].ptr)
-            break;
-        }
+        j = first.emplace(m_TagVals[i].ptr, i).first->second;
 
         if (j<i) {
           tagPos[i].offset = tagPos[j].offset;
@@ -1658,7 +1654,7 @@ icValidateStatus CIccTagArray::Validate(std::string sigPath, std::string &sRepor
 */
 void CIccTagArray::Cleanup()
 {
-  icUInt32Number i, j;
+  icUInt32Number i;
   CIccTag* pTag;
 
   // CWE-400/CWE-834: m_TagVals is allocated to m_nSize by SetSize() (count bounded
@@ -1667,16 +1663,17 @@ void CIccTagArray::Cleanup()
   const icUInt32Number nMaxArrayEntries = 0xffffff;
   icUInt32Number nSize = (m_nSize > nMaxArrayEntries) ? nMaxArrayEntries : m_nSize;
 
+  // Sorting puts the entries that share a tag next to each other.
+  if (m_TagVals)
+    std::sort(m_TagVals, m_TagVals + nSize, [](const IccTagPtr &a, const IccTagPtr &b) {
+      return std::less<CIccTag*>()(a.ptr, b.ptr);
+    });
+
   for (i=0; i<nSize; i++) {
     pTag = m_TagVals[i].ptr;
-    if (pTag) {
-      for (j=i+1; j<nSize; j++) {
-        if (m_TagVals[j].ptr == pTag)
-          m_TagVals[j].ptr = NULL;
-      }
+    if (pTag && (i+1 == nSize || m_TagVals[i+1].ptr != pTag)) {
       pTag->SetParentObject(nullptr);
       delete pTag;
-      m_TagVals[i].ptr = NULL;
     }
   }
 

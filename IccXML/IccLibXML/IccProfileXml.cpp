@@ -243,7 +243,7 @@ bool CIccProfileXml::ToXmlWithBlanks(std::string &xml, std::string blanks)
       // writer does: FindTag() returns the first entry's object for both, so
       // a second pass would now write the tag as SameAs itself.
       sigSet.insert(i->TagInfo.sig);
-      CIccTag *pTag = FindTag(i->TagInfo.sig);
+      CIccTag *pTag = FindTag(*i);
 
       if (pTag) {
         CIccTagXml *pTagXml = (CIccTagXml*)(pTag->GetExtension());

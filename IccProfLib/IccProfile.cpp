@@ -50,6 +50,7 @@
 #include <ctime>
 #include <cstring>
 #include <cmath>
+#include <map>
 #include <vector>
 #include <unordered_map>
 #include <algorithm>
@@ -110,12 +111,15 @@ CIccProfile::CIccProfile(const CIccProfile &Profile)
   memcpy(&m_Header, &Profile.m_Header, sizeof(m_Header));
   m_parentColorSpace = Profile.m_parentColorSpace;
 
+  std::map<const CIccTag*, CIccTag*> copies;
+
   if (!Profile.m_TagVals.empty()) {
     TagPtrList::const_iterator i;
     IccTagPtr tagptr = {0};
     for (i=Profile.m_TagVals.begin(); i!=Profile.m_TagVals.end(); i++) {
       tagptr.ptr = i->ptr->NewCopy();
       m_TagVals.push_back(tagptr);
+      copies[i->ptr] = tagptr.ptr;
       tagptr.ptr->SetParentObject(this);
     }
   }
@@ -124,20 +128,9 @@ CIccProfile::CIccProfile(const CIccProfile &Profile)
     TagEntryList::const_iterator i;
     IccTagEntry entry = {};
     for (i=Profile.m_Tags.begin(); i!=Profile.m_Tags.end(); i++) {
-      TagPtrList::const_iterator j, k;
-
       //Make sure that tag entry values point to shared tags in m_TagVals
-      for (j=Profile.m_TagVals.begin(), k=m_TagVals.begin(); j!=Profile.m_TagVals.end() && k!=m_TagVals.end(); j++, k++) {
-        if (i->pTag == j->ptr) {
-          //k should point to the the corresponding copied tag
-          entry.pTag = k->ptr;
-          break;
-        }
-      }
-
-      if (j==Profile.m_TagVals.end()) {  //Did we not find the tag?
-        entry.pTag = NULL;
-      }
+      const auto copy = copies.find(i->pTag);
+      entry.pTag = copy != copies.end() ? copy->second : NULL;
 
       memcpy(&entry.TagInfo, &i->TagInfo, sizeof(icTag));
       m_Tags.push_back(entry);
@@ -171,12 +164,15 @@ CIccProfile &CIccProfile::operator=(const CIccProfile &Profile)
   memcpy(&m_Header, &Profile.m_Header, sizeof(m_Header));
   m_parentColorSpace = Profile.m_parentColorSpace;
 
+  std::map<const CIccTag*, CIccTag*> copies;
+
   if (!Profile.m_TagVals.empty()) {
     TagPtrList::const_iterator i;
     IccTagPtr tagptr = {0};
     for (i=Profile.m_TagVals.begin(); i!=Profile.m_TagVals.end(); i++) {
       tagptr.ptr = i->ptr->NewCopy();
       m_TagVals.push_back(tagptr);
+      copies[i->ptr] = tagptr.ptr;
       tagptr.ptr->SetParentObject(this);
     }
   }
@@ -185,20 +181,9 @@ CIccProfile &CIccProfile::operator=(const CIccProfile &Profile)
     TagEntryList::const_iterator i;
     IccTagEntry entry = {};
     for (i=Profile.m_Tags.begin(); i!=Profile.m_Tags.end(); i++) {
-      TagPtrList::const_iterator j, k;
-
       //Make sure that tag entry values point to shared tags in m_TagVals
-      for (j=Profile.m_TagVals.begin(), k=m_TagVals.begin(); j!=Profile.m_TagVals.end() && k!=m_TagVals.end(); j++, k++) {
-        if (i->pTag == j->ptr) {
-          //k should point to the the corresponding copied tag
-          entry.pTag = k->ptr;
-          break;
-        }
-      }
-
-      if (j==Profile.m_TagVals.end()) {  //Did we not find the tag?
-        entry.pTag = NULL;
-      }
+      const auto copy = copies.find(i->pTag);
+      entry.pTag = copy != copies.end() ? copy->second : NULL;
 
       memcpy(&entry.TagInfo, &i->TagInfo, sizeof(icTag));
       m_Tags.push_back(entry);
@@ -958,6 +943,7 @@ bool CIccProfile::loadTags(CIccProfile *pProfile, IccLoadTagsMode mode)
   const bool bStopOnError = (mode == icLoadTagsFull);
   const bool bSkipLoaded = (mode == icLoadTagsShallow);
 
+  CIccTagOffsets offsets(m_Tags);
   bool bAllOk = true;
 	for (i=m_Tags.begin(); i!=m_Tags.end(); i++) {
 		if (bSkipLoaded && i->pTag) {
@@ -969,7 +955,7 @@ bool CIccProfile::loadTags(CIccProfile *pProfile, IccLoadTagsMode mode)
 			continue;
 		}
 
-		if (!LoadTag((IccTagEntry*)&(i->TagInfo), pIO, bReadAll)) {
+		if (!LoadTag((IccTagEntry*)&(i->TagInfo), pIO, bReadAll, &offsets)) {
 			if (bStopOnError) {
 				pIO->Seek(pos, icSeekSet);
 				return false;
@@ -1107,10 +1093,11 @@ bool CIccProfile::Read(CIccIO *pIO, bool bUseSubProfile/*=false*/)
     }
   }
 
+  CIccTagOffsets offsets(m_Tags);
   TagEntryList::iterator i;
 
   for (i=m_Tags.begin(); i!=m_Tags.end(); i++) {
-    if (!LoadTag((IccTagEntry*)&(i->TagInfo), pIO)) {
+    if (!LoadTag((IccTagEntry*)&(i->TagInfo), pIO, false, &offsets)) {
       Cleanup();
       delete pSubIO;
       return false;
@@ -1246,6 +1233,7 @@ icValidateStatus CIccProfile::ReadValidate(CIccIO *pIO, std::string &sReport)
       }
   }
 
+  CIccTagOffsets offsets(m_Tags);
   TagEntryList::iterator i;
 
   for (i=m_Tags.begin(); i!=m_Tags.end(); i++) {
@@ -1256,7 +1244,7 @@ icValidateStatus CIccProfile::ReadValidate(CIccIO *pIO, std::string &sReport)
 
         rv = icMaxStatus(rv, icValidateNonCompliant);
     }
-    if (!LoadTag((IccTagEntry*)&(i->TagInfo), pIO)) {
+    if (!LoadTag((IccTagEntry*)&(i->TagInfo), pIO, false, &offsets)) {
       sReport += icMsgValidateCriticalError;
       std::string detail;
       if (i->TagInfo.sig == icSigNamedColor2Tag)
@@ -1342,7 +1330,7 @@ bool CIccProfile::Write(CIccIO *pIO, icProfileIDSaveMethod nWriteId)
     return false;
   }
 
-  TagEntryList::iterator i, j;
+  TagEntryList::iterator i;
   icUInt32Number count;
 
   for (count=0, i=m_Tags.begin(); i!= m_Tags.end(); i++) {
@@ -1370,15 +1358,15 @@ bool CIccProfile::Write(CIccIO *pIO, icProfileIDSaveMethod nWriteId)
     }
   }
 
+  // The first entry that holds each tag, which the others share
+  std::map<const CIccTag*, const IccTagEntry*> first;
+
   //Write Tags
   for (i=m_Tags.begin(); i!= m_Tags.end(); i++) {
     if (i->pTag) {
-      for (j=m_Tags.begin(); j!=i; j++) {
-        if (i->pTag == j->pTag)
-          break;
-      }
+      const IccTagEntry *pFirst = first.emplace(i->pTag, &*i).first->second;
 
-      if (i==j) {
+      if (pFirst == &*i) {
         size_t tagOffset = pIO->GetLength();
         if (tagOffset > (size_t)std::numeric_limits<icUInt32Number>::max())
           return false;
@@ -1400,8 +1388,8 @@ bool CIccProfile::Write(CIccIO *pIO, icProfileIDSaveMethod nWriteId)
           return false;
       }
       else {
-        i->TagInfo.offset = j->TagInfo.offset;
-        i->TagInfo.size = j->TagInfo.size;
+        i->TagInfo.offset = pFirst->TagInfo.offset;
+        i->TagInfo.size = pFirst->TagInfo.size;
       }
     }
   }
@@ -1668,7 +1656,8 @@ bool CIccProfile::ReadBasic(CIccIO *pIO)
  *  false - failure
  *******************************************************************************
  */
-bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=false*/)
+bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=false*/,
+                          CIccTagOffsets *pOffsets/*=NULL*/)
 {
   if (!pTagEntry)
     return false;
@@ -1786,6 +1775,11 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   m_TagVals.push_back(TagPtr);
   pTag->SetParentObject(this);
 
+  if (pOffsets) {
+    pOffsets->SetTag(pTagEntry->TagInfo.offset, pTag);
+    return true;
+  }
+
   TagEntryList::iterator i;
 
   for (i=m_Tags.begin(); i!= m_Tags.end(); i++) {
@@ -1795,6 +1789,24 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   }
   
   return true;
+}
+
+void CIccTagOffsets::SetTag(icUInt32Number offset, CIccTag *pTag)
+{
+  if (m_sorted.empty()) {
+    m_sorted.reserve(m_entries.size());
+    for (auto &entry : m_entries)
+      m_sorted.push_back(&entry);
+    std::sort(m_sorted.begin(), m_sorted.end(), [](const IccTagEntry *a, const IccTagEntry *b) {
+      return a->TagInfo.offset < b->TagInfo.offset;
+    });
+  }
+
+  auto i = std::lower_bound(m_sorted.begin(), m_sorted.end(), offset, [](const IccTagEntry *pEntry, icUInt32Number nOffset) {
+    return pEntry->TagInfo.offset < nOffset;
+  });
+  for (; i != m_sorted.end() && (*i)->TagInfo.offset == offset; ++i)
+    (*i)->pTag = pTag;
 }
 
 

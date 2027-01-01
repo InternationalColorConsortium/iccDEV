@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <map>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -736,15 +737,13 @@ bool CIccMpeJsonCurveSet::ToJson(IccJson &j)
   j["outputChannels"] = NumOutputChannels();
 
   IccJson curves = IccJson::array();
+  std::map<const CIccCurveSetCurve*, int> first;
   for (int i = 0; i < nChannels; i++) {
     // Check for duplicate (shared pointer with an earlier slot)
-    int dupIdx = -1;
-    for (int k = 0; k < i; k++) {
-      if (m_curve[i] == m_curve[k]) { dupIdx = k; break; }
-    }
+    const int dupIdx = first.emplace(m_curve[i], i).first->second;
 
     IccJson jCurve;
-    if (dupIdx >= 0) {
+    if (dupIdx < i) {
       jCurve["type"]  = "DuplicateCurve";
       jCurve["index"] = dupIdx;
     }

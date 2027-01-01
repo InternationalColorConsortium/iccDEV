@@ -52,6 +52,7 @@
 #include "IccObject.h"
 #include <list>
 #include <string>
+#include <vector>
 
 #if defined(__cplusplus) && defined(USEICCDEVNAMESPACE)
 namespace iccDEV {
@@ -88,6 +89,23 @@ struct IccTagEntry
  **************************************************************************
  */
 typedef std::list<IccTagEntry> TagEntryList;
+
+/**
+ * Finds the entries of a tag directory that have the same offset, which share one
+ * tag. The entries must stay in the list while this exists.
+ */
+class CIccTagOffsets
+{
+public:
+  explicit CIccTagOffsets(TagEntryList &entries) : m_entries(entries) {}
+
+  // Sets the tag of every entry with the offset
+  void SetTag(icUInt32Number offset, CIccTag *pTag);
+
+private:
+  TagEntryList &m_entries;
+  std::vector<IccTagEntry*> m_sorted; // by offset, made by the first SetTag()
+};
 
 /**
  **************************************************************************
@@ -224,7 +242,9 @@ protected:
   IccTagEntry* GetTag(icSignature sig, const CIccProfile* pParent) const;
   IccTagEntry* GetTag(CIccTag *pTag) const;
   bool ReadBasic(CIccIO *pIO);
-  bool LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll=false);
+  // A loop that loads every tag passes one CIccTagOffsets to all its calls, so that
+  // LoadTag() need not search the whole table for the entries that share the tag.
+  bool LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll=false, CIccTagOffsets *pOffsets=NULL);
 
   // Selects loadTags()'s shared-loop behavior. Kept as a named enum rather than a
   // second or third bool: LoadTag()'s "already loaded" branch calls
