@@ -599,6 +599,20 @@ bool icXmlValidHexData(const char *szText)
   return true;
 }
 
+bool icXmlGetHexText(const xmlNode *pNode, std::string &hex)
+{
+  hex.clear();
+  for (const xmlNode *pText = pNode->children; pText; pText = pText->next) {
+    if (pText->type == XML_COMMENT_NODE || pText->type == XML_PI_NODE)
+      continue;
+    if (pText->type != XML_TEXT_NODE && pText->type != XML_CDATA_SECTION_NODE)
+      return false;
+    if (pText->content)
+      hex += (const char*)pText->content;
+  }
+  return icXmlValidHexData(hex.c_str());
+}
+
 icUInt32Number icXmlGetHexDataSize(const char *szText)
 {
   icUInt32Number rv =0;

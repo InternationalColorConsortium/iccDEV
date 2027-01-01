@@ -134,6 +134,10 @@ namespace iccDEV {
 
 bool CIccMpeJsonUnknown::ToJson(IccJson &j)
 {
+  char buf[32];
+
+  // The type name is the same for every unknown element
+  j["sig"] = GetType() ? icGetSigStr(buf, sizeof(buf), GetType()) : "";
   j["unknownData"] = icJsonDumpHexData(m_pData, m_nSize);
   return true;
 }
@@ -150,6 +154,14 @@ bool CIccMpeJsonUnknown::ParseJson(const IccJson &j, std::string &parseStr)
   }
   m_nInputChannels  = (icUInt16Number)nIn;
   m_nOutputChannels = (icUInt16Number)nOut;
+  if (j.contains("sig")) {
+    icUInt32Number sig = 0;
+    if (!j["sig"].is_string() || !icParseSigText(j["sig"].get<std::string>().c_str(), sig)) {
+      parseStr += "Invalid sig in unknown element\n";
+      return false;
+    }
+    SetType((icElemTypeSignature)sig);
+  }
   if (j.contains("unknownData") && j["unknownData"].is_string()) {
     std::string hex = j["unknownData"].get<std::string>();
     if (!icJsonValidHexData(hex)) {

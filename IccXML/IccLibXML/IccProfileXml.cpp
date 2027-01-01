@@ -471,25 +471,25 @@ static bool parseVersion(const std::string &sPart, unsigned long &rv,
 // (and a few "0") to mean "no ID stored -- compute it on save".  A single
 // digit decodes to no bytes, so they have always loaded as a zero ID; that
 // spelling stays accepted for the profile ID only.
-static bool icXmlParseHeaderHex(const char *szText, void *pBuf, icUInt32Number nBufSize,
+static bool icXmlParseHeaderHex(const xmlNode *pNode, void *pBuf, icUInt32Number nBufSize,
                                 bool bIdShorthand)
 {
   memset(pBuf, 0, nBufSize);
-  if (!szText)
-    return true;
 
-  std::string text(szText);
+  std::string text;
+  const bool bValid = icXmlGetHexText(pNode, text);
   size_t first = text.find_first_not_of(" \t\r\n");
   size_t last = text.find_last_not_of(" \t\r\n");
   std::string trimmed = first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
 
-  if (trimmed.empty() || (bIdShorthand && (trimmed == "0" || trimmed == "1")))
+  if ((bValid && trimmed.empty()) ||
+      (bIdShorthand && !xmlFirstElementChild(const_cast<xmlNode*>(pNode)) && (trimmed == "0" || trimmed == "1")))
     return true;
 
-  if (!icXmlValidHexData(szText) || icXmlGetHexDataSize(szText) > nBufSize)
+  if (!bValid || icXmlGetHexDataSize(text.c_str()) > nBufSize)
     return false;
 
-  icXmlGetHexData(pBuf, szText, nBufSize);
+  icXmlGetHexData(pBuf, text.c_str(), nBufSize);
   return true;
 }
 
@@ -739,8 +739,7 @@ bool CIccProfileXml::ParseBasic(xmlNode *pNode, std::string &parseStr)
 		  m_Header.creator = icXmlGetChildSigVal(pNode);
 		}
 		else if (!icXmlStrCmp(pNode->name, "ProfileID")) {
-      const char *szText = (pNode->children ? (const char*)pNode->children->content : NULL);
-      if (!icXmlParseHeaderHex(szText, &m_Header.profileID.ID8, sizeof(m_Header.profileID.ID8), true)) {
+      if (!icXmlParseHeaderHex(pNode, &m_Header.profileID.ID8, sizeof(m_Header.profileID.ID8), true)) {
         parseStr += "Invalid ProfileID: expected up to 16 bytes of hex digit pairs\n";
         return false;
       }
@@ -814,8 +813,7 @@ bool CIccProfileXml::ParseBasic(xmlNode *pNode, std::string &parseStr)
       m_Header.deviceSubClass = (icProfileClassSignature)icXmlGetChildSigVal(pNode);
     }
 		else if (!icXmlStrCmp(pNode->name, "Reserved")) {
-      const char *szText = (pNode->children ? (const char*)pNode->children->content : NULL);
-      if (!icXmlParseHeaderHex(szText, &m_Header.reserved, sizeof(m_Header.reserved), false)) {
+      if (!icXmlParseHeaderHex(pNode, &m_Header.reserved, sizeof(m_Header.reserved), false)) {
         parseStr += "Invalid header Reserved: expected up to 28 bytes of hex digit pairs\n";
         return false;
       }

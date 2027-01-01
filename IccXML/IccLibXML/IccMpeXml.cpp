@@ -159,7 +159,7 @@ bool CIccMpeXmlUnknown::ToXml(std::string &xml, std::string blanks/* = ""*/)
   std::string fix;
   
   snprintf(line, bufSize*2, "<UnknownElement Type=\"%s\" InputChannels=\"%d\" OutputChannels=\"%d\"",
-           icFixXml(fix, icGetSigStr(buf, smallBufSize, GetType())), NumInputChannels(), NumOutputChannels());
+           GetType() ? icFixXml(fix, icGetSigStr(buf, smallBufSize, GetType())) : "", NumInputChannels(), NumOutputChannels());
   xml += blanks + line;
 
   if (m_nReserved) {
@@ -217,17 +217,18 @@ bool CIccMpeXmlUnknown::ParseXml(xmlNode *pNode, std::string &parseStr)
   }
   m_nReserved = nReserved;
 
-  if (pNode->children && pNode->children->type == XML_TEXT_NODE && pNode->children->content) {
-    if (!icXmlValidHexData((const char *)pNode->children->content)) {
+  if (pNode->children) {
+    std::string hex;
+    if (!icXmlGetHexText(pNode, hex)) {
       parseStr += "Malformed hex in Unknown MPE element data\n";
       return false;
     }
-    icUInt32Number nSize = icXmlGetHexDataSize((const char *)pNode->children->content);
+    icUInt32Number nSize = icXmlGetHexDataSize(hex.c_str());
 
     if (!SetDataSize(nSize, false)) 
       return false;
 
-    icXmlGetHexData(m_pData, (const char *)pNode->children->content, nSize);
+    icXmlGetHexData(m_pData, hex.c_str(), nSize);
   }
   else {
     SetDataSize(0);
@@ -2602,20 +2603,18 @@ bool CIccMpeXmlBAcs::ParseXml(xmlNode *pNode, std::string &parseStr)
   // (IccTagXml.cpp), so this is reachability-by-reuse rather than a live defect
   // today; it is fixed because ParseXml() reads as though it fully defines the
   // element, and the next caller to reuse one is entitled to that (#2181).
-  icUInt32Number nSize = 0;
-  if (pNode->children && pNode->children->type == XML_TEXT_NODE && pNode->children->content) {
-    if (!icXmlValidHexData((const char*)pNode->children->content)) {
-      parseStr += "Malformed hex in ACS element data\n";
-      return false;
-    }
-    nSize = icXmlGetHexDataSize((const char*)pNode->children->content);
+  std::string hex;
+  if (!icXmlGetHexText(pNode, hex)) {
+    parseStr += "Malformed hex in ACS element data\n";
+    return false;
   }
+  const icUInt32Number nSize = icXmlGetHexDataSize(hex.c_str());
 
   if (!AllocData(nSize))
     return false;
 
   if (nSize)
-    icXmlGetHexData(m_pData, (const char *)pNode->children->content, nSize);
+    icXmlGetHexData(m_pData, hex.c_str(), nSize);
 
   return true;
 }
@@ -2669,20 +2668,18 @@ bool CIccMpeXmlEAcs::ParseXml(xmlNode *pNode, std::string &parseStr)
   // (IccTagXml.cpp), so this is reachability-by-reuse rather than a live defect
   // today; it is fixed because ParseXml() reads as though it fully defines the
   // element, and the next caller to reuse one is entitled to that (#2181).
-  icUInt32Number nSize = 0;
-  if (pNode->children && pNode->children->type == XML_TEXT_NODE && pNode->children->content) {
-    if (!icXmlValidHexData((const char*)pNode->children->content)) {
-      parseStr += "Malformed hex in ACS element data\n";
-      return false;
-    }
-    nSize = icXmlGetHexDataSize((const char*)pNode->children->content);
+  std::string hex;
+  if (!icXmlGetHexText(pNode, hex)) {
+    parseStr += "Malformed hex in ACS element data\n";
+    return false;
   }
+  const icUInt32Number nSize = icXmlGetHexDataSize(hex.c_str());
 
   if (!AllocData(nSize))
     return false;
 
   if (nSize)
-    icXmlGetHexData(m_pData, (const char *)pNode->children->content, nSize);
+    icXmlGetHexData(m_pData, hex.c_str(), nSize);
 
   return true;
 }

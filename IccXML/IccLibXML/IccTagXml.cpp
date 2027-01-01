@@ -157,12 +157,13 @@ bool CIccTagXmlUnknown::ParseXml(xmlNode *pNode, std::string &parseStr)
 
   pNode = icXmlFindNode(pNode, "UnknownData");
 
-  if (pNode && pNode->children && pNode->children->content) {
-    if (!icXmlValidHexData((const icChar*)pNode->children->content)) {
+  if (pNode && pNode->children) {
+    std::string hex;
+    if (!icXmlGetHexText(pNode, hex)) {
       parseStr += "Malformed hex in UnknownData\n";
       return false;
     }
-    m_nSize = icXmlGetHexDataSize((const icChar*)pNode->children->content);
+    m_nSize = icXmlGetHexDataSize(hex.c_str());
 
     delete [] m_pData;
     m_pData = NULL;
@@ -175,7 +176,7 @@ bool CIccTagXmlUnknown::ParseXml(xmlNode *pNode, std::string &parseStr)
         return false;
       }
 
-      if (icXmlGetHexData(m_pData, (const icChar*)pNode->children->content, m_nSize)!=m_nSize)
+      if (icXmlGetHexData(m_pData, hex.c_str(), m_nSize)!=m_nSize)
         return false;
     }
     return true;
@@ -328,19 +329,6 @@ static bool icXmlGetElementText(const xmlNode *pNode, std::string &text)
   }
 
   return haveText;
-}
-
-// The digits of a hex element, which a comment does not end. Returns false when
-// the element holds something else or digits that are not in pairs.
-static bool icXmlGetHexText(const xmlNode *pNode, std::string &hex)
-{
-  for (const xmlNode *pText = pNode->children; pText; pText = pText->next) {
-    if (pText->type != XML_TEXT_NODE && pText->type != XML_CDATA_SECTION_NODE &&
-        pText->type != XML_COMMENT_NODE && pText->type != XML_PI_NODE)
-      return false;
-  }
-  icXmlGetElementText(pNode, hex);
-  return icXmlValidHexData(hex.c_str());
 }
 
 // Returns whether text was found.  A false return means the element carried
@@ -616,14 +604,15 @@ bool CIccTagXmlZipUtf8Text::ParseXml(xmlNode *pNode, std::string &parseStr)
 
   while (pNode) {
     if (pNode->type==XML_ELEMENT_NODE) {
-      if (!icXmlStrCmp(pNode->name, "HexCompressedData") && pNode->children && pNode->children->content) {
+      if (!icXmlStrCmp(pNode->name, "HexCompressedData") && pNode->children) {
         CIccUInt8Array buf;
-        if (!icXmlValidHexData((const icChar*)pNode->children->content)) {
+        std::string hex;
+        if (!icXmlGetHexText(pNode, hex)) {
           parseStr += "Malformed hex in HexCompressedData\n";
           return false;
         }
-        if (!buf.SetSize(icXmlGetHexDataSize((const icChar*)pNode->children->content)) ||
-            icXmlGetHexData(buf.GetBuf(), (const icChar*)pNode->children->content, buf.GetSize())!=buf.GetSize())
+        if (!buf.SetSize(icXmlGetHexDataSize(hex.c_str())) ||
+            icXmlGetHexData(buf.GetBuf(), hex.c_str(), buf.GetSize())!=buf.GetSize())
           return false;
   
         AllocBuffer(buf.GetSize());
@@ -652,14 +641,15 @@ bool CIccTagXmlZipXml::ParseXml(xmlNode *pNode, std::string &parseStr)
 
   while (pNode) {
     if (pNode->type==XML_ELEMENT_NODE) {
-      if (!icXmlStrCmp(pNode->name, "HexCompressedData") && pNode->children && pNode->children->content) {
+      if (!icXmlStrCmp(pNode->name, "HexCompressedData") && pNode->children) {
         CIccUInt8Array buf;
-        if (!icXmlValidHexData((const icChar*)pNode->children->content)) {
+        std::string hex;
+        if (!icXmlGetHexText(pNode, hex)) {
           parseStr += "Malformed hex in HexCompressedData\n";
           return false;
         }
-        if (!buf.SetSize(icXmlGetHexDataSize((const icChar*)pNode->children->content)) ||
-          icXmlGetHexData(buf.GetBuf(), (const icChar*)pNode->children->content, buf.GetSize())!=buf.GetSize())
+        if (!buf.SetSize(icXmlGetHexDataSize(hex.c_str())) ||
+          icXmlGetHexData(buf.GetBuf(), hex.c_str(), buf.GetSize())!=buf.GetSize())
           return false;
 
         AllocBuffer(buf.GetSize());
@@ -2702,7 +2692,7 @@ bool CIccTagXmlTagData::ToXml(std::string &xml, std::string blanks/* = ""*/)
 bool CIccTagXmlTagData::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
   pNode = icXmlFindNode(pNode, "Data");
-  if (pNode && pNode->children && pNode->children->content) {
+  if (pNode && pNode->children) {
     // "ASCII" (or no Flag), "binary", or the 0x-prefixed hex value ToXml()
     // writes for any other flag word.  Anything else used to read as ASCII
     // (#2846).
@@ -2728,11 +2718,12 @@ bool CIccTagXmlTagData::ParseXml(xmlNode *pNode, std::string &parseStr)
       m_nDataFlag = (icDataBlockType)v;
     }
 
-    if (!icXmlValidHexData((const char *)pNode->children->content)) {
+    std::string hex;
+    if (!icXmlGetHexText(pNode, hex)) {
       parseStr += "Malformed hex in dataType Data\n";
       return false;
     }
-    icUInt32Number nSize = icXmlGetHexDataSize((const char *)pNode->children->content);
+    icUInt32Number nSize = icXmlGetHexDataSize(hex.c_str());
     SetSize(nSize, false);
     if (nSize) {
       // SetSize cannot be checked here the way the four array parsers above are:
@@ -2746,7 +2737,7 @@ bool CIccTagXmlTagData::ParseXml(xmlNode *pNode, std::string &parseStr)
       if (!m_pData)
         return false;
 
-      icXmlGetHexData(m_pData, (const char*)pNode->children->content, nSize);
+      icXmlGetHexData(m_pData, hex.c_str(), nSize);
     }
 
     return true;
@@ -7081,12 +7072,13 @@ bool CIccTagXmlEmbeddedHeightImage::ParseXml(xmlNode *pNode, std::string &parseS
       return true;
     }
     // no file
-    else if (pImageNode->children && pImageNode->children->content){
-      if (!icXmlValidHexData((const icChar*)pImageNode->children->content)) {
+    else if (pImageNode->children){
+      std::string hex;
+      if (!icXmlGetHexText(pImageNode, hex)) {
         parseStr += "Malformed hex in Image\n";
         return false;
       }
-      icUInt32Number nSize = icXmlGetHexDataSize((const icChar*)pImageNode->children->content);
+      icUInt32Number nSize = icXmlGetHexDataSize(hex.c_str());
       // An <Image> with no hex digits used to load as a zero-byte image.
       // iccFromXml then wrote a 24-byte tag, which Read() refuses (it needs at
       // least one image byte), so the profile it saved could not be opened.
@@ -7098,7 +7090,7 @@ bool CIccTagXmlEmbeddedHeightImage::ParseXml(xmlNode *pNode, std::string &parseS
 
       SetSize(nSize);
       if (m_pData) {
-        if (icXmlGetHexData(m_pData, (const icChar*)pImageNode->children->content, m_nSize) != m_nSize)
+        if (icXmlGetHexData(m_pData, hex.c_str(), m_nSize) != m_nSize)
           return false;
       }
 
@@ -7225,12 +7217,13 @@ bool CIccTagXmlEmbeddedNormalImage::ParseXml(xmlNode *pNode, std::string &parseS
       return true;
     }
     // no file
-    else if (pImageNode->children && pImageNode->children->content) {
-      if (!icXmlValidHexData((const icChar*)pImageNode->children->content)) {
+    else if (pImageNode->children) {
+      std::string hex;
+      if (!icXmlGetHexText(pImageNode, hex)) {
         parseStr += "Malformed hex in Image\n";
         return false;
       }
-      icUInt32Number nSize = icXmlGetHexDataSize((const icChar*)pImageNode->children->content);
+      icUInt32Number nSize = icXmlGetHexDataSize(hex.c_str());
       if (!nSize) {
         parseStr += "NormalImage Image has no hex data: at least one byte is required.\n";
         return false;
@@ -7238,7 +7231,7 @@ bool CIccTagXmlEmbeddedNormalImage::ParseXml(xmlNode *pNode, std::string &parseS
 
       SetSize(nSize);
       if (m_pData) {
-        if (icXmlGetHexData(m_pData, (const icChar*)pImageNode->children->content, m_nSize) != m_nSize)
+        if (icXmlGetHexData(m_pData, hex.c_str(), m_nSize) != m_nSize)
           return false;
       }
       return true;
