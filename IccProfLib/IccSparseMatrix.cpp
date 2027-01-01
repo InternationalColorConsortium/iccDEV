@@ -30,6 +30,7 @@
 #include "IccSparseMatrix.h"
 
 #include <cstring>
+#include <new>
 
 CIccSparseMatrix::CIccSparseMatrix(void *pMatrix, size_t nSize, icSparseMatrixType nType, bool bInitFromData/*=false*/)
 {
