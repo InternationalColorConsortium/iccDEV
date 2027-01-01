@@ -306,7 +306,11 @@
         },
         "srcSpace": {
           "$ref": "#/$defs/colorSpaceSig",
-          "description": "Override color space for 'legacy' or 'it8' source files"
+          "description": "Override color space for 'legacy' or 'it8' source files. An 'it8' file must have columns for it"
+        },
+        "srcEncoding": {
+          "$ref": "#/$defs/floatColorEncoding",
+          "description": "Numeric encoding of the values in an 'it8' source file. Only valid with srcType 'it8'. If omitted, RGB, CMY and CMYK values are read as 'float', 'percent', '8Bit' or '16Bit' for a largest value up to 1, 100, 255 or 65535, and other spaces as 'value'"
         },
         "srcFile": {
           "type": ["string", "null"],

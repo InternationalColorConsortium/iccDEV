@@ -44,6 +44,26 @@ The source and destination may be numeric color samples or named colors. If a
 named CMM reports `icSigNamedData` at either end, the tool forces the matching
 encoding to `icEncodeValue` and follows the name/value conversion path.
 
+\section namedcmm_it8 IT8 input
+
+An IT8 file does not say how its device values are scaled. In the `dataFiles`
+section of a configuration, `srcEncoding` gives the encoding. Without it, RGB,
+CMY, and CMYK values use the largest value in the file:
+
+| Largest value up to | Encoding |
+|---|---|
+| 1 | `float` |
+| 100 | `percent` |
+| 255 | `8Bit` |
+| 65535 | `16Bit` |
+
+The tool reports that choice on stderr. An 8-bit file without a value above 100
+is read as percent, so set `srcEncoding` where the scale is known. `8Bit` and
+`16Bit` round values to whole numbers. All other columns, such as Lab, XYZ, and
+`6COLOR_1`, are read as `value`. Named colours take no `srcEncoding`.
+
+`srcSpace` selects the columns to use. A file without them is rejected.
+
 \section namedcmm_pcs Input-profile PCS preservation
 
 After `CIccConnectCmm::CreateNamed()` succeeds, the tool decides whether the

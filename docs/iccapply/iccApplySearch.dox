@@ -36,7 +36,8 @@ contain exactly two or three profiles.
 
 Configuration input can supply inline JSON color data, an external JSON color
 data file, IT8 data, or legacy data. Direct mode requires legacy input data.
-Output can be legacy, JSON color data, or IT8.
+Output can be legacy, JSON color data, or IT8. IT8 input uses `srcEncoding` and
+`srcSpace` as described for \ref namedcmm_it8 "iccApplyNamedCmm".
 
 \section search_pcs PCS source encoding branch
 

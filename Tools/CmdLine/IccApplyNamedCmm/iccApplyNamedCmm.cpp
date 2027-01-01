@@ -520,10 +520,17 @@ int main(int argc, const char* argv[])
       }
     }
     else if (cfgApply.m_srcType == icCfgIt8) {
+      std::string sError;
       cfgData.m_srcSpace = cfgApply.m_srcSpace;
-      if (cfgApply.m_srcFile.empty() || !cfgData.fromIt8(cfgApply.m_srcFile.c_str())) {
-        printf("Unable to parse IT8 data file '%s'\n", icSanitizeConsoleText(cfgApply.m_srcFile.c_str()).c_str());
+      cfgData.m_encoding = cfgApply.m_srcEncoding;
+      if (cfgApply.m_srcFile.empty() || !cfgData.fromIt8(cfgApply.m_srcFile.c_str(), false, &sError)) {
+        printf("Unable to parse IT8 data file '%s'%s%s\n", icSanitizeConsoleText(cfgApply.m_srcFile.c_str()).c_str(),
+               sError.empty() ? "" : ": ", sError.c_str());
         return EXIT_FAILURE;
+      }
+      if (cfgApply.m_srcEncoding == icEncodeUnknown && cfgData.m_encoding != icEncodeValue) {
+        fprintf(stderr, "Reading IT8 values as %s, from the largest one. Set srcEncoding in dataFiles to choose.\n",
+                icGetJsonColorEncoding(cfgData.m_encoding));
       }
     }
     else if (cfgApply.m_srcType == icCfgLegacy) {
