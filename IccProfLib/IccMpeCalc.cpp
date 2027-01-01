@@ -4924,8 +4924,11 @@ CIccMpeCalculator::CIccMpeCalculator(const CIccMpeCalculator &channelGen)
 
     m_SubElem = (CIccMultiProcessElement**)calloc(m_nSubElem, sizeof(CIccMultiProcessElement*));
     if (m_SubElem) {
+      const std::vector<icUInt32Number> first = channelGen.GetFirstPositions();
       for (i=0; i<nSub; i++) {
-        if (channelGen.m_SubElem[i]) {
+        if (first[i] != i)
+          m_SubElem[i] = m_SubElem[first[i]];
+        else if (channelGen.m_SubElem[i]) {
           m_SubElem[i] = channelGen.m_SubElem[i]->NewCopy();
           m_SubElem[i]->SetParentObject(this);
         }
@@ -5004,8 +5007,11 @@ CIccMpeCalculator &CIccMpeCalculator::operator=(const CIccMpeCalculator &channel
 
     m_SubElem = (CIccMultiProcessElement**)calloc(m_nSubElem, sizeof(CIccMultiProcessElement*));
     if (m_SubElem) {
+      const std::vector<icUInt32Number> first = channelGen.GetFirstPositions();
       for (i=0; i<nSub; i++) {
-        if (channelGen.m_SubElem[i]) {
+        if (first[i] != i)
+          m_SubElem[i] = m_SubElem[first[i]];
+        else if (channelGen.m_SubElem[i]) {
           m_SubElem[i] = channelGen.m_SubElem[i]->NewCopy();
           m_SubElem[i]->SetParentObject(this);
         }
@@ -5062,8 +5068,10 @@ void CIccMpeCalculator::SetSize(icUInt16Number nInputChannels, icUInt16Number nO
     // match. SetSize() cannot reject, so clamp the delete loop to that same cap
     // (>= boundary) so a corrupted count can't drive an unbounded walk.
     icUInt32Number nSub = (m_nSubElem >= MAX_CALC_ELEMENTS) ? MAX_CALC_ELEMENTS : m_nSubElem;
+    // Sorting puts the positions that share an element next to each other.
+    std::sort(m_SubElem, m_SubElem + nSub, std::less<CIccMultiProcessElement*>());
     for (i=0; i<nSub; i++) {
-      if (m_SubElem[i]) {
+      if (m_SubElem[i] && (!i || m_SubElem[i] != m_SubElem[i-1])) {
         m_SubElem[i]->SetParentObject(nullptr);
         delete m_SubElem[i];
       }
@@ -5174,10 +5182,16 @@ void CIccMpeCalculator::Describe(std::string &sDescription, int nVerboseness)
       // match. Describe() cannot reject, so clamp the describe walk to that same
       // cap (>= boundary) so a corrupted count can't drive an unbounded walk.
       icUInt32Number nSub = (m_nSubElem >= MAX_CALC_ELEMENTS) ? MAX_CALC_ELEMENTS : m_nSubElem;
+      const std::vector<icUInt32Number> first = GetFirstPositions();
       for (i=0; i<nSub; i++) {
         snprintf(buf, bufSize, "BEGIN_SUBCALCELEM %u\n", (unsigned int) i);
         sDescription += buf;
-        m_SubElem[i]->Describe(sDescription, nVerboseness);
+        if (first[i] != i) {
+          snprintf(buf, bufSize, "Same as SUBCALCELEM %u\n", (unsigned int)first[i]);
+          sDescription += buf;
+        }
+        else
+          m_SubElem[i]->Describe(sDescription, nVerboseness);
         snprintf(buf, bufSize, "END_SUBCALCELEM %u\n\n", (unsigned int) i);
         sDescription += buf;
       }
@@ -5237,6 +5251,11 @@ bool CIccCalcReadBudget::Charge(icUInt64Number nBytes)
     return false;
   s_nCalcReadLeft -= nBytes;
   return true;
+}
+
+icUInt64Number CIccCalcReadBudget::GetLeft()
+{
+  return s_bCalcReadBudget ? s_nCalcReadLeft : 0;
 }
 
 /**
@@ -5368,6 +5387,11 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
 
     SetSubElem(nSubElem-1, NULL); //Initialize array
 
+    // Positions with the same data share one element. Each still charges what the
+    // first one did, since a conversion to text walks every position.
+    struct Shared { CIccMultiProcessElement *pElem; icUInt64Number nCharge; };
+    std::map<std::pair<icUInt32Number, icUInt32Number>, Shared> shared;
+
     for (n=0; n<nSubElem; n++) {
       // No, you may not make circular references in the tag,
       // reference back into the tag header,
@@ -5377,7 +5401,19 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
         return false;
       }
 
-      
+      const auto key = std::make_pair((icUInt32Number)pos->offset, (icUInt32Number)pos->size);
+      const auto same = shared.find(key);
+      if (same != shared.end()) {
+        if (!CIccCalcReadBudget::Charge(same->second.nCharge)) {
+          free(posvals);
+          return false;
+        }
+        SetSubElem(n, same->second.pElem);
+        pos++;
+        continue;
+      }
+      const icUInt64Number nLeft = CIccCalcReadBudget::GetLeft();
+
       pIO->Seek(startPos + pos->offset, icSeekSet);
 
       if (!pIO->Read32(&elemSig)) {
@@ -5405,6 +5441,7 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
         return false;
       }
       SetSubElem((icUInt16Number)n, pElem);
+      shared[key] = { pElem, nLeft - CIccCalcReadBudget::GetLeft() };
       pos++;
     }
   }  
@@ -5444,6 +5481,16 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
  ******************************************************************************/
 bool CIccMpeCalculator::Write(CIccIO *pIO)
 {
+  // What Read() will charge to its budget for the calculators written so far, and
+  // how deep this one is in others.
+  static thread_local icUInt64Number s_nCharge = 0;
+  static thread_local icUInt32Number s_nWriteDepth = 0;
+  struct DepthGuard {
+    DepthGuard() { ++s_nWriteDepth; }
+    ~DepthGuard() { --s_nWriteDepth; }
+  } depthGuard;
+  const icUInt64Number nStartCharge = s_nCharge;
+
   icElemTypeSignature sig = GetType();
 
   if (!pIO)
@@ -5533,8 +5580,33 @@ bool CIccMpeCalculator::Write(CIccIO *pIO)
   if (m_nSubElem) {
     // CWE-400/834: m_nSubElem is bounded by MAX_CALC_ELEMENTS at Read() and
     // m_SubElem[] is sized to it; mirror that bound here so the walk is finite.
+    const std::vector<icUInt32Number> first = GetFirstPositions();
+
+    // Positions with one element share its data. Read() allows MAX_CALC_ELEMENT_NESTING
+    // times the size of the tag, so when the data written so far does not cover another
+    // repeat, write a new copy. Each level of nesting leaves 65/64 of its size for the
+    // level above: its own charge, and that of an element between them, such as a curve set.
+    const icUInt32Number nUsed = s_nWriteDepth * 64 + (s_nWriteDepth - 1);
+    const icUInt64Number nFactor = nUsed < MAX_CALC_ELEMENT_NESTING * 64 ? MAX_CALC_ELEMENT_NESTING * 64 - nUsed : 0;
+    struct Written { icPositionNumber position; icUInt64Number nCharge; };
+    std::map<icUInt32Number, Written> written;
+
     for(n=0; n<m_nSubElem && n<MAX_CALC_ELEMENTS; n++) {
+      const auto last = written.find(first[n]);
+      if (last != written.end()) {
+        int64_t end = pIO->Tell();
+        if (end < elemStart) {
+          free(posvals);
+          return false;
+        }
+        if (s_nCharge - nStartCharge + last->second.nCharge <= (icUInt64Number)(end - elemStart) * nFactor / 64) {
+          s_nCharge += last->second.nCharge;
+          *pos++ = last->second.position;
+          continue;
+        }
+      }
       if (m_SubElem[n]) {
+        const icUInt64Number nElemCharge = s_nCharge;
         int64_t start = pIO->Tell();
         if (start < elemStart) {
           free(posvals);
@@ -5549,6 +5621,9 @@ bool CIccMpeCalculator::Write(CIccIO *pIO)
           free(posvals);
           return false;
         }
+        if (m_SubElem[n]->GetType() != icSigCalculatorElemType)
+          s_nCharge += pos->size / 64;
+        written[first[n]] = { *pos, s_nCharge - nElemCharge };
         if (!pIO->Align32()) {
           free(posvals);
           return false;
@@ -5577,6 +5652,7 @@ bool CIccMpeCalculator::Write(CIccIO *pIO)
   if (pIO->Seek(endPos, icSeekSet)<0)
     return false;
 
+  s_nCharge += (icUInt64Number)(endPos - elemStart);
   return true;
 }
 
@@ -5629,8 +5705,9 @@ bool CIccMpeCalculator::Begin(icElemInterp nInterp, CIccTagMultiProcessElement *
   icUInt32Number n;
   // The >= MAX_CALC_ELEMENTS reject above already bounds m_nSubElem, but mirror
   // the cap in the loop condition too so the walk is provably finite to analysis.
+  const std::vector<icUInt32Number> first = GetFirstPositions();
   for (n=0; n<m_nSubElem && n<MAX_CALC_ELEMENTS; n++) {
-    if (m_SubElem[n] && !m_SubElem[n]->Begin(nInterp, pMPE))
+    if (first[n] == n && m_SubElem[n] && !m_SubElem[n]->Begin(nInterp, pMPE))
       return false;
   }
 
@@ -5810,8 +5887,11 @@ icUInt32Number CIccMpeCalculator::GetBeginCost()
 {
   icUInt64Number nCost = 0;
 
-  for (icUInt32Number i=0; m_SubElem && i<m_nSubElem && i<MAX_CALC_ELEMENTS && nCost <= MAX_CALC_BEGIN_COST; i++)
-    nCost += icGetMpeBeginCost(m_SubElem[i]);
+  const std::vector<icUInt32Number> first = GetFirstPositions();
+  for (icUInt32Number i=0; i<first.size() && nCost <= MAX_CALC_BEGIN_COST; i++) {
+    if (first[i] == i)
+      nCost += icGetMpeBeginCost(m_SubElem[i]);
+  }
   return nCost > MAX_CALC_BEGIN_COST ? MAX_CALC_BEGIN_COST + 1 : (icUInt32Number)nCost;
 }
 
@@ -5831,6 +5911,25 @@ icUInt32Number icGetMpeApplyTemps(CIccMultiProcessElement *pElem)
 
 /**
  ******************************************************************************
+ * Name: CIccMpeCalculator::GetFirstPositions
+ *
+ * Purpose: Find the sub-elements that several positions share.
+ *
+ * Return: for each position, the first one that holds the same element, which is
+ *  the position itself if no earlier one does.
+ ******************************************************************************/
+std::vector<icUInt32Number> CIccMpeCalculator::GetFirstPositions() const
+{
+  std::vector<icUInt32Number> first;
+  std::map<const CIccMultiProcessElement*, icUInt32Number> seen;
+
+  for (icUInt32Number i=0; m_SubElem && i<m_nSubElem && i<MAX_CALC_ELEMENTS; i++)
+    first.push_back(m_SubElem[i] ? seen.emplace(m_SubElem[i], i).first->second : i);
+  return first;
+}
+
+/**
+ ******************************************************************************
  * Name: CIccMpeCalculator::GetApplyTemps
  *
  * Purpose: Count the temporary channels of this calculator and its sub-elements.
@@ -5841,8 +5940,11 @@ icUInt32Number CIccMpeCalculator::GetApplyTemps()
 {
   icUInt64Number nTemps = m_calcFunc ? (icUInt64Number)m_calcFunc->GetMaxTemp() + 1 : 0;
 
-  for (icUInt32Number i=0; m_SubElem && i<m_nSubElem && i<MAX_CALC_ELEMENTS && nTemps <= MAX_CALC_APPLY_TEMPS; i++)
-    nTemps += icGetMpeApplyTemps(m_SubElem[i]);
+  const std::vector<icUInt32Number> first = GetFirstPositions();
+  for (icUInt32Number i=0; i<first.size() && nTemps <= MAX_CALC_APPLY_TEMPS; i++) {
+    if (first[i] == i)
+      nTemps += icGetMpeApplyTemps(m_SubElem[i]);
+  }
   return nTemps > MAX_CALC_APPLY_TEMPS ? MAX_CALC_APPLY_TEMPS + 1 : (icUInt32Number)nTemps;
 }
 
@@ -5861,8 +5963,9 @@ icUInt32Number CIccMpeCalculator::GetApplyCost()
     return 0;
 
   std::vector<icUInt32Number> cost;
-  for (icUInt32Number i=0; m_SubElem && i<m_nSubElem && i<MAX_CALC_ELEMENTS; i++)
-    cost.push_back(icGetMpeApplyCost(m_SubElem[i]));
+  const std::vector<icUInt32Number> first = GetFirstPositions();
+  for (icUInt32Number i=0; i<first.size(); i++)
+    cost.push_back(first[i] == i ? icGetMpeApplyCost(m_SubElem[i]) : cost[first[i]]);
 
   // Each call can clear the temporary channels, which is fast for its size.
   const icUInt64Number nCost = (icUInt64Number)m_calcFunc->GetApplyCost(this, cost) + m_calcFunc->GetMaxTemp()/16;
@@ -5917,8 +6020,13 @@ CIccApplyMpe *CIccMpeCalculator::GetNewApply(CIccApplyTagMpe *pApplyTag)
     if (m_SubElem) {
       // CWE-400/834: m_nSubElem is bounded by MAX_CALC_ELEMENTS at Read() and
       // m_SubElem[] is sized to it; mirror that bound here so the walk is finite.
+      // Operations run one after the other, so the positions that share an element
+      // share its apply object too.
+      const std::vector<icUInt32Number> first = GetFirstPositions();
       for (i=0; i<m_nSubElem && i<MAX_CALC_ELEMENTS; i++) {
-        if (m_SubElem[i]) {
+        if (first[i] != i)
+          pApply->m_SubElem[i] = pApply->m_SubElem[first[i]];
+        else if (m_SubElem[i]) {
           CIccApplyMpe *pSubApply = m_SubElem[i]->GetNewApply(pApplyTag);
           if (!pSubApply) {
             delete pApply;
@@ -5971,6 +6079,9 @@ void CIccMpeCalculator::Apply(CIccApplyMpe *pApply, icFloatNumber *pDestPixel, c
   else {
     (void) m_calcFunc->Apply(pApplyCalc);
   }
+
+  // Many calculators can each need a large stack, but not at the same time.
+  pApplyCalc->ReleaseLargeBuffers();
 }
 
 /**
@@ -5996,9 +6107,10 @@ icValidateStatus CIccMpeCalculator::Validate(std::string sigPath, std::string &s
   // itself does) so a corrupted count can't drive an unbounded validation walk.
   icUInt32Number nSub = (m_nSubElem > MAX_CALC_ELEMENTS) ? MAX_CALC_ELEMENTS : m_nSubElem;
 
+  const std::vector<icUInt32Number> first = GetFirstPositions();
   if (m_SubElem) {
     for (i=0; i<nSub; i++) {
-      if (m_SubElem[i])
+      if (m_SubElem[i] && first[i] == i)
         rv = icMaxStatus(rv, m_SubElem[i]->Validate(mpeSigPath, sReport, pMPE, pProfile));
     }
   }
@@ -6119,8 +6231,9 @@ icValidateStatus CIccMpeCalculator::ValidateLimits(const CIccMpeCalculator *pLim
   }
 
   icUInt32Number nSub = (m_nSubElem > MAX_CALC_ELEMENTS) ? MAX_CALC_ELEMENTS : m_nSubElem;
+  const std::vector<icUInt32Number> first = GetFirstPositions();
   for (icUInt32Number i=0; m_SubElem && i<nSub; i++) {
-    const CIccMpeCalculator *pSub = dynamic_cast<const CIccMpeCalculator*>(m_SubElem[i]);
+    const CIccMpeCalculator *pSub = first[i] == i ? dynamic_cast<const CIccMpeCalculator*>(m_SubElem[i]) : NULL;
     if (pSub)
       rv = icMaxStatus(rv, pSub->ValidateLimits(pLimits, sigPath + icGetSigPath(GetType()), sReport));
   }
@@ -6271,9 +6384,17 @@ bool CIccMpeCalculator::SetElem(icUInt32Number idx, CIccMultiProcessElement *pEl
   else if (!(*pArray))
     return false;
 
-  if ((*pArray)[idx]) {
-    (*pArray)[idx]->SetParentObject(nullptr);
-    delete (*pArray)[idx];
+  CIccMultiProcessElement *pOld = (*pArray)[idx];
+  if (pOld == pElem)
+    return rv;
+
+  if (pOld) {
+    // Another position can share the old element.
+    (*pArray)[idx] = NULL;
+    if (std::find(*pArray, *pArray + count, pOld) == *pArray + count) {
+      pOld->SetParentObject(nullptr);
+      delete pOld;
+    }
     rv = false;
   }
 
@@ -6337,8 +6458,11 @@ CIccApplyMpeCalculator::~CIccApplyMpeCalculator()
     icUInt32Number nSubElem = m_nSubElem;
     if (nSubElem >= MAX_CALC_ELEMENTS)
       nSubElem = MAX_CALC_ELEMENTS;
+    // Sorting puts the positions that share an apply object next to each other.
+    std::sort(m_SubElem, m_SubElem + nSubElem, std::less<CIccSubCalcApply*>());
     for (i=0; i<nSubElem; i++) {
-      delete m_SubElem[i];
+      if (!i || m_SubElem[i] != m_SubElem[i-1])
+        delete m_SubElem[i];
     }
     free(m_SubElem);
   }
@@ -6360,6 +6484,22 @@ CIccSubCalcApply *CIccApplyMpeCalculator::GetApply(icUInt16Number index)
     return m_SubElem[index];
 
   return NULL;
+}
+
+/**
+******************************************************************************
+* Name: CIccApplyMpeCalculator::ReleaseLargeBuffers
+*
+* Purpose: Free the stack and the scratch buffer if they have become large.
+******************************************************************************/
+void CIccApplyMpeCalculator::ReleaseLargeBuffers()
+{
+  const size_t nKeep = 4096;
+
+  if (m_stack && m_stack->capacity() > nKeep)
+    CIccFloatVector().swap(*m_stack);
+  if (m_scratch && m_scratch->capacity() > nKeep)
+    CIccFloatVector(50).swap(*m_scratch);
 }
 
 

@@ -957,12 +957,19 @@ void CIccTagMultiProcessElement::Describe(std::string &sDescription, int nVerbos
   sDescription += "\n";
 
   CIccMultiProcessElementList::iterator i;
+  std::map<const CIccMultiProcessElement*, int> first;
   int j;
 
   for (j=0, i=m_list->begin(); i!=m_list->end(); j++, i++) {
     snprintf(buf, bufSize, "PROCESS_ELEMENT #%d\n", j+1);
     sDescription += buf;
-    i->ptr->Describe(sDescription, nVerboseness);
+    const int nFirst = first.emplace(i->ptr, j+1).first->second;
+    if (nFirst <= j) {
+      snprintf(buf, bufSize, "Same as PROCESS_ELEMENT #%d\n", nFirst);
+      sDescription += buf;
+    }
+    else
+      i->ptr->Describe(sDescription, nVerboseness);
     sDescription += "\n";
   }
   sDescription += "END MULTI_PROCESS_ELEMENT_TAG\n";
