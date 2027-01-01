@@ -842,20 +842,21 @@ int outputResponseCurves(CIccProfile * /* pIcc */, CIccTag *tag, const std::stri
   char buf[bufSize];
 
   if (!tag) {
-    fprintf(stderr, "%s: ERROR - missing data for %s\n", filename.c_str(), sigDesc.c_str());
+    fprintf(stderr, "%s: ERROR - missing data for %s\n", icSanitizeConsoleText(filename.c_str()).c_str(), icSanitizeConsoleText(sigDesc.c_str()).c_str());
     return 0;
   }
 
   icTagTypeSignature typeSig = tag->GetType();
   if (typeSig != icSigResponseCurveSet16Type)  {
     fprintf(stderr,"%s: Unknown ResponseCurve type %s for tag %s\n",
-         filename.c_str(), icGetSig(buf, bufSize, typeSig), sigDesc.c_str() );
+         icSanitizeConsoleText(filename.c_str()).c_str(), icGetSig(buf, bufSize, typeSig),
+         icSanitizeConsoleText(sigDesc.c_str()).c_str() );
     return 0;
   }
 
   CIccTagResponseCurveSet16 *curves = dynamic_cast<CIccTagResponseCurveSet16*> (tag);
   if (!curves) {
-      fprintf(stderr, "%s: Skipping %s: unable to convert response curves\n", filename.c_str(), sigDesc.c_str());
+      fprintf(stderr, "%s: Skipping %s: unable to convert response curves\n", icSanitizeConsoleText(filename.c_str()).c_str(), icSanitizeConsoleText(sigDesc.c_str()).c_str());
       return 0;
   }
 
@@ -1364,7 +1365,7 @@ int processLuts(CIccProfile *pIcc, const char *profilePath )
                       res.raster.samples.data(),
                       res.raster.width, res.raster.height,
                       res.raster.channels, res.raster.bitsPerChannel )) {
-        fprintf(stderr, "%s: Failed to write TIFF: %s\n", basename.c_str(), tiffPath.c_str());
+        fprintf(stderr, "%s: Failed to write TIFF: %s\n", icSanitizeConsoleText(basename.c_str()).c_str(), icSanitizeConsoleText(tiffPath.c_str()).c_str());
       }
       else {
         ++tiffsWritten;
@@ -1473,7 +1474,7 @@ int processLuts(CIccProfile *pIcc, const char *profilePath )
   // printed when outputItems == 0: main() already reports that case as a failure on
   // stderr and exits nonzero, and a "wrote nothing" success line would contradict it.
   if (outputItems > 0) {
-    printf("%s: wrote %s", basename.c_str(), pdfPath.c_str());
+    printf("%s: wrote %s", icSanitizeConsoleText(basename.c_str()).c_str(), icSanitizeConsoleText(pdfPath.c_str()).c_str());
     if (tiffsWritten > 0)
       printf(" and %d TIFF raster(s)", tiffsWritten);
     printf("\n");
@@ -1534,7 +1535,7 @@ int main(int argc, char* argv[])
     try {
       CIccProfile *pIcc = OpenIccProfile( argv[k] );
       if (!pIcc) {
-        fprintf(stderr,"Unable to parse '%s' as ICC profile!\n", argv[k]);
+        fprintf(stderr,"Unable to parse '%s' as ICC profile!\n", icSanitizeConsoleText(argv[k]).c_str());
         status = -1;
         continue;
       }
@@ -1542,18 +1543,18 @@ int main(int argc, char* argv[])
       // DEBUGGING printf("Processing profile '%s'\n", argv[k]);
       auto count = processLuts( pIcc, argv[k] );
       if (!count) {
-        fprintf(stderr,"Profile %s had no content for output\n", argv[k] );
+        fprintf(stderr,"Profile %s had no content for output\n", icSanitizeConsoleText(argv[k]).c_str() );
         status = -1;
       }
 
       delete pIcc;
     }   // end try
     catch (const std::exception& e) {
-      fprintf(stderr, "%s: ERROR exception: '%s'\n", argv[k], e.what() );
+      fprintf(stderr, "%s: ERROR exception: '%s'\n", icSanitizeConsoleText(argv[k]).c_str(), icSanitizeConsoleText(e.what()).c_str() );
       status = -1;
     }
     catch (...) {
-      fprintf(stderr, "%s: ERROR: unknown exception\n", argv[k] );
+      fprintf(stderr, "%s: ERROR: unknown exception\n", icSanitizeConsoleText(argv[k]).c_str() );
       status = -1;
     }
 

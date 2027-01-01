@@ -55,6 +55,7 @@
 #include "IccTagComposite.h"   // CIccTagArray / CIccTagStruct (v5 named-colour arrays)
 #include "IccCmm.h"            // CIccXform / CIccApplyXform - PCS/device sampling (neutral axis, gamut, round-trip)
 #include "IccUtil.h"
+#include "IccFileUtil.h"       // icSanitizeConsoleText
 
 #include "spectralLocus.hpp"   // const spectralLocus2degree (internal linkage)
 
@@ -99,9 +100,9 @@ void emitDiagnostics(const std::vector<Diagnostic>& diags, Verbosity v) {
   if (effectiveSilent(v)) return;
   for (const Diagnostic& d : diags) {
     if (g_diagContext.empty())
-      std::fprintf(stderr, "%s\n", d.message.c_str());
+      std::fprintf(stderr, "%s\n", icSanitizeConsoleLines(d.message).c_str());
     else
-      std::fprintf(stderr, "%s: %s\n", g_diagContext.c_str(), d.message.c_str());
+      std::fprintf(stderr, "%s: %s\n", icSanitizeConsoleText(g_diagContext.c_str()).c_str(), icSanitizeConsoleLines(d.message).c_str());
   }
 }
 

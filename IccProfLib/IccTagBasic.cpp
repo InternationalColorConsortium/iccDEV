@@ -2696,7 +2696,7 @@ bool CIccTagTextDescription::Read(icUInt32Number size, CIccIO *pIO)
     return false;
 
   if (nScriptLen<67) {
-    memset(&m_szScriptText[0], 0, 67-nScriptLen);
+    memset(&m_szScriptText[nScriptLen], 0, 67-nScriptLen);
     m_bInvalidScript = true;
   }
 
