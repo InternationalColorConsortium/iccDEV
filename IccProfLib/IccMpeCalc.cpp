@@ -5190,7 +5190,7 @@ void CIccMpeCalculator::Describe(std::string &sDescription, int nVerboseness)
           snprintf(buf, bufSize, "Same as SUBCALCELEM %u\n", (unsigned int)first[i]);
           sDescription += buf;
         }
-        else
+        else if (m_SubElem[i])
           m_SubElem[i]->Describe(sDescription, nVerboseness);
         snprintf(buf, bufSize, "END_SUBCALCELEM %u\n\n", (unsigned int) i);
         sDescription += buf;
@@ -6021,6 +6021,10 @@ CIccApplyMpe *CIccMpeCalculator::GetNewApply(CIccApplyTagMpe *pApplyTag)
   pApply->m_nSubElem = m_nSubElem;
   if(m_nSubElem) {
     pApply->m_SubElem = (CIccSubCalcApply **)calloc(m_nSubElem, sizeof(CIccSubCalcApply*));
+    if (!pApply->m_SubElem) {
+      delete pApply;
+      return NULL;
+    }
 
     if (m_SubElem) {
       // CWE-400/834: m_nSubElem is bounded by MAX_CALC_ELEMENTS at Read() and
@@ -6326,7 +6330,7 @@ CIccMultiProcessElement *CIccMpeCalculator::GetElem(icSigCalcOp opsig, icUInt16N
 {
   if (m_SubElem && index<m_nSubElem) {
     CIccMultiProcessElement *pMpe = m_SubElem[index];
-    if (opsig==icSigApplyElemOp)
+    if (!pMpe || opsig==icSigApplyElemOp)
       return pMpe;
 
     if ((opsig==icSigApplyCurvesOp && pMpe->GetType() != icSigCurveSetElemType) ||
