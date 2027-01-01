@@ -6090,7 +6090,7 @@ bool CIccTagXmlStruct::ToXml(std::string &xml, std::string blanks/* = ""*/)
     if (sigSet.find(i->TagInfo.sig)==sigSet.end()) {
       // A repeated member signature is written once, as at profile level.
       sigSet.insert(i->TagInfo.sig);
-      CIccTag *pTag = FindElem(i->TagInfo.sig);
+      CIccTag *pTag = i->pTag;
 
       if (pTag) {
         CIccTagXml *pTagXml = (CIccTagXml*)(pTag->GetExtension());

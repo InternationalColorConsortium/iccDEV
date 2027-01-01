@@ -475,6 +475,7 @@ void DumpV5Summary(CIccProfile *pIcc)
   int mpeCount = 0;
   int lateBindCount = 0;
   TagEntryList::iterator it;
+  pIcc->FindAllTags();  // FindTag() searches the whole table for each tag it loads
   for (it = pIcc->m_Tags.begin(); it != pIcc->m_Tags.end(); ++it) {
     CIccTag *pTag = pIcc->FindTag(*it);
     if (pTag && pTag->GetType() == icSigMultiProcessElementType) {
@@ -904,6 +905,11 @@ int main(int argc, char* argv[])
       if (!stricmp(argv[nArg + 1], "ALL")) {
         int tagIdx = 0;
         int tagLoadFail = 0;
+        // FindTag() searches the whole table for each tag it loads. Diagnostic mode
+        // does without this, so that it names a tag before the tag is read. For
+        // version 5 profiles DumpV5Summary() has done it.
+        if (!g_bDiagMode && pHdr->version < icVersionNumberV5)
+          pIcc->FindAllTags();
         for (i = pIcc->m_Tags.begin(); i != pIcc->m_Tags.end(); ++i, tagIdx++) {
           DIAG("Loading tag %d/%d: %s (offset=%u, size=%u)",
                tagIdx + 1, (int)pIcc->m_Tags.size(),

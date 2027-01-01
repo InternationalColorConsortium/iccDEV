@@ -3433,7 +3433,7 @@ bool CIccTagJsonStruct::ToJson(IccJson &j)
       continue;
     sigSet.insert(i->TagInfo.sig);
 
-    CIccTag *pTag = FindElem(i->TagInfo.sig);
+    CIccTag *pTag = i->pTag;
     if (!pTag)
       return false;
 
