@@ -469,8 +469,11 @@ bool saveJsonAs(const json& j, const char* szFname, int indent)
   if (!j.is_object())
     return false;
 
-  // JSON serialization can throw; finish it before opening the output file.
-  std::string str = j.dump(indent);
+  // JSON text must be UTF-8, and a name from an IT8 file or a profile need not be.
+  // dump() throws on such a byte by default, which ended the tools with an uncaught
+  // exception; replace it with U+FFFD, as the profile-to-JSON writer does.
+  // Serialize before opening the output file.
+  std::string str = j.dump(indent, ' ', false, json::error_handler_t::replace);
   FILE* f = icOpenRegularWriteBinaryFile(szFname);
   if (!f)
     return false;
