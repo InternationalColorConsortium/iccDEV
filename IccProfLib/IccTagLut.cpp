@@ -5176,6 +5176,7 @@ icValidateStatus CIccTagLutAtoB::Validate(std::string sigPath, std::string &sRep
   case icSigAToB0Tag:
   case icSigAToB1Tag:
   case icSigAToB2Tag:
+  case icSigAToB3Tag:
     {
 //      icUInt32Number nInput = icGetSpaceSamples(pProfile->m_Header.colorSpace);
 //      icUInt32Number nOutput = icGetSpaceSamples(pProfile->m_Header.pcs);
@@ -5325,6 +5326,7 @@ icValidateStatus CIccTagLutBtoA::Validate(std::string sigPath, std::string &sRep
   case icSigBToA0Tag:
   case icSigBToA1Tag:
   case icSigBToA2Tag:
+  case icSigBToA3Tag:
   case icSigGamutTag:
     {
 //      icUInt32Number nInput = icGetSpaceSamples(pProfile->m_Header.colorSpace);
@@ -5773,9 +5775,11 @@ icValidateStatus CIccTagLut8::Validate(std::string sigPath, std::string &sReport
   case icSigAToB0Tag:
   case icSigAToB1Tag:
   case icSigAToB2Tag:
+  case icSigAToB3Tag:
   case icSigBToA0Tag:
   case icSigBToA1Tag:
   case icSigBToA2Tag:
+  case icSigBToA3Tag:
   case icSigGamutTag:
     {
 //      icUInt32Number nInput = icGetSpaceSamples(pProfile->m_Header.colorSpace);
@@ -6271,9 +6275,11 @@ icValidateStatus CIccTagLut16::Validate(std::string sigPath, std::string &sRepor
   case icSigAToB0Tag:
   case icSigAToB1Tag:
   case icSigAToB2Tag:
+  case icSigAToB3Tag:
   case icSigBToA0Tag:
   case icSigBToA1Tag:
   case icSigBToA2Tag:
+  case icSigBToA3Tag:
   case icSigGamutTag:
     {
 //      icUInt32Number nInput = icGetSpaceSamples(pProfile->m_Header.colorSpace);

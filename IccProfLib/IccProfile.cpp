@@ -108,6 +108,7 @@ CIccProfile::CIccProfile(const CIccProfile &Profile)
   m_pAttachIO = NULL;
   memset(&m_Header, 0, sizeof(m_Header));
   memcpy(&m_Header, &Profile.m_Header, sizeof(m_Header));
+  m_parentColorSpace = Profile.m_parentColorSpace;
 
   if (!Profile.m_TagVals.empty()) {
     TagPtrList::const_iterator i;
@@ -2877,6 +2878,15 @@ bool CIccProfile::IsTypeValid(icTagSignature tagSig, icTagTypeSignature typeSig,
   case icSigBrdfSpectralParameter1Tag:
   case icSigBrdfSpectralParameter2Tag:
   case icSigBrdfSpectralParameter3Tag:
+  // ICC.2:2023 9.2.30 to 9.2.37
+  case icSigBRDFMToB0Tag:
+  case icSigBRDFMToB1Tag:
+  case icSigBRDFMToB2Tag:
+  case icSigBRDFMToB3Tag:
+  case icSigBRDFMToS0Tag:
+  case icSigBRDFMToS1Tag:
+  case icSigBRDFMToS2Tag:
+  case icSigBRDFMToS3Tag:
   {
       if (structSig==icSigBRDFStruct)
         return true;
