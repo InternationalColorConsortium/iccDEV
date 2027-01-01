@@ -41,6 +41,7 @@ def test_completion_refresh_uses_trusted_metadata_only():
     triggers = workflow.get("on", workflow.get(True))
     assert triggers["workflow_run"]["types"] == ["completed"]
     assert "edited" in triggers["pull_request_target"]["types"]
+    assert "closed" in triggers["pull_request_target"]["types"]
     assert "labeled" not in triggers["pull_request_target"]["types"]
     assert set(triggers["workflow_run"]["workflows"]) == {
         "ci-pr-action", "ci-codeql-security"
@@ -170,7 +171,7 @@ def run_labeler(*, status_line, later_status_line="", fail_later_status=False,
                 run_line="ci-pr-action|completed|success|workflow_dispatch|master|.github/workflows/ci-pr-action.yml|2026-11-08T17:03:11Z|2026-11-08T17:04:00Z|PR #1 @ head",
                 checks=None, labels=None, draft=False, merge_state="CLEAN",
                 latest_head="head", base="master", latest_base=None,
-                expected_head_sha=""):
+                expected_head_sha="", state="OPEN"):
     if checks is None:
         checks = [{"name": "Rebase Safety", "status": "completed",
                    "conclusion": "success"}]
@@ -199,7 +200,7 @@ def run_labeler(*, status_line, later_status_line="", fail_later_status=False,
             CHECK_PAGES=json.dumps([{"check_runs": checks}]),
             PR_DATA=json.dumps({
                 "isCrossRepository": False, "headRefOid": "head", "baseRefName": base,
-                "isDraft": draft, "mergeStateStatus": merge_state, "state": "OPEN",
+                "isDraft": draft, "mergeStateStatus": merge_state, "state": state,
                 "labels": [{"name": label} for label in labels],
             }),
         )
@@ -345,6 +346,19 @@ def test_retargeting_during_evaluation_skips_stale_labels():
             )
             assert result.returncode == 0, (base, result.stdout, result.stderr)
             assert writes == [], (base, writes)
+
+
+def test_closed_pr_drops_only_unresolvable_status_labels():
+    cases = (
+        ("MERGED", ["passed", "pending", "Merge Ready"], ["pr edit 1 --repo example/repo --remove-label pending"]),
+        ("CLOSED", ["failed", "pending", "Merge Ready"], ["pr edit 1 --repo example/repo --remove-label pending,Merge Ready"]),
+        ("MERGED", ["passed", "Merge Ready"], []),
+        ("CLOSED", ["failed"], []),
+    )
+    for state, labels, expected in cases:
+        result, writes = run_labeler(status_line=TRUSTED_STATUS, state=state, labels=labels)
+        assert result.returncode == 0, (state, result.stdout, result.stderr)
+        assert writes == expected, (state, labels, writes)
 
 
 def test_manual_codeql_does_not_gate_pr_labels():

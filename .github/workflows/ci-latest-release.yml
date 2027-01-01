@@ -2292,7 +2292,7 @@ jobs:
           unset GITHUB_TOKEN || true
           unset ICCDEV_BUILD_DIR ICCDEV_VALIDATION_LIBRARY ICCDEV_TOOLS_DIR PYTHONPATH || true
           python -m pip install "build>=1.2,<1.7" "twine>=5,<8" "PyYAML>=6,<7" \
-            "cryptography==50.0.2"
+            "cryptography>=50.0.2,<52"
           python -m pip install -e "./iccdev-mcp[dev,rest]"
           python -m pytest --rootdir . --import-mode=importlib \
             -o asyncio_default_fixture_loop_scope=function \

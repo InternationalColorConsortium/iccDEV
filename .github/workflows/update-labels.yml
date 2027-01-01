@@ -24,7 +24,7 @@ on:
   schedule:
     - cron: '0 */4 * * *'
   pull_request_target:  # zizmor: ignore[dangerous-triggers] trusted labeler; never checks out PR head
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    types: [opened, synchronize, reopened, ready_for_review, edited, closed]
   workflow_run:  # zizmor: ignore[dangerous-triggers] metadata-only default-branch label refresh
     workflows: [ci-pr-action, ci-codeql-security]
     types: [completed]
@@ -209,12 +209,24 @@ jobs:
           evaluate_pr() {
             local pr="$1"
 
-            local pr_data is_cross head base is_draft merge_state current_labels
+            local pr_data is_cross head base is_draft merge_state current_labels pr_state stale_labels
             pr_data=$(gh pr view "$pr" --repo "$GH_REPO" \
               --json isCrossRepository,headRefOid,baseRefName,isDraft,mergeStateStatus,labels,state)
             is_cross=$(jq -r '.isCrossRepository' <<< "$pr_data")
-            if [[ $(jq -r '.state' <<< "$pr_data") != "OPEN" ]]; then
-              echo "$pr|skipped|PR is no longer open" >> "$RESULTS_FILE"
+            pr_state=$(jq -r '.state' <<< "$pr_data")
+            if [[ "$pr_state" != "OPEN" ]]; then
+              # passed and failed remain as history. No later run resolves
+              # pending, and a PR closed without merging is not Merge Ready.
+              stale_labels=$(jq -r --arg state "$pr_state" \
+                '[.labels[].name | select(. == "pending" or (. == "Merge Ready" and $state != "MERGED"))] | join(",")' \
+                <<< "$pr_data")
+              if [[ -n "$stale_labels" ]]; then
+                gh pr edit "$pr" --repo "$GH_REPO" --remove-label "$stale_labels"
+                LABELED=$((LABELED + 1))
+                echo "$pr|closed|PR state $pr_state -> removed=$stale_labels" >> "$RESULTS_FILE"
+              else
+                echo "$pr|skipped|PR is no longer open" >> "$RESULTS_FILE"
+              fi
               return
             fi
             if [[ "$is_cross" == "true" ]]; then

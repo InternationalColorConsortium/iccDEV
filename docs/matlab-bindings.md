@@ -977,12 +977,10 @@ same image:
 docker pull ghcr.io/internationalcolorconsortium/iccdev:latest
 ```
 
-Hosted CI resolves that release to an immutable digest. The current hosted
-reference is
-`ghcr.io/internationalcolorconsortium/iccdev@sha256:9895b81ede5fe1bfeda4997cf19f8b5427862298ea4a465f3a1f543777122ec7`.
-The tested amd64 image reports source revision
-`e113a388012f0bac7cb00c71e7e03753daf90420`.
-Pass the same digest through the `Image` option when reproducing CI exactly.
+The manual `ci-matlab.yml` Docker job uses the same `latest` tag, so it needs
+no digest maintenance. The job log prints the resolved digest, source
+revision, and image ID. Pass that digest to `run_docker_qa` to reproduce a
+hosted run exactly.
 
 Run the MATLAB validation:
 

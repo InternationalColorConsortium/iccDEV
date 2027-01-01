@@ -32,7 +32,7 @@ readiness.
 | PR CI control | `ci:run-auto`, `ci:full`, `ci:fast-lane`, `ci:no-windows`, `ci:warnings-fail`, `ci:skip` | Maintainers |
 | Historical CodeQL labels | `ci:codeql`, `codeql-ready` | Informational only |
 | Dependency maintenance | `bump-sha-pins` | Maintainers |
-| Scope | `Source`, `Documentation`, `Configuration`, `CI`, `Build`, `Testing`, `Tools`, `JSON`, `Python`, `WASM`, `vcpkg`, and related area labels | Path labeler and maintainers |
+| Scope | `Source`, `Documentation`, `Configuration`, `CI`, `Build`, `Testing`, `Tools`, `JSON`, `XML`, `Python`, `WASM`, `vcpkg`, and related area labels | Path labeler and maintainers |
 | Governance | `Governance`, `Labels`, `security`, `SAST`, `CodeQL`, `Sanitizers`, `Release` | Maintainers |
 
 Keep existing public label names stable unless maintainers intentionally migrate
@@ -149,6 +149,10 @@ provisions managed labels.
 
 Do not use these status labels as the only merge gate. Branch protection and
 required checks remain authoritative.
+
+When a same-repository PR closes, the labeler removes `pending`, which no
+later run would resolve, and removes `Merge Ready` unless the PR merged.
+`passed` and `failed` remain as history.
 
 ### PR CI Scope
 

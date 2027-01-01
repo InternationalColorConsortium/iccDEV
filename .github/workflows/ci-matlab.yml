@@ -35,13 +35,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
       - name: Checkout trusted workflow helpers
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
@@ -381,18 +381,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      ICCDEV_IMAGE_REPOSITORY: ghcr.io/internationalcolorconsortium/iccdev
-      ICCDEV_IMAGE_DIGEST: sha256:9895b81ede5fe1bfeda4997cf19f8b5427862298ea4a465f3a1f543777122ec7
+      # run_docker_qa resolves the tag to a repository digest and reports it.
+      ICCDEV_IMAGE: ghcr.io/internationalcolorconsortium/iccdev:latest
 
     steps:
       - name: Checkout repository
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
       - name: Checkout trusted workflow helpers
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
@@ -416,7 +416,7 @@ jobs:
           unset GITHUB_TOKEN || true
           source .trusted-helpers/.github/scripts/sanitize-sed.sh
 
-          docker pull "${ICCDEV_IMAGE_REPOSITORY}@${ICCDEV_IMAGE_DIGEST}"
+          docker pull "${ICCDEV_IMAGE}"
 
       - name: Validate published container from MATLAB
         # matlab-actions/run-command v3
@@ -424,5 +424,5 @@ jobs:
         with:
           command: >-
             addpath('matlab');
-            run_docker_qa(strcat(getenv('ICCDEV_IMAGE_REPOSITORY'), '@', getenv('ICCDEV_IMAGE_DIGEST')))
+            run_docker_qa(getenv('ICCDEV_IMAGE'))
           generate-summary: false

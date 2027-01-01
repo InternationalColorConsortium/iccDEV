@@ -958,16 +958,17 @@ def test_cache_policy_scanner_checks_each_workflow_in_directory(tmp_path):
     assert "actions/cache must use restore or save pinned to a lowercase commit SHA" in result.stderr
 
 
-def test_docker_pins_fixed_brotli_version():
+def test_docker_enforces_fixed_brotli_floor():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="ascii")
     docker_version = re.search(
-        r"^ARG BROTLI_VERSION=([^\s]+)$", dockerfile, re.MULTILINE
+        r"^ARG BROTLI_MIN_VERSION=([^\s]+)$", dockerfile, re.MULTILINE
     )
     assert docker_version is not None
     version = docker_version.group(1)
     assert version == "1.2.0-3ubuntu0.1"
-    assert "libbrotli1=${BROTLI_VERSION}" in dockerfile
-    assert "libbrotli-dev=${BROTLI_VERSION}" in dockerfile
+    assert '"libbrotli1:${BROTLI_MIN_VERSION}"' in dockerfile
+    assert '"libbrotli-dev:${BROTLI_MIN_VERSION}"' in dockerfile
+    assert 'dpkg --compare-versions "$installed" ge "$minimum"' in dockerfile
 
 
 def test_ubuntu_latest_build_matrix_supports_26_04_migration():

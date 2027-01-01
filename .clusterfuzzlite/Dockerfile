@@ -5,7 +5,10 @@
 # This source file is licensed under the BSD 3-Clause "New" or "Revised"
 # License used by ICC software projects.
 
-FROM gcr.io/oss-fuzz-base/base-builder@sha256:1f9cf74bc3d7029b528494542f9d9851b256dceed38d3f420989434dc5ae0760
+# Keep the tag with the digest so Dependabot can refresh it. base-builder:latest
+# is Ubuntu 24.04; the apt pins below and the ClusterFuzzLite action images
+# pinned in ci-clusterfuzzlite.yml are from the 20.04 line.
+FROM gcr.io/oss-fuzz-base/base-builder:ubuntu-20-04@sha256:2de9ffe0357a6f5b533bb809e98193d148bc55e7e46c40bcbd1d44c5c07c4682
 
 RUN apt-get update -qq && \
     apt-get install -y --no-install-recommends \

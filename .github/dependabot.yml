@@ -25,7 +25,9 @@ updates:
     open-pull-requests-limit: 5
 
   - package-ecosystem: "docker"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.clusterfuzzlite"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -39,7 +41,9 @@ updates:
     open-pull-requests-limit: 5
 
   - package-ecosystem: "pip"
-    directory: "/.github/ci/requirements"
+    directories:
+      - "/.github/ci"
+      - "/.github/ci/requirements"
     schedule:
       interval: "weekly"
       day: "monday"

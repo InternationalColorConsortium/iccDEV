@@ -168,6 +168,11 @@ JSON:
           - 'IccJSON/**'
           - '.github/scripts/*json*'
 
+XML:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'IccXML/**'
+
 Python:
   - changed-files:
       - any-glob-to-any-file:

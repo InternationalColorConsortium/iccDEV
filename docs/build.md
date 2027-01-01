@@ -1240,7 +1240,7 @@ launching another `vcvarsall.bat`, which avoids failures from very long
 developer `PATH` values. Native-backed parity tests use the built iccDEV tools
 for ProfileLib, XML, and JSON parity. `ci-json-python` and `ci-latest-release`
 share `.github/scripts/build-python-wheels.sh`, using Python 3.13 to drive
-cibuildwheel 3.4.0 for five platform lanes and 28 CPython 3.11-3.14 wheels.
+cibuildwheel 3.x (`>=3.4,<4`) for five platform lanes and 28 CPython 3.11-3.14 wheels.
 Both callers run the installed-wheel `not parity` unit suite without native
 build artifacts. Every wheel target requires binary NumPy wheels for those
 tests. Primary CI retains native parity and isolated
