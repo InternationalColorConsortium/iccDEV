@@ -653,10 +653,13 @@ CIccApplyTagMpe::CIccApplyTagMpe(CIccTagMultiProcessElement *pTag)
 CIccApplyTagMpe::~CIccApplyTagMpe()
 {
   if (m_list) {
+    // Several positions can share one apply object.
+    std::set<CIccApplyMpe*> deleted;
     CIccApplyMpeList::iterator i;
 
     for (i=m_list->begin(); i!=m_list->end(); i++) {
-      delete i->ptr;
+      if (deleted.insert(i->ptr).second)
+        delete i->ptr;
     }
 
     delete m_list;
@@ -682,7 +685,11 @@ bool CIccApplyTagMpe::AppendElem(CIccMultiProcessElement *pElem)
   if (!m_list)
     return false;
 
-  CIccApplyMpe *pApply = pElem->GetNewApply(this);
+  // The positions run one after the other, so those that list one element use
+  // one apply object, as successive pixels do.
+  CIccApplyMpe *&pApply = m_applies[pElem];
+  if (!pApply)
+    pApply = pElem->GetNewApply(this);
 
   if (!pApply)
     return false;
@@ -723,6 +730,24 @@ CIccTagMultiProcessElement::CIccTagMultiProcessElement(icUInt16Number nInputChan
   m_pCmmEnvVarLookup = NULL;
 }
 
+// Copy each element once, so positions that share one still do in the copy.
+static void icCopyElements(CIccMultiProcessElementList &dst, const CIccMultiProcessElementList &src,
+                           CIccTagMultiProcessElement *pParent)
+{
+  std::map<const CIccMultiProcessElement*, CIccMultiProcessElement*> copies;
+
+  for (const auto &elem : src) {
+    CIccMultiProcessElementPtr ptr;
+    CIccMultiProcessElement *&pCopy = copies[elem.ptr];
+    if (!pCopy) {
+      pCopy = (CIccMultiProcessElement*)elem.ptr->NewCopy();
+      pCopy->SetParentObject(pParent);
+    }
+    ptr.ptr = pCopy;
+    dst.push_back(ptr);
+  }
+}
+
 /**
  ******************************************************************************
  * Name: CIccTagMultiProcessElement::CIccTagMultiProcessElement
@@ -744,14 +769,7 @@ CIccTagMultiProcessElement::CIccTagMultiProcessElement(const CIccTagMultiProcess
   if (lut.m_list) {
     m_list = new CIccMultiProcessElementList();
 
-    CIccMultiProcessElementList::iterator i;
-    CIccMultiProcessElementPtr ptr;
-
-    for (i=lut.m_list->begin(); i!= lut.m_list->end(); i++) {
-      ptr.ptr = (CIccMultiProcessElement*)i->ptr->NewCopy();
-      m_list->push_back(ptr);
-      ptr.ptr->SetParentObject(this);
-    }
+    icCopyElements(*m_list, *lut.m_list, this);
   }
   m_nInputChannels = lut.m_nInputChannels;
   m_nOutputChannels = lut.m_nOutputChannels;
@@ -802,14 +820,7 @@ CIccTagMultiProcessElement &CIccTagMultiProcessElement::operator=(const CIccTagM
   if (lut.m_list) {
     m_list = new CIccMultiProcessElementList();
 
-    CIccMultiProcessElementList::iterator i;
-    CIccMultiProcessElementPtr ptr;
-
-    for (i=lut.m_list->begin(); i!= lut.m_list->end(); i++) {
-      ptr.ptr = (CIccMultiProcessElement*)i->ptr->NewCopy();
-      m_list->push_back(ptr);
-      ptr.ptr->SetParentObject(this);
-    }
+    icCopyElements(*m_list, *lut.m_list, this);
   }
   m_nInputChannels = lut.m_nInputChannels;
   m_nOutputChannels = lut.m_nOutputChannels;
@@ -1362,11 +1373,12 @@ bool CIccTagMultiProcessElement::IsLateBindingReflectance() const
   return false;
 }
 
-// Whether the elements stay within MAX_CALC_APPLY_COST and MAX_CALC_BEGIN_COST.
-// An element in several positions is applied in each, but begun once.
+// Whether the elements stay within MAX_CALC_APPLY_COST, MAX_CALC_BEGIN_COST and
+// MAX_CALC_APPLY_TEMPS. An element in several positions is applied in each, but
+// begun once, with one set of temporaries.
 static bool icIsCostValid(const CIccMultiProcessElementList &list)
 {
-  icUInt64Number nApplyCost = 0, nBeginCost = 0;
+  icUInt64Number nApplyCost = 0, nBeginCost = 0, nTemps = 0;
   std::map<CIccMultiProcessElement*, icUInt32Number> costs;
 
   for (const auto &elem : list) {
@@ -1374,9 +1386,11 @@ static bool icIsCostValid(const CIccMultiProcessElementList &list)
     if (it == costs.end()) {
       it = costs.emplace(elem.ptr, icGetMpeApplyCost(elem.ptr)).first;
       nBeginCost += icGetMpeBeginCost(elem.ptr);
+      nTemps += icGetMpeApplyTemps(elem.ptr);
     }
     nApplyCost += it->second;
-    if (nApplyCost > MAX_CALC_APPLY_COST || nBeginCost > MAX_CALC_BEGIN_COST)
+    if (nApplyCost > MAX_CALC_APPLY_COST || nBeginCost > MAX_CALC_BEGIN_COST ||
+        nTemps > MAX_CALC_APPLY_TEMPS)
       return false;
   }
   return true;
@@ -1701,7 +1715,7 @@ icValidateStatus CIccTagMultiProcessElement::Validate(std::string sigPath, std::
   else if (!icIsCostValid(*m_list)) {
     sReport += icMsgValidateCriticalError;
     sReport += sSigPathName;
-    sReport += " - The processing elements need too much work and cannot be applied.\n";
+    sReport += " - The processing elements need too much work or memory and cannot be applied.\n";
     rv = icMaxStatus(rv, icValidateCriticalError);
   }
 
