@@ -2199,18 +2199,52 @@ static std::string EncodeIt8Field(const std::string& text)
   return out;
 }
 
+// EncodeIt8Field() writes its digits in upper case, so "\x1f" is plain text.
+static bool IsWrittenIt8Escape(const std::string& text, size_t pos)
+{
+  return IsIt8Escape(text, pos) && !(text[pos + 2] >= 'a') && !(text[pos + 3] >= 'a');
+}
+
+// Decodes only what EncodeIt8Field() writes. IT8 files from other programs, and
+// older ones from this one, can hold a backslash, an x and two digits as plain
+// text: "C:\x41" read back as "C:A", and "Solid\x86" became a byte that is not
+// UTF-8 and ended the program when the result was saved as JSON.
 static std::string DecodeIt8Field(const std::string& text)
 {
   std::string out;
 
   for (size_t i = 0; i < text.size(); i++) {
-    if (IsIt8Escape(text, i)) {
-      out += (icChar)((HexDigit(text[i + 2]) << 4) | HexDigit(text[i + 3]));
-      i += 3;
+    if (IsWrittenIt8Escape(text, i)) {
+      const int byte = (HexDigit(text[i + 2]) << 4) | HexDigit(text[i + 3]);
+      if (byte < 0x20 || byte == 0x7f) {
+        out += (icChar)byte;
+        i += 3;
+        continue;
+      }
+      // A backslash is written this way only in front of text that spells an escape.
+      if (byte == '\\' && text.size() - i >= 7 && text[i + 4] == 'x' &&
+          HexDigit(text[i + 5]) >= 0 && HexDigit(text[i + 6]) >= 0) {
+        out += '\\';
+        i += 3;
+        continue;
+      }
+      if (byte == 'E' && i == 0 && !text.compare(4, std::string::npos, "ND_DATA")) {
+        out += 'E';
+        i += 3;
+        continue;
+      }
+      // C1 is written as its two UTF-8 bytes.
+      if (byte == 0xc2 && IsWrittenIt8Escape(text, i + 4)) {
+        const int next = (HexDigit(text[i + 6]) << 4) | HexDigit(text[i + 7]);
+        if (next >= 0x80 && next <= 0x9f) {
+          out += (icChar)(unsigned char)byte;
+          out += (icChar)(unsigned char)next;
+          i += 7;
+          continue;
+        }
+      }
     }
-    else {
-      out += text[i];
-    }
+    out += text[i];
   }
 
   return out;
@@ -2613,9 +2647,9 @@ bool CIccCfgColorData::fromIt8(const char* filename, bool bReset)
       return false;
     // #3115: so are rows with more fields than the format line declares. Which
     // column the extra one belongs to is unknown, so any number after it may be
-    // read from the wrong place. Empty trailing fields shift nothing.
+    // read from the wrong place. Blank trailing fields shift nothing.
     for (size_t i = nFields; i < line.size(); i++) {
-      if (!line[i].empty())
+      if (line[i].find_first_not_of(' ') != std::string::npos)
         return false;
     }
     CIccCfgDataEntryPtr pData(new CIccCfgDataEntry);

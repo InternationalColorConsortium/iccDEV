@@ -617,7 +617,16 @@ int main(int argc, const char* argv[])
       cfgProfiles.toJson(profilesJson);
       cfgJson["profileSequence"] = profilesJson;
 
-      std::string jsonText = cfgJson.dump(1);
+      // JSON text must be UTF-8. Replacing a bad byte, as a report may, would write
+      // a configuration that names something else.
+      std::string jsonText;
+      try {
+        jsonText = cfgJson.dump(1);
+      }
+      catch (const json::exception &) {
+        printf("Unable to export config file '%s': a path or colour name is not valid UTF-8\n", icSanitizeConsoleText(exportFile.c_str()).c_str());
+        return EXIT_FAILURE;
+      }
       FILE* f = icOpenWriteTextFile(exportFile.c_str());
       if (f) {
         size_t n = fwrite(jsonText.c_str(), 1, jsonText.size(), f);
