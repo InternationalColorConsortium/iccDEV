@@ -1489,6 +1489,9 @@ bool CIccSegmentedCurveXml::ParseXml(xmlNode *pNode, std::string &parseStr)
 
 static bool ToXmlCurve(std::string& xml, std::string blanks, icCurveSetCurvePtr pCurve)
 {
+  if (!pCurve)
+    return false;
+
   if (pCurve->GetType() == icSigSingleSampledCurve) {
     CIccSingleSampledCurve *ssc = static_cast<CIccSingleSampledCurve *>(pCurve);
     CIccSingleSampledCurveXml sscXml( ssc );
@@ -2814,6 +2817,9 @@ static bool icXmlParseColorAppearanceParams(xmlNode *pNode, std::string &parseSt
 
 bool CIccMpeXmlJabToXYZ::ToXml(std::string &xml, std::string blanks/* = ""*/)
 {
+  if (!m_pCAM)
+    return false;
+
   const size_t lineSize = 256;
   char line[lineSize];
 
@@ -2826,10 +2832,8 @@ bool CIccMpeXmlJabToXYZ::ToXml(std::string &xml, std::string blanks/* = ""*/)
   }
   xml += ">\n";
 
-  if (m_pCAM) {
-    icXmlDumpColorAppearanceParams(xml, blanks+"  ", m_pCAM);
-    xml += blanks + "</JabToXYZElement>\n";
-  }
+  icXmlDumpColorAppearanceParams(xml, blanks+"  ", m_pCAM);
+  xml += blanks + "</JabToXYZElement>\n";
 
   return true;
 }
@@ -2868,6 +2872,9 @@ bool CIccMpeXmlJabToXYZ::ParseXml(xmlNode *pNode, std::string &parseStr)
 
 bool CIccMpeXmlXYZToJab::ToXml(std::string &xml, std::string blanks/* = ""*/)
 {
+  if (!m_pCAM)
+    return false;
+
   const size_t lineSize = 256;
   char line[lineSize];
 
@@ -2880,10 +2887,8 @@ bool CIccMpeXmlXYZToJab::ToXml(std::string &xml, std::string blanks/* = ""*/)
   }
   xml += ">\n";
 
-  if (m_pCAM) {
-    icXmlDumpColorAppearanceParams(xml, blanks+"  ", m_pCAM);
-    xml += blanks + "</XYZToJabElement>\n";
-  }
+  icXmlDumpColorAppearanceParams(xml, blanks+"  ", m_pCAM);
+  xml += blanks + "</XYZToJabElement>\n";
 
   return true;
 }

@@ -432,6 +432,9 @@ public:
 bool icCLUTDataToXml(std::string &xml, CIccCLUT *pCLUT, icConvertType nType, std::string blanks, 
                      bool bSaveGridPoints/*=false*/)
 {
+  if (!pCLUT)
+    return false;
+
   const size_t bufSize = 128;
   char buf[bufSize];
   int nStartType = nType;
@@ -485,6 +488,9 @@ bool icCLUTDataToXml(std::string &xml, CIccCLUT *pCLUT, icConvertType nType, std
 bool icCLUTToXml(std::string &xml, CIccCLUT *pCLUT, icConvertType nType, std::string blanks, 
                  bool bSaveGridPoints/*=false*/, const char *szExtraAttrs/*=""*/, const char *szName/*="CLUT"*/)
 {
+  if (!pCLUT)
+    return false;
+
   const size_t bufSize = 128;
   char buf[bufSize];
   xml += blanks + "<" + szName;
