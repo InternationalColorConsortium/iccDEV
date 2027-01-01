@@ -552,6 +552,9 @@ bool collectNamedColors(CIccProfile* pIcc, CIccTag* tag, const std::string& sigD
                    sigStr(static_cast<icTagSignature>(nameElem->GetType())) + " for tag " + sigDesc);
             break;
         }
+        // A multiLocalizedUnicode name can carry its terminator, and the tint added
+        // below would follow that NUL.
+        nameString.erase(nameString.find_last_not_of('\0') + 1);
         if (!nameString.empty())
           for (auto& c : tempColors) c.name = nameString;
       }
