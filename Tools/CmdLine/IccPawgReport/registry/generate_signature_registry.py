@@ -30,14 +30,19 @@ Usage:
 The generated header and the FETCHED_ON date are committed; rerunning with the
 same CSVs is deterministic.
 
-A row whose signature is malformed cannot be encoded. The generator then exits
-1 without writing the header, listing the rows on stderr; --allow-skipped
-writes the header without them and lists them in a note in the header.
+The date comes from _raw/FETCHED_ON, which --fetch writes, or from
+snapshot/FETCHED_ON when there is none.
+
+A malformed manufacturer or tag row cannot be encoded. The generator then exits
+1 without writing the header and lists the lines of the CSV on stderr.
+--allow-skipped writes the header without them and lists the lines in a note.
 """
 
 import argparse
 import csv
+import datetime
 import os
+import string
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -65,20 +70,42 @@ DOCUMENTED_PRIVATE_TAGS = {
 
 def fetch():
     import urllib.request
-    os.makedirs(RAW, exist_ok=True)
+    exports = {}
     for key, url in CSV_URLS.items():
+        # The registry answers the default Python agent with HTTP 403.
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            exports[key] = resp.read()
+    # Only after the last download, so that the files and the date belong together.
+    os.makedirs(RAW, exist_ok=True)
+    for key, data in exports.items():
         dst = os.path.join(RAW, key + ".csv")
-        with urllib.request.urlopen(url, timeout=60) as resp:
-            data = resp.read()
         with open(dst, "wb") as fh:
             fh.write(data)
         print("fetched %-12s %6d bytes -> %s" % (key, len(data), dst))
+    with open(os.path.join(RAW, "FETCHED_ON"), "w", encoding="ascii", newline="\n") as fh:
+        fh.write(datetime.date.today().isoformat() + "\n")
 
 
 def read_csv(name):
+    """Return the rows below the header as (line, row), and the malformed lines.
+
+    A missing or extra quote moves the contact columns into another one. Such a row
+    has another number of columns than the header, or a line break in a field."""
     path = os.path.join(RAW, name + ".csv")
+    rows = []
+    malformed = []
     with open(path, encoding="utf-8-sig", newline="") as fh:
-        return [r for r in csv.reader(fh) if r and any(c.strip() for c in r)]
+        reader = csv.reader(fh, strict=True)
+        columns = len(next(reader, []))
+        for r in reader:
+            if not any(c.strip() for c in r):
+                continue
+            if len(r) != columns or any("\n" in c or "\r" in c for c in r):
+                malformed.append(reader.line_num)
+            else:
+                rows.append((reader.line_num, r))
+    return rows, malformed
 
 
 def hex8(s):
@@ -89,26 +116,23 @@ def hex8(s):
     s = s.strip()
     if len(s) == 9 and s[-1] in "hH":
         s = s[:-1]
-    if len(s) != 8:
+    # int() also takes a sign, a 0x prefix and underscores.
+    if len(s) != 8 or any(c not in string.hexdigits for c in s):
         return None
-    try:
-        return int(s, 16)
-    except ValueError:
-        return None
+    return int(s, 16)
 
 
 def parse_manufacturers():
     """manufacturer.csv: ID column is 'NAME-HHHHHHHH'; emit (sig, company)."""
-    rows = read_csv("manufacturer")[1:]  # drop header
+    rows, skipped = read_csv("manufacturer")
     out = {}
-    skipped = []
-    for r in rows:
+    for line, r in rows:
         rid = r[0].strip()
         company = (r[1].strip() if len(r) > 1 else "") or "(unnamed registrant)"
         _, _, hexs = rid.rpartition("-")
         v = hex8(hexs)
         if v is None:
-            skipped.append(rid)
+            skipped.append(line)
             continue
         # First registrant for a signature wins; duplicates are reported.
         out.setdefault(v, company)
@@ -117,13 +141,12 @@ def parse_manufacturers():
 
 def parse_cmms():
     """cmm.csv: columns Vendor, Hex value, ASCII, Date, Description."""
-    rows = read_csv("cmm")[1:]
+    rows, skipped = read_csv("cmm")
     out = {}
-    skipped = []
-    for r in rows:
+    for line, r in rows:
         v = hex8(r[1]) if len(r) > 1 else None
         if v is None:
-            skipped.append(r[0] if r else "?")
+            skipped.append(line)
             continue
         vendor = r[0].strip() or "(unnamed)"
         out.setdefault(v, vendor)
@@ -135,30 +158,32 @@ def parse_tag_ranges():
 
     Include ICC-owned private tags alongside vendor ranges. A blank 'To hex'
     means a single signature (first==last)."""
-    rows = read_csv("tag")[1:]
+    rows, skipped = read_csv("tag")
     out = []
-    skipped = []
-    for r in rows:
+    for line, r in rows:
         vendor = r[0].strip()
         first = hex8(r[1]) if len(r) > 1 else None
         # The registry exports the Sun range's lower bound as a single zero.
         if (vendor == "Sun Microsystems" and len(r) > 2 and
                 r[1].strip() == "0" and hex8(r[2]) == 0x5A):
             first = 0
-        if vendor == "ICC" and first not in DOCUMENTED_PRIVATE_TAGS:
-            continue  # Keep ICC specification tags out of the private table.
         if first is None:
-            skipped.append(r[1].strip() if len(r) > 1 else "?")
+            skipped.append(line)
             continue
         last = hex8(r[2]) if (len(r) > 2 and r[2].strip()) else first
         if last is None or last < first:
-            last = first
+            skipped.append(line)
+            continue
+        if vendor == "ICC" and first not in DOCUMENTED_PRIVATE_TAGS:
+            continue  # Keep ICC specification tags out of the private table.
         out.append((first, last, vendor or "(unnamed)"))
     out.sort(key=lambda t: (t[0], t[1]))
     return out, skipped
 
 
 def c_escape(s):
+    """Registry text for a one-line C string."""
+    s = "".join(c if c.isprintable() else " " for c in s)
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
@@ -278,8 +303,8 @@ def main():
     ap.add_argument(
         "--allow-skipped",
         action="store_true",
-        help="write the header even when rows with a malformed signature were "
-             "skipped; they are listed in a note in the header",
+        help="write the header even when malformed rows were skipped; their "
+             "lines in the CSV are listed in a note in the header",
     )
     args = ap.parse_args()
 
@@ -296,22 +321,36 @@ def main():
 
     fetched_on = "unknown"
     fpath = os.path.join(SNAP, "FETCHED_ON")
-    if os.path.exists(fpath):
-        with open(fpath) as fh:
-            fetched_on = fh.read().strip() or "unknown"
+    raw_date = os.path.join(RAW, "FETCHED_ON")
+    date_path = raw_date if os.path.exists(raw_date) else fpath
+    if os.path.exists(date_path):
+        with open(date_path, encoding="utf-8") as fh:
+            text = fh.read().strip()
+        try:
+            fetched_on = datetime.date.fromisoformat(text).isoformat()
+        except ValueError:
+            print("error: %s must hold a date such as 2026-12-26; %s was not written."
+                  % (date_path, os.path.normpath(OUT)), file=sys.stderr)
+            return 1
 
-    manuf, m_skip = parse_manufacturers()
-    cmm, c_skip = parse_cmms()
-    ranges, t_skip = parse_tag_ranges()
+    try:
+        manuf, m_skip = parse_manufacturers()
+        cmm, c_skip = parse_cmms()
+        ranges, t_skip = parse_tag_ranges()
+    except csv.Error as e:
+        print("error: a registry CSV cannot be read (%s); %s was not written."
+              % (e, os.path.normpath(OUT)), file=sys.stderr)
+        return 1
 
-    notes = []
-    if m_skip:
-        notes.append("manufacturer rows skipped (malformed signature): %s"
-                     % ", ".join(m_skip))
-    if c_skip:
-        notes.append("cmm rows skipped (malformed signature): %s" % ", ".join(c_skip))
-    if t_skip:
-        notes.append("tag rows skipped (malformed signature): %s" % ", ".join(t_skip))
+    # An export without any valid row is not a registry, such as an error page.
+    if not (manuf and cmm and ranges):
+        print("error: a registry CSV has no valid row; %s was not written." % os.path.normpath(OUT),
+              file=sys.stderr)
+        return 1
+
+    # Line numbers only: a malformed row can hold contact data in any column.
+    notes = ["malformed %s rows skipped, by line: %s" % (name, ", ".join(map(str, skip)))
+             for name, skip in (("manufacturer", m_skip), ("cmm", c_skip), ("tag", t_skip)) if skip]
 
     print("manufacturers: %d  cmm: %d  private-tag-ranges: %d"
           % (len(manuf), len(cmm), len(ranges)))
@@ -323,20 +362,27 @@ def main():
     # (#3065 item 17: the Sun private-tag range, whose start the registry
     # CSV writes as "0").  Refuse instead, and leave the committed header
     # untouched, unless --allow-skipped says the loss is accepted.
-    if m_skip or c_skip or t_skip:
-        print("skipped (malformed): manuf=%s cmm=%s tag=%s" % (m_skip, c_skip, t_skip),
-              file=sys.stderr)
+    # The header has no CMM table, so a malformed CMM row loses nothing from it.
+    if c_skip:
+        print("skipped (malformed), lines of cmm.csv: %s" % c_skip, file=sys.stderr)
+    if m_skip or t_skip:
+        print("skipped (malformed), lines of manufacturer.csv: %s, tag.csv: %s"
+              % (m_skip, t_skip), file=sys.stderr)
         if not args.allow_skipped:
-            print("error: %d registry row(s) have a malformed signature and would be "
+            print("error: %d registry row(s) are malformed and would be "
                   "missing from the header; %s was not written. Correct the rows in "
                   "the registry, or pass --allow-skipped to write the header without them."
-                  % (len(m_skip) + len(c_skip) + len(t_skip), os.path.normpath(OUT)),
+                  % (len(m_skip) + len(t_skip), os.path.normpath(OUT)),
                   file=sys.stderr)
             return 1
 
     header = emit(manuf, cmm, ranges, fetched_on, notes)
     with open(os.path.normpath(OUT), "w", encoding="utf-8") as fh:
         fh.write(header)
+    # After the header, so that a refused download keeps the old date.
+    if os.path.exists(raw_date):
+        with open(fpath, "w", encoding="ascii", newline="\n") as fh:
+            fh.write(fetched_on + "\n")
 
     print("wrote %s" % os.path.normpath(OUT))
     return 0

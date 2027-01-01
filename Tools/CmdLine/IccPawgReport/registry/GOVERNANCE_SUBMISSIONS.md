@@ -19,10 +19,11 @@ including `ECMS` for ECO3 Advanced CMM.
 The [ICC tag registry](https://registry.color.org/tag-signatures/) exports
 the Sun Microsystems range as `0` through `0000005a`. The generator accepts
 this exact range. Review `DOCUMENTED_PRIVATE_TAGS` against the index's tag
-rows, set `snapshot/FETCHED_ON` to the retrieval date and run
-`python3 generate_signature_registry.py` from this directory with the
-three CSVs in `_raw/`. Keep the raw exports local. Review any rejected rows
-before replacing the snapshot.
+rows and run `python3 generate_signature_registry.py` from this directory with
+the three CSVs in `_raw/`. `--fetch` downloads them and writes the date to
+`_raw/FETCHED_ON`; write it there by hand if you copied the CSVs. The generator
+copies it to `snapshot/FETCHED_ON`. Keep the raw exports local. Review any
+rejected rows before replacing the snapshot.
 
 ## Historical evidence from the 2026-06-20 snapshot
 
