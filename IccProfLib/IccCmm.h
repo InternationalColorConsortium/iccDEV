@@ -325,6 +325,10 @@ class ICCPROFLIB_API IIccAdjustPCSXform
 public:
 	virtual ~IIccAdjustPCSXform() {}
 
+	// Gives the factors for media-relative XYZ values, y = x * Scale + Offset. At
+	// absolute intent they are applied too, before the conversion to absolute for
+	// an input transform and after the conversion to relative for an output one.
+	// Return false to refuse an intent.
 	virtual bool CalcFactors(const CIccProfile* pProfile, const CIccXform* pXfm, icFloatNumber* Scale, icFloatNumber* Offset) const=0;
 };
 
@@ -617,6 +621,9 @@ protected:
 
   virtual bool HasPerceptualHandling() { return true; }
 
+  /// True when the tag of this transform holds absolute PCS values.
+  virtual bool IsAbsoluteTag() const { return false; }
+
   CIccProfile *m_pProfile;
   bool m_bOwnsProfile = true;
   bool m_bPcsAdjustXform = false;
@@ -643,6 +650,9 @@ protected:
 	bool m_bAdjustPCS;
 	icFloatNumber m_PCSScale[3]; // scale and offset for PCS adjustment in XYZ
 	icFloatNumber m_PCSOffset[3];
+  /// Set by Begin() when m_pAdjustPCS gave factors for an absolute tag that is used
+  /// at absolute intent, which takes no other PCS adjustment.
+  bool m_bAdjustAbsTag = false;
   /// A preview's outgoing PCS adjustment, set by Begin() only at absolute
   /// colorimetric intent: media white / illuminant, no offset (#3181).
   bool m_bPreviewDstAdjust = false;
@@ -1468,6 +1478,8 @@ public:
   virtual LPIccCurve* ExtractInputCurves();
   virtual LPIccCurve* ExtractOutputCurves();
 protected:
+  virtual bool IsAbsoluteTag() const;
+
   /// Whether Apply() must zero its scratch pixel above channel 3. Set by Begin().
   /// When a CLUT is present, Interp3d/Interp3dTetra write all m_nOutput channels
   /// on every path, so the fill is dead; Apply() ran it unconditionally.
@@ -1508,6 +1520,8 @@ public:
   virtual LPIccCurve* ExtractInputCurves();
   virtual LPIccCurve* ExtractOutputCurves();
 protected:
+  virtual bool IsAbsoluteTag() const;
+
   const CIccMBB *m_pTag;
 
   /// Pointers to data in m_pTag, used only for applying the xform
@@ -1544,6 +1558,8 @@ public:
   virtual LPIccCurve* ExtractInputCurves();
   virtual LPIccCurve* ExtractOutputCurves();
 protected:
+  virtual bool IsAbsoluteTag() const;
+
   const CIccMBB *m_pTag;
   int m_nNumInput;
 
@@ -1702,17 +1718,18 @@ public:
   virtual bool NoClipPCS() const { return true; }
 
   /// B2D3/D2B3 tags are already absolute, so they take no PCS adjustment.
+  /// The factors of a CIccCreateAdjustPCSXformHint still apply to them.
   /// This condition used to live inside Apply(); CIccPcsXform::Connect() needs
   /// the answer at Begin() time instead.
   virtual bool NeedsSrcPcsAdjust() const
   {
     return CIccXform::NeedsSrcPcsAdjust() &&
-           (m_nIntent != icAbsoluteColorimetric || m_nIntent != m_nTagIntent);
+           (m_nIntent != icAbsoluteColorimetric || m_bAdjustAbsTag || !IsAbsoluteTag());
   }
   virtual bool NeedsDstPcsAdjust() const
   {
     return CIccXform::NeedsDstPcsAdjust() &&
-           (m_nIntent != icAbsoluteColorimetric || m_nIntent != m_nTagIntent);
+           (m_nIntent != icAbsoluteColorimetric || m_bAdjustAbsTag || !IsAbsoluteTag());
   }
 
   virtual bool IsLateBinding() const;
@@ -1722,6 +1739,8 @@ public:
 
 
 protected:
+  virtual bool IsAbsoluteTag() const { return m_nTagIntent == icAbsoluteColorimetric; }
+
   CIccTagMultiProcessElement *m_pTag;
   bool m_bUsingAcs;
   IIccProfileConnectionConditions *m_pAppliedPCC;

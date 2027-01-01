@@ -508,6 +508,36 @@ static CIccTag *icFindLutTag(CIccProfile *pProfile, icSignature sig)
   return pTag;
 }
 
+// The rendering intent of the values in a tag the caller chose, which its
+// signature gives. Returns nIntent for a tag without one.
+static icRenderingIntent icGetTagIntent(const CIccProfile *pProfile, const CIccTag *pTag, bool bInput,
+                                        icRenderingIntent nIntent)
+{
+  const icSignature sigs[2] = { (icSignature)(bInput ? icSigAToB0Tag : icSigBToA0Tag),
+                                (icSignature)(bInput ? icSigDToB0Tag : icSigBToD0Tag) };
+  int nFound = -1;
+
+  for (const IccTagEntry &entry : pProfile->m_Tags) {
+    if (entry.pTag != pTag)
+      continue;
+    for (icSignature sig : sigs) {
+      if (entry.TagInfo.sig < sig || entry.TagInfo.sig > sig + icAbsoluteColorimetric)
+        continue;
+      const int nTag = (int)(entry.TagInfo.sig - sig);
+      // See icFindLutTag().
+      if (nTag == icAbsoluteColorimetric && pProfile->m_Header.version < icVersionNumberV5 &&
+          pTag->GetType() != icSigMultiProcessElementType)
+        continue;
+      // Several signatures can share one tag.
+      if (nTag == (int)nIntent)
+        return nIntent;
+      if (nFound < 0 || nTag < nFound)
+        nFound = nTag;
+    }
+  }
+  return nFound < 0 ? nIntent : (icRenderingIntent)nFound;
+}
+
 // The transform in a brdfTransformStructure, or NULL if the tag is not one or
 // has a transform this library does not support.
 static CIccTag *icGetBrdfTransform(CIccTag *pTag)
@@ -680,6 +710,14 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
               if (pTag)
                 nTagIntent = icRelativeColorimetric;
             }
+          }
+
+          //Unsupported elements cause fall back behavior. The colorimetric tags
+          //cannot replace a spectral transform, which has other channels.
+          if (pTag && !bUseSpectralPCS && !pTag->IsSupported()) {
+            pTag = NULL;
+            nTagIntent = nRequestedIntent;
+            bAbsToRel = false;
           }
         }
 
@@ -1417,6 +1455,15 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
     return NULL;
   }
 
+  // A device link has no intent to convert, and an abstract profile has one
+  // rendering for all intents, so its perceptual tag is not adjusted either.
+  if (pProfile->m_Header.deviceClass != icSigLinkClass) {
+    const icRenderingIntent nFound = icGetTagIntent(pProfile, pTag, bInput, nTagIntent);
+    if (pProfile->m_Header.deviceClass != icSigAbstractClass || nFound != icPerceptual)
+      nTagIntent = nFound;
+    bAbsToRel = nTagIntent == icAbsoluteColorimetric && nIntent != icAbsoluteColorimetric;
+  }
+
   if (bInput) {
     if (pTag->GetType() == icSigMultiProcessElementType) {
       rv = CIccXformCreator::CreateXform(icXformTypeMpe, pTag, pHintManager);
@@ -1731,7 +1778,12 @@ icStatusCMM CIccXform::Begin()
   }
 
   m_bPreviewDstAdjust = false;
-  bool bAbsTagScale = false;
+  m_bAdjustAbsTag = false;
+  bool bAbsScale = false;
+
+  // At absolute intent, an input transform converts to absolute values and an
+  // output transform from them. An absolute tag at another intent is the reverse.
+  const bool bConvertAbsToRel = (m_nIntent == icAbsoluteColorimetric) ? !m_bInput : m_bInput;
 
 	// set up for any needed PCS adjustment
   // Compare the values used below to calculate the scale. Re-encoding them
@@ -1745,9 +1797,8 @@ icStatusCMM CIccXform::Begin()
 
     if (IsSpacePCS(Space)) {
       m_bAdjustPCS = true;				// turn ON PCS adjustment
-      bAbsTagScale = bUseAbsTagAsRel;
+      bAbsScale = true;
 
-      const bool bConvertAbsToRel = (m_nIntent == icAbsoluteColorimetric) ? !m_bInput : m_bInput;
       if (bConvertAbsToRel) {
         if (mediaXYZ[0] == 0.0f || mediaXYZ[1] == 0.0f || mediaXYZ[2] == 0.0f)
           return icCmmStatInvalidProfile;
@@ -1832,18 +1883,34 @@ icStatusCMM CIccXform::Begin()
     // apply object is fine and the PCS adjustment is what failed.  One code for
     // all of them is the most this site can say without widening the exported
     // IIccAdjustPCSXform interface; it is at least true of all of them (#2176).
-    const icFloatNumber tagScale[3] = { m_PCSScale[0], m_PCSScale[1], m_PCSScale[2] };
+    const icFloatNumber absScale[3] = { m_PCSScale[0], m_PCSScale[1], m_PCSScale[2] };
+    // A class can change these instead of setting them. They hold the version 2
+    // black point conversion or nothing; the absolute scale is added below.
+    for (int i = 0; i < 3 && (bAbsScale || !m_bAdjustPCS); i++) {
+      m_PCSScale[i] = 1.0f;
+      m_PCSOffset[i] = 0.0f;
+    }
     if (!m_pAdjustPCS->CalcFactors(&ProfileCopy, this, m_PCSScale, m_PCSOffset)) {
       return icCmmStatCantAdjustPcs;
     }
 
-    // The factors are for relative values, so an absolute tag still needs its
-    // own scale: before them on the way in, after them on the way out.
-    if (bAbsTagScale) {
+    // The factors are for relative values. Where the tag or the intent is
+    // absolute, they come after the scale to relative or before the scale from it.
+    m_bAdjustAbsTag = m_nIntent == icAbsoluteColorimetric && IsAbsoluteTag();
+    if (bAbsScale) {
       for (int i = 0; i < 3; i++) {
-        m_PCSScale[i] *= tagScale[i];
-        if (!m_bInput)
-          m_PCSOffset[i] *= tagScale[i];
+        if (m_bAdjustAbsTag) {
+          // Both sides are absolute, so the values go to relative and back.
+          if (bConvertAbsToRel)
+            m_PCSOffset[i] /= absScale[i];
+          else
+            m_PCSOffset[i] *= absScale[i];
+        }
+        else {
+          m_PCSScale[i] *= absScale[i];
+          if (!bConvertAbsToRel)
+            m_PCSOffset[i] *= absScale[i];
+        }
       }
     }
 
@@ -6877,6 +6944,11 @@ static bool icIsAbsoluteLut(const CIccProfile *pProfile, bool bInput, const CIcc
   return false;
 }
 
+bool CIccXform3DLut::IsAbsoluteTag() const
+{
+  return !m_bPreviewXform && !m_bGamutXform && icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag);
+}
+
 /**
  **************************************************************************
  * Name: CIccXform3DLut::Begin
@@ -6915,8 +6987,7 @@ static bool icIsAbsoluteLut(const CIccProfile *pProfile, bool bInput, const CIcc
     return icCmmStatInvalidLut;
 
   // AToB3Tag and BToA3Tag hold absolute values, which take no adjustment.
-  if (m_nIntent == icAbsoluteColorimetric && !m_bPreviewXform && !m_bGamutXform &&
-      icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag))
+  if (m_nIntent == icAbsoluteColorimetric && !m_bAdjustAbsTag && IsAbsoluteTag())
     m_bAdjustPCS = false;
   
 
@@ -7307,6 +7378,11 @@ CIccXform4DLut::~CIccXform4DLut()
 }
 
 
+bool CIccXform4DLut::IsAbsoluteTag() const
+{
+  return !m_bPreviewXform && !m_bGamutXform && icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag);
+}
+
 /**
  **************************************************************************
  * Name: CIccXform4DLut::Begin
@@ -7346,8 +7422,7 @@ icStatusCMM CIccXform4DLut::Begin()
     return icCmmStatInvalidLut;
 
   // AToB3Tag and BToA3Tag hold absolute values, which take no adjustment.
-  if (m_nIntent == icAbsoluteColorimetric && !m_bPreviewXform && !m_bGamutXform &&
-      icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag))
+  if (m_nIntent == icAbsoluteColorimetric && !m_bAdjustAbsTag && IsAbsoluteTag())
     m_bAdjustPCS = false;
 
   m_ApplyCurvePtrA = m_ApplyCurvePtrB = m_ApplyCurvePtrM = NULL;
@@ -7674,6 +7749,11 @@ CIccXformNDLut::~CIccXformNDLut()
 }
 
 
+bool CIccXformNDLut::IsAbsoluteTag() const
+{
+  return !m_bPreviewXform && !m_bGamutXform && icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag);
+}
+
 /**
  **************************************************************************
  * Name: CIccXformNDLut::Begin
@@ -7711,8 +7791,7 @@ icStatusCMM CIccXformNDLut::Begin()
     return icCmmStatInvalidLut;
 
   // AToB3Tag and BToA3Tag hold absolute values, which take no adjustment.
-  if (m_nIntent == icAbsoluteColorimetric && !m_bPreviewXform && !m_bGamutXform &&
-      icIsAbsoluteLut(m_pProfile, m_bInput, m_pTag))
+  if (m_nIntent == icAbsoluteColorimetric && !m_bAdjustAbsTag && IsAbsoluteTag())
     m_bAdjustPCS = false;
 
   // CWE-125: the input half of the same check. Apply() copies InputChannels()
