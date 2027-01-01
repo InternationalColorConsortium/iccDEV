@@ -190,8 +190,14 @@ The issue #3260 CTest samples the BPC-enabled transform with
 `iccApplyToLink`. It checks the binary DeviceLink layout and the encoded
 CMYK values at blue, mid-gray and red. Mid-gray K rounds to 27164 with BPC
 and 27154 without it. These are regression values for this profile pair.
-See the [coverage guide](../../../docs/code-coverage.md) for the ICC.1
-encoding requirements and the focused command.
+The check follows the tag table to the RGB-to-CMYK DeviceLink's `A2B0` tag
+and reads its `mAB` CLUT. ICC.1:2022 sections 7.2 and 8.6 describe the header
+and DeviceLink tags. Section 10.12, Tables 45 and 46, defines the CLUT offset,
+grid, precision and sample order. For this 3-by-3-by-3 grid, blue varies
+fastest, so nodes 2, 13 and 18 are blue, mid-gray and red. The check allows
+one 16-bit code per channel around the CMYK values above. The ink values
+depend on the profiles and the CMM. Run `ctest -R '^iccdev[.]issue-3260-' -V`
+in a build directory configured with `-DICCDEV_ENABLE_CTEST=ON`.
 
 MATLAB R2026b provides an independent relative-colorimetric baseline.
 Its [ICC transform](https://www.mathworks.com/help/images/ref/makecform.html)
