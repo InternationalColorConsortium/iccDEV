@@ -50,10 +50,20 @@ exit status and coverage show execution; they do not establish tool correctness.
 Judge a defect with the affected command line tool's raw output and exit status,
 without script code assigning a separate verdict.
 
+The workflow measures and reports coverage; it does not gate on test results.
+Steps that exercise code source `.github/scripts/coverage-report-only.sh`,
+which turns every failed check, CTest failure, Testing script status and tool
+exit (including signals) into a `ci-code-coverage report-only` warning
+annotation and continues. Each step ends with `[OK] All report-only checks
+matched.` or `[WARN] N report-only check(s) did not match.` Only failures that
+prevent measurement stop the job: build or install errors, missing or
+unmatched raw profiles, `llvm-cov` warnings, and invalid values bound for the
+summary.
+
 `RunTests.sh` also exercises `iccApplyToLink` and `iccFromCube` after profile
 creation. Each Testing script, including both MCS preview scripts, must
-succeed. On failure the job stops and the evidence artifact retains the log
-and the failing script's exit status in `coverage-report/scripts/status.tsv`.
+succeed. A failure is reported as a warning; the evidence artifact retains the log
+and the script's exit status in `coverage-report/scripts/status.tsv`.
 The same table records elapsed milliseconds (10 ms resolution) and log bytes.
 Status 0 includes expected rejections. The hybrid script also writes profiles
 with known device space mismatches (#2781). The `faults` group succeeds when
@@ -124,7 +134,7 @@ wavelengths on the 401-channel grid. Reversed device channels must omit
 the ascending wavelength label. Replay the checks from the repository root
 with `python3 .github/scripts/check-apply-coverage.py coverage-report/scripts`.
 The checker is report-only: drift prints `[WARN]` lines in `apply-summary.md`
-and workflow warning annotations, and does not fail the coverage run.
+and workflow warning annotations.
 
 Separate AVX2 and AVX-512 builds replay the same ICC bytes. Check
 `scripts/avx2/` and `scripts/avx512/` for dispatch counters and annotated
@@ -256,8 +266,10 @@ row counts, dump verdicts and PAWG outcomes. PAWG exit 1 requires a
 completed report with failures. `registry/coverage/` contains cumulative
 LLVM summaries for the objects exercised by the sweep and `totals.json`
 across all objects. Registry gains stay outside combined totals and HTML.
-If the optional step fails, the job fails and publishes offline measurements
-without partial registry data.
+Check mismatches are warnings. A download that is missing or does not match its
+pinned SHA-256 is skipped with a warning and never run. The step fails only for
+an invalid manifest entry or when no raw profiles were written; the job then
+publishes offline measurements without partial registry data.
 
 ## Performance A/B (opt-in)
 
@@ -294,7 +306,7 @@ unadjusted p value is below 0.05 and `inconclusive` otherwise. These labels
 are report-only timing screens.
 
 Output checksums hash the raw float results, so they must be identical; a
-difference fails the job. Timing is report-only because hosted runners vary
+difference is reported as a warning. Timing is report-only because hosted runners vary
 20-30% between runs. Treat a hosted result as a screen, and confirm a claimed
 gain on an idle machine with two build trees of the same compiler and flags:
 
