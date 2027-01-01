@@ -606,6 +606,10 @@ public:
   void Release();
   icUInt32Number Capacity() const { return m_nASCIISize; }
 
+  // The most UTF-16 units, terminator included, that Read accepts. A reader of
+  // another format must refuse more, or it saves a profile nothing can open.
+  static constexpr icUInt32Number kMaxUnicodeSize = 33554432;
+
   icUInt16Number *GetUnicodeBuffer(icUInt32Number nSize);
   void ReleaseUnicode();
   virtual icValidateStatus Validate(std::string sigPath, std::string &sReport, const CIccProfile* pProfile=NULL) const;

@@ -395,7 +395,8 @@ bool CIccTagXmlUtf16Text::ToXml(std::string &xml, std::string blanks/* = ""*/)
 }
 
 // bKeepNul keeps a NUL inside HexTextData and the text after it; without it the
-// element's text ends there.
+// element's text ends there. NULs with nothing after them only end the text, and
+// kept, they would hide the text of the elements that follow.
 static bool icXmlParseTextString(xmlNode *pNode, std::string &parseStr, std::string &str, bool bConvert = true,
                                  bool bKeepNul = false)
 {
@@ -417,8 +418,11 @@ static bool icXmlParseTextString(xmlNode *pNode, std::string &parseStr, std::str
         strPtr[hexSize] = 0;
         strPtr[hexSize+1] = 0;
         
-        if (bKeepNul)
-          str.append((char*)strPtr, hexSize);
+        const std::string hexText((char*)strPtr, hexSize);
+        const size_t nNul = hexText.find('\0');
+        if (bKeepNul && nNul != std::string::npos &&
+            hexText.find_first_not_of('\0', nNul) != std::string::npos)
+          str += hexText;
         else
           str += (char*)strPtr;
       }      
@@ -734,6 +738,12 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
       return false;
     }
 
+    if (wstr.Size() >= kMaxUnicodeSize) {
+      parseStr += "Unicode text in textDescriptionType is too long.\n";
+      free(buf);
+      delete file;
+      return false;
+    }
     nStrSize = (icUInt32Number)wstr.Size();
     m_uzUnicodeText = GetUnicodeBuffer(nStrSize);
     if (!m_uzUnicodeText) {
@@ -756,12 +766,12 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
       m_uzUnicodeText[0] = 0;
 
     // Set ScriptCode (m_szScriptText is a fixed 67-byte field per ICC v2
-    // textDescriptionType; clamp source read to buf size to avoid OOB read,
-    // and clamp m_nScriptSize before the icUInt8Number narrowing.)
+    // textDescriptionType, and its size counts the NUL. Copying 67 characters
+    // stored a size of 68, which Read refuses.)
     m_nScriptCode = 0;
-    icUInt32Number nScriptCopy = fileLength < 67 ? fileLength : 67;
-    icUInt32Number nScriptSize = nScriptCopy < 255 ? nScriptCopy + 1 : 255;
-    m_nScriptSize = (icUInt8Number)nScriptSize;
+    const icUInt32Number nMaxScript = sizeof(m_szScriptText) - 1;
+    icUInt32Number nScriptCopy = fileLength < nMaxScript ? fileLength : nMaxScript;
+    m_nScriptSize = (icUInt8Number)(nScriptCopy + 1);
     memset(m_szScriptText, 0, sizeof(m_szScriptText));
     if (nScriptCopy)
       memcpy(m_szScriptText, buf, nScriptCopy);
@@ -817,6 +827,10 @@ bool CIccTagXmlTextDescription::ParseXml(xmlNode *pNode, std::string &parseStr)
               return false;
             }
 
+            if (wstr.Size() >= kMaxUnicodeSize) {
+              parseStr += "Unicode text in textDescriptionType is too long.\n";
+              return false;
+            }
             nSize = (icUInt32Number)wstr.Size();
 
             // set size of m_uzUnicodeText

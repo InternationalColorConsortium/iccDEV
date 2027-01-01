@@ -132,7 +132,9 @@ int main(int argc, char* argv[])
       // doubled peak memory before the sort pass even started.
       wrapper["IccProfile"] = std::move(j);
       nlohmann::ordered_json sorted = sortJsonKeys(wrapper);
-      jsonStr = sorted.dump(indent);
+      // As in CIccProfileJson::ToJson: a byte that is not UTF-8 becomes U+FFFD.
+      // The default throws, so such a profile converted only without -sort.
+      jsonStr = sorted.dump(indent, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
     }
     else {
       if (!profile.ToJson(jsonStr, indent)) {

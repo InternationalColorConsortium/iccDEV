@@ -266,6 +266,11 @@ bool CIccTagJsonUnknown::ParseJson(const IccJson &j, std::string &parseStr)
     // returned false with the new, larger count over the old buffer.
     icUInt32Number nSize = icJsonGetHexDataSize(hex.c_str());
     if (nSize > kMaxUnknownTagBytes) return false;
+    if (!nSize) {
+      // Saved as a bare signature too, as when the field is missing (#3122).
+      parseStr += "Private tag type has empty unknownData\n";
+      return false;
+    }
     delete[] m_pData;
     m_pData = NULL;
     m_nSize = nSize;
@@ -445,6 +450,10 @@ bool CIccTagJsonTextDescription::ParseJson(const IccJson &j, std::string &parseS
     if (text.find('\0') != std::string::npos ||
         !wstr.FromUtf8(text.data(), text.size())) {
       parseStr += "Invalid Unicode text in textDescriptionType\n";
+      return false;
+    }
+    if (wstr.Size() >= kMaxUnicodeSize) {
+      parseStr += "Unicode text in textDescriptionType is too long\n";
       return false;
     }
     icUInt32Number nSize = (icUInt32Number)wstr.Size();
