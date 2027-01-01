@@ -1206,6 +1206,26 @@ const icChar *icGetSigStr(icChar *pBuf, size_t bufSize, icUInt32Number nSig)
 }
 
 
+// icGetSigStr() writes a code as four characters, or as eight hex digits and an
+// "h". Trailing spaces can be missing. icGetSigVal() cuts a longer one short.
+bool icParseSigText(const icChar *szSig, icUInt32Number &nSig)
+{
+  std::string sig(szSig);
+  // Spaces within the four characters are part of the code.
+  while (sig.size() > 4 && isspace((unsigned char)sig.back()))
+    sig.pop_back();
+
+  if (sig.size() > 4) {
+    if (sig.size() != 8 && !(sig.size() == 9 && (sig[8] == 'h' || sig[8] == 'H')))
+      return false;
+    if (sig.find_first_not_of("0123456789abcdefABCDEF") < 8)
+      return false;
+  }
+  nSig = icGetSigVal(sig.c_str());
+  return true;
+}
+
+
 const icChar *icGetColorSig(icChar *pBuf, size_t bufSize, icUInt32Number nSig, bool bGetHexVal)
 {
   icUInt32Number sig=nSig;

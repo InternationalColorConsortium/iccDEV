@@ -184,6 +184,8 @@ ICCPROFLIB_API icSignature icGetSecondSigPathSig(std::string sigPath);
 ICCPROFLIB_API icSignature icGetLastSigPathSig(std::string sigPath);
 
 ICCPROFLIB_API icUInt32Number icGetSigVal(const icChar *pBuf);
+// Same, but refuses text that is longer than a signature.
+ICCPROFLIB_API bool icParseSigText(const icChar *szSig, icUInt32Number &nSig);
 ICCPROFLIB_API icUInt32Number icGetSpaceSamples(icColorSpaceSignature sig);
 ICCPROFLIB_API icUInt32Number icGetSpectralSpaceSamples(const icHeader *pHdr);
 ICCPROFLIB_API icUInt32Number icGetDataSpaceSamples(const icHeader *pHdr);
