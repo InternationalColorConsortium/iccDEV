@@ -472,7 +472,8 @@ protected:
   bool InitSelectOps();
   bool InitSelectOp(SIccCalcOp *ops, icUInt32Number nOps);
 
-  bool SequenceNeedTempReset(SIccCalcOp *op, icUInt32Number nOps, icUInt8Number *tempUsage, icUInt32Number nMaxTemp);
+  bool SequenceNeedTempReset(SIccCalcOp *op, icUInt32Number nOps, std::vector<icUInt64Number> &written,
+                             icUInt32Number nMaxTemp);
 
   void InsertBlanks(std::string &sDescription, int nBlanks);
   void DescribeSequence(std::string &sDescription,

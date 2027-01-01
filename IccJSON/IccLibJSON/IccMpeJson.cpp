@@ -1155,17 +1155,14 @@ bool CIccMpeJsonToneMap::ToJson(IccJson &j)
 
   // Tone map functions (with duplicate detection)
   IccJson funcs = IccJson::array();
-  const int nOutputChannels = (int)m_nOutputChannels;
-  for (int i = 0; i < nOutputChannels; i++) {
-    int dupIdx = -1;
-    for (int k = 0; k < i; k++) {
-      if (m_pToneFuncs[i] == m_pToneFuncs[k]) { dupIdx = k; break; }
-    }
-
+  std::vector<int> first;
+  if (!GetFirstToneFuncs(first))
+    return false;
+  for (int i = 0; i < (int)first.size(); i++) {
     IccJson jFunc;
-    if (dupIdx >= 0) {
+    if (first[i] < i) {
       jFunc["type"]  = "DuplicateFunction";
-      jFunc["index"] = dupIdx;
+      jFunc["index"] = first[i];
     }
     else {
       if (!m_pToneFuncs[i] || strcmp(m_pToneFuncs[i]->GetClassName(), "CIccJsonToneMapFunc") != 0)
