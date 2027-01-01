@@ -35,13 +35,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
       - name: Checkout trusted workflow helpers
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
@@ -381,18 +381,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      ICCDEV_IMAGE_REPOSITORY: ghcr.io/internationalcolorconsortium/iccdev
-      ICCDEV_IMAGE_DIGEST: sha256:9895b81ede5fe1bfeda4997cf19f8b5427862298ea4a465f3a1f543777122ec7
+      # The pull step resolves this tag once and MATLAB validates that digest.
+      ICCDEV_IMAGE: ghcr.io/internationalcolorconsortium/iccdev:latest
 
     steps:
       - name: Checkout repository
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
       - name: Checkout trusted workflow helpers
-        # actions/checkout v5.0.0 (node24)
+        # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
@@ -407,6 +407,7 @@ jobs:
           release: R2026a
 
       - name: Pull published container
+        id: image
         shell: bash --noprofile --norc {0}
         env:
           BASH_ENV: /dev/null
@@ -416,13 +417,23 @@ jobs:
           unset GITHUB_TOKEN || true
           source .trusted-helpers/.github/scripts/sanitize-sed.sh
 
-          docker pull "${ICCDEV_IMAGE_REPOSITORY}@${ICCDEV_IMAGE_DIGEST}"
+          docker pull "${ICCDEV_IMAGE}"
+          image_ref="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${ICCDEV_IMAGE}" |
+            grep -m1 -E '^ghcr\.io/internationalcolorconsortium/iccdev@sha256:[0-9a-f]{64}$')" || {
+            echo "::error::Could not resolve ${ICCDEV_IMAGE} to a repository digest"
+            exit 1
+          }
+          printf 'image_ref=%s\n' "$(sanitize_line "$image_ref")" >> "$GITHUB_OUTPUT"
+          printf 'MATLAB Docker QA image: %s resolved to %s\n' \
+            "$(sanitize_line "$ICCDEV_IMAGE")" "$(sanitize_line "$image_ref")" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate published container from MATLAB
         # matlab-actions/run-command v3
         uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        env:
+          ICCDEV_IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         with:
           command: >-
             addpath('matlab');
-            run_docker_qa(strcat(getenv('ICCDEV_IMAGE_REPOSITORY'), '@', getenv('ICCDEV_IMAGE_DIGEST')))
+            run_docker_qa(getenv('ICCDEV_IMAGE_REF'))
           generate-summary: false

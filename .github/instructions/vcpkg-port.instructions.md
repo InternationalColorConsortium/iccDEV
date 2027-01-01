@@ -111,9 +111,9 @@ separate consumer.
    source archive in `ports/iccdev/portfile.cmake`. Verify the download before
    recording the hash.
 5. For a vcpkg registry baseline update, synchronize `vcpkg.json`,
-   `Build/Cmake/vcpkg.json`, `examples/hello-iccdev/vcpkg-configuration.json`,
-   `.github/workflows/ci-vcpkg-ports.yml`, `.github/workflows/vcpkg-packages.yml`
-   and the baseline in `docs/build.md`.
+   `Build/Cmake/vcpkg.json` and `examples/hello-iccdev/vcpkg-configuration.json`.
+   `ci-vcpkg-ports.yml` and `vcpkg-packages.yml` read `builtin-baseline` from
+   the root manifest.
    The overlay port manifest intentionally does not carry a registry baseline.
 6. Test the checkout with `VCPKG_ICCDEV_SOURCE` and `VCPKG_KEEP_ENV_VARS`
    as described above. For source refreshes, also verify the archive using

@@ -17,8 +17,12 @@ ARG TARGETARCH
 ARG FLAMEGRAPH_COMMIT=41fee1f99f9276008b7cd112fca19dc3ea84ac32
 ARG LLVM_MSAN_LIBCXX_COMMIT=ca7933e47d3a3451d81e72ac174dcb5aa28b59d1
 ARG LIBXML2_MSAN_COMMIT=96498992efa48d52b0e8b83058bd88dbdaf153c1
-ARG CURL_VERSION=8.18.0-1ubuntu2.9
-ARG BROTLI_VERSION=1.2.0-3ubuntu0.1
+ARG CURL_MIN_VERSION=8.18.0-1ubuntu2.9
+ARG BROTLI_MIN_VERSION=1.2.0-3ubuntu0.1
+# Unversioned packages leave the apt layer cache key unchanged when Ubuntu
+# publishes fixes. ci-docker.yml passes the ISO week so a cached build
+# refreshes this layer weekly; use_build_cache=false refreshes it at once.
+ARG APT_REFRESH=local
 ARG CODEQL_VERSION=2.27.7
 ARG CODEQL_AMD64_SHA256=3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60
 ARG CODEQL_ARM64_SHA256=aaee40ab6b257c31016322b850a069936075b45f3819c62efca9863df5e4203f
@@ -33,97 +37,104 @@ LABEL org.opencontainers.image.title="iccDEV" \
 
 # Pebble is inherited from the Ubuntu base but unused by the unified image.
 # Refresh the indexes for each attempt so a mirror-sync mismatch cannot reuse
-# the incomplete index from the preceding attempt.
-RUN for attempt in 1 2 3; do \
+# the incomplete index from the preceding attempt. Packages track the current
+# Ubuntu 26.04 updates instead of exact versions, which the archive drops when
+# it publishes a fix; the digest-pinned base and the SBOM record each build.
+# The upgrade also refreshes base-image packages such as libc6 and dpkg. The
+# *_MIN_VERSION floors fail the build if a fixed security release regresses.
+# hadolint ignore=DL3008
+RUN echo "apt refresh window: ${APT_REFRESH}" \
+ && for attempt in 1 2 3; do \
       rm -rf /var/lib/apt/lists/*; \
       if apt-get -o Acquire::Retries=3 --error-on=any update \
+       && apt-get -o Acquire::Retries=3 upgrade -y --no-install-recommends \
        && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-    afl++=4.33c-1.1ubuntu1 \
-    apt=3.2.2ubuntu0.1 \
-    bash=5.3-2ubuntu1 \
-    binutils=2.46-3ubuntu2.2 \
-    build-essential=12.12ubuntu2.26.04.2 \
-    ca-certificates=20261130ubuntu0.26.04.1 \
-    clang-21=1:21.1.8-6ubuntu1 \
-    clang-22=1:22.1.2-1ubuntu1 \
-    clang-tidy-22=1:22.1.2-1ubuntu1 \
-    clang-tools-22=1:22.1.2-1ubuntu1 \
-    cloc=2.06-1 \
-    cmake=4.2.3-2ubuntu2 \
-    coreutils=9.5-1ubuntu2+0.0.0~ubuntu25 \
-    cppcheck=2.19.0-3 \
-    curl=${CURL_VERSION} \
-    diffutils=1:3.12-1ubuntu0.1 \
-    doxygen=1.15.0+ds1-1ubuntu3 \
-    file=1:5.46-5build2 \
-    findutils=4.10.0-3build2 \
-    g++=4:15.2.0-5ubuntu1 \
-    gcc=4:15.2.0-5ubuntu1 \
-    gdb=17.1-2ubuntu1 \
-    gdbserver=17.1-2ubuntu1 \
-    gh=2.46.0-4 \
-    git=1:2.53.0-1ubuntu1.2 \
-    gcovr=7.2+really-2 \
-    graphviz=14.1.2-1ubuntu1 \
-    grep=3.12-1 \
-    gpgv=2.4.8-4ubuntu3.2 \
-    jq=1.8.1-4ubuntu2.2 \
-    libapt-pkg7.0=3.2.2ubuntu0.1 \
-    libbrotli-dev=${BROTLI_VERSION} \
-    libbrotli1=${BROTLI_VERSION} \
-    libclang-rt-22-dev=1:22.1.2-1ubuntu1 \
-    libclang-rt-21-dev=1:21.1.8-6ubuntu1 \
-    libheif-dev=1.21.2-3ubuntu0.8 \
-    libjpeg-dev=8c-2ubuntu12 \
-    libjson-xs-perl=4.040-1 \
-    libtiff-tools=4.7.0-3ubuntu5.2 \
-    liblzma-dev=5.8.3-1ubuntu0.1 \
-    libpng-dev=1.6.57-1ubuntu0.1 \
-    libcurl3t64-gnutls=${CURL_VERSION} \
-    libcurl4t64=${CURL_VERSION} \
-    libfreetype-dev=2.14.2+dfsg-1ubuntu0.2 \
-    libssl-dev=3.5.5-1ubuntu3.8 \
-    libssl3t64=3.5.5-1ubuntu3.8 \
-    libtiff-dev=4.7.0-3ubuntu5.2 \
-    libwxgtk3.2-dev=3.2.9+dfsg-1 \
-    zlib1g=1:1.3.dfsg+really1.3.1-1ubuntu3.2 \
-    lld-22=1:22.1.2-1ubuntu1 \
-    lldb-22=1:22.1.2-1ubuntu1 \
-    libxml2-16=2.15.2+dfsg-0.1ubuntu0.3 \
-    libxml2-dev=2.15.2+dfsg-0.1ubuntu0.3 \
-    libxml2-utils=2.15.2+dfsg-0.1ubuntu0.3 \
-    lcov=2.4-3 \
-    linux-perf=7.0.0-56.56 \
-    lsb-release=12.1-2build1 \
-    llvm-22=1:22.1.2-1ubuntu1 \
-    llvm-22-tools=1:22.1.2-1ubuntu1 \
-    make=4.4.1-3 \
-    mawk=1.3.4.20260129-1 \
-    nano=8.7.1-1ubuntu0.1 \
-    nlohmann-json3-dev=3.12.0.really.3.12.0.really.3.11.3-3build1 \
-    ninja-build=1.13.2-1 \
-    openssl=3.5.5-1ubuntu3.8 \
-    openssl-provider-legacy=3.5.5-1ubuntu3.8 \
-    passwd=1:4.17.4-2ubuntu3.2 \
-    pkg-config=2.5.1-4 \
-    poppler-utils=26.01.0-2ubuntu0.3 \
-    python3=3.14.3-0ubuntu2 \
-    python3-dev=3.14.3-0ubuntu2 \
-    python3-pip=25.1.1+dfsg-1ubuntu2 \
-    python3-venv=3.14.3-0ubuntu2 \
-    rust-coreutils=0.10.0-1ubuntu2~26.04.2 \
-    sed=4.9-2ubuntu1 \
-    shellcheck=0.11.0-2 \
-    strace=6.19+ds-0ubuntu5 \
-    tar=1.35+dfsg-4ubuntu0.5 \
-    time=1.9-0.4 \
-    unzip=6.0-29ubuntu1 \
-    util-linux=2.41.3-3ubuntu2.4 \
-    valgrind=1:3.26.0-0ubuntu1 \
-    wget=1.25.0-2ubuntu4.5 \
-    wx-common=3.2.9+dfsg-1 \
-    yamllint=1.37.1-1 \
-    zlib1g-dev=1:1.3.dfsg+really1.3.1-1ubuntu3.2; then \
+    afl++ \
+    apt \
+    bash \
+    binutils \
+    build-essential \
+    ca-certificates \
+    clang-21 \
+    clang-22 \
+    clang-tidy-22 \
+    clang-tools-22 \
+    cloc \
+    cmake \
+    coreutils \
+    cppcheck \
+    curl \
+    diffutils \
+    doxygen \
+    file \
+    findutils \
+    g++ \
+    gcc \
+    gdb \
+    gdbserver \
+    gh \
+    git \
+    gcovr \
+    graphviz \
+    grep \
+    gpgv \
+    jq \
+    libapt-pkg7.0 \
+    libbrotli-dev \
+    libbrotli1 \
+    libclang-rt-22-dev \
+    libclang-rt-21-dev \
+    libheif-dev \
+    libjpeg-dev \
+    libjson-xs-perl \
+    libtiff-tools \
+    liblzma-dev \
+    libpng-dev \
+    libcurl3t64-gnutls \
+    libcurl4t64 \
+    libfreetype-dev \
+    libssl-dev \
+    libssl3t64 \
+    libtiff-dev \
+    libwxgtk3.2-dev \
+    zlib1g \
+    lld-22 \
+    lldb-22 \
+    libxml2-16 \
+    libxml2-dev \
+    libxml2-utils \
+    lcov \
+    linux-perf \
+    lsb-release \
+    llvm-22 \
+    llvm-22-tools \
+    make \
+    mawk \
+    nano \
+    nlohmann-json3-dev \
+    ninja-build \
+    openssl \
+    openssl-provider-legacy \
+    passwd \
+    pkg-config \
+    poppler-utils \
+    python3 \
+    python3-dev \
+    python3-pip \
+    python3-venv \
+    rust-coreutils \
+    sed \
+    shellcheck \
+    strace \
+    tar \
+    time \
+    unzip \
+    util-linux \
+    valgrind \
+    wget \
+    wx-common \
+    yamllint \
+    zlib1g-dev; then \
         break; \
       fi; \
       if [ "$attempt" -eq 3 ]; then \
@@ -132,6 +143,14 @@ RUN for attempt in 1 2 3; do \
       sleep "$((attempt * 10))"; \
     done \
  && apt-get check \
+ && for floor in "curl:${CURL_MIN_VERSION}" "libcurl4t64:${CURL_MIN_VERSION}" \
+      "libcurl3t64-gnutls:${CURL_MIN_VERSION}" "libbrotli1:${BROTLI_MIN_VERSION}" \
+      "libbrotli-dev:${BROTLI_MIN_VERSION}"; do \
+      package="${floor%%:*}"; minimum="${floor#*:}"; \
+      installed="$(dpkg-query -W -f='${Version}' "$package")"; \
+      dpkg --compare-versions "$installed" ge "$minimum" \
+        || { echo "$package $installed is older than $minimum" >&2; exit 1; }; \
+    done \
  && for tool in cloc doxygen dot find sort lscpu unzip xmllint pdfinfo wget; do \
       command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 1; }; \
     done \
@@ -191,10 +210,10 @@ COPY --chmod=0644 LICENSE.md /usr/share/doc/iccdev/copyright
 COPY --chmod=0644 Build/Cmake/Packaging/THIRD-PARTY-NOTICES.md /usr/share/doc/iccdev/THIRD-PARTY-NOTICES.md
 COPY --chown=iccdev-ci:iccdev-ci .github/ci/requirements /workspace/iccDEV/.github/ci/requirements
 
-RUN hadolint_version="2.19.0" \
+RUN hadolint_version="2.20.0" \
  && case "$TARGETARCH" in \
-      amd64) hadolint_arch="x86_64"; hadolint_sha256="be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c" ;; \
-      arm64) hadolint_arch="arm64"; hadolint_sha256="368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d" ;; \
+      amd64) hadolint_arch="x86_64"; hadolint_sha256="dd80566ef40c34262073b2a01cef83e1d7c7aabafcc389723cc8e2d8a1688c3a" ;; \
+      arm64) hadolint_arch="arm64"; hadolint_sha256="9c0791d5c7321fcfdf12ff0371bbda9ae21af41e64abd2b9fda2a2cc43b421f6" ;; \
       *) echo "Unsupported Docker target architecture: $TARGETARCH" >&2; exit 2 ;; \
     esac \
  && curl -fsSLo /tmp/hadolint \

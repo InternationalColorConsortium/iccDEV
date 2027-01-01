@@ -772,7 +772,7 @@ jobs:
             echo "Unsupported Python version for cibuildwheel smoke: $PYTHON_VERSION" >&2
             exit 1
           fi
-          python -m pip install "cibuildwheel==3.4.0" "twine>=5.0,<7" --quiet
+          python -m pip install "cibuildwheel>=3.4,<4" "twine>=5.0,<7" --quiet
 
           echo "=== cibuildwheel configured identifiers ==="
           python -m cibuildwheel --print-build-identifiers --platform windows

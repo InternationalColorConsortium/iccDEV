@@ -16,6 +16,23 @@ expected label API writes:
 Product CodeQL is now manual-dispatch only and does not gate PR status labels.
 The snapshots below retain the workflow policy at their recorded revisions.
 
+## Closed-PR status and XML snapshot, 2027-01-01
+
+```text
+branch: ci-qa-pr-docker-testing
+managed labels: 48 (adds XML; the live XML label keeps its color, and sync
+  updates only its description)
+live labels: 147
+closed PRs with pending: 763 (743 merged, 20 unmerged)
+closed unmerged PRs with Merge Ready: 6
+automated consumers checked: update-labels.yml, pr-labeler.yml, sync-labels.yml
+manual migration or deletion plan: remove the stale status labels once by API;
+  update-labels.yml clears them when later PRs close; delete the retired live
+  ci:docker label (one closed issue, #3160)
+expected label API writes: one per stale status label, the ci:docker deletion,
+  and one XML description update after merge
+```
+
 ## Issue #3237 snapshot, 2026-12-23
 
 On `ci-qa-pr-issue-3227`, all 47 managed names matched the 147 live labels

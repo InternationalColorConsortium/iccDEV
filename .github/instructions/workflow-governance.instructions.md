@@ -232,6 +232,16 @@ repository-wide parity, Docker action digests, and the absence of mirrored
 pins. Dependabot updates workflow dependency references; do not add privileged
 write-back automation to modify assertions on Dependabot branches.
 
+Keep the references Dependabot maintains exact: action SHAs, Dockerfile `FROM`
+digests (written as `image:tag@sha256:...` so the tag can be followed), and
+hash-locked requirement files. Tools that workflow scripts install inline are
+outside Dependabot. Pin the scanners that gate pull requests to an exact
+release, such as `zizmor==1.34.0` and `jactionlint/v2/...@v2.7.2`, and bump
+them deliberately; give build helpers such as cibuildwheel a bounded range.
+Keep digests for third-party scanner images that CI executes, such as hadolint
+and Trivy. The unified Dockerfile installs current Ubuntu packages and records
+`*_MIN_VERSION` floors only for required security fixes.
+
 ## Automated Scanner
 
 `ci-pr-action.yml` calls `ci-preflight-safety.yml` once for every resolved
@@ -306,11 +316,12 @@ shellcheck, `yamllint`, `zizmor`, and the
 workflow permission audit for workflow files. Use `hadolint`, Trivy config, or
 equivalent Dockerfile checks when container files are in scope. Run CodeQL for
 related C/C++ or CMake changes, not as the workflow YAML checker.
-The CI commit pin is in `ci-preflight-safety.yml`; local maintainers can install
-its immutable v2.5.0 release with:
+`ci-preflight-safety.yml` installs jactionlint v2.7.2; the `/v2` module path
+excludes the v3 `arbitre` rewrite. Local maintainers can install the same
+release with:
 
 ```bash
-GOTOOLCHAIN=go1.27.3 go install github.com/jdx/jactionlint/v2/cmd/jactionlint@v2.5.0
+GOTOOLCHAIN=auto go install github.com/jdx/jactionlint/v2/cmd/jactionlint@v2.7.2
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 

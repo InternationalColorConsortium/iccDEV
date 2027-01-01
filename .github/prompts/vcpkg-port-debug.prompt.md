@@ -6,11 +6,10 @@ Use this prompt when the `ci-vcpkg-ports.yml` workflow fails.
 
 ### 0. Verify the Registry Baseline Set
 
-For a registry baseline update, keep `vcpkg.json`, `Build/Cmake/vcpkg.json`,
-`examples/hello-iccdev/vcpkg-configuration.json`,
-`.github/workflows/ci-vcpkg-ports.yml`, `.github/workflows/vcpkg-packages.yml`
-and `docs/build.md` at the same commit. The overlay port manifest has no
-registry baseline.
+For a registry baseline update, keep `vcpkg.json`, `Build/Cmake/vcpkg.json`
+and `examples/hello-iccdev/vcpkg-configuration.json` at the same commit.
+`ci-vcpkg-ports.yml` and `vcpkg-packages.yml` read `builtin-baseline` from the
+root manifest. The overlay port manifest has no registry baseline.
 
 ### 1. Identify the Windows Failure
 

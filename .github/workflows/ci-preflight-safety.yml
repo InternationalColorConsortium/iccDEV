@@ -119,18 +119,21 @@ jobs:
           python3 -m venv /tmp/iccdev-preflight
           /tmp/iccdev-preflight/bin/python -m pip install --upgrade pip --quiet
           /tmp/iccdev-preflight/bin/python -m pip install \
-            'cibuildwheel==3.4.0' \
-            'cryptography==50.0.2' \
+            'cibuildwheel>=3.4,<4' \
+            'cryptography>=50.0.2,<52' \
             'pytest>=9.0.3,<10' \
             'PyYAML>=6,<7' \
             'yamllint>=1.35,<2' \
-            'zizmor==1.33.1' \
+            'zizmor==1.34.0' \
             --quiet
           echo "/tmp/iccdev-preflight/bin" >> "$GITHUB_PATH"
 
-          # jactionlint v2.5.0 supports GitHub's concurrency.queue syntax.
-          GOTOOLCHAIN=go1.27.3 go install \
-            github.com/jdx/jactionlint/v2/cmd/jactionlint@9e87e8f34edfc00b849a27807e26eff9d00b936d
+          # jactionlint v2.5.0 and later v2 releases support GitHub's
+          # concurrency.queue syntax. Pin an exact release; the Go checksum
+          # database keeps a published version immutable. GOTOOLCHAIN=auto
+          # selects the Go release the module requires.
+          GOTOOLCHAIN=auto go install \
+            github.com/jdx/jactionlint/v2/cmd/jactionlint@v2.7.2
           # The trusted-base scanner still calls actionlint -no-color while
           # this change is under review. Keep that invocation functional.
           cat > "$(go env GOPATH)/bin/actionlint" <<'SH'
@@ -374,7 +377,7 @@ jobs:
               echo "[FAIL] docker is required for container policy security checks" >&2
               failures=$((failures + 1))
             else
-              hadolint_image='hadolint/hadolint@sha256:d2379187565f61736e5283ecf8271a90d7d03f35597fb9128a5586e17976f1c6'
+              hadolint_image='hadolint/hadolint@sha256:7e7f666cce0dbb21a0e4b0fea3de46ad2bb721202c45ec6653412292fce94d42'
               trivy_image='aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
               if [ "${#docker_files[@]}" -gt 0 ]; then
                 if ! docker run --rm \

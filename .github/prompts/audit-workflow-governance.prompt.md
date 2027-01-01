@@ -67,7 +67,10 @@ For EVERY `run:` step in the workflow, verify:
       pins outside `.github/workflows`.
 
 ### 9. Docker and Container Security
-- [ ] Dockerfiles use digest-pinned `FROM` references
+- [ ] Dockerfiles use digest-pinned `FROM` references that keep their tag
+- [ ] Inline scanner installs that gate pull requests pin exact releases, and
+      build helpers use bounded ranges; Dockerfile apt
+      packages track current updates with `*_MIN_VERSION` security floors
 - [ ] No `curl|bash`, `wget|bash`, remote `ADD`, or secret-like `ARG`/`ENV`
 - [ ] Runtime images use non-root users unless explicitly justified
 - [ ] Container changes have runtime smoke and image/config scan evidence

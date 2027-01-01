@@ -8,7 +8,7 @@ Do not publish Python artifacts from a pull request branch.
 
 Both `ci-json-python.yml` and the manual `ci-latest-release.yml` use
 `.github/scripts/build-python-wheels.sh` with Python 3.13 and cibuildwheel
-3.4.0. Five lanes produce 28 CPython 3.11-3.14 wheels covering Linux
+3.x (`>=3.4,<4`). Five lanes produce 28 CPython 3.11-3.14 wheels covering Linux
 x86_64/aarch64 (manylinux and musllinux), macOS arm64, and Windows AMD64/ARM64.
 
 Primary CI calls `_build-python-wheels.yml` for all five lanes with
@@ -130,7 +130,7 @@ also searches legacy `Tools/<target>/<config>` paths.
 
 The shared wheel script runs the wiring and collection regressions in every
 lane. Run them locally from the repository root using
-Python 3.13 with cibuildwheel 3.4.0, pytest, PyYAML, and packaging installed so
+Python 3.13 with cibuildwheel 3.x, pytest, PyYAML, and packaging installed so
 the wheel inventory test is collected:
 
 ```bash
@@ -337,7 +337,7 @@ by maintainers, not from a PR branch or CI scratch artifact.
 
    ```bash
    cd python
-   python -m pip install --upgrade "build>=1.2,<1.4" "twine>=5.0,<7" "cibuildwheel==3.4.0"
+   python -m pip install --upgrade "build>=1.2,<1.4" "twine>=5.0,<7" "cibuildwheel>=3.4,<4"
    unset ICCDEV_BUILD_DIR
    python -m build
    python -m twine check dist/*.whl dist/*.tar.gz
