@@ -5391,6 +5391,7 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
     // first one did, since a conversion to text walks every position.
     struct Shared { CIccMultiProcessElement *pElem; icUInt64Number nCharge; };
     std::map<std::pair<icUInt32Number, icUInt32Number>, Shared> shared;
+    icUInt64Number nElemBytes = 0;
 
     for (n=0; n<nSubElem; n++) {
       // No, you may not make circular references in the tag,
@@ -5422,8 +5423,12 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
       }
 
       // Only a calculator multiplies the work of the next level, and it charges for
-      // itself. Let the rest share data freely, up to 64 times as much.
-      if (elemSig != icSigCalculatorElemType && !CIccCalcReadBudget::Charge(pos->size / 64)) {
+      // itself. Let the rest share data freely, up to 64 times as much. Elements that
+      // overlap without being the same are read and kept apart, so count all of what
+      // goes beyond the size of this calculator.
+      nElemBytes += pos->size;
+      if (elemSig != icSigCalculatorElemType &&
+          !CIccCalcReadBudget::Charge(nElemBytes > size ? pos->size : pos->size / 64)) {
         free(posvals);
         return false;
       }
