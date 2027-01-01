@@ -275,7 +275,7 @@ jobs:
             throw "Unsupported Python version for cibuildwheel smoke: $env:PYTHON_VERSION"
           }
 
-          python -m pip install 'cibuildwheel>=3.4,<4' 'twine>=5.0,<7'
+          python -m pip install 'cibuildwheel>=4.4,<5' 'twine>=5.0,<7'
           cd python
           $distArtifacts = Get-ChildItem -Path dist\* -Include *.whl,*.tar.gz -File
           if (-not $distArtifacts) {
