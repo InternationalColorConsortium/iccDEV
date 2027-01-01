@@ -2452,12 +2452,8 @@ CIccTagTextDescription::CIccTagTextDescription()
   else
     m_nASCIISize = 0;
 
-  m_uzUnicodeText = (icUInt16Number*)malloc(sizeof(icUInt16Number));
-  if (m_uzUnicodeText) {
-    m_uzUnicodeText[0] = 0;
-    m_nUnicodeSize = 1;
-  } else
-    m_nUnicodeSize = 0;
+  m_uzUnicodeText = (icUInt16Number*)calloc(1, sizeof(icUInt16Number));
+  m_nUnicodeSize = 0;
 
   m_nUnicodeLanguageCode = 0;
 
@@ -2502,21 +2498,11 @@ CIccTagTextDescription::CIccTagTextDescription(const CIccTagTextDescription &ITT
       m_nASCIISize = 0;
   }
 
-  if (m_nUnicodeSize) {
-    m_uzUnicodeText = (icUInt16Number*)malloc((m_nUnicodeSize) * sizeof(icUInt16Number));
-    if (m_uzUnicodeText)
-      memcpy(m_uzUnicodeText, ITTD.m_uzUnicodeText, m_nUnicodeSize*sizeof(icUInt16Number));
-    else
-      m_nUnicodeSize = 0;
-  }
-  else {
-    m_nUnicodeSize = 1;
-    m_uzUnicodeText = (icUInt16Number*)calloc(m_nUnicodeSize, sizeof(icUInt16Number));
-    if (m_uzUnicodeText)
-      m_uzUnicodeText[0] = 0;
-    else
-      m_nUnicodeSize = 0;
-  }
+  m_uzUnicodeText = (icUInt16Number*)calloc((size_t)m_nUnicodeSize + 1, sizeof(icUInt16Number));
+  if (!m_uzUnicodeText)
+    m_nUnicodeSize = 0;
+  else if (m_nUnicodeSize)
+    memcpy(m_uzUnicodeText, ITTD.m_uzUnicodeText, m_nUnicodeSize*sizeof(icUInt16Number));
 
   memcpy(m_szScriptText, ITTD.m_szScriptText, sizeof(m_szScriptText));
 
@@ -2563,21 +2549,11 @@ CIccTagTextDescription &CIccTagTextDescription::operator=(const CIccTagTextDescr
   }
 
   free(m_uzUnicodeText);
-  if (m_nUnicodeSize) {
-    m_uzUnicodeText = (icUInt16Number*)calloc(m_nUnicodeSize, sizeof(icUInt16Number));
-    if (m_uzUnicodeText)
-      memcpy(m_uzUnicodeText, TextDescTag.m_uzUnicodeText, m_nUnicodeSize*sizeof(icUInt16Number));
-    else
-      m_nUnicodeSize = 0;
-  }
-  else {
-    m_nUnicodeSize = 1;
-    m_uzUnicodeText = (icUInt16Number*)calloc(m_nUnicodeSize, sizeof(icUInt16Number));
-    if (m_uzUnicodeText)
-      m_uzUnicodeText[0] = 0;
-    else
-      m_nUnicodeSize = 0;
-  }
+  m_uzUnicodeText = (icUInt16Number*)calloc((size_t)m_nUnicodeSize + 1, sizeof(icUInt16Number));
+  if (!m_uzUnicodeText)
+    m_nUnicodeSize = 0;
+  else if (m_nUnicodeSize)
+    memcpy(m_uzUnicodeText, TextDescTag.m_uzUnicodeText, m_nUnicodeSize*sizeof(icUInt16Number));
 
   memcpy(m_szScriptText, TextDescTag.m_szScriptText, sizeof(m_szScriptText));
 
@@ -2668,20 +2644,19 @@ bool CIccTagTextDescription::Read(icUInt32Number size, CIccIO *pIO)
     return false;
 
   icUInt16Number *pBuf16 = GetUnicodeBuffer(nSize);
+  if (!pBuf16)
+    return false;
 
   if (nSize) {
     if (pIO->Read16(pBuf16, nSize) != nSize) {
       return false;
     }
   }
-  else 
-    pBuf16[0] = 0;
+  pBuf16[nSize] = 0;
 
-  ReleaseUnicode();
-  // Write() gives a size of 1 a count of 0. The empty buffer has 2 terminators,
-  // so an unedited tag came back 4 bytes longer.
-  if (!nSize && m_nUnicodeSize)
-    m_nUnicodeSize = 1;
+  // GetUnicodeBuffer() adds two terminators. They are not part of the count, and
+  // written as if they were, they made an unedited tag 4 bytes longer.
+  m_nUnicodeSize = nSize;
 
   if (pIO->Tell()+3 > nEnd)
     return false;
@@ -2694,9 +2669,12 @@ bool CIccTagTextDescription::Read(icUInt32Number size, CIccIO *pIO)
       m_nScriptSize > sizeof(m_szScriptText))
     return false;
 
-  size_t nScriptLen = pIO->Read8(m_szScriptText, 67);
+  // A tag can end after the stored count. What follows it is another tag.
+  const int64_t nScriptLeft = nEnd - pIO->Tell();
+  const size_t nScriptMax = nScriptLeft < 67 ? (size_t)nScriptLeft : 67;
+  size_t nScriptLen = nScriptMax ? pIO->Read8(m_szScriptText, nScriptMax) : 0;
 
-  if (!nScriptLen)
+  if (nScriptLen < m_nScriptSize)
     return false;
 
   if (nScriptLen<67) {
@@ -2741,9 +2719,9 @@ bool CIccTagTextDescription::Write(CIccIO *pIO)
   if (!pIO->Write32(&m_nUnicodeLanguageCode))
     return false;
 
-  if (m_nUnicodeSize > 1) {
-    // The buffer can hold two NULs beyond the count that was read. Do not write a
-    // count that Read refuses; the text and its terminator fit below the limit.
+  if (m_nUnicodeSize) {
+    // GetUnicodeBuffer() counts two terminators. Do not write a count that Read
+    // refuses; the text and its terminator fit below the limit.
     icUInt32Number nUnicodeSize = m_nUnicodeSize;
     if (nUnicodeSize > kMaxUnicodeSize)
       nUnicodeSize = kMaxUnicodeSize;
@@ -2957,7 +2935,7 @@ void CIccTagTextDescription::ReleaseUnicode()
 
   // try to keep 2 NULLs at the end, to deal with malformed unicode
   // but don't reallocate because of the NULLs
-  if (nSize < (m_nUnicodeSize-2)) {
+  if (m_nUnicodeSize > nSize+2) {
     m_uzUnicodeText=(icUInt16Number*)icRealloc(m_uzUnicodeText, (nSize+2)*sizeof(icUInt16Number));
     if (m_uzUnicodeText) {
       m_uzUnicodeText[nSize] = 0;

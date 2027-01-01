@@ -420,13 +420,24 @@ bool CIccTagJsonTextDescription::ToJson(IccJson &j)
     icUtf16ToUtf8(utf8, m_uzUnicodeText);
     j["unicode"] = utf8;
   }
-  if (m_nScriptCode || m_nScriptSize) {
+  // ParseJson counts the text and its terminator, and nothing without text.
+  // Another count has to be written out.
+  icUInt32Number nText = 0;
+  while (nText < m_nUnicodeSize && m_uzUnicodeText[nText])
+    nText++;
+  if (m_nUnicodeSize != (nText ? nText + 1 : 0) && m_nUnicodeSize - nText <= kMaxUnicodePadding)
+    j["unicodeCount"] = m_nUnicodeSize;
+
+  // The field always has 67 bytes. Those after the stored count are kept too.
+  int nScript = sizeof(m_szScriptText);
+  while (nScript > m_nScriptSize && !m_szScriptText[nScript-1])
+    nScript--;
+  if (m_nScriptCode || nScript) {
     IccJson script;
     script["scriptCode"] = m_nScriptCode;
-    icUInt8Number nSize = m_nScriptSize;
-    if (nSize > sizeof(m_szScriptText))
-      nSize = sizeof(m_szScriptText);
-    script["data"] = icJsonDumpHexData(m_szScriptText, nSize);
+    script["data"] = icJsonDumpHexData(m_szScriptText, nScript);
+    if (nScript > m_nScriptSize)
+      script["count"] = m_nScriptSize;
     j["macScript"] = script;
   }
   return true;
@@ -441,8 +452,10 @@ bool CIccTagJsonTextDescription::ParseJson(const IccJson &j, std::string &parseS
   }
 
   std::string lang;
-  if (jGetString(j, "unicodeLanguageCode", lang))
-    m_nUnicodeLanguageCode = icGetSigVal(lang.c_str());
+  if (jGetString(j, "unicodeLanguageCode", lang) && !icParseSigText(lang.c_str(), m_nUnicodeLanguageCode)) {
+    parseStr += "Invalid unicodeLanguageCode in textDescriptionType\n";
+    return false;
+  }
 
   std::string text;
   if (jGetString(j, "unicode", text)) {
@@ -469,6 +482,24 @@ bool CIccTagJsonTextDescription::ParseJson(const IccJson &j, std::string &parseS
     if (nSize)
       m_nUnicodeSize = nSize + 1;
   }
+  if (j.contains("unicodeCount")) {
+    icUInt32Number nText = 0, nCount = 0;
+    while (nText < m_nUnicodeSize && m_uzUnicodeText[nText])
+      nText++;
+    if (!j["unicodeCount"].is_number_unsigned() || !jGetValue(j, "unicodeCount", nCount) ||
+        nCount < nText || nCount - nText > 2*kMaxUnicodePadding) {
+      parseStr += "Invalid unicodeCount in textDescriptionType\n";
+      return false;
+    }
+    icUInt16Number *pBuf = GetUnicodeBuffer(nCount);
+    if (!pBuf) {
+      parseStr += "Memory error allocating textDescriptionType Unicode data\n";
+      return false;
+    }
+    for (icUInt32Number i = nText; i <= nCount; i++)
+      pBuf[i] = 0;
+    m_nUnicodeSize = nCount;
+  }
 
   if (j.contains("macScript")) {
     const IccJson &script = j["macScript"];
@@ -482,7 +513,14 @@ bool CIccTagJsonTextDescription::ParseJson(const IccJson &j, std::string &parseS
       return false;
     }
     memset(m_szScriptText, 0, sizeof(m_szScriptText));
-    m_nScriptSize = (icUInt8Number)icJsonGetHexData(m_szScriptText, hex.c_str(), sizeof(m_szScriptText));
+    icUInt32Number nCount = icJsonGetHexData(m_szScriptText, hex.c_str(), sizeof(m_szScriptText));
+    if (script.contains("count") &&
+        (!script["count"].is_number_unsigned() || !jGetValue(script, "count", nCount) ||
+         nCount > sizeof(m_szScriptText))) {
+      parseStr += "Invalid macScript count in textDescriptionType\n";
+      return false;
+    }
+    m_nScriptSize = (icUInt8Number)nCount;
   }
   return true;
 }

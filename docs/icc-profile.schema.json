@@ -235,14 +235,16 @@
       "description": "textDescriptionType (legacy ICC v2): the ASCII description, with the Unicode and ScriptCode parts when the tag has them",
       "properties": {
         "description":         { "type": "string" },
-        "unicodeLanguageCode": { "$ref": "#/$defs/Signature" },
+        "unicodeLanguageCode": { "type": "string", "pattern": "^(|.{4}|[0-9a-fA-F]{8}h?)$", "description": "Empty for zero, four characters, or eight hex digits with an optional trailing h" },
         "unicode":             { "type": "string" },
+        "unicodeCount":        { "type": "integer", "minimum": 0, "maximum": 33554432, "description": "Stored Unicode count, when it is not the length of unicode with its terminator" },
         "macScript": {
           "type": "object",
           "required": ["scriptCode", "data"],
           "properties": {
             "scriptCode": { "type": "integer", "minimum": 0, "maximum": 65535 },
-            "data":       { "$ref": "#/$defs/HexString", "description": "Up to 67 bytes" }
+            "data":       { "$ref": "#/$defs/HexString", "description": "Up to 67 bytes" },
+            "count":      { "type": "integer", "minimum": 0, "maximum": 67, "description": "Stored ScriptCode count, when data holds more bytes" }
           }
         }
       },

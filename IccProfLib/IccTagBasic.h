@@ -610,6 +610,12 @@ public:
   // another format must refuse more, or it saves a profile nothing can open.
   static constexpr icUInt32Number kMaxUnicodeSize = 33554432;
 
+  // The most units after the text that XML and JSON keep the count of. They are
+  // filled for each element, so a small file could otherwise take very long. The
+  // readers accept twice as many, because the text can come back shorter: a byte
+  // order mark at its start is dropped.
+  static constexpr icUInt32Number kMaxUnicodePadding = 1024;
+
   icUInt16Number *GetUnicodeBuffer(icUInt32Number nSize);
   void ReleaseUnicode();
   virtual icValidateStatus Validate(std::string sigPath, std::string &sReport, const CIccProfile* pProfile=NULL) const;
@@ -619,6 +625,8 @@ protected:
   icChar *m_szText;
   icUInt32Number m_nASCIISize;
 
+  // The Unicode count of the tag, 0 for none. The buffer always holds at least
+  // one more unit, which is zero.
   icUInt16Number *m_uzUnicodeText;
   icUInt32Number m_nUnicodeSize;
   icUInt32Number m_nUnicodeLanguageCode;
