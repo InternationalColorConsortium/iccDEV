@@ -126,6 +126,12 @@ per group. Corpus pruning has a 2-minute minimum per sequential target, for a
 All CFL modes require a matching Clang C/C++ pair at major version 21 or 22.
 The local builder prefers 22, falls back to 21, and rejects older or mismatched
 compilers. The pinned ClusterFuzzLite builder currently supplies Clang 22.
+The builder, `base_os_version` in `.clusterfuzzlite/project.yaml`, and both
+ClusterFuzzLite action images use the OSS-Fuzz Ubuntu 24.04 line; keep them
+together because fuzzers built against glibc 2.39 do not start on 20.04.
+Non-MSan `icc_xmlparse_fuzzer` builds load the system `libxml2.so.2`, which the
+24.04 ClusterFuzzLite action images provide but plain `base-runner:ubuntu-24-04`
+does not, so the helper's `check_build` and `run_fuzzer` reject that target.
 
 The local builder runs unpatched by default. Use `--patches` to apply
 `.github/ci/fuzz-patches/cfl` before configuring iccDEV; the official
