@@ -61,6 +61,7 @@
 #include <map>
 #include <limits>
 #include <string>
+#include <set>
 #include <vector>
 #include "IccUtil.h"
 
@@ -632,36 +633,33 @@ public:
     // "nSize>ss" guard into a bad stack index.  Compute the matrix size in size_t;
     // after the guard nSize<=ss<=icMaxDataStackSize so the narrow uses below fit.
     size_t nMSize = (size_t)r*(size_t)c;
-    size_t nSize = nMSize + (size_t)c;
+    size_t nSize = nMSize + (size_t)r;
 
     if (nSize>ss)
       return false;
 
-    if (r>1 && c>1) {
+    if (os.pScratch->size()<(size_t)c)
+      os.pScratch->resize(c);
 
-      if (os.pScratch->size()<(size_t)c)
-        os.pScratch->resize(c);
+    icFloatNumber *ptrStack = &(*os.pStack)[ss-nSize];
+    icFloatNumber *x = &(*os.pScratch)[0];
+    icFloatNumber *mtx = ptrStack;
+    icFloatNumber *y = &ptrStack[nMSize];
 
-      icFloatNumber *ptrStack = &(*os.pStack)[ss-nSize];
-      icFloatNumber *x = &(*os.pScratch)[0];
-      icFloatNumber *mtx = ptrStack;
-      icFloatNumber *y = &ptrStack[nMSize];
+    bool bResult = false;
 
-      bool bResult = false;
-
-      if (g_pIccMatrixSolver) {
-        bResult = g_pIccMatrixSolver->Solve(x, mtx, y, r, c);
-      }
-      if (bResult) {
-        memcpy(ptrStack, x, c*sizeof(icFloatNumber));
-        ptrStack[c] = 1.0;
-      }
-      else {
-        memset(ptrStack, 0, c*sizeof(icFloatNumber));
-        ptrStack[c] = 0.0;
-      }
-      os.pStack->resize(ss-nSize+r+1);
+    if (g_pIccMatrixSolver) {
+      bResult = g_pIccMatrixSolver->Solve(x, mtx, y, r, c);
     }
+    if (bResult) {
+      memcpy(ptrStack, x, c*sizeof(icFloatNumber));
+      ptrStack[c] = 1.0;
+    }
+    else {
+      memset(ptrStack, 0, c*sizeof(icFloatNumber));
+      ptrStack[c] = 0.0;
+    }
+    os.pStack->resize(ss-nSize+c+1);
     return true;
   }
 };
@@ -1906,6 +1904,14 @@ public:
 
 
 
+// When a function is read from text, a comment character ends a name, and
+// spaces and brackets can split it.
+static bool NeedsHexEnvName(const std::string &name)
+{
+  const size_t nLast = name.find_last_not_of(' ');
+  return nLast != std::string::npos && name.find_first_of("%;/(){}[] ") <= nLast;
+}
+
 /**
 ******************************************************************************
 * Name: SIccCalcOp::Describe
@@ -1956,7 +1962,11 @@ void SIccCalcOp::Describe(std::string &desc, int /* nVerboseness */)
         char varName[10];
         icGetSigStr(varName, 10, (icSignature)data.size);
         int l=(int)strlen(varName);
-        if (l==9) { //Remove h at end
+        if (!data.size || NeedsHexEnvName(varName)) {
+          // 'NULL', and a name the parser cannot read back from its text
+          snprintf(varName, 10, "%08X", (unsigned int)data.size);
+        }
+        else if (l==9) { //Remove h at end
           varName[8]=0;
         }
         else {
@@ -3455,8 +3465,10 @@ const char *CIccCalculatorFunc::ParseFuncDef(const char *szFuncDef, CIccCalcOpLi
       case icSigEnvVarOp:
         {
           icSigCmmEnvVar envSig;
-          if (!scan.GetEnvSig(envSig))
+          if (!scan.GetEnvSig(envSig)) {
+            sReport += "env() needs a signature of one to four characters, or eight hexadecimal digits\n";
             return NULL;
+          }
           op.data.size = (icUInt32Number)envSig;
           scanList.push_back(op);
         }
@@ -5628,6 +5640,207 @@ bool CIccMpeCalculator::Begin(icElemInterp nInterp, CIccTagMultiProcessElement *
   }
 
   return true;
+}
+
+// Apply() looks through the segments of a curve in order.
+static icUInt64Number icGetCurveApplyCost(const CIccCurveSetCurve *pCurve)
+{
+  const CIccSegmentedCurve *pSegmented = dynamic_cast<const CIccSegmentedCurve*>(pCurve);
+  return pSegmented ? pSegmented->GetNumSegments() : 0;
+}
+
+static icUInt64Number icGetCurveBeginCost(const CIccCurveSetCurve *pCurve)
+{
+  const CIccSampledCalculatorCurve *pSampled = dynamic_cast<const CIccSampledCalculatorCurve*>(pCurve);
+  CIccMpeCalculator *pCalc = pSampled ? pSampled->GetCalculator() : NULL;
+  if (!pCalc)
+    return 0;
+
+  const icUInt64Number nCost = pCalc->GetApplyCost();
+  if (nCost > MAX_CALC_APPLY_COST)
+    return (icUInt64Number)MAX_CALC_BEGIN_COST + 1;
+
+  const icUInt32Number nSize = const_cast<CIccSampledCalculatorCurve*>(pSampled)->GetRecommendedSize();
+  return nCost * (nSize < ICC_MAXCALCCURVESIZE ? nSize : ICC_MAXCALCCURVESIZE) + pCalc->GetBeginCost();
+}
+
+/**
+ ******************************************************************************
+ * Name: icGetMpeBeginCost
+ *
+ * Purpose: Estimate the work Begin() takes to build the tables of the calculator
+ *  curves in one element.
+ *
+ * Return: the cost, or MAX_CALC_BEGIN_COST + 1 if it is higher.
+ ******************************************************************************/
+icUInt32Number icGetMpeBeginCost(CIccMultiProcessElement *pElem)
+{
+  icUInt64Number nCost = 0;
+
+  if (!pElem)
+    return 0;
+
+  if (pElem->GetType() == icSigCalculatorElemType) {
+    CIccMpeCalculator *pCalc = dynamic_cast<CIccMpeCalculator*>(pElem);
+    nCost = pCalc ? pCalc->GetBeginCost() : 0;
+  }
+  else if (pElem->GetType() == icSigCurveSetElemType) {
+    CIccMpeCurveSet *pSet = dynamic_cast<CIccMpeCurveSet*>(pElem);
+    // Begin() builds a curve that several channels share only once.
+    std::set<CIccCurveSetCurve*> curves;
+    for (int i=0; pSet && i<pSet->NumInputChannels() && nCost <= MAX_CALC_BEGIN_COST; i++) {
+      if (curves.insert(pSet->GetCurve(i)).second)
+        nCost += icGetCurveBeginCost(pSet->GetCurve(i));
+    }
+  }
+  else if (pElem->GetType() == icSigToneMapElemType) {
+    CIccMpeToneMap *pMap = dynamic_cast<CIccMpeToneMap*>(pElem);
+    nCost = pMap ? icGetCurveBeginCost(pMap->GetLumCurve()) : 0;
+  }
+  return nCost > MAX_CALC_BEGIN_COST ? MAX_CALC_BEGIN_COST + 1 : (icUInt32Number)nCost;
+}
+
+/**
+ ******************************************************************************
+ * Name: icGetMpeApplyCost
+ *
+ * Purpose: Estimate the work of applying one element to one colour.
+ *
+ * Return: the cost, or MAX_CALC_APPLY_COST + 1 if it is higher.
+ ******************************************************************************/
+icUInt32Number icGetMpeApplyCost(CIccMultiProcessElement *pElem)
+{
+  if (!pElem)
+    return 0;
+
+  const icUInt64Number nIn = pElem->NumInputChannels();
+  const icUInt64Number nOut = pElem->NumOutputChannels();
+  icUInt64Number nCost = nIn + nOut;
+
+  switch (pElem->GetType()) {
+    case icSigCalculatorElemType:
+      {
+        CIccMpeCalculator *pCalc = dynamic_cast<CIccMpeCalculator*>(pElem);
+        if (pCalc)
+          nCost = pCalc->GetApplyCost();
+      }
+      break;
+
+    // Interpolation visits two nodes for each input.
+    case icSigCLutElemType:
+    case icSigExtCLutElemType:
+    case icSigEmissionCLUTElemType:
+    case icSigReflectanceCLUTElemType:
+      nCost += nOut << (nIn < 26 ? nIn : 26);
+      break;
+
+    case icSigMatrixElemType:
+    case icSigEmissionMatrixElemType:
+    case icSigInvEmissionMatrixElemType:
+    case icSigEmissionObserverElemType:
+    case icSigReflectanceObserverElemType:
+      nCost += nIn * nOut;
+      break;
+
+    case icSigCurveSetElemType:
+      {
+        CIccMpeCurveSet *pSet = dynamic_cast<CIccMpeCurveSet*>(pElem);
+        for (int i=0; pSet && i<pSet->NumInputChannels() && nCost <= MAX_CALC_APPLY_COST; i++)
+          nCost += icGetCurveApplyCost(pSet->GetCurve(i));
+      }
+      break;
+
+    case icSigToneMapElemType:
+      {
+        CIccMpeToneMap *pMap = dynamic_cast<CIccMpeToneMap*>(pElem);
+        if (pMap)
+          nCost += icGetCurveApplyCost(pMap->GetLumCurve());
+      }
+      break;
+
+    default:
+      break;
+  }
+  return nCost > MAX_CALC_APPLY_COST ? MAX_CALC_APPLY_COST + 1 : (icUInt32Number)nCost;
+}
+
+/**
+ ******************************************************************************
+ * Name: CIccCalculatorFunc::GetApplyCost
+ *
+ * Purpose: Add up the work of every operation in this function.
+ *
+ * Args:
+ *  pCalc = the calculator this function belongs to
+ *  cost = the cost of one call of each of its sub-elements
+ *
+ * Return: the sum, or MAX_CALC_APPLY_COST + 1 if it is higher. Both sides of an
+ *  if count.
+ ******************************************************************************/
+icUInt32Number CIccCalculatorFunc::GetApplyCost(CIccMpeCalculator *pCalc, const std::vector<icUInt32Number> &cost) const
+{
+  icUInt64Number nCost = 0;
+
+  for (icUInt32Number i=0; i<m_nOps && i<MAX_CALC_ELEMENTS && nCost<=MAX_CALC_APPLY_COST; i++) {
+    SIccCalcOp op = m_Op[i];
+    nCost += (icUInt64Number)1 + op.ArgsUsed(pCalc) + op.ArgsPushed(pCalc);
+
+    switch (op.sig) {
+      case icSigApplyCurvesOp:
+      case icSigApplyMatrixOp:
+      case icSigApplyCLutOp:
+      case icSigApplyTintOp:
+      case icSigApplyToJabOp:
+      case icSigApplyFromJabOp:
+      case icSigApplyCalcOp:
+      case icSigApplyElemOp:
+        if (op.data.select.v1 < cost.size())
+          nCost += cost[op.data.select.v1];
+        break;
+      default:
+        break;
+    }
+  }
+  return nCost > MAX_CALC_APPLY_COST ? MAX_CALC_APPLY_COST + 1 : (icUInt32Number)nCost;
+}
+
+/**
+ ******************************************************************************
+ * Name: CIccMpeCalculator::GetBeginCost
+ *
+ * Purpose: Add up icGetMpeBeginCost() over the sub-elements, which Begin() starts
+ *  once each.
+ ******************************************************************************/
+icUInt32Number CIccMpeCalculator::GetBeginCost()
+{
+  icUInt64Number nCost = 0;
+
+  for (icUInt32Number i=0; m_SubElem && i<m_nSubElem && i<MAX_CALC_ELEMENTS && nCost <= MAX_CALC_BEGIN_COST; i++)
+    nCost += icGetMpeBeginCost(m_SubElem[i]);
+  return nCost > MAX_CALC_BEGIN_COST ? MAX_CALC_BEGIN_COST + 1 : (icUInt32Number)nCost;
+}
+
+/**
+ ******************************************************************************
+ * Name: CIccMpeCalculator::GetApplyCost
+ *
+ * Purpose: Estimate the work that applying one colour can take, at this level
+ *  and every level below it.
+ *
+ * Return: the cost, or MAX_CALC_APPLY_COST + 1 if it is higher.
+ ******************************************************************************/
+icUInt32Number CIccMpeCalculator::GetApplyCost()
+{
+  if (!m_calcFunc)
+    return 0;
+
+  std::vector<icUInt32Number> cost;
+  for (icUInt32Number i=0; m_SubElem && i<m_nSubElem && i<MAX_CALC_ELEMENTS; i++)
+    cost.push_back(icGetMpeApplyCost(m_SubElem[i]));
+
+  // Each call can clear the temporary channels, which is fast for its size.
+  const icUInt64Number nCost = (icUInt64Number)m_calcFunc->GetApplyCost(this, cost) + m_calcFunc->GetMaxTemp()/16;
+  return nCost > MAX_CALC_APPLY_COST ? MAX_CALC_APPLY_COST + 1 : (icUInt32Number)nCost;
 }
 
 /**

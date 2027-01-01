@@ -2992,7 +2992,19 @@ bool CIccMpeXmlCalculator::ToXml(std::string &xml, std::string blanks/* = ""*/)
     xml += blanks2 + "<MainFunction>\n";
 
     m_calcFunc->Describe(desc, 100, (int)blanks2.size()+2);
-    xml += desc;
+
+    // A variable's name can hold markup characters. icFixXml() would also write
+    // every line break as a reference.
+    for (char c : desc) {
+      if (c == '&')
+        xml += "&amp;";
+      else if (c == '<')
+        xml += "&lt;";
+      else if (c == '>')
+        xml += "&gt;";
+      else
+        xml += c;
+    }
 
     xml+= blanks2 + "</MainFunction>\n";
   }

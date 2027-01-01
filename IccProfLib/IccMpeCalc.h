@@ -100,6 +100,20 @@ class IIccOpDef;
 // readers stop at the same depth.
 #define MAX_CALC_ELEMENT_NESTING 32
 
+// Most work applying the elements of one tag to one colour may take: one unit for
+// each calculator operation, each value it takes or gives, and each CLUT node,
+// matrix entry or curve segment used. A calculator can call the next level many
+// times, and a tag can list one shared element many times, so a small file could
+// need hours.
+#define MAX_CALC_APPLY_COST (1u << 26)
+icUInt32Number icGetMpeApplyCost(CIccMultiProcessElement *pElem);
+
+// Most work the Begin() calls of one tag may take to build the tables of its
+// calculator curves, which apply a calculator once for each sample. This is done
+// once, so it may take more than one colour, but no sample may.
+#define MAX_CALC_BEGIN_COST (MAX_CALC_APPLY_COST * 16)
+icUInt32Number icGetMpeBeginCost(CIccMultiProcessElement *pElem);
+
 // Bounds the sub-element data calculators read while one of these exists on the
 // thread. Positions may share data, so two that name the same calculator at each
 // level double the work. Without sharing, each level of nesting reads at most the
@@ -446,6 +460,7 @@ public:
   bool DoesOverflowOutput(icUInt16Number nOutputChannels) const;
   bool NeedTempReset(icUInt8Number *tempUsage, icUInt32Number nMaxTemp);
   bool SetOpDefs();
+  icUInt32Number GetApplyCost(CIccMpeCalculator *pCalc, const std::vector<icUInt32Number> &cost) const;
 
 protected:
 
@@ -511,6 +526,9 @@ public:
 
   icFuncParseStatus SetCalcFunc(icCalculatorFuncPtr newFunc);
   icFuncParseStatus SetCalcFunc(const char *szFuncDef, std::string &sReport);
+
+  icUInt32Number GetApplyCost();
+  icUInt32Number GetBeginCost();
 
   bool SetSubElem(icUInt32Number idx, CIccMultiProcessElement *pElem) { return SetElem(idx, pElem, m_nSubElem, &m_SubElem); }
 
