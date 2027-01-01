@@ -319,6 +319,10 @@ int main(int argc, char* argv[])
   }
 
   CICCApplyMPEPtr pApplyMpe( pTagIn->GetNewApply() );
+  if (!pApplyMpe) {
+    printf("Unable to apply the AToB1Tag of %s\n", dspName.c_str());
+    return -2;
+  }
 
   auto applyList = pApplyMpe->GetList();
   auto applyIter = applyList->begin();
@@ -331,7 +335,12 @@ int main(int argc, char* argv[])
     return -2;
   }
   
+  // Without an apply object, Apply() copies its input and the conversion is lost.
   CICCApplyMPEPtr pApplyC2S( pTagC2S->GetNewApply() );
+  if (!pApplyC2S) {
+    printf("Unable to apply the customToStandardPcc transform of %s\n", pccName.c_str());
+    return -2;
+  }
 
   CIccProfilePtr pIcc( new CIccProfile() );
 
