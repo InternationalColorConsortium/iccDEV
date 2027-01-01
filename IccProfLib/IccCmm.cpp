@@ -508,6 +508,18 @@ static CIccTag *icFindLutTag(CIccProfile *pProfile, icSignature sig)
   return pTag;
 }
 
+// The transform in a brdfTransformStructure, or NULL if the tag is not one or
+// has a transform this library does not support.
+static CIccTag *icGetBrdfTransform(CIccTag *pTag)
+{
+  CIccTagStruct *pStruct = dynamic_cast<CIccTagStruct*>(pTag);
+  if (!pStruct || pStruct->GetTagStructType() != icSigBRDFStruct)
+    return NULL;
+
+  CIccTag *pTransform = pStruct->FindElemOfType(icSigBrdfTransformMbr, icSigMultiProcessElementType);
+  return pTransform && pTransform->IsSupported() ? pTransform : NULL;
+}
+
 /**
  **************************************************************************
  * Name: CIccXform::Create
@@ -591,6 +603,10 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
     return NULL;
   }
 
+  // A tag that is found and then dropped as unsupported counts as absent, so the
+  // next lookup starts from what was asked for.
+  const icRenderingIntent nRequestedIntent = nTagIntent;
+
 // TODO -  there are too many layers in the switch, making it very difficult to understand the code
 // it should be broken into functions for improved readability
   switch (nUseLutType) {
@@ -642,6 +658,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
             if (!pTag) {
               pTag = pProfile->FindTag(icSigDToB0Tag);
+              if (pTag)
+                nTagIntent = icPerceptual;
             }
             if (!pTag) {
               pTag = pProfile->FindTag(icSigDToB1Tag);
@@ -685,6 +703,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigAToB0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
           if (!pTag) {
             pTag = pProfile->FindTag(icSigAToB1Tag);
@@ -699,8 +719,11 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
         }
 
         //Unsupported elements cause fall back behavior
-        if (pTag && !pTag->IsSupported())
+        if (pTag && !pTag->IsSupported()) {
           pTag = NULL;
+          nTagIntent = nRequestedIntent;
+          bAbsToRel = false;
+        }
 
         if (!pTag) {
           if (pProfile->m_Header.colorSpace == icSigRgbData) {
@@ -769,6 +792,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
           //Additional precedence not prescribed by the v4 ICC Specification
           if (!pTag && pProfile->m_Header.version >= icVersionNumberV5) {
             pTag = pProfile->FindTag(icSigBToD0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
 
             if (!pTag) {
               pTag = pProfile->FindTag(icSigBToD1Tag);
@@ -789,8 +814,11 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
           }
 
           //Unsupported elements cause fall back behavior
-          if (pTag && !pTag->IsSupported())
+          if (pTag && !pTag->IsSupported()) {
             pTag = NULL;
+            nTagIntent = nRequestedIntent;
+            bAbsToRel = false;
+          }
 
           if (pTag && pProfile->m_Header.spectralPCS)
             bUseSpectralPCS = true;
@@ -821,6 +849,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBToA0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
 
           //Additional precedence not prescribed by the v4 ICC Specification
@@ -1055,6 +1085,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBRDFDToB0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBRDFDToB1Tag);
@@ -1109,6 +1141,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBRDFMToS0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBRDFMToS1Tag);
@@ -1141,6 +1175,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
           }
          if (!pTag) {
             pTag = pProfile->FindTag(icSigBRDFMToB0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBRDFMToB1Tag);
@@ -1154,13 +1190,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
           }
         }
 
-        //Unsupported elements cause fall back behavior
-        if (pTag && !pTag->IsSupported())
-          pTag = NULL;
-  
-        //Unsupported elements cause fall back behavior
-        if (pTag && !pTag->IsSupported())
-          pTag = NULL;
+        // The tag is a brdfTransformStructure (ICC.2:2023 9.2.30 to 9.2.37).
+        pTag = icGetBrdfTransform(pTag);
       }
       if (pTag && pProfile->m_Header.mcs) {
         rv = CIccXformCreator::CreateXform(icXformTypeMpe, pTag, pHintManager);
@@ -1202,6 +1233,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
             if (!pTag) {
               pTag = pProfile->FindTag(icSigMToS0Tag);
+              if (pTag)
+                nTagIntent = icPerceptual;
             }
             if (!pTag) {
               pTag = pProfile->FindTag(icSigMToS1Tag);
@@ -1235,6 +1268,8 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
 
             if (!pTag) {
               pTag = pProfile->FindTag(icSigMToB0Tag);
+              if (pTag)
+                nTagIntent = icPerceptual;
             }
             if (!pTag) {
               pTag = pProfile->FindTag(icSigMToB1Tag);
@@ -1276,6 +1311,11 @@ CIccXform *CIccXform::Create(CIccProfile *pProfile,
       rv->m_pConnectionConditions = pPcc;
     else
       rv->m_pConnectionConditions = pProfile;
+
+    // An abstract profile has one rendering for all intents, so its perceptual tag
+    // is not adjusted for the media white.
+    if (pProfile->m_Header.deviceClass == icSigAbstractClass && nTagIntent == icPerceptual)
+      nTagIntent = nRequestedIntent;
 
     rv->SetParams(pProfile, bInput, nIntent, nTagIntent, bUseSpectralPCS, nInterp, pHintManager, bAbsToRel, nMCS);
 
@@ -1691,6 +1731,7 @@ icStatusCMM CIccXform::Begin()
   }
 
   m_bPreviewDstAdjust = false;
+  bool bAbsTagScale = false;
 
 	// set up for any needed PCS adjustment
   // Compare the values used below to calculate the scale. Re-encoding them
@@ -1704,6 +1745,7 @@ icStatusCMM CIccXform::Begin()
 
     if (IsSpacePCS(Space)) {
       m_bAdjustPCS = true;				// turn ON PCS adjustment
+      bAbsTagScale = bUseAbsTagAsRel;
 
       const bool bConvertAbsToRel = (m_nIntent == icAbsoluteColorimetric) ? !m_bInput : m_bInput;
       if (bConvertAbsToRel) {
@@ -1790,8 +1832,19 @@ icStatusCMM CIccXform::Begin()
     // apply object is fine and the PCS adjustment is what failed.  One code for
     // all of them is the most this site can say without widening the exported
     // IIccAdjustPCSXform interface; it is at least true of all of them (#2176).
+    const icFloatNumber tagScale[3] = { m_PCSScale[0], m_PCSScale[1], m_PCSScale[2] };
     if (!m_pAdjustPCS->CalcFactors(&ProfileCopy, this, m_PCSScale, m_PCSOffset)) {
       return icCmmStatCantAdjustPcs;
+    }
+
+    // The factors are for relative values, so an absolute tag still needs its
+    // own scale: before them on the way in, after them on the way out.
+    if (bAbsTagScale) {
+      for (int i = 0; i < 3; i++) {
+        m_PCSScale[i] *= tagScale[i];
+        if (!m_bInput)
+          m_PCSOffset[i] *= tagScale[i];
+      }
     }
 
     m_bAdjustPCS = true;
@@ -8669,6 +8722,8 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
     return NULL;
   }
 
+  const icRenderingIntent nRequestedIntent = nTagIntent;
+
   switch (nUseLutType) {
     case icXformLutColor:
       if (bInput) {
@@ -8691,12 +8746,17 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigDToB0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
         }
 
         //Unsupported elements cause fall back behavior
-        if (pTag && !pTag->IsSupported())
+        if (pTag && !pTag->IsSupported()) {
           pTag = NULL;
+          nTagIntent = nRequestedIntent;
+          bAbsToRel = false;
+        }
 
         if (pTag && pProfile->m_Header.spectralPCS) {
           bUseSpectralPCS = true;
@@ -8711,6 +8771,8 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigAToB0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
         }
 
@@ -8775,12 +8837,17 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBToD0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
         }
 
         //Unsupported elements cause fall back behavior
-        if (pTag && !pTag->IsSupported())
+        if (pTag && !pTag->IsSupported()) {
           pTag = NULL;
+          nTagIntent = nRequestedIntent;
+          bAbsToRel = false;
+        }
 
         if (bUseColorimeticTags) {
           if (!pTag) {
@@ -8791,6 +8858,8 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
 
           if (!pTag) {
             pTag = pProfile->FindTag(icSigBToA0Tag);
+            if (pTag)
+              nTagIntent = icPerceptual;
           }
         }
 
@@ -8902,6 +8971,11 @@ CIccXform *CIccXformMpe::Create(CIccProfile *pProfile, bool bInput/* =true */, i
   }
 
   if (rv) {
+    // An abstract profile has one rendering for all intents, so its perceptual tag
+    // is not adjusted for the media white.
+    if (pProfile->m_Header.deviceClass == icSigAbstractClass && nTagIntent == icPerceptual)
+      nTagIntent = nRequestedIntent;
+
     rv->SetParams(pProfile, bInput, nIntent, nTagIntent, bUseSpectralPCS, nInterp, pHintManager, bAbsToRel);
 
     // bUseDToB is this overload's equivalent of CIccXform::Create()'s
