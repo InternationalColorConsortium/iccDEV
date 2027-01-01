@@ -132,6 +132,9 @@ public:
   // false when the data read so far is over the limit; without a budget there is none
   static bool Charge(icUInt64Number nBytes);
 
+  // What is left of the budget, or 0 without one
+  static icUInt64Number GetLeft();
+
 private:
   CIccCalcReadBudget(const CIccCalcReadBudget &);
   CIccCalcReadBudget &operator=(const CIccCalcReadBudget &);
@@ -537,6 +540,9 @@ public:
   icUInt32Number GetBeginCost();
   icUInt32Number GetApplyTemps();
 
+  // For each sub-element position, the first one that holds the same element
+  std::vector<icUInt32Number> GetFirstPositions() const;
+
   bool SetSubElem(icUInt32Number idx, CIccMultiProcessElement *pElem) { return SetElem(idx, pElem, m_nSubElem, &m_SubElem); }
 
   virtual icElemTypeSignature GetType() const { return icSigCalculatorElemType; }
@@ -609,6 +615,8 @@ public:
   icFloatNumber *GetTemp() { return m_temp; }
 
   CIccFloatVector *GetStack() { return m_stack; }
+
+  void ReleaseLargeBuffers();
 
   CIccFloatVector *GetScratch() { return m_scratch; }
 
