@@ -100,6 +100,11 @@ class IIccOpDef;
 // readers stop at the same depth.
 #define MAX_CALC_ELEMENT_NESTING 32
 
+// Times the size of a tag its calculators may read. Each level of nesting reads up to
+// the whole size, and an element between two levels, such as a curve set, a 64th of
+// it, so MAX_CALC_ELEMENT_NESTING levels without any shared data need 32.5.
+#define MAX_CALC_READ_FACTOR (MAX_CALC_ELEMENT_NESTING + 1)
+
 // Most work applying the elements of one tag to one colour may take: one unit for
 // each calculator operation, each value it takes or gives, and each CLUT node,
 // matrix entry or curve segment used. A calculator can call the next level many

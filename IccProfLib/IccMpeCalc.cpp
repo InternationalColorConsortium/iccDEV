@@ -5233,7 +5233,7 @@ CIccCalcReadBudget::CIccCalcReadBudget(icUInt32Number nSize) : m_bOutermost(!s_b
 {
   if (m_bOutermost) {
     s_bCalcReadBudget = true;
-    s_nCalcReadLeft = (icUInt64Number)nSize * MAX_CALC_ELEMENT_NESTING + 4 * 1024 * 1024;
+    s_nCalcReadLeft = (icUInt64Number)nSize * MAX_CALC_READ_FACTOR + 4 * 1024 * 1024;
   }
 }
 
@@ -5587,12 +5587,12 @@ bool CIccMpeCalculator::Write(CIccIO *pIO)
     // m_SubElem[] is sized to it; mirror that bound here so the walk is finite.
     const std::vector<icUInt32Number> first = GetFirstPositions();
 
-    // Positions with one element share its data. Read() allows MAX_CALC_ELEMENT_NESTING
+    // Positions with one element share its data. Read() allows MAX_CALC_READ_FACTOR
     // times the size of the tag, so when the data written so far does not cover another
     // repeat, write a new copy. Each level of nesting leaves 65/64 of its size for the
     // level above: its own charge, and that of an element between them, such as a curve set.
     const icUInt32Number nUsed = s_nWriteDepth * 64 + (s_nWriteDepth - 1);
-    const icUInt64Number nFactor = nUsed < MAX_CALC_ELEMENT_NESTING * 64 ? MAX_CALC_ELEMENT_NESTING * 64 - nUsed : 0;
+    const icUInt64Number nFactor = nUsed < MAX_CALC_READ_FACTOR * 64 ? MAX_CALC_READ_FACTOR * 64 - nUsed : 0;
     struct Written { icPositionNumber position; icUInt64Number nCharge; };
     std::map<icUInt32Number, Written> written;
 
