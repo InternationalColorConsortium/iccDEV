@@ -62,6 +62,7 @@
 #include "IccMpeBasic.h"
 #include "IccIO.h"
 #include <map>
+#include <set>
 #include "IccUtil.h"
 #include "IccCAM.h"
 #include "IccMpeCalc.h"
@@ -3782,11 +3783,20 @@ void CIccMpeCurveSet::Describe(std::string &sDescription, int nVerboseness)
     snprintf(buf, bufSize, "BEGIN_CURVE_SET %d\n", m_nInputChannels);
     sDescription += buf;
 
+    // A curve can hold a calculator with curve sets of its own, so describing a shared
+    // curve for every channel multiplies the text at each level.
+    std::map<const CIccCurveSetCurve*, int> first;
     for (i=0; i<m_nInputChannels; i++) {
       snprintf(buf, bufSize, "Curve %d of %d\n", i+1, m_nInputChannels);
       sDescription += buf;
       if (m_curve[i]) {
-        m_curve[i]->Describe(sDescription, nVerboseness);
+        const int nFirst = first.emplace(m_curve[i], i+1).first->second;
+        if (nFirst <= i) {
+          snprintf(buf, bufSize, "Same as Curve %d\n", nFirst);
+          sDescription += buf;
+        }
+        else
+          m_curve[i]->Describe(sDescription, nVerboseness);
       }
     }
     sDescription += "END_CURVE_SET\n";
@@ -4098,11 +4108,12 @@ icValidateStatus CIccMpeCurveSet::Validate(std::string sigPath, std::string &sRe
   bool empty=false;
   if (m_curve) {
     int i;
+    std::set<const CIccCurveSetCurve*> checked;  // a shared curve needs one check
     for (i=0; !empty && i<m_nInputChannels; i++) {
       if (!m_curve[i]) {
         empty = true;
       }
-      else {
+      else if (checked.insert(m_curve[i]).second) {
         rv = icMaxStatus(rv, m_curve[i]->Validate(mpeSigPath, sReport, pMPE, pProfile));
       }
     }
