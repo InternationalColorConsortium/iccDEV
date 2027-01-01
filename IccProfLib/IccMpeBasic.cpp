@@ -48,6 +48,7 @@
 #pragma warning( disable: 4786) //disable warning in <list.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <cfloat>
@@ -5283,7 +5284,6 @@ bool CIccMpeToneMap::Read(icUInt32Number size, CIccIO* pIO)
     return false;
 
   //read output tone mapping function positions
-  int j;
   for (int i = 0; i < m_nOutputChannels; i++) {
     if (!pIO->Read32(&funcPos[i].offset) ||
       !pIO->Read32(&funcPos[i].size) ||
@@ -5296,12 +5296,22 @@ bool CIccMpeToneMap::Read(icUInt32Number size, CIccIO* pIO)
       delete[] funcPos;
       return false;
     }
-    for (j = 0; j < i; j++) {
-      if (!icValidOverlap(funcPos[j], funcPos[i], true)) {
-        delete[] funcPos;
-        return false;
-      }
+  }
+
+  // Comparing every pair took minutes with 65535 channels. In order of offset,
+  // a range that overlaps any earlier one also overlaps the one that ends last.
+  std::vector<icPositionNumber> sorted(funcPos, funcPos + m_nOutputChannels);
+  std::sort(sorted.begin(), sorted.end(), [](const icPositionNumber &a, const icPositionNumber &b) {
+    return a.offset < b.offset;
+  });
+  size_t last = 0;
+  for (size_t i = 1; i < sorted.size(); i++) {
+    if (!icValidOverlap(sorted[last], sorted[i], true)) {
+      delete[] funcPos;
+      return false;
     }
+    if ((icUInt64Number)sorted[i].offset + sorted[i].size > (icUInt64Number)sorted[last].offset + sorted[last].size)
+      last = i;
   }
 
   //Read tone mapping functions making copies as we go
@@ -5316,13 +5326,14 @@ bool CIccMpeToneMap::Read(icUInt32Number size, CIccIO* pIO)
     return false;
   }
 
+  // The first channel that uses each offset
+  std::map<icUInt32Number, int> firstAt;
+  firstAt[funcPos[0].offset] = 0;
+
   for (int i = 1; i < m_nOutputChannels; i++) {
-    for (j = 0; j < i; j++) {
-      if (funcPos[j].offset == funcPos[i].offset)
-        break;
-    }
-    if (j != i)
-      m_pToneFuncs[i] = m_pToneFuncs[j];
+    const auto first = firstAt.emplace(funcPos[i].offset, i);
+    if (!first.second)
+      m_pToneFuncs[i] = m_pToneFuncs[first.first->second];
     else {
       m_pToneFuncs[i] = NewToneMapFunc();
       if (!m_pToneFuncs[i]) {

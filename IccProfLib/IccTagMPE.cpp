@@ -57,6 +57,7 @@
 #include "IccMpeCalc.h"  // shared MAX_CALC_ELEMENTS element-count cap
 #include "IccMpeFactory.h"
 #include <map>
+#include <set>
 #include <new>
 #include "IccUtil.h"
 
@@ -1361,6 +1362,26 @@ bool CIccTagMultiProcessElement::IsLateBindingReflectance() const
   return false;
 }
 
+// Whether the elements stay within MAX_CALC_APPLY_COST and MAX_CALC_BEGIN_COST.
+// An element in several positions is applied in each, but begun once.
+static bool icIsCostValid(const CIccMultiProcessElementList &list)
+{
+  icUInt64Number nApplyCost = 0, nBeginCost = 0;
+  std::map<CIccMultiProcessElement*, icUInt32Number> costs;
+
+  for (const auto &elem : list) {
+    auto it = costs.find(elem.ptr);
+    if (it == costs.end()) {
+      it = costs.emplace(elem.ptr, icGetMpeApplyCost(elem.ptr)).first;
+      nBeginCost += icGetMpeBeginCost(elem.ptr);
+    }
+    nApplyCost += it->second;
+    if (nApplyCost > MAX_CALC_APPLY_COST || nBeginCost > MAX_CALC_BEGIN_COST)
+      return false;
+  }
+  return true;
+}
+
 /**
  ******************************************************************************
  * Name: CIccTagMultiProcessElement::Begin
@@ -1392,6 +1413,9 @@ bool CIccTagMultiProcessElement::Begin(icElemInterp nInterp /*=icElemInterpLinea
       return true;
   }
 
+  if (!icIsCostValid(*m_list))
+    return false;
+
   m_pProfilePCC = pProfilePCC;
   m_pAppliedPCC = pAppliedPCC;
   m_pCmmEnvVarLookup = pCmmEnvVarLookup;
@@ -1402,6 +1426,7 @@ bool CIccTagMultiProcessElement::Begin(icElemInterp nInterp /*=icElemInterpLinea
 
   //Now we initialize each processing element checking channel matching as we go
   CIccMultiProcessElement *last=NULL;
+  std::set<CIccMultiProcessElement*> begun;
   i = m_list->begin();
   if (i->ptr->NumInputChannels() != m_nInputChannels)
     return false;
@@ -1417,7 +1442,8 @@ bool CIccTagMultiProcessElement::Begin(icElemInterp nInterp /*=icElemInterpLinea
       if (m_nBufChannels < last->NumOutputChannels())
         m_nBufChannels = last->NumOutputChannels();
 
-      if (!last->Begin(nInterp, this))
+      // Several positions can share one element.
+      if (begun.insert(last).second && !last->Begin(nInterp, this))
         return false;
     }
   }
@@ -1671,6 +1697,12 @@ icValidateStatus CIccTagMultiProcessElement::Validate(std::string sigPath, std::
       sReport += sSigPathName;
       sReport += " No processing elements - equal channel counts, applied as an identity transform.\n";
     }
+  }
+  else if (!icIsCostValid(*m_list)) {
+    sReport += icMsgValidateCriticalError;
+    sReport += sSigPathName;
+    sReport += " - The processing elements need too much work and cannot be applied.\n";
+    rv = icMaxStatus(rv, icValidateCriticalError);
   }
 
   if (!pProfile) {

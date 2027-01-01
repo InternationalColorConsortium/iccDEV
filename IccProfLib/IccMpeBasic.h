@@ -240,6 +240,7 @@ public:
 
   void Reset();
   bool Insert(CIccCurveSegment *pCurveSegment);
+  size_t GetNumSegments() const { return m_list ? m_list->size() : 0; }
 
   virtual bool Begin(icElemInterp nInterp, CIccTagMultiProcessElement *pMPE);
   virtual icFloatNumber Apply(icFloatNumber v) const;
@@ -341,6 +342,7 @@ public:
   void SetRange(icFloatNumber first = 0.0f, icFloatNumber last = 1.0f);
 
   bool SetCalculator(CIccMpeCalculator *pCalc);
+  CIccMpeCalculator *GetCalculator() const { return m_pCalc; }
 
   virtual bool SetRecommendedSize(icUInt32Number nSize); //nSize must be >= 2
   virtual icUInt32Number GetRecommendedSize() { return m_nDesiredSize; }
@@ -413,6 +415,7 @@ public:
   // iccFromCube both do that deliberately -- because SetSize() and the
   // destructor delete each distinct pointer once, not once per slot.
   bool SetCurve(int nIndex, icCurveSetCurvePtr newCurve);
+  CIccCurveSetCurve *GetCurve(int nIndex) const { return m_curve && nIndex >= 0 && nIndex < m_nInputChannels ? m_curve[nIndex] : NULL; }
 
   virtual icElemTypeSignature GetType() const { return icSigCurveSetElemType; }
   virtual const icChar *GetClassName() const { return "CIccMpeCurveSet"; }
@@ -542,6 +545,7 @@ public:
   virtual CIccToneMapFunc* NewToneMapFunc() { return new CIccToneMapFunc(); }
 
   void SetLumCurve(CIccCurveSetCurve* pLumCurve); //CIccMpeToneMap object assumes ownership of arg
+  CIccCurveSetCurve* GetLumCurve() const { return m_pLumCurve; }
 
   void SetNumOutputChannels(icUInt16Number nOutputChannels); //This clears m_pToneFuncs
   bool Insert(CIccToneMapFunc* pToneMapFunc); //CIccMpeToneMap object assumes ownership of arg
