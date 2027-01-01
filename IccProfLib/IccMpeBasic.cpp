@@ -2905,8 +2905,14 @@ bool CIccSampledCalculatorCurve::Begin(icElemInterp nInterp, CIccTagMultiProcess
   if (stepSize == 0)
     return false;
 
+  // The tag's limit does not see the calculator of a curve, which is applied only here.
+  if (m_pCalc->GetApplyTemps() > MAX_CALC_APPLY_TEMPS)
+    return false;
+
   //Use calculator element to populate lookup table
   CIccApplyMpe *pApply = m_pCalc->GetNewApply(NULL);
+  if (!pApply)
+    return false;
   for (icUInt32Number i = 0; i < m_nCount; i++) {
     icFloatNumber src, dst;
     src = (icFloatNumber)i / m_last * m_range + m_firstEntry;

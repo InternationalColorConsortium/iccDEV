@@ -114,6 +114,11 @@ icUInt32Number icGetMpeApplyCost(CIccMultiProcessElement *pElem);
 #define MAX_CALC_BEGIN_COST (MAX_CALC_APPLY_COST * 16)
 icUInt32Number icGetMpeBeginCost(CIccMultiProcessElement *pElem);
 
+// Most temporary channels the calculators of one tag may hold while it is
+// applied. Each has its own, up to 65536, that a single operation can ask for.
+#define MAX_CALC_APPLY_TEMPS (1u << 24)
+icUInt32Number icGetMpeApplyTemps(CIccMultiProcessElement *pElem);
+
 // Bounds the sub-element data calculators read while one of these exists on the
 // thread. Positions may share data, so two that name the same calculator at each
 // level double the work. Without sharing, each level of nesting reads at most the
@@ -529,6 +534,7 @@ public:
 
   icUInt32Number GetApplyCost();
   icUInt32Number GetBeginCost();
+  icUInt32Number GetApplyTemps();
 
   bool SetSubElem(icUInt32Number idx, CIccMultiProcessElement *pElem) { return SetElem(idx, pElem, m_nSubElem, &m_SubElem); }
 

@@ -60,6 +60,7 @@ Copyright:  (c) see Software License
 #include "icProfileHeader.h"
 #include <memory>
 #include <list>
+#include <map>
 
 
 //CIccFloatTag support
@@ -326,6 +327,9 @@ protected:
 
   //List of processing elements
   CIccApplyMpeList *m_list;
+
+  //The apply object of each element, which its positions share
+  std::map<CIccMultiProcessElement*, CIccApplyMpe*> m_applies;
 
   //Pixel data for Apply 
   CIccDblPixelBuffer m_applyBuf;

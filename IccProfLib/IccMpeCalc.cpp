@@ -5822,6 +5822,37 @@ icUInt32Number CIccMpeCalculator::GetBeginCost()
 
 /**
  ******************************************************************************
+ * Name: icGetMpeApplyTemps
+ *
+ * Purpose: Count the temporary channels GetNewApply() reserves for one element.
+ *
+ * Return: the count, or MAX_CALC_APPLY_TEMPS + 1 if it is higher.
+ ******************************************************************************/
+icUInt32Number icGetMpeApplyTemps(CIccMultiProcessElement *pElem)
+{
+  CIccMpeCalculator *pCalc = dynamic_cast<CIccMpeCalculator*>(pElem);
+  return pCalc ? pCalc->GetApplyTemps() : 0;
+}
+
+/**
+ ******************************************************************************
+ * Name: CIccMpeCalculator::GetApplyTemps
+ *
+ * Purpose: Count the temporary channels of this calculator and its sub-elements.
+ *
+ * Return: the count, or MAX_CALC_APPLY_TEMPS + 1 if it is higher.
+ ******************************************************************************/
+icUInt32Number CIccMpeCalculator::GetApplyTemps()
+{
+  icUInt64Number nTemps = m_calcFunc ? (icUInt64Number)m_calcFunc->GetMaxTemp() + 1 : 0;
+
+  for (icUInt32Number i=0; m_SubElem && i<m_nSubElem && i<MAX_CALC_ELEMENTS && nTemps <= MAX_CALC_APPLY_TEMPS; i++)
+    nTemps += icGetMpeApplyTemps(m_SubElem[i]);
+  return nTemps > MAX_CALC_APPLY_TEMPS ? MAX_CALC_APPLY_TEMPS + 1 : (icUInt32Number)nTemps;
+}
+
+/**
+ ******************************************************************************
  * Name: CIccMpeCalculator::GetApplyCost
  *
  * Purpose: Estimate the work that applying one colour can take, at this level
@@ -5872,6 +5903,10 @@ CIccApplyMpe *CIccMpeCalculator::GetNewApply(CIccApplyTagMpe *pApplyTag)
 
   if (m_nTempChannels) {
     pApply->m_temp = (icFloatNumber*)malloc(m_nTempChannels*sizeof(icFloatNumber));
+    if (!pApply->m_temp) {
+      delete pApply;
+      return NULL;
+    }
   }
   pApply->m_stack = new CIccFloatVector;
   pApply->m_scratch = new CIccFloatVector;
@@ -5889,7 +5924,12 @@ CIccApplyMpe *CIccMpeCalculator::GetNewApply(CIccApplyTagMpe *pApplyTag)
       // m_SubElem[] is sized to it; mirror that bound here so the walk is finite.
       for (i=0; i<m_nSubElem && i<MAX_CALC_ELEMENTS; i++) {
         if (m_SubElem[i]) {
-          pApply->m_SubElem[i] = new CIccSubCalcApply(m_SubElem[i]->GetNewApply(pApplyTag));
+          CIccApplyMpe *pSubApply = m_SubElem[i]->GetNewApply(pApplyTag);
+          if (!pSubApply) {
+            delete pApply;
+            return NULL;
+          }
+          pApply->m_SubElem[i] = new CIccSubCalcApply(pSubApply);
         }
       }
     }
