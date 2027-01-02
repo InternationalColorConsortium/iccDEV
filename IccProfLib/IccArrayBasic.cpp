@@ -53,6 +53,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <new>
+#include <set>
 #include "IccArrayBasic.h"
 #include "IccStructBasic.h"
 #include "IccUtil.h"
@@ -115,6 +116,7 @@ icValidateStatus CIccArrayUnknown::Validate(std::string sigPath, std::string &sR
     sReport += msg;
     rv = icMaxStatus(rv, icValidateWarning);
 
+    std::set<CIccTag*> checked; // entries may share a tag
     for (i=0; i<m_pTag->GetSize(); i++) {
       CIccTag *pTag = m_pTag->GetIndex(i);
       if (!pTag) {
@@ -125,7 +127,8 @@ icValidateStatus CIccArrayUnknown::Validate(std::string sigPath, std::string &sR
         sReport += buf;
       }
       else {
-        rv = icMaxStatus(rv, pTag->Validate(sigPath+icGetSigPath(pTag->GetType()), sReport, pProfile));
+        if (checked.insert(pTag).second)
+          rv = icMaxStatus(rv, pTag->Validate(sigPath+icGetSigPath(pTag->GetType()), sReport, pProfile));
       }
     }
   }
@@ -171,6 +174,7 @@ icValidateStatus CIccArrayColorantInfo::Validate(std::string sigPath, std::strin
 
   if (m_pTag) {
     icUInt32Number i;
+    std::set<CIccTag*> checked; // entries may share a tag
 
     for (i = 0; i < m_pTag->GetSize(); i++) {
       CIccTag *pTag = m_pTag->GetIndex(i);
@@ -189,7 +193,8 @@ icValidateStatus CIccArrayColorantInfo::Validate(std::string sigPath, std::strin
           snprintf(buf, bufSize, "Tag at index %u is not a colorantInfoStruct\n", (unsigned int)i);
           sReport += buf;
         }
-        rv = icMaxStatus(rv, pTag->Validate(sigPath + icGetSigPath(pTag->GetType()), sReport, pProfile));
+        if (checked.insert(pTag).second)
+          rv = icMaxStatus(rv, pTag->Validate(sigPath + icGetSigPath(pTag->GetType()), sReport, pProfile));
       }
     }
   }
@@ -508,6 +513,7 @@ icValidateStatus CIccArrayNamedColor::Validate(std::string sigPath, std::string 
     // Begin() keys the lookup by getName(), the text up to its first NUL, so
     // two entries that compare equal there cannot both be found (#3117).
     std::map<std::string, icUInt32Number> names;
+    std::set<CIccTag*> checked; // entries may share a tag
 
     for (i=0; i<n; i++) {
       pSubTag = m_pTag->GetIndex(i);
@@ -618,7 +624,8 @@ icValidateStatus CIccArrayNamedColor::Validate(std::string sigPath, std::string 
          }
 
         }
-        rv = icMaxStatus(rv, pSubTag->Validate(sigPath, sReport, pProfile));
+        if (checked.insert(pSubTag).second)
+          rv = icMaxStatus(rv, pSubTag->Validate(sigPath, sReport, pProfile));
       }
       else {
         nBad++;

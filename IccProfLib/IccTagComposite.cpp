@@ -442,12 +442,23 @@ bool CIccTagStruct::Read(icUInt32Number size, CIccIO *pIO)
 
   CIccTagOffsets offsets(*m_ElemEntries);
   CIccTagReadBudget budget(size);
+  std::map<CIccTag*, icUInt64Number> work;
   for (auto &entry : *m_ElemEntries) {
-    if ((!entry.pTag && !budget.Add(entry.TagInfo.size)) ||
-        !LoadElem(&entry, pIO, offsets)) {
+    if (entry.pTag) { // shared with an entry before this one
+      if (!CIccTagReadBudget::Repeat(work[entry.pTag])) {
+        Cleanup();
+        return false;
+      }
+      continue;
+    }
+
+    const icUInt64Number nWork = CIccTagReadBudget::GetWork();
+    if (!budget.Add(entry.TagInfo.size) || !LoadElem(&entry, pIO, offsets)) {
       Cleanup();
       return false;
     }
+    CIccTagReadBudget::AddWork(CIccTagReadBudget::Work(entry.TagInfo.size));
+    work[entry.pTag] = CIccTagReadBudget::GetWork() - nWork;
   }
 
   return true;
@@ -1258,6 +1269,7 @@ void CIccTagArray::Describe(std::string &sDescription, int nVerboseness)
   if (m_nSize > nMaxArrayEntries)
     return;
 
+  std::map<CIccTag*, icUInt32Number> described;
   for (i=0; i<m_nSize; i++) {
     if (i)
       sDescription += "\n";
@@ -1265,7 +1277,15 @@ void CIccTagArray::Describe(std::string &sDescription, int nVerboseness)
     sDescription +=  buf;
     
     if (m_TagVals[i].ptr) {
-      m_TagVals[i].ptr->Describe(sDescription, nVerboseness);
+      // Entries may share a tag, which is described once, as in a curve set.
+      const icUInt32Number nFirst = described.emplace(m_TagVals[i].ptr, i).first->second;
+      if (nFirst < i) {
+        snprintf(buf, bufSize, "Same as INDEX[%u]\n", (unsigned int) nFirst);
+        sDescription += buf;
+      }
+      else {
+        m_TagVals[i].ptr->Describe(sDescription, nVerboseness);
+      }
     }
     snprintf(buf, bufSize, "END INDEX[%u]\n", (unsigned int) i);
     sDescription += buf;
@@ -1326,7 +1346,7 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
 
   SetTagArrayType(sigArrayType);
 
-  icUInt32Number count, i, j;
+  icUInt32Number count, i;
 
   if (!pIO->Read32(&count))
     return false;
@@ -1361,8 +1381,9 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
       }
     }
 
-    // The first entry at each offset, which the others share
-    std::map<icUInt32Number, icUInt32Number> first;
+    // The first entry at each offset, which the others share, and the work it takes
+    struct First { icUInt32Number nIndex; icUInt64Number nWork; };
+    std::map<icUInt32Number, First> first;
     CIccTagReadBudget budget(size);
 
     for (i=0; i<count; i++) {
@@ -1377,10 +1398,14 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
         return false;
       }
 
-      j = first.emplace(tagPos[i].offset, i).first->second;
+      First &shared = first.emplace(tagPos[i].offset, First{i, 0}).first->second;
 
-      if (j<i) {
-        m_TagVals[i].ptr = m_TagVals[j].ptr;
+      if (shared.nIndex<i) {
+        if (!CIccTagReadBudget::Repeat(shared.nWork)) {
+          delete [] tagPos;
+          return false;
+        }
+        m_TagVals[i].ptr = m_TagVals[shared.nIndex].ptr;
       }
       else {
         if (tagPos[i].size > size || tagPos[i].offset > size - tagPos[i].size ||
@@ -1399,11 +1424,14 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
 
         CIccTag *pTag = CIccTagCreator::CreateTag(tagSig);
         if (pTag) {
+          const icUInt64Number nWork = CIccTagReadBudget::GetWork();
           if (!pTag->Read(tagPos[i].size, pIO)) {
             delete pTag;
             delete [] tagPos;
             return false;
           }
+          CIccTagReadBudget::AddWork(CIccTagReadBudget::Work(tagPos[i].size));
+          shared.nWork = CIccTagReadBudget::GetWork() - nWork;
           m_TagVals[i].ptr = pTag;
         }
         else {
@@ -1612,6 +1640,7 @@ icValidateStatus CIccTagArray::Validate(std::string sigPath, std::string &sRepor
       rv = icMaxStatus(rv, icValidateCriticalError);
     }
     icUInt32Number i;
+    std::set<CIccTag*> checked; // entries may share a tag
     for (i=0; i<m_nSize; i++) {
       // Read() preserves an empty (0, 0) position as a null pointer.
       if (m_TagVals[i].ptr) {
@@ -1633,18 +1662,20 @@ icValidateStatus CIccTagArray::Validate(std::string sigPath, std::string &sRepor
           sReport += buf;
           rv = icMaxStatus(rv, icValidateCriticalError);
         }
-        rv = icMaxStatus(rv, m_TagVals[i].ptr->Validate(sigAryPath, sReport, pProfile));
+        if (checked.insert(m_TagVals[i].ptr).second)
+          rv = icMaxStatus(rv, m_TagVals[i].ptr->Validate(sigAryPath, sReport, pProfile));
       }
     }
   }
   else {
     icUInt32Number i;
+    std::set<CIccTag*> checked;
     sReport += "Unknown tag array type - Validating array sub-tags\n";
     rv = icMaxStatus(rv, icValidateWarning);
 
     for (i=0; i<m_nSize; i++) {
       // Skip empty slots as in the UTF-8 branch above.
-      if (m_TagVals[i].ptr)
+      if (m_TagVals[i].ptr && checked.insert(m_TagVals[i].ptr).second)
         rv = icMaxStatus(rv, m_TagVals[i].ptr->Validate(sigAryPath, sReport, pProfile));
     }
   }

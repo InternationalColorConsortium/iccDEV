@@ -872,6 +872,7 @@ bool CIccTagDict::Read(icUInt32Number size, CIccIO *pIO)
 
   free(pos);
   free(buf);
+  CIccTagReadBudget::AddRecords(count);
 
   return true;
 }

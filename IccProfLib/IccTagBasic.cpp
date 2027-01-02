@@ -8880,6 +8880,8 @@ bool CIccTagMultiLocalizedUnicode::Read(icUInt32Number size, CIccIO *pIO)
     m_Strings->push_back(Unicode);
   }
 
+  CIccTagReadBudget::AddRecords(nNumRec);
+
   //Now seek past the last named record
   pIO->Seek(nTagPos+nLastPos, icSeekSet);
 
@@ -9391,6 +9393,7 @@ bool CIccTagData::Read(icUInt32Number size, CIccIO *pIO)
       if (nOut)
         memcpy(m_pData, &out[0], nOut);
       m_nSize = nOut;
+      CIccTagReadBudget::AddWork(CIccTagReadBudget::Work(nOut));
     }
 #endif
   }
@@ -11266,6 +11269,7 @@ bool CIccTagProfileSeqDesc::Read(icUInt32Number size, CIccIO *pIO)
 
     m_Descriptions->push_back(ProfileDescStruct);
   }
+  CIccTagReadBudget::AddRecords(nCount);
 
   return true;
 }

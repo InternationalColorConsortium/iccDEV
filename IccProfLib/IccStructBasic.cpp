@@ -52,6 +52,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
+#include <map>
 #include "IccStructBasic.h"
 #include "IccTagBasic.h"
 #include "IccUtil.h"
@@ -100,13 +101,25 @@ void CIccStructUnknown::Describe(std::string &sDescription, int nVerboseness) co
     TagEntryList *entries = m_pTagStruct->GetElemList();
     TagEntryList::iterator i;
 
+    // Members may share a tag, which is described once
+    std::map<CIccTag*, TagEntryList::iterator> described;
+
     for (n=0, i=entries->begin(); i!=entries->end(); n++, i++) {
       if (i->pTag) {
         if (n)
           sDescription += "\n";
         snprintf(buf, bufSize, "Begin SubTag(%s)\n", GetElemName(i->TagInfo.sig).c_str());
         sDescription += buf;
-        i->pTag->Describe(sDescription, nVerboseness);
+        const TagEntryList::iterator first = described.emplace(i->pTag, i).first->second;
+        if (first != i) {
+          char sig[20];
+          snprintf(buf, bufSize, "Same as SubTag(%s) %s\n", GetElemName(first->TagInfo.sig).c_str(),
+                   icGetSig(sig, sizeof(sig), first->TagInfo.sig));
+          sDescription += buf;
+        }
+        else {
+          i->pTag->Describe(sDescription, nVerboseness);
+        }
         snprintf(buf, bufSize, "End SubTag(%s)\n", GetElemName(i->TagInfo.sig).c_str());
         sDescription += buf;
       }
