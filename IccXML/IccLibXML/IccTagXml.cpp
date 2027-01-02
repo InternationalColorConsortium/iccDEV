@@ -5553,14 +5553,16 @@ bool CIccTagXmlMultiProcessElement::ToXml(std::string &xml, std::string blanks/*
   snprintf(line, lineSize, "<MultiProcessElements InputChannels=\"%d\" OutputChannels=\"%d\">\n", NumInputChannels(), NumOutputChannels());
   xml += blanks + line;
 
-  for (i=m_list->begin(); i!=m_list->end(); i++) {
-    IIccExtensionMpe *pExt = i->ptr ? i->ptr->GetExtension() : nullptr;
-    if (!pExt || strcmp(pExt->GetExtClassName(), "CIccMpeXml"))
-      return false;
+  if (m_list) {
+    for (i=m_list->begin(); i!=m_list->end(); i++) {
+      IIccExtensionMpe *pExt = i->ptr ? i->ptr->GetExtension() : nullptr;
+      if (!pExt || strcmp(pExt->GetExtClassName(), "CIccMpeXml"))
+        return false;
 
-    // Never emit a partial transform if an element cannot be written.
-    if (!static_cast<CIccMpeXml*>(pExt)->ToXml(xml, blanks + "  "))
-      return false;
+      // Never emit a partial transform if an element cannot be written.
+      if (!static_cast<CIccMpeXml*>(pExt)->ToXml(xml, blanks + "  "))
+        return false;
+    }
   }
   xml += blanks + "</MultiProcessElements>\n";
   return true;
