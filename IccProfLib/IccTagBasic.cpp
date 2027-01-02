@@ -11638,6 +11638,18 @@ bool CIccResponseCurveStruct::Read(icUInt32Number size, CIccIO *pIO)
     return false;
   }
 
+  // The measurements must fit, or they would be read from what follows the tag
+  icUInt64Number nLeft = size - sizeof(icTagTypeSignature) -
+                         m_nChannels * (sizeof(icUInt32Number) + sizeof(icXYZNumber));
+  for (int i = 0; i<m_nChannels; i++) {
+    const icUInt64Number nBytes = (icUInt64Number)nMeasurements[i] * sizeof(icResponse16Number);
+    if (nBytes > nLeft) {
+      delete[] nMeasurements;
+      return false;
+    }
+    nLeft -= nBytes;
+  }
+
   icUInt32Number nNum32 = m_nChannels*sizeof(icXYZNumber)/sizeof(icS15Fixed16Number);
   if (pIO->Read32(&m_maxColorantXYZ[0], nNum32) != nNum32) {
     delete[] nMeasurements;
@@ -11966,6 +11978,7 @@ bool CIccTagResponseCurveSet16::Read(icUInt32Number size, CIccIO *pIO)
   }
 
   CIccResponseCurveStruct entry;
+  icUInt64Number nCurveBytes = 0;
 
   for (icUInt16Number i=0; i<nCountMeasmntTypes; i++) {
     if ( (nOffset[i] + (size_t)4) > size) {
@@ -11990,6 +12003,13 @@ bool CIccTagResponseCurveSet16::Read(icUInt32Number size, CIccIO *pIO)
     if (!entry.Read(size-nOffset[i], pIO)) {
       return false;
     }
+
+    // Measurement types may have the same offset, but each keeps a copy of the curves.
+    // Count what goes beyond the size of the tag toward the limit of the profile.
+    const icUInt32Number nRead = (icUInt32Number)(pIO->Tell() - (startPos + nOffset[i]));
+    nCurveBytes += nRead;
+    if (nCurveBytes > size && !CIccTagReadBudget::Charge(nRead))
+      return false;
 
     m_ResponseCurves->push_back(entry);
   }
