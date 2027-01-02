@@ -441,8 +441,10 @@ bool CIccTagStruct::Read(icUInt32Number size, CIccIO *pIO)
   }
 
   CIccTagOffsets offsets(*m_ElemEntries);
+  CIccTagReadBudget budget(size);
   for (auto &entry : *m_ElemEntries) {
-    if (!LoadElem(&entry, pIO, offsets)) {
+    if ((!entry.pTag && !budget.Add(entry.TagInfo.size)) ||
+        !LoadElem(&entry, pIO, offsets)) {
       Cleanup();
       return false;
     }
@@ -1358,6 +1360,7 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
 
     // The first entry at each offset, which the others share
     std::map<icUInt32Number, icUInt32Number> first;
+    CIccTagReadBudget budget(size);
 
     for (i=0; i<count; i++) {
       // Write() represents an empty slot with two zeroes. A partial
@@ -1377,7 +1380,8 @@ bool CIccTagArray::Read(icUInt32Number size, CIccIO *pIO)
         m_TagVals[i].ptr = m_TagVals[j].ptr;
       }
       else {
-        if (tagPos[i].size > size || tagPos[i].offset > size - tagPos[i].size) {
+        if (tagPos[i].size > size || tagPos[i].offset > size - tagPos[i].size ||
+            !budget.Add(tagPos[i].size)) {
           delete [] tagPos;
           return false;
         }

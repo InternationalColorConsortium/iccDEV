@@ -64,6 +64,7 @@
 #include <map>
 #include <set>
 #include "IccUtil.h"
+#include "IccProfile.h"
 #include "IccCAM.h"
 #include "IccMpeCalc.h"
 
@@ -3909,9 +3910,11 @@ bool CIccMpeCurveSet::Read(icUInt32Number size, CIccIO *pIO)
         }
 
         // Curves that overlap read the same bytes again. Count what goes beyond the
-        // size of this element.
+        // size of this element, also toward the limit of the profile.
         nCurveBytes += m_position[i].size;
-        if (nCurveBytes > size && !CIccCalcReadBudget::Charge(m_position[i].size)) {
+        if (nCurveBytes > size &&
+            (!CIccCalcReadBudget::Charge(m_position[i].size) ||
+             !CIccTagReadBudget::Charge(m_position[i].size))) {
           return false;
         }
 

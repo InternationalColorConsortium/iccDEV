@@ -110,6 +110,7 @@ CIccProfile::CIccProfile(const CIccProfile &Profile)
   memset(&m_Header, 0, sizeof(m_Header));
   memcpy(&m_Header, &Profile.m_Header, sizeof(m_Header));
   m_parentColorSpace = Profile.m_parentColorSpace;
+  m_tagReads = Profile.m_tagReads;
 
   std::map<const CIccTag*, CIccTag*> copies;
 
@@ -163,6 +164,7 @@ CIccProfile &CIccProfile::operator=(const CIccProfile &Profile)
 
   memcpy(&m_Header, &Profile.m_Header, sizeof(m_Header));
   m_parentColorSpace = Profile.m_parentColorSpace;
+  m_tagReads = Profile.m_tagReads;
 
   std::map<const CIccTag*, CIccTag*> copies;
 
@@ -243,6 +245,7 @@ void CIccProfile::Cleanup()
   }
   m_Tags.clear();
   m_TagVals.clear();
+  m_tagReads = IccTagReadCount();
   memset(&m_Header, 0, sizeof(m_Header));
   m_parentColorSpace = icSigNoColorData;
 }
@@ -1537,6 +1540,8 @@ void CIccProfile::InitHeader()
  */
 bool CIccProfile::ReadBasic(CIccIO *pIO)
 {
+  m_tagReads = IccTagReadCount();
+
   // Defense-in-depth: peek the magic field before reading the full
   // 128-byte header. Random / non-ICC files that happen to pass
   // upstream heuristics are otherwise walked through every header
@@ -1662,6 +1667,8 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   if (!pTagEntry)
     return false;
 
+  CIccTagReadBudget budget(pIO->GetLength(), &m_tagReads);
+
   if (pTagEntry->pTag)
     return pTagEntry->pTag->ReadAll();
 
@@ -1674,6 +1681,9 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   // if the tag claims to be longer than the actual file, return an error
   // NOTE - ccox - it would be nice to cache the file length instead of calculating it per tag
   if ( pTagEntry->TagInfo.size > pIO->GetLength() || pTagEntry->TagInfo.offset > pIO->GetLength() - pTagEntry->TagInfo.size)
+    return false;
+
+  if (!budget.Add(pTagEntry->TagInfo.size))
     return false;
 
   icTagTypeSignature sigType;
@@ -1775,6 +1785,11 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   m_TagVals.push_back(TagPtr);
   pTag->SetParentObject(this);
 
+  // Only now, so that a tag that cannot be read, which may be asked for many times,
+  // takes nothing from the others. What it read again because of an overlap does stay
+  // in the count, or many such tags could take very long.
+  m_tagReads.nRead += pTagEntry->TagInfo.size;
+
   if (pOffsets) {
     pOffsets->SetTag(pTagEntry->TagInfo.offset, pTag);
     return true;
@@ -1788,6 +1803,45 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
       i->pTag = pTag; 
   }
   
+  return true;
+}
+
+static thread_local bool s_bTagReadBudget = false;
+static thread_local icUInt64Number s_nTagReadLeft = 0;
+
+CIccTagReadBudget::CIccTagReadBudget(icUInt64Number nSize, IccTagReadCount *pCount)
+  : m_nSize(nSize), m_nRead(pCount ? pCount->nRead : 0), m_pCount(pCount), m_bOutermost(!s_bTagReadBudget)
+{
+  if (m_bOutermost) {
+    const icUInt64Number nLimit = nSize * 4 + 4 * 1024 * 1024;
+    const icUInt64Number nExtra = pCount ? pCount->nExtra : 0;
+    s_bTagReadBudget = true;
+    s_nTagReadLeft = nExtra < nLimit ? nLimit - nExtra : 0;
+  }
+  m_nLeft = s_nTagReadLeft;
+}
+
+CIccTagReadBudget::~CIccTagReadBudget()
+{
+  if (m_pCount)
+    m_pCount->nExtra += m_nLeft - s_nTagReadLeft;
+  if (m_bOutermost)
+    s_bTagReadBudget = false;
+}
+
+bool CIccTagReadBudget::Add(icUInt32Number nBytes)
+{
+  m_nRead += nBytes;
+  return m_nRead <= m_nSize || Charge(nBytes);
+}
+
+bool CIccTagReadBudget::Charge(icUInt32Number nBytes)
+{
+  if (!s_bTagReadBudget)
+    return true;
+  if (nBytes > s_nTagReadLeft)
+    return false;
+  s_nTagReadLeft -= nBytes;
   return true;
 }
 
