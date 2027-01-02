@@ -11630,10 +11630,10 @@ bool CIccResponseCurveStruct::Read(icUInt32Number size, CIccIO *pIO)
   if (!m_nChannels)
     return false;
 
+  // A channel may have no measurements. Those that there are get checked below.
   if (sizeof(icTagTypeSignature) + 
       m_nChannels * (sizeof(icUInt32Number) +
-        sizeof(icXYZNumber) + 
-        sizeof(icResponse16Number)) > size)
+        sizeof(icXYZNumber)) > size)
     return false;
 
   if (!pIO) {
