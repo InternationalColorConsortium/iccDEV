@@ -59,6 +59,7 @@
 #include "IccUtil.h"
 #include "IccIO.h"
 #include "IccConvertUTF.h"
+#include "IccProfile.h"
 
 
 //MSVC 6.0 doesn't support std::string correctly so we disable support in this case
@@ -643,7 +644,25 @@ bool CIccTagDict::Read(icUInt32Number size, CIccIO *pIO)
   CIccDictEntryPtr ptr = {};
   std::wstring str;
 
+  icUInt64Number nTextBytes = 0;
+
   for (i=0; i<count; i++) {
+    // Records may share their text, but each keeps a copy. Count what goes beyond the
+    // size of the tag toward the limit of the profile.
+    const icPositionNumber *items[] = { &pos[i].posName, &pos[i].posValue,
+                                        &pos[i].posNameLocalized, &pos[i].posValueLocalized };
+    for (const icPositionNumber *item : items) {
+      // One that does not fit in the tag is refused below, before it is read
+      if (!item->offset || item->size > size || item->offset > size - item->size)
+        continue;
+      nTextBytes += item->size;
+      if (nTextBytes > size && !CIccTagReadBudget::Charge(item->size)) {
+        free(pos);
+        free(buf);
+        return false;
+      }
+    }
+
     ptr.ptr = new (std::nothrow) CIccDictEntry();
     if (!ptr.ptr)
       return false;

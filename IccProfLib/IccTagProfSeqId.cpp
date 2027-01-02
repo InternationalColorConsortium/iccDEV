@@ -58,6 +58,7 @@
 #include "IccTagProfSeqId.h"
 #include "IccUtil.h"
 #include "IccIO.h"
+#include "IccProfile.h"
 
 /**
 ****************************************************************************
@@ -490,9 +491,18 @@ bool CIccTagProfileSequenceId::Read(icUInt32Number size, CIccIO *pIO)
   }
 
   CIccProfileIdDesc pid;
+  icUInt64Number nBytes = 0;
 
   for (i=0; i<count; i++) {
     if (pos[i].size > size || pos[i].offset > size - pos[i].size) {
+      delete [] pos;
+      return false;
+    }
+
+    // Positions may share an identifier, but each entry keeps a copy. Count what goes
+    // beyond the size of the tag toward the limit of the profile.
+    nBytes += pos[i].size;
+    if (nBytes > size && !CIccTagReadBudget::Charge(pos[i].size)) {
       delete [] pos;
       return false;
     }
