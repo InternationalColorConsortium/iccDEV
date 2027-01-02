@@ -9375,7 +9375,9 @@ bool CIccTagData::Read(icUInt32Number size, CIccIO *pIO)
         }
 
         size_t n = buf.size() - zstr.avail_out;
-        if (out.size() + n > nMaxInflatedBytes) {
+        // Tags that overlap may each inflate that much. Count 1/64 of it toward the limit
+        // of the profile, which has room for one such tag if little else counts.
+        if (out.size() + n > nMaxInflatedBytes || !CIccTagReadBudget::Charge((icUInt32Number)n / 64)) {
           inflateEnd(&zstr);
           return false;
         }
