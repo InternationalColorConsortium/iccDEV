@@ -2058,6 +2058,7 @@ icValidateStatus CIccTagMultiProcessElement::Validate(std::string sigPath, std::
 
   CIccMultiProcessElementList::iterator i = m_list->begin();
   CIccMultiProcessElement *last=NULL;
+  std::set<const CIccMultiProcessElement*> checked;  // a shared element needs one check
 
   if (bMatchChannels && i->ptr->NumInputChannels() != m_nInputChannels) {
     sReport += icMsgValidateCriticalError;
@@ -2083,7 +2084,7 @@ icValidateStatus CIccTagMultiProcessElement::Validate(std::string sigPath, std::
     }
     last = i->ptr;
 
-    if (last) {
+    if (last && checked.insert(last).second) {
         rv = icMaxStatus(rv, last->Validate(sigPath+icGetSigPath(GetType()), sReport, this, pProfile));
 
         // The interpolation hint in byte 7 of a CLUT element is ICC.2's; ICC.1
