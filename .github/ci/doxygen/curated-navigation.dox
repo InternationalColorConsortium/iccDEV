@@ -186,7 +186,6 @@ return to the surrounding page.
 
 - \subpage md_docs_2afl-fuzzing "AFL++ smoke fuzzing"
 - \subpage md_docs_2code-coverage "Code coverage and timing analysis"
-- \subpage md_docs_2sanitizer-coverage "Detector and Fil-C reporting windows"
 - \subpage md_docs_2matlab-bindings "MATLAB bindings and QA"
 - \subpage md_docs_2python-packaging-release "Python packaging release"
 - \subpage md_docs_2iccapply_2apply-profile-processing "ApplyProfiles processing QA"

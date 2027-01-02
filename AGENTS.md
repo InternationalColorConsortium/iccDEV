@@ -125,7 +125,6 @@ restating this section.
 | Memcheck and Helgrind commands | `.github/ci/valgrind/README.md`, `docs/build.md` |
 | Regression container prompt | `.github/prompts/regression-container-maintainer.prompt.md` |
 | Source coverage | `docs/code-coverage.md`, `.github/skills/code-coverage-analysis/SKILL.md` |
-| Detector and Fil-C reporting windows | `docs/sanitizer-coverage.md` |
 | New CLI tool onboarding | `.github/prompts/add-new-tool.prompt.md` |
 | Manual iOS examples | `.github/prompts/ios-manual-examples.prompt.md` |
 | iOS CLUT editor planning | `.github/prompts/ios-clut-editor.prompt.md` |

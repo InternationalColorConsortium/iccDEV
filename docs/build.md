@@ -1068,30 +1068,6 @@ since no build can enable them.
 Measured on `master` `054eb006`, Ubuntu 24.04 (WSL2), Unix Makefiles, Release,
 with both Clang 18.1.3 and GCC 13.3.0.
 
-## Fil-C builds
-
-Use a separate build directory and absolute paths to Fil-C's `build/bin/clang`
-and `build/bin/clang++`. Its compiler identifies as Clang but uses a matching
-libc, libc++ and capability runtime. Do not mix host C/C++ headers or native
-XML/image libraries into that build.
-
-Build the required dependencies with the same Fil-C toolchain. Point
-`CMAKE_PREFIX_PATH`, the dependency include/library cache entries, and
-`PKG_CONFIG_LIBDIR` at that private installation. Isolate the header-only JSON
-package too; adding host `/usr/include` to find it also exposes incompatible
-libc headers. Supply `ICCDEV_NLOHMANN_JSON_LICENSE_FILE` when the private JSON
-package omits its license. Disable LTO with `ENABLE_LTO=OFF` unless that
-toolchain's linker support has been verified.
-
-`iccPngDump` takes PNG and zlib usage requirements from `PNG::PNG`, or from
-FindPNG's discovered variables for an alternate provider. No host include-path
-override or include-removal hook is needed. Verify the resulting executable's
-interpreter and resolved dependency paths before interpreting a run.
-
-Keep native sanitizer builds separate. See
-[detector reporting windows](sanitizer-coverage.md) for comparing their
-diagnostics with Fil-C results.
-
 ## Instrumentation Builds
 
 Use CMake options for instrumentation. Choose a separate build directory

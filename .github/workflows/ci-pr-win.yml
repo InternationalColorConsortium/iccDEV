@@ -307,7 +307,8 @@ jobs:
             -DVCPKG_MANIFEST_MODE=OFF `
             -DCMAKE_BUILD_TYPE=Debug `
             -DICCDEV_ENABLE_TELEMETRY=ON `
-            -DICCDEV_ENABLE_CTEST=ON
+            -DICCDEV_ENABLE_CTEST=ON `
+            -Wno-dev
 
       - name: Build iccDEV
         shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
@@ -328,20 +329,7 @@ jobs:
           cmake --build build -- /m /maxcpucount
 
       - name: Run MSVC direct CLI CTests
-        shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
-        env:
-          POWERSHELL_TELEMETRY_OPTOUT: "1"
-          POWERSHELL_UPDATECHECK: Off
         run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          git config --global credential.helper ""
-          if (Test-Path Env:GITHUB_TOKEN) {
-            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          }
-          . .trusted-workflow\.github\scripts\sanitize.ps1
           ctest --test-dir Build/Cmake/build -C Debug --no-tests=error -V
           if ($LASTEXITCODE -ne 0) { throw "MSVC CLI CTests failed: $LASTEXITCODE" }
 
@@ -635,7 +623,8 @@ jobs:
             '-DICCDEV_ENABLE_TELEMETRY=ON',
             '-DICCDEV_SUPPRESS_LEGACY_CRT_WARNINGS=ON',
             '-DICCDEV_ENABLE_AVX2=ON',
-            '-DICCDEV_ENABLE_CTEST=ON'
+            '-DICCDEV_ENABLE_CTEST=ON',
+            '-Wno-author'
           ) $configureLog
           Invoke-NativeLogged cmake @(
             '--build', $buildDir,
