@@ -1837,6 +1837,16 @@ bool CIccTagXmlSparseMatrixArray::ToXml(std::string &xml, std::string blanks/* =
 }
 
 
+// True when an element holds nothing but white space and comments
+static bool icXmlIsBlank(const xmlNode *pNode)
+{
+  for (const xmlNode *pChild = pNode->children; pChild; pChild = pChild->next) {
+    if (pChild->type != XML_COMMENT_NODE && !xmlIsBlankNode(pChild))
+      return false;
+  }
+  return true;
+}
+
 bool CIccTagXmlSparseMatrixArray::ParseXml(xmlNode *pNode, std::string &parseStr)
 {
   pNode = icXmlFindNode(pNode, "SparseMatrixArray");
@@ -1940,7 +1950,10 @@ bool CIccTagXmlSparseMatrixArray::ParseXml(xmlNode *pNode, std::string &parseStr
                   xmlNode *pIdx = icXmlFindNode(pRow->children, "ColIndices");
                   xmlNode *pData = icXmlFindNode(pRow->children, "ColData");
 
-                  if (pIdx && pData) {
+                  // A row may be empty. ToXml() writes empty lists for it, which
+                  // ParseTextArray() refuses, and they may be left out.
+                  rowstart[iRow] = (icUInt16Number)pos;
+                  if (pIdx && pData && !(icXmlIsBlank(pIdx) && icXmlIsBlank(pData))) {
                     CIccUInt16Array idx;
                     CIccFloatArray data;
 
@@ -1956,7 +1969,6 @@ bool CIccTagXmlSparseMatrixArray::ParseXml(xmlNode *pNode, std::string &parseStr
                       parseStr += "Exceeded maximum number of sparse matrix entries\n";
                       return false;
                     }
-                    rowstart[iRow] = (icUInt16Number)pos;
                     memcpy(mtx.GetColumnsForRow(iRow), idx.GetBuf(), idx.GetSize()*sizeof(icUInt16Number));
                     memcpy(mtx.GetData()->getPtr(pos), data.GetBuf(), data.GetSize()*sizeof(icFloatNumber));
                     pos += idx.GetSize();
@@ -1969,6 +1981,12 @@ bool CIccTagXmlSparseMatrixArray::ParseXml(xmlNode *pNode, std::string &parseStr
                 iRow++;
               }
               rowstart[iRow] = (icUInt16Number)pos;
+
+              // CIccTagSparseMatrixArray::Read() would refuse the tag
+              if (!pos) {
+                parseStr += "SparseMatrix has no entries\n";
+                return false;
+              }
             }
             else {
               parseStr += "Cannot find SparseMatrix rows and cols\n";
@@ -2011,8 +2029,14 @@ bool CIccTagXmlSparseMatrixArray::ParseXml(xmlNode *pNode, std::string &parseStr
                 return false;
               }
               if (data.GetSize()==(icUInt32Number)nRows*nCols) {
-                if (!mtx.FillFromFullMatrix(data.GetBuf()))
+                if (!mtx.FillFromFullMatrix(data.GetBuf())) {
                   parseStr += "Exceeded maximum number of sparse matrix entries\n";
+                  return false;
+                }
+                if (!mtx.GetNumEntries()) {
+                  parseStr += "FullMatrix has no entries other than zero\n";
+                  return false;
+                }
               }
               else {
                 parseStr += "Invalid FullMatrix data dimensions\n";
