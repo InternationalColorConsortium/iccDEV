@@ -1593,7 +1593,10 @@ bool CIccTagJsonSparseMatrixArray::ParseJson(const IccJson &j, std::string &pars
     icUInt16Number nCols = (icUInt16Number)nColsValue;
 
     mtx.Reset(m_RawData + i * bytesPerMatrix, bytesPerMatrix, icSparseMatrixFloatNum, false);
-    mtx.Init(nRows, nCols, true);
+    if (!mtx.Init(nRows, nCols, true)) {
+      parseStr += "Invalid SparseMatrix dimensions\n";
+      return false;
+    }
 
     icUInt16Number *rowstart  = mtx.GetRowStart();
     icUInt32Number  nMaxEntries = mtx.GetMaxEntries();
@@ -1664,6 +1667,11 @@ bool CIccTagJsonSparseMatrixArray::ParseJson(const IccJson &j, std::string &pars
         rowstart[r] = (icUInt16Number)pos;
     }
 
+    // CIccTagSparseMatrixArray::Read() would refuse the tag
+    if (!pos) {
+      parseStr += "SparseMatrix has no entries\n";
+      return false;
+    }
   }
   return true;
 }
