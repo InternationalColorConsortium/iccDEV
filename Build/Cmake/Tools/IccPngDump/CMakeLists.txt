@@ -37,11 +37,6 @@ target_include_directories(${TARGET_NAME} PRIVATE
     ${SRC_PATH}/Libraries/IccProfLib/
 )
 
-# Unix check
-if(UNIX AND NOT EMSCRIPTEN)
-  target_include_directories(${TARGET_NAME} PRIVATE /usr/include /usr/local/include)
-endif()
-
 # Find PNG
 find_package(PNG REQUIRED)
 
@@ -74,7 +69,9 @@ endif()
 if(TARGET PNG::PNG)
   target_link_libraries(${TARGET_NAME} PRIVATE PNG::PNG)
 else()
-  target_link_libraries(${TARGET_NAME} PRIVATE ${PNG_LIBRARY})
+  target_include_directories(${TARGET_NAME} PRIVATE ${PNG_INCLUDE_DIRS})
+  target_compile_definitions(${TARGET_NAME} PRIVATE ${PNG_DEFINITIONS})
+  target_link_libraries(${TARGET_NAME} PRIVATE ${PNG_LIBRARIES})
 endif()
 
 # Target Link Lib
