@@ -5712,7 +5712,8 @@ bool CIccTagSparseMatrixArray::Write(CIccIO *pIO)
 
   for (i=0; i<(int)m_nSize; i++) {
     icUInt8Number *pMatrix = m_RawData + (size_t)i * nBytesPerMatrix;
-    if (!mtx.Reset(pMatrix, nBytesPerMatrix, icSparseMatrixFloatNum, true))
+    if (!mtx.Reset(pMatrix, nBytesPerMatrix, icSparseMatrixFloatNum, true) ||
+        !mtx.RowsWithinCapacity())
       return false;
     
     nRows = mtx.Rows();
@@ -5796,17 +5797,23 @@ void CIccTagSparseMatrixArray::Describe(std::string &sDescription, int /* nVerbo
     snprintf(buf, bufSize, "\nBegin_Matrix_%d\n", i);
     sDescription += buf;
 
-    icUInt16Number *start = mtx.GetRowStart();
-    icUInt16Number *cols = mtx.GetColumnsForRow(0);
-    for (r=0; r<mtx.Rows(); r++) {
-      icUInt16Number rs = start[r];
-      icUInt16Number re = start[r+1];
-      snprintf(buf, bufSize, "Row%d:", r);
-      sDescription += buf;
-
-      for (c=rs; c<re; c++) {
-        snprintf(buf, bufSize, " (%d, %.4lf)", cols[c], mtx.GetData()->get(c));
+    // Read() refuses such a matrix, but a program can also build one
+    if (!mtx.RowsWithinCapacity()) {
+      sDescription += "Invalid matrix structure\n";
+    }
+    else {
+      icUInt16Number *start = mtx.GetRowStart();
+      icUInt16Number *cols = mtx.GetColumnsForRow(0);
+      for (r=0; r<mtx.Rows(); r++) {
+        icUInt16Number rs = start[r];
+        icUInt16Number re = start[r+1];
+        snprintf(buf, bufSize, "Row%d:", r);
         sDescription += buf;
+
+        for (c=rs; c<re; c++) {
+          snprintf(buf, bufSize, " (%d, %.4lf)", cols[c], mtx.GetData()->get(c));
+          sDescription += buf;
+        }
       }
     }
 
