@@ -426,6 +426,7 @@ void printUsage(void)
     printf("\nThe -v option causes profile validation to be performed. It may stand anywhere.\n"
            "Validation exits 0 for valid profiles or warnings only, 1 for noncompliance.\n"
            "Critical validation errors return -1 in text mode.\n"
+           "If the output cannot be written, the exit code is -3.\n"
            "The optional integer parameter specifies verboseness of output (1-100, default=100).\n"
            "  -h, --help  Print this text and exit 0\n"
            "  --diag   Enable diagnostic mode (size checks, load tracing to stderr)\n"
@@ -541,7 +542,7 @@ void DumpV5Summary(CIccProfile *pIcc)
   printf("\n");
 }
 
-int main(int argc, char* argv[])
+static int DumpProfile(int argc, char* argv[])
 {
 #if defined(MEMORY_LEAK_CHECK) && defined(_DEBUG)
 #if defined(WIN32) || defined(_WIN32)
@@ -964,12 +965,6 @@ int main(int argc, char* argv[])
         bOutputOk = DumpTagSig(pIcc, (icTagSignature)icGetSigVal(argv[nArg + 1]), verbosity);
       }
 
-      // Not all of it goes through WriteStringToStdout()
-      if (bOutputOk && (fflush(stdout) || ferror(stdout))) {
-        fprintf(stderr, "Unable to write report to stdout\n");
-        bOutputOk = false;
-      }
-
       if (!bOutputOk) {
         delete pIcc;
         return -3;
@@ -1031,4 +1026,18 @@ int main(int argc, char* argv[])
 #endif
 
   return nValid;
+}
+
+int main(int argc, char* argv[])
+{
+  const int rc = DumpProfile(argc, argv);
+
+  // Most of the output is written with printf(), which nothing checks. DumpProfile()
+  // returns -3 when it has reported a write error itself.
+  if (rc != -3 && (fflush(stdout) || ferror(stdout))) {
+    fprintf(stderr, "Unable to write report to stdout\n");
+    return -3;
+  }
+
+  return rc;
 }

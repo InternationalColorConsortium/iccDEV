@@ -22,7 +22,8 @@ overall validation status appears near the `Validation Report` section.
 With `-v`, a valid profile or warnings alone return 0. A noncompliant
 profile returns 1. Critical errors, including a parse failure, return
 `-1` (shell status 255 on Linux). Without `-v`, a successful dump returns
-0 and a parse failure returns 1.
+0 and a parse failure returns 1. If the output cannot be written, for
+example because the disk is full, all of them return `-3` (253 on Linux).
 
 From `Testing`, run `iccDumpProfile -v 1 Display/GrayGSDF.icc` after profile
 generation. This standalone DeviceLink uses D50 (0.9642, 1, 0.8249) and
