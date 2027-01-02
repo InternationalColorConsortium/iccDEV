@@ -5623,10 +5623,12 @@ bool CIccTagSparseMatrixArray::Read(icUInt32Number size, CIccIO *pIO)
       nSizeLeft -= n;
       pos += n;
 
-      // validate column counts that will be used later (and could cause a crash)
+      // validate column counts that will be used later (and could cause a crash). The row
+      // starts must not go down, or they could pass the last one, which was checked above.
+      const icUInt16Number *pRowStart = mtx.GetRowStart();
       for (j=0; j<(int)mtx.Rows(); j++) {
         n = mtx.GetNumRowColumns(j);
-        if (n > mtx.Cols())
+        if (pRowStart[j] > pRowStart[j+1] || n > mtx.Cols())
           return false;
       }
 
