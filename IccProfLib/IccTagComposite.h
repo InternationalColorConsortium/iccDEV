@@ -52,8 +52,12 @@ Copyright:  (c) see Software License
 #include "IccProfile.h"
 #include "IccTag.h"
 #include "IccDefs.h"
+#include "IccUtil.h"
 #include <memory>
 #include <list>
+#include <set>
+#include <string>
+#include <utility>
 
 #ifdef USEICCDEVNAMESPACE
 namespace iccDEV {
@@ -249,6 +253,28 @@ protected:
 
   icUInt32Number m_nSize;
   IccTagPtr *m_TagVals;
+};
+
+/**
+ * Entries of a table may share one tag. Validating a struct, array or embedded profile
+ * again for each of them multiplies at every level. What such a tag holds is checked
+ * against the first signature of the path, so once for each of those is enough. Other
+ * tags are also checked against the entry itself, and are validated every time.
+ */
+class CIccSharedTagCheck
+{
+public:
+  // True when the tag has to be validated with this path
+  bool IsNew(const CIccTag *pTag, const std::string &sigPath)
+  {
+    const icTagTypeSignature type = pTag->GetType();
+    if (type != icSigTagStructType && type != icSigTagArrayType && type != icSigEmbeddedProfileType)
+      return true;
+    return m_checked.emplace(pTag, icGetFirstSigPathSig(sigPath)).second;
+  }
+
+private:
+  std::set<std::pair<const CIccTag*, icSignature>> m_checked;
 };
 
 ICCPROFLIB_API IIccStruct* icGetTagStructHandler(CIccTag* pTag);

@@ -163,10 +163,12 @@ icValidateStatus CIccStructUnknown::Validate(std::string sigPath, std::string &s
   TagEntryList *pList = getTagEntries();
   if (pList) {
     // Per Tag tests
+    CIccSharedTagCheck shared;
     TagEntryList::iterator i;
     for (i = pList->begin(); i != pList->end(); i++) {
-      if (i->pTag)
-        rv = icMaxStatus(rv, i->pTag->Validate(sigPath + icGetSigPath(i->TagInfo.sig), sReport, pProfile));
+      const std::string path = sigPath + icGetSigPath(i->TagInfo.sig);
+      if (i->pTag && shared.IsNew(i->pTag, path))
+        rv = icMaxStatus(rv, i->pTag->Validate(path, sReport, pProfile));
     }
   }
   else {
