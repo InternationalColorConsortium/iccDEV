@@ -1098,6 +1098,7 @@ bool CIccTagMultiProcessElement::Read(icUInt32Number size, CIccIO *pIO)
     return false;
 
   CIccLutOffsetMap loadedElements;
+  std::map<icUInt32Number, icUInt64Number> work; // of each of them
 
   // One for all the calculators in the tag, which may share data with each other
   CIccCalcReadBudget budget(size);
@@ -1158,12 +1159,18 @@ bool CIccTagMultiProcessElement::Read(icUInt32Number size, CIccIO *pIO)
         return false;
       }
 
+      const icUInt64Number nWork = CIccTagReadBudget::GetWork();
       if (!element->Read(m_position[i].size, pIO)) {
         delete element;
         return false;
       }
 
       loadedElements[m_position[i].offset] = element;
+      work[m_position[i].offset] = CIccTagReadBudget::GetWork() - nWork +
+                                   CIccTagReadBudget::Work(m_position[i].size);
+    }
+    else {
+      CIccTagReadBudget::AddWork(work[m_position[i].offset]);
     }
     ptr.ptr = element;
 

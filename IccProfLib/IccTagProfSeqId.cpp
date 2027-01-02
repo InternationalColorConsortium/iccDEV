@@ -515,6 +515,7 @@ bool CIccTagProfileSequenceId::Read(icUInt32Number size, CIccIO *pIO)
 
     m_list->push_back(pid);
   }
+  CIccTagReadBudget::AddRecords(count);
 
   delete [] pos;
 

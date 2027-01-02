@@ -1809,6 +1809,7 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
 
 static thread_local bool s_bTagReadBudget = false;
 static thread_local icUInt64Number s_nTagReadLeft = 0;
+static thread_local icUInt64Number s_nTagWork = 0; // only differences matter
 
 CIccTagReadBudget::CIccTagReadBudget(icUInt64Number nSize, IccTagReadCount *pCount)
   : m_nSize(nSize), m_nRead(pCount ? pCount->nRead : 0), m_pCount(pCount), m_bOutermost(!s_bTagReadBudget)
@@ -1833,16 +1834,40 @@ CIccTagReadBudget::~CIccTagReadBudget()
 bool CIccTagReadBudget::Add(icUInt32Number nBytes)
 {
   m_nRead += nBytes;
-  return m_nRead <= m_nSize || Charge(nBytes);
+  return m_nRead <= m_nSize || Take(nBytes);
 }
 
-bool CIccTagReadBudget::Charge(icUInt32Number nBytes)
+bool CIccTagReadBudget::Charge(icUInt64Number nBytes)
+{
+  s_nTagWork += nBytes / 16;
+  return Take(nBytes);
+}
+
+bool CIccTagReadBudget::Take(icUInt64Number nBytes)
 {
   if (!s_bTagReadBudget)
     return true;
   if (nBytes > s_nTagReadLeft)
     return false;
   s_nTagReadLeft -= nBytes;
+  return true;
+}
+
+icUInt64Number CIccTagReadBudget::GetWork()
+{
+  return s_nTagWork;
+}
+
+void CIccTagReadBudget::AddWork(icUInt64Number nWork)
+{
+  s_nTagWork += nWork;
+}
+
+bool CIccTagReadBudget::Repeat(icUInt64Number nWork)
+{
+  if (!Take(nWork))
+    return false;
+  s_nTagWork += nWork;
   return true;
 }
 

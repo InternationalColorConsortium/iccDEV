@@ -3946,6 +3946,8 @@ bool CIccMpeCurveSet::Read(icUInt32Number size, CIccIO *pIO)
         m_curve[i] = map[m_position[i].offset];
       }
     }
+    // Each channel is written, also when it shares its curve
+    CIccTagReadBudget::AddWork(CIccTagReadBudget::Work(0) * m_nInputChannels);
   }
 
   return true;
@@ -5400,6 +5402,9 @@ bool CIccMpeToneMap::Read(icUInt32Number size, CIccIO* pIO)
 
   //keep track of functions read in
   m_nFunc = m_nOutputChannels;
+
+  // Each channel is written, also when it shares its function
+  CIccTagReadBudget::AddWork(CIccTagReadBudget::Work(0) * m_nOutputChannels);
 
   delete[] funcPos;
   return true;

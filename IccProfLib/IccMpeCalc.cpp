@@ -5390,7 +5390,7 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
 
     // Positions with the same data share one element. Each still charges what the
     // first one did, since a conversion to text walks every position.
-    struct Shared { CIccMultiProcessElement *pElem; icUInt64Number nCharge; };
+    struct Shared { CIccMultiProcessElement *pElem; icUInt64Number nCharge, nWork; };
     std::map<std::pair<icUInt32Number, icUInt32Number>, Shared> shared;
     icUInt64Number nElemBytes = posvals[0].size; // the main function
 
@@ -5410,11 +5410,13 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
           free(posvals);
           return false;
         }
+        CIccTagReadBudget::AddWork(same->second.nWork);
         SetSubElem(n, same->second.pElem);
         pos++;
         continue;
       }
       const icUInt64Number nLeft = CIccCalcReadBudget::GetLeft();
+      const icUInt64Number nWork = CIccTagReadBudget::GetWork();
 
       pIO->Seek(startPos + pos->offset, icSeekSet);
 
@@ -5448,7 +5450,8 @@ bool CIccMpeCalculator::Read(icUInt32Number size, CIccIO *pIO)
         return false;
       }
       SetSubElem((icUInt16Number)n, pElem);
-      shared[key] = { pElem, nLeft - CIccCalcReadBudget::GetLeft() };
+      shared[key] = { pElem, nLeft - CIccCalcReadBudget::GetLeft(),
+                      CIccTagReadBudget::GetWork() - nWork + CIccTagReadBudget::Work(pos->size) };
       pos++;
     }
   }  

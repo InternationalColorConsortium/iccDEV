@@ -116,9 +116,24 @@ public:
 
   // Counts data in a tag that is read again because it overlaps, false when that is
   // over the limit; without a budget there is none
-  static bool Charge(icUInt32Number nBytes);
+  static bool Charge(icUInt64Number nBytes);
+
+  // Entries with the same offset share one tag, which takes no memory, but what walks
+  // them (text, XML, JSON, copies) meets it at each one. With arrays in arrays that
+  // multiplies at every level. So what is read adds to the work of a walk, as does what a
+  // tag repeats in itself, and an entry that shares a tag counts the work of that tag
+  // toward the limit. That is 1/16 of its size, so entries that share a plain tag up to 64
+  // times always fit. Records count apart, since empty ones take much more to write or
+  // copy than their size.
+  static icUInt64Number Work(icUInt32Number nBytes) { return 16 + nBytes / 16; }
+  static icUInt64Number GetWork();
+  static void AddWork(icUInt64Number nWork);
+  static void AddRecords(icUInt32Number nRecords) { AddWork((icUInt64Number)nRecords * 4); }
+  static bool Repeat(icUInt64Number nWork);
 
 private:
+  static bool Take(icUInt64Number nBytes);
+
   CIccTagReadBudget(const CIccTagReadBudget &);
   CIccTagReadBudget &operator=(const CIccTagReadBudget &);
 
