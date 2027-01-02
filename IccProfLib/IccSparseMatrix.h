@@ -193,6 +193,7 @@ public:
   bool Union(const CIccSparseMatrix &mtx1, const CIccSparseMatrix &mtx2);
 
   bool IsValid();
+  bool RowsWithinCapacity() const;
 
   icUInt16Number GetNumEntries() const {return m_RowStart ? m_RowStart[m_nRows] : 0;}
   icUInt16Number* GetRowStart() const { return m_RowStart; }
@@ -211,8 +212,6 @@ public:
   static icUInt8Number EntrySize(icSparseMatrixType nType);
 
 protected:
-  bool RowsWithinCapacity() const;
-
   icUInt8Number *m_pMatrix;
   icUInt64Number m_nRawSize;
   icSparseMatrixType m_nType;

@@ -375,6 +375,10 @@ bool CIccSparseMatrix::RowsWithinCapacity() const
   if (!m_RowStart || !m_ColumnIndices || !m_Data)
     return false;
 
+  // Without rows this is also the number of entries
+  if (m_RowStart[0] > m_nMaxEntries)
+    return false;
+
   for (icUInt32Number row = 0; row < m_nRows; row++) {
     if (m_RowStart[row] > m_RowStart[row+1] ||
         m_RowStart[row+1] > m_nMaxEntries)
