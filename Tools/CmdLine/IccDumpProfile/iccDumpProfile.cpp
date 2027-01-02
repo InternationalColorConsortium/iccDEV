@@ -53,6 +53,7 @@
 #include <cerrno>
 #include <string>
 #include <vector>
+#include <map>
 #include <unordered_map>
 #include <sys/stat.h>
 #include <algorithm>
@@ -299,8 +300,20 @@ static bool WriteStringToStdout(const std::string &contents)
   return true;
 }
 
+// Entries of the tag table may share one tag. Each is written in full, as its own tag
+// would be, until that has repeated this much text. From there on a repeat only names
+// the entry that the tag was first written for (#3396).
+static const size_t kMaxRepeatedText = 1024 * 1024;
+
+struct DumpedTags
+{
+  std::map<const CIccTag*, icTagSignature> first;
+  size_t nRepeated = 0;
+};
+
 // adds MPE element type detail for v5 profiles
-bool DumpTagCore(CIccProfile *pIcc, CIccTag *pTag, icTagSignature sig, int nVerboseness)
+bool DumpTagCore(CIccProfile *pIcc, CIccTag *pTag, icTagSignature sig, int nVerboseness,
+                 DumpedTags *pDumped = NULL)
 {
   const size_t bufSize = 64;
   char buf[bufSize];
@@ -318,6 +331,18 @@ bool DumpTagCore(CIccProfile *pIcc, CIccTag *pTag, icTagSignature sig, int nVerb
 
     DIAG("Tag '%s' type=0x%08X loaded successfully", icGetSig(buf, bufSize, sig), pTag->GetType());
 
+    bool bRepeat = false;
+    size_t nText = 0;
+    if (pDumped) {
+      const auto added = pDumped->first.emplace(pTag, sig);
+      bRepeat = !added.second;
+      if (bRepeat && pDumped->nRepeated >= kMaxRepeatedText) {
+        const icTagSignature sigFirst = added.first->second;
+        printf("Same as %s tag (%s)\n", Fmt.GetTagSigName(sigFirst), icGetSig(buf, bufSize, sigFirst));
+        return true;
+      }
+    }
+
     // Get multiProcessElementType tags then show element chain
     if (pTag->GetType() == icSigMultiProcessElementType) {
       CIccTagMultiProcessElement *pMpe = static_cast<CIccTagMultiProcessElement*>(pTag);
@@ -329,13 +354,15 @@ bool DumpTagCore(CIccProfile *pIcc, CIccTag *pTag, icTagSignature sig, int nVerb
         CIccMultiProcessElement *pElem = pMpe->GetElement(j);
         if (pElem) {
           icElemTypeSignature elemSig = pElem->GetType();
-          printf("  [%u] %s (%s) %u->%u%s\n",
+          const int nLine = printf("  [%u] %s (%s) %u->%u%s\n",
                  (unsigned int) (j + 1),
                  Fmt.GetElementTypeSigName(elemSig),
                  icGetSig(buf, bufSize, elemSig),
                  pElem->NumInputChannels(),
                  pElem->NumOutputChannels(),
                  GetLateBindingNote(elemSig));
+          if (nLine > 0)
+            nText += nLine;
         }
       }
       printf("  ===\n");
@@ -348,6 +375,8 @@ bool DumpTagCore(CIccProfile *pIcc, CIccTag *pTag, icTagSignature sig, int nVerb
       pTag->Describe(contents, nVerboseness);
     if (!WriteStringToStdout(contents))
       return false;
+    if (bRepeat)
+      pDumped->nRepeated += nText + contents.size();
   }
   else {
     printf("Tag (%s) not found in profile\n", icGetSig(buf, bufSize, sig));
@@ -365,10 +394,10 @@ bool DumpTagSig(CIccProfile *pIcc, icTagSignature sig, int nVerboseness)
 }
 
 // This directly accesses the tag data, does not need to search
-bool DumpTagEntry(CIccProfile *pIcc, IccTagEntry &entry, int nVerboseness)
+bool DumpTagEntry(CIccProfile *pIcc, IccTagEntry &entry, int nVerboseness, DumpedTags &dumped)
 {
   CIccTag *pTag = pIcc->FindTag(entry);
-  return DumpTagCore(pIcc, pTag, entry.TagInfo.sig, nVerboseness);
+  return DumpTagCore(pIcc, pTag, entry.TagInfo.sig, nVerboseness, &dumped);
 }
 
 // Takes a whole nonzero integer as the verbosity, clamped to 1-100. Anything
@@ -905,6 +934,7 @@ int main(int argc, char* argv[])
       if (!stricmp(argv[nArg + 1], "ALL")) {
         int tagIdx = 0;
         int tagLoadFail = 0;
+        DumpedTags dumped;
         // FindTag() searches the whole table for each tag it loads. Diagnostic mode
         // does without this, so that it names a tag before the tag is read. For
         // version 5 profiles DumpV5Summary() has done it.
@@ -920,7 +950,7 @@ int main(int argc, char* argv[])
             tagLoadFail++;
             DIAG("*** Tag %s: FindTag/LoadTag FAILED ***", Fmt.GetTagSigName(i->TagInfo.sig));
           }
-          if (!DumpTagEntry(pIcc, *i, verbosity)) {
+          if (!DumpTagEntry(pIcc, *i, verbosity, dumped)) {
             bOutputOk = false;
             break;
           }
@@ -932,6 +962,12 @@ int main(int argc, char* argv[])
       }
       else {
         bOutputOk = DumpTagSig(pIcc, (icTagSignature)icGetSigVal(argv[nArg + 1]), verbosity);
+      }
+
+      // Not all of it goes through WriteStringToStdout()
+      if (bOutputOk && (fflush(stdout) || ferror(stdout))) {
+        fprintf(stderr, "Unable to write report to stdout\n");
+        bOutputOk = false;
       }
 
       if (!bOutputOk) {

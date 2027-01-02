@@ -14,6 +14,8 @@ iccDumpProfile
 `-h` or `--help` anywhere prints the same text and exits 0. `-v`, with its
 optional integer, may also stand anywhere, and `ALL` may come before the
 profile: `iccDumpProfile ALL profile.icc -v 50`.
+With `ALL`, tags that share their data are each written in full. Once that has
+repeated 1 MB of text, a repeat only says which tag it is the same as.
 
 Validation messages start with `Warning!`, `Error!`, or `NonCompliant!`. The
 overall validation status appears near the `Validation Report` section.
