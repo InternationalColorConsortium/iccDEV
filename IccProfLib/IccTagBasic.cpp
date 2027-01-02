@@ -8821,6 +8821,7 @@ bool CIccTagMultiLocalizedUnicode::Read(icUInt32Number size, CIccIO *pIO)
   // one leaves the stream, so the end must be right. An empty string stores
   // nothing, so its record's offset does not count toward the end (#3168).
   icUInt32Number nLastPos = (icUInt32Number)nStringDataStart;
+  icUInt64Number nStringBytes = 0;
 
   for (i=0; i<nNumRec; i++) {
     // 64-bit widened bounds check: 4*4 header + (i+1)*12 records.
@@ -8852,6 +8853,13 @@ bool CIccTagMultiLocalizedUnicode::Read(icUInt32Number size, CIccIO *pIO)
     //Find out position of the end of last named record
     if (nLength && nOffset+nLength > nLastPos)
       nLastPos = nOffset + nLength;
+
+    // Records may share a string, as en/US and en/UK can, but each keeps a copy. Count
+    // what goes beyond the extent of the strings toward the limit of the profile. That is
+    // not the size, which in a profileSequenceDescType covers the rest of the tag.
+    nStringBytes += nLength;
+    if (nStringBytes > nLastPos && !CIccTagReadBudget::Charge(nLength))
+      return false;
 
     nNumChar = nLength / sizeof(icUInt16Number);
 
