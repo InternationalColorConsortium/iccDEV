@@ -1544,6 +1544,14 @@ if(MSVC)
         "${_iccdev_clangcl_asan_runtime_dll}"
         CACHE FILEPATH "ClangCL AddressSanitizer runtime DLL staged with Windows tools" FORCE)
 
+    # LLD tail merging can place ASan globals inside another global's redzone.
+    get_filename_component(_iccdev_clangcl_linker "${CMAKE_LINKER}" NAME)
+    string(TOLOWER "${_iccdev_clangcl_linker}" _iccdev_clangcl_linker)
+    if(_iccdev_clangcl_linker MATCHES "^lld-link(\\.exe)?$")
+      add_link_options("/OPT:NOLLDTAILMERGE")
+    endif()
+    unset(_iccdev_clangcl_linker)
+
     add_link_options(
       "${_iccdev_clangcl_asan_dynamic}"
       "${_iccdev_clangcl_asan_thunk}"
