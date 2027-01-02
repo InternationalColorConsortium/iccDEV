@@ -5404,6 +5404,9 @@ CIccTagSparseMatrixArray::~CIccTagSparseMatrixArray()
 }
 
 
+// Largest buffer that CIccTagSparseMatrixArray::Reset() makes
+static const icUInt64Number kMaxSparseMatrixArrayBytes = 64ULL * 1024 * 1024;
+
 /**
  ****************************************************************************
  * Name: CIccTagSparseMatrixArray::Read
@@ -5465,6 +5468,15 @@ bool CIccTagSparseMatrixArray::Read(icUInt32Number size, CIccIO *pIO)
   // NOTE: nBytesPerMatrix * nNumMatrices is the BUFFER allocation size, NOT the file data size.
   // Sparse matrices store only non-zero entries, so file data is much smaller than the buffer.
   // Per-read bounds checks in the loop below validate actual file data consumption.
+
+  // The buffer may be far larger than the tag, and each tag of a profile may have one. Count
+  // 1/64 of it toward the limit of the profile before it is made, and about the same for each
+  // array entry or struct member that shares the tag, since copies of an array have a buffer
+  // for each entry.
+  const icUInt64Number nBufferBytes = nBytesPerMatrix * nNumMatrices;
+  if (nBufferBytes > kMaxSparseMatrixArrayBytes || !CIccTagReadBudget::Charge(nBufferBytes / 64))
+    return false;
+  CIccTagReadBudget::AddWork(nBufferBytes / 64);
 
   // this sets the sizes, and allocates a huge chunk of memory for matrix storage in m_RawData.
   // Reset now refuses oversized allocations + returns false on OOM, so propagate the failure.
@@ -5994,8 +6006,6 @@ bool CIccTagSparseMatrixArray::Reset(icUInt32Number nNumMatrices, icUInt16Number
   const icUInt64Number total64 =
       static_cast<icUInt64Number>(nNumMatrices) * perMatrix64;
 
-  static const icUInt64Number kMaxSparseMatrixArrayBytes =
-      64ULL * 1024 * 1024;
   if (total64 > kMaxSparseMatrixArrayBytes ||
       total64 > static_cast<icUInt64Number>(SIZE_MAX)) {
     // Leave m_nSize untouched on failure so the object stays valid.

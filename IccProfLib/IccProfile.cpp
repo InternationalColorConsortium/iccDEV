@@ -1787,8 +1787,9 @@ bool CIccProfile::LoadTag(IccTagEntry *pTagEntry, CIccIO *pIO, bool bReadAll/*=f
   pTag->SetParentObject(this);
 
   // Only now, so that a tag that cannot be read, which may be asked for many times,
-  // takes nothing from the others. What it read again because of an overlap does stay
-  // in the count, or many such tags could take very long.
+  // takes nothing from the others. What it read again because of an overlap, and what it
+  // counted for a large buffer, does stay in the count, or many such tags could take very
+  // long.
   m_tagReads.nRead += pTagEntry->TagInfo.size;
 
   if (pOffsets) {
