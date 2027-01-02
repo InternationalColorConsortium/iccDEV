@@ -92,6 +92,66 @@ namespace {
   };
 }
 
+// Holds the counts for the tables that this thread is validating
+static thread_local CIccSharedTagCheck *s_pSharedTagCheck = NULL;
+
+// In a path, icGetFirstSigPathSig() skips leading ICC5 entries, so below those the first
+// signature is that of the entry.
+CIccSharedTagCheck::CIccSharedTagCheck(const std::string &sigPath)
+  : m_sigPath(sigPath),
+    m_first(icGetFirstSigPathSig(sigPath)),
+    m_bEntryFirst(sigPath.empty() || m_first == icSigEmbeddedV5ProfileTag),
+    m_pPrevious(s_pSharedTagCheck),
+    m_pCounts(sigPath.empty() || !m_pPrevious ? this : m_pPrevious),
+    m_nRule(m_bEntryFirst ? 0 : m_pCounts->GetRule(m_first))
+{
+  s_pSharedTagCheck = m_pCounts;
+}
+
+CIccSharedTagCheck::~CIccSharedTagCheck()
+{
+  s_pSharedTagCheck = m_pPrevious;
+}
+
+// Two rules for each first signature that the library knows, and two for all others
+size_t CIccSharedTagCheck::GetRule(icSignature first)
+{
+  if (!CIccTagCreator::GetTagSigName((icTagSignature)first))
+    first = 0;
+  return 2 * m_rules.emplace(first, m_rules.size()).first->second;
+}
+
+bool CIccSharedTagCheck::IsNew(const CIccTag *pTag, icSignature sig, std::string &sReport)
+{
+  const icTagTypeSignature type = pTag->GetType();
+  if ((type == icSigTagStructType || type == icSigTagArrayType || type == icSigEmbeddedProfileType) &&
+      !m_checked.emplace(pTag, m_bEntryFirst ? sig : m_first).second)
+    return false;
+
+  Use &use = m_pCounts->m_uses[pTag];
+  const size_t nRule = (m_bEntryFirst ? m_pCounts->GetRule(sig) : m_nRule) +
+                       (sig == icSigMediaWhitePointTag ? 1 : 0);
+  if (nRule >= use.rules.size())
+    use.rules.resize(nRule + 1);
+  if (!use.rules[nRule]) {
+    use.rules[nRule] = true;
+    return true;
+  }
+
+  if (use.nRepeats >= kMaxRepeats) {
+    if (use.nRepeats == kMaxRepeats) {
+      CIccInfo Info;
+      sReport += icMsgValidateInformation;
+      sReport += Info.GetSigPathName(m_sigPath + icGetSigPath(sig));
+      sReport += " - Shares its tag with many other entries. It is not checked again for this one and similar ones.\n";
+      use.nRepeats++;
+    }
+    return false;
+  }
+  use.nRepeats++;
+  return true;
+}
+
 void IIccStruct::Describe(std::string &sDescription, int nVerboseness) const
 {
   if (m_pTagStruct) {
@@ -603,12 +663,11 @@ icValidateStatus CIccTagStruct::Validate(std::string sigPath, std::string &sRepo
     rv = icMaxStatus(rv, icValidateWarning);
 
     // Per Tag tests
-    CIccSharedTagCheck shared;
+    CIccSharedTagCheck shared(sigPath);
     TagEntryList::iterator i;
     for (i = m_ElemEntries->begin(); i != m_ElemEntries->end(); i++) {
-      const std::string path = sigPath + icGetSigPath(i->TagInfo.sig);
-      if (shared.IsNew(i->pTag, path))
-        rv = icMaxStatus(rv, i->pTag->Validate(path, sReport, pProfile));
+      if (shared.IsNew(i->pTag, i->TagInfo.sig, sReport))
+        rv = icMaxStatus(rv, i->pTag->Validate(sigPath + icGetSigPath(i->TagInfo.sig), sReport, pProfile));
     }
   }
 

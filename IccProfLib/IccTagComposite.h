@@ -55,9 +55,12 @@ Copyright:  (c) see Software License
 #include "IccUtil.h"
 #include <memory>
 #include <list>
+#include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #ifdef USEICCDEVNAMESPACE
 namespace iccDEV {
@@ -256,24 +259,51 @@ protected:
 };
 
 /**
- * Entries of a table may share one tag. Validating a struct, array or embedded profile
- * again for each of them multiplies at every level. What such a tag holds is checked
- * against the first signature of the path, so once for each of those is enough. Other
- * tags are also checked against the entry itself, and are validated every time.
+ * Decides which entries of a table have their tag validated, since many may share one.
+ *
+ * Validating a struct, array or embedded profile again for each of them multiplies at
+ * every level. What such a tag holds is checked against the first signature of the path,
+ * so once for each of those is enough.
+ *
+ * Other rules may use the first signature too, if the library knows it, and one uses the
+ * name of the entry itself, for the media white point. Where neither differs, neither does
+ * the result. Only kMaxRepeats of those repeats are validated for a tag, or the time would
+ * grow with the number of entries times the size of the tag. The repeats are counted
+ * across nested tables, since a struct that is validated again checks its members again.
  */
 class CIccSharedTagCheck
 {
 public:
-  // True when the tag has to be validated with this path
-  bool IsNew(const CIccTag *pTag, const std::string &sigPath)
-  {
-    const icTagTypeSignature type = pTag->GetType();
-    if (type != icSigTagStructType && type != icSigTagArrayType && type != icSigEmbeddedProfileType)
-      return true;
-    return m_checked.emplace(pTag, icGetFirstSigPathSig(sigPath)).second;
-  }
+  // sigPath is the path of the table. Empty, for a profile that is not embedded, it starts
+  // a count of its own.
+  explicit CIccSharedTagCheck(const std::string &sigPath);
+  ~CIccSharedTagCheck();
+  CIccSharedTagCheck(const CIccSharedTagCheck&) = delete;
+  CIccSharedTagCheck &operator=(const CIccSharedTagCheck&) = delete;
+
+  // True when the tag has to be validated for the entry sig. The report gets a line for the
+  // first repeat of a tag that is not.
+  bool IsNew(const CIccTag *pTag, icSignature sig, std::string &sReport);
 
 private:
+  static const unsigned int kMaxRepeats = 16;
+
+  struct Use
+  {
+    std::vector<bool> rules;  // those that the tag was validated with
+    unsigned int nRepeats = 0;
+  };
+
+  size_t GetRule(icSignature first);
+
+  const std::string m_sigPath;
+  const icSignature m_first;  // signature of the path
+  const bool m_bEntryFirst;   // the first signature is that of the entry instead
+  CIccSharedTagCheck *const m_pPrevious;
+  CIccSharedTagCheck *const m_pCounts;  // holds the two maps below for nested tables
+  std::map<icSignature, size_t> m_rules;
+  std::unordered_map<const CIccTag*, Use> m_uses;
+  const size_t m_nRule;
   std::set<std::pair<const CIccTag*, icSignature>> m_checked;
 };
 

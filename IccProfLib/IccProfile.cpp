@@ -4044,12 +4044,11 @@ icValidateStatus CIccProfile::Validate(std::string &sReport, std::string sSigPat
 
   // Per Tag tests
   rv = icMaxStatus(rv, CheckTagTypes(sReport));
-  CIccSharedTagCheck shared;
+  CIccSharedTagCheck shared(sSigPath);
   TagEntryList::const_iterator i;
   for (i=m_Tags.begin(); i!=m_Tags.end(); i++) {
-    const std::string path = sSigPath + icGetSigPath(i->TagInfo.sig);
-    if (i->pTag && shared.IsNew(i->pTag, path)) // should we give an error if pTag is NULL/Not loaded?
-      rv = icMaxStatus(rv, i->pTag->Validate(path, sReport, this));
+    if (i->pTag && shared.IsNew(i->pTag, i->TagInfo.sig, sReport)) // should we give an error if pTag is NULL/Not loaded?
+      rv = icMaxStatus(rv, i->pTag->Validate(sSigPath + icGetSigPath(i->TagInfo.sig), sReport, this));
   }
 
   return rv;
