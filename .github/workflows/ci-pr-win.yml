@@ -308,7 +308,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Debug `
             -DICCDEV_ENABLE_TELEMETRY=ON `
             -DICCDEV_ENABLE_CTEST=ON `
-            -Wno-dev
+            -Wno-author
 
       - name: Build iccDEV
         shell: pwsh -NoProfile -NoLogo -NonInteractive -Command {0}
@@ -330,6 +330,13 @@ jobs:
 
       - name: Run MSVC direct CLI CTests
         run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
+          git config --global credential.helper ""
+          if (Test-Path Env:GITHUB_TOKEN) {
+            Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+          }
           ctest --test-dir Build/Cmake/build -C Debug --no-tests=error -V
           if ($LASTEXITCODE -ne 0) { throw "MSVC CLI CTests failed: $LASTEXITCODE" }
 
