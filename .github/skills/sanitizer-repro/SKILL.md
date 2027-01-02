@@ -1,8 +1,8 @@
 ---
 name: sanitizer-repro
 description: >
-  Reproduce and triage sanitizer and Valgrind findings against iccDEV tools with
-  authoritative exit-code and stack-frame handling.
+  Reproduce and triage sanitizer and Valgrind findings against iccDEV tools,
+  including Fil-C comparisons, with authoritative exit-code and stack-frame handling.
 allowed-tools:
   - bash
   - read
@@ -15,6 +15,9 @@ allowed-tools:
 
 Use this skill for security advisories, crash reports, fuzzing artifacts, or
 manual findings involving iccDEV command-line tools.
+
+For compiler and detector comparisons, follow the canonical
+[sanitizer and Fil-C reporting-window reference](../../../docs/sanitizer-coverage.md).
 
 ## Workflow
 

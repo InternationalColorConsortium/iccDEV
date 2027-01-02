@@ -91,6 +91,10 @@ Keep the matrix distinct: ASAN/UBSAN for memory safety and undefined behavior,
 MSan or Memcheck for uninitialized reads, and TSan or Helgrind for races. Run
 Valgrind only on a non-sanitized binary.
 
+When comparing compiler or detector coverage, keep modes separate and use the
+same input with pinned revisions. Follow the
+[reporting-window reference](../../docs/sanitizer-coverage.md).
+
 ## Step 3: Reproduce
 
 Before writing the one-liner, inspect the affected tool's argument handling.

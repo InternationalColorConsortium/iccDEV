@@ -34,6 +34,10 @@ noncompliance and `-1` for a critical validation error in text mode.
 Read the verdict and exit status together. When a conversion writes a file, inspect that
 file and record whether it was produced. A shell status of 255 can be a normal
 program return. Use the sanitizer and process report to identify a signal.
+
+For compiler and detector comparisons, use the
+[sanitizer and Fil-C reporting-window reference](sanitizer-coverage.md).
+
 For a forward-only LUT input profile, `iccRoundTrip` reports the missing
 reverse direction and exits 1. For vendor tags, compare the extracted
 tag signatures and bytes across XML and JSON conversions. A shared
