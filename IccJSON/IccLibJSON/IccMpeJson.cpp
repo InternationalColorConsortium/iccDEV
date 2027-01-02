@@ -598,26 +598,27 @@ class CIccSampledCalculatorCurveJson : public CIccSampledCalculatorCurve
 public:
   CIccSampledCalculatorCurveJson(icFloatNumber first = 0.0f, icFloatNumber last = 1.0f)
     : CIccSampledCalculatorCurve(first, last) {}
-  CIccSampledCalculatorCurveJson(const CIccSampledCalculatorCurve *p)
-    : CIccSampledCalculatorCurve(*p) {}
 
-  bool ToJson(IccJson &j) const {
+  // Takes the curve itself: in a copy, the elements the calculator holds have lost
+  // their JSON class and cannot be written.
+  static bool ToJson(IccJson &j, CIccSampledCalculatorCurve *pCurve) {
     j["type"]          = "SampledCalculatorCurve";
-    j["firstEntry"]    = (double)m_firstEntry;
-    j["lastEntry"]     = (double)m_lastEntry;
-    j["extensionType"] = (int)m_extensionType;
-    j["desiredSize"]   = m_nDesiredSize;
-    if (m_nReserved)
-      j["reserved"]    = m_nReserved;
-    if (m_nReserved2)
-      j["reserved2"]   = (int)m_nReserved2;
-    IIccExtensionMpe *pExt = m_pCalc ? m_pCalc->GetExtension() : nullptr;
+    j["firstEntry"]    = (double)pCurve->GetFirstEntry();
+    j["lastEntry"]     = (double)pCurve->GetLastEntry();
+    j["extensionType"] = (int)pCurve->GetExtensionType();
+    j["desiredSize"]   = pCurve->GetRecommendedSize();
+    if (pCurve->GetReserved())
+      j["reserved"]    = pCurve->GetReserved();
+    if (pCurve->GetReserved2())
+      j["reserved2"]   = (int)pCurve->GetReserved2();
+    CIccMpeCalculator *pCalc = pCurve->GetCalculator();
+    IIccExtensionMpe *pExt = pCalc ? pCalc->GetExtension() : nullptr;
     if (!pExt || strcmp(pExt->GetExtClassName(), "CIccMpeJson"))
       return false;
 
     IccJson jCalc;
-    jCalc["inputChannels"]  = (int)m_pCalc->NumInputChannels();
-    jCalc["outputChannels"] = (int)m_pCalc->NumOutputChannels();
+    jCalc["inputChannels"]  = (int)pCalc->NumInputChannels();
+    jCalc["outputChannels"] = (int)pCalc->NumOutputChannels();
     if (!static_cast<CIccMpeJson*>(pExt)->ToJson(jCalc))
       return false;
     j["calculator"] = std::move(jCalc);
@@ -698,8 +699,7 @@ static bool icToJsonCurve(IccJson &j, icCurveSetCurvePtr pCurve)
     return sscJson.ToJson(j);
   }
   else if (pCurve->GetType() == icSigSampledCalculatorCurve) {
-    CIccSampledCalculatorCurveJson sccJson(static_cast<CIccSampledCalculatorCurve *>(pCurve));
-    return sccJson.ToJson(j);
+    return CIccSampledCalculatorCurveJson::ToJson(j, static_cast<CIccSampledCalculatorCurve *>(pCurve));
   }
   return false;
 }

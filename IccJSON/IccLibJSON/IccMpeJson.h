@@ -290,10 +290,8 @@ public:
 
   // Without this override NewCopy() resolves to CIccMpeCalculator's, which
   // returns a plain CIccMpeCalculator: a copied JSON calculator silently stops
-  // being one.  A calculator nested in a SampledCalculatorCurve is copied on the
-  // way to JSON (CIccSampledCalculatorCurveJson copies its curve), so that curve
-  // then failed to serialize and the whole CurveSetElement lost its "curves"
-  // array (#2622).  XML fixed the same case with the same override.
+  // being one (#2622).  The other elements have no such override, so a copy of a
+  // calculator that holds any of them still cannot be written.
   virtual CIccMpeCalculator *NewCopy() const;
 
   virtual const char *GetClassName() const { return "CIccMpeJsonCalculator"; }
